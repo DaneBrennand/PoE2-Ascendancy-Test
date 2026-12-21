@@ -29,33 +29,38 @@ import * as THREE from 'three';
 const HAIR_PARS = /* glsl */`
 uniform sampler2D uHairFlow; uniform vec4 uHairLobe; uniform vec4 uHairSpec; uniform vec3 uHairTT;
 vec3 hairT; float hairJit; float hairAO; float hairAA;
-float hairLobe(vec3 T, vec3 H, float alpha) {
-  // Kajiya-Kay / Blinn-Phong equivalent of a GGX alpha: e = 2 / a^2 - 2, normalised (e + 2) / (2 pi) - bounded peak
-  float e = max(2.0 / max(alpha * alpha, 1e-3) - 2.0, 1.0);
-  float c = clamp(dot(T, H), -1.0, 1.0); float s = sqrt(max(0.0, 1.0 - c * c));
-  return min(pow(s, e) * (e + 2.0) * 0.159155, 24.0);
-}
+// Marschner-style fibre lobes (the shape used by Unreal's hair BSDF): longitudinal Gaussian on sinL + sinV (shifted per
+// lobe), azimuthal terms for R / TT / TRT, Fresnel of a fibre (n 1.55), absorption by the hair colour
+float hairG(float B, float t) { return exp(-0.5 * t * t / (B * B)) / (2.5066283 * B); }
+float hairF(float c) { return 0.04652 + 0.95348 * pow(1.0 - clamp(c, 0.0, 1.0), 5.0); }
 void RE_Direct_Hair(const in IncidentLight directLight, const in vec3 geometryPosition, const in vec3 geometryNormal, const in vec3 geometryViewDir, const in vec3 geometryClearcoatNormal, const in PhysicalMaterial material, inout ReflectedLight reflectedLight) {
   vec3 L = directLight.direction, V = geometryViewDir, N = geometryNormal, T = hairT;
   float NoL = dot(N, L);
   // diffuse: Kajiya-Kay (sin T,L) blended with a soft wrap so each clump keeps its volume, card-depth AO
-  float TL = dot(T, L); float sTL = sqrt(max(0.0, 1.0 - TL * TL));
+  float sL = clamp(dot(L, T), -1.0, 1.0), sV = clamp(dot(V, T), -1.0, 1.0);
   float wrap = clamp((NoL + 0.4) / 1.4, 0.0, 1.0);
-  float lit = smoothstep(-0.35, 0.25, NoL);   // the strand's own shadowed side (cards have no self-shadow)
-  reflectedLight.directDiffuse += directLight.color * BRDF_Lambert(material.diffuseColor) * mix(wrap, sTL * lit, 0.45) * hairAO;
-  // specular: R (white, narrow, toward the root) + TRT (hair colour, broad, toward the tip), per-strand jitter
-  vec3 H = normalize(L + V);
-  vec3 T1 = normalize(T + N * (uHairLobe.x + hairJit));
-  vec3 T2 = normalize(T + N * (uHairLobe.y + hairJit * 1.5));
-  float aR = sqrt(uHairLobe.z * uHairLobe.z + hairAA), aT = sqrt(uHairLobe.w * uHairLobe.w + hairAA * 1.5);
-  float fres = 0.046 + 0.954 * pow(1.0 - clamp(dot(V, H), 0.0, 1.0), 5.0);
-  vec3 tint = sqrt(max(material.diffuseColor, vec3(1e-4)));   // TRT passes the fibre twice: tinted by its pigment
-  vec3 spec = vec3(hairLobe(T1, H, aR) * fres * uHairSpec.x) + tint * hairLobe(T2, H, aT) * uHairSpec.y;
-  reflectedLight.directSpecular += directLight.color * spec * lit * hairAO * uHairSpec.z;
-  // TT: forward scattering through the clump when the light is behind it (warm, soft, strongest at grazing view)
-  float back = clamp(dot(-L, V), 0.0, 1.0);
-  float tt = pow(back, 4.0) * (1.0 - lit * 0.6) * clamp(1.0 - abs(TL), 0.2, 1.0);
-  reflectedLight.directDiffuse += directLight.color * uHairTT * tint * tt * mix(1.0, hairAO, 0.5) * uHairSpec.w;
+  float lit = smoothstep(-0.35, 0.25, NoL);   // the clump's own shadowed side (cards carry no self-shadow)
+  reflectedLight.directDiffuse += directLight.color * BRDF_Lambert(material.diffuseColor) * mix(wrap, sqrt(1.0 - sL * sL) * lit, 0.45) * hairAO;
+  // fibre geometry: azimuth between L and V around the fibre, half-difference angle
+  vec3 Lp = L - sL * T, Vp = V - sV * T;
+  float cosPhi = clamp(dot(Lp, Vp) * inversesqrt(max(dot(Lp, Lp) * dot(Vp, Vp), 1e-6)), -1.0, 1.0);
+  float cosHalfPhi = sqrt(clamp(0.5 + 0.5 * cosPhi, 0.0, 1.0));
+  float cosThD = cos(0.5 * abs(asin(sV) - asin(sL)));
+  float VoL = dot(V, L);
+  float B = sqrt(uHairLobe.z * uHairLobe.z + hairAA), sh = uHairLobe.x + hairJit;
+  vec3 base = max(material.diffuseColor, vec3(1e-4));
+  // R: white, narrow, toward the root
+  float R = hairG(B * 1.41421 * cosHalfPhi, sL + sV + 2.0 * sh) * 0.25 * cosHalfPhi * hairF(sqrt(clamp(0.5 + 0.5 * VoL, 0.0, 1.0)));
+  // TRT: tinted by the fibre's pigment (passes it twice), broader, toward the tip
+  float B2 = sqrt(uHairLobe.w * uHairLobe.w + hairAA * 2.0);
+  float f2 = hairF(cosThD * 0.5);
+  vec3 TRT = vec3(hairG(B2, sL + sV - 4.0 * sh) * exp(17.0 * cosPhi - 16.78) * (1.0 - f2) * (1.0 - f2) * f2) * pow(base, vec3(0.8 / max(cosThD, 0.2)));
+  // TT: forward scattering through the fibre when the light is behind it
+  float h = cosHalfPhi * (1.0 + 0.645 * (0.6 - 0.8 * cosPhi)); float ft = hairF(cosThD * sqrt(clamp(1.0 - h * h, 0.0, 1.0)));
+  vec3 TT = vec3(hairG(B * 0.5 + 0.02, sL + sV - sh) * exp(-3.65 * cosPhi - 3.98) * (1.0 - ft) * (1.0 - ft)) * pow(base, vec3(0.5 * sqrt(clamp(1.0 - h * h * 0.416, 0.0, 1.0)) / max(cosThD, 0.2)));
+  vec3 spec = min(vec3(R * uHairSpec.x) + TRT * uHairSpec.y, vec3(4.0)) * lit * hairAO;
+  reflectedLight.directSpecular += directLight.color * spec * uHairSpec.z;
+  reflectedLight.directDiffuse += directLight.color * min(TT, vec3(4.0)) * uHairTT * mix(1.0, hairAO, 0.5) * uHairSpec.w;
 }
 #undef RE_Direct
 #define RE_Direct RE_Direct_Hair
@@ -74,7 +79,7 @@ const HAIR_FRAG = /* glsl */`
   float tl = dot(t, t); hairT = tl > 1e-8 ? t * inversesqrt(tl) : normalize(cross(normal, vec3(0.0, 0.0, 1.0)) + 1e-4);
   // per-strand shift jitter from the strand pattern (albedo luminance around its mean) + a hashed per-card offset
   float lum = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15));
-  hairJit = clamp((lum / max(HAIR_LUM_MEAN, 1e-4) - 1.0) * 0.06, -0.08, 0.08);
+  hairJit = clamp((lum / max(HAIR_LUM_MEAN, 1e-4) - 1.0) * 0.03, -0.04, 0.04);
   hairAO = mix(1.0, texture2D(aoMap, vAoMapUv).r, 0.75);
   // specular anti-aliasing: screen-space variance of the shading normal and the fibre tangent widens the lobes
   vec3 dn = fwidth(normal), dt = fwidth(hairT);
@@ -86,10 +91,11 @@ const HAIR_FRAG = /* glsl */`
 export function hairShade(m, o = {}) {
   const U = {
     uHairFlow: { value: o.flow || null },
-    uHairLobe: { value: new THREE.Vector4(o.shiftR ?? -0.07, o.shiftTRT ?? 0.11, o.roughR ?? 0.2, o.roughTRT ?? 0.36) },
+    // x: cuticle shift (sin domain, R toward the root, TRT / TT follow), z: R / TT width, w: TRT width
+    uHairLobe: { value: new THREE.Vector4(o.shift ?? 0.035, 0, o.roughR ?? 0.14, o.roughTRT ?? 0.28) },
     // x: R strength, y: TRT strength, z: overall spec, w: TT strength
-    uHairSpec: { value: new THREE.Vector4(o.specR ?? 1.0, o.specTRT ?? 1.2, o.spec ?? 1.0, o.tt ?? 1.0) },
-    uHairTT: { value: o.ttColor || new THREE.Color(0.278 * 0.305 * 6.0, 0.099 * 0.305 * 6.0, 0.02) },
+    uHairSpec: { value: new THREE.Vector4(o.specR ?? 2.0, o.specTRT ?? 2.0, o.spec ?? 1.0, o.tt ?? 1.0) },
+    uHairTT: { value: o.ttColor || new THREE.Color(1.0, 0.78, 0.6) },   // warm (Hair.fxgraph SSS_MultRGB leans red)
   };
   m.userData.hairU = U;
   const prev = m.onBeforeCompile;
@@ -221,14 +227,14 @@ export class HairSim {
       const f = s / steps;
       for (const p of this.P) p.t.lerpVectors(p.t0, p.t1, f);
       // the body's own motion: this share of the head's displacement is carried with it (the rest is inertia)
-      _a.subVectors(this.headNow, this.headPrev).multiplyScalar(0.6 / steps);
+      _a.subVectors(this.headNow, this.headPrev).multiplyScalar(0.75 / steps);
       for (const p of this.P) {
         if (p.pin) { p.xp.copy(p.x); p.x.copy(p.t); continue; }
         p.xp.add(_a);
         _v.subVectors(p.x, p.xp).multiplyScalar(0.955);   // velocity (damped)
         p.xp.copy(p.x); p.x.add(_v).addScaledVector(gRel, h2 * 0.8);
         // spring back to the animated pose: firm at the roots / fringe, soft toward the tips
-        const k = p.fringe ? 0.14 : (p.tip ? 0.022 : 0.04 / p.depth);
+        const k = p.fringe ? 0.16 : (p.tip ? 0.03 : 0.05 / p.depth);
         p.x.lerp(p.t, k);
       }
       for (let it = 0; it < 2; it++) this.constrain();
