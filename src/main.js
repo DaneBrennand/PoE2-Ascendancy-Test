@@ -357,7 +357,7 @@ const bz = new Berserk(scene, char, fx, world); bz.blood = blood; fx.blood = blo
 player.onTransform = () => { const on = bz.toggle(player); if (on) { rig.boom(2.0, 14); fx.addShake(0.9); fx.hitstop = Math.max(fx.hitstop, 0.1); input.rumble(1, 1, 320); } else rig.boom(0.6, 4); };   // one punchy beat at the blade apex
 fx.surf = bz.surf; fx.bz = bz;
 const spirit = new Spirit(scene, char, fx, weapons, bz);   // bone form: ghostfire eyes, spirit wisps, blade ghostfire
-player.onSwing = () => bz.addSwing(); hud.bz = bz;
+player.onSwing = () => bz.addSwing(); hud.bz = bz; hud.rig = rig;
 bz.onReady = () => { player.input.rumble(0.8, 0.5, 260); };   // no banner: the eyes, embers and red tracers say it
 const ghosts = new Afterimages(char, scene);
 const scorch = new ScorchField(); fx.cx.scorchField = scorch; loadCharTextures(); scorch.gp = fx.gp; scorch.world = world; scorch.cam = camera;   // rising embers / smoke off a fresh burn
@@ -425,7 +425,7 @@ const combat = new Combat({ player, bz, hud, fx, world, input, scene, onReset: (
   if (zone === 'arena') { teleport(ARENA_SPAWN, Math.PI); if (boss) boss.reset(); } else teleport(HUB_SPAWN, Math.PI);
 } });
 combat.bloodHit = (p, dir, dmg) => { if (!bz.drops) return; for (let i = 0; i < 4 + dmg / 60; i++) bz.drops.fling(p.clone(), dir.clone().multiplyScalar(1.5 + Math.random() * 2).add(new THREE.Vector3((Math.random() - 0.5) * 2, Math.random() * 2, (Math.random() - 0.5) * 2)), 0.006); };
-let warp = null;   // DEBUG shortcut only (B / D-right): fade through black between the temple spawn and the sanctum entrance - the real route is on foot
+let warp = null;   // DEBUG shortcut only (B / D-left): fade through black between the temple spawn and the sanctum entrance - the real route is on foot
 function startWarp() { if (warp || combat.dead) return; warp = { t: 0, to: zone === 'arena' ? 'hub' : 'arena', done: false }; }
 function updateWarp(dt) {
   if (!warp) return;
@@ -441,7 +441,7 @@ const bossReady = BossModel.load(renderer).then((m) => {
   boss = new Arbiter({ model: m, scene, camera, world, fx, combat, player, arena, rig, hud });
   boss.onDefeat = () => { combat.felled(); };
   window.GAME.boss = boss; volLight.beam = boss.beam;
-  lunge = new LungeBeam(scene, fx.gp); volLight.beams = [boss.beam, lunge.beam];   // Lunging Strike's frost lance (bone form)
+  lunge = new LungeBeam(scene, fx.gp, fxScene); volLight.beams = [boss.beam, lunge.beam]; window.GAME.lunge = lunge;   // Lunging Strike's frost lance (bone form)
 }).catch((e) => console.error('boss load failed', e));
 // ---- point-light pool: every effect keeps its own PointLight (position / colour / intensity), but those are
 // "virtual" (never rendered); a fixed set of POOL_N real lights carries the most significant ones. Every lit shader is
@@ -487,7 +487,7 @@ const debugInfo = () => {
     planter ${player.planterW.toFixed(2)} · hipDrop ${player.hipDrop.toFixed(3)}<br>stance ${player.stance} · tier ${weapons.tier}<br>fps ${fps.toFixed(0)}<br>
     <div class="toggles">${t('ik', player.debug.ik)}${t('planter', player.debug.planter)}${t('lean', player.debug.lean)}${t('warp', player.debug.warp)}${t('cloth', skirt.enabled)}</div>
     <div>view (F4): <select data-view>${DEBUG_VIEW_MODES.map((m) => `<option ${m === debugView.mode ? 'selected' : ''}>${m}</option>`).join('')}</select></div>
-    <div>motion blur: M · slow-mo: P / dpad-down · Berserk: V / L3 / dpad-up</div>`;
+    <div>motion blur: M · slow-mo: P / View (Create) · Berserk: V / D↑ · camera: C / D↓ · warp: B / D← · this panel: F2 / \` / D→</div>`;
 };
 document.getElementById('hud').addEventListener('change', (e) => {
   if (e.target.dataset && 'view' in e.target.dataset) { debugView.set(e.target.value); return; }
@@ -507,21 +507,23 @@ function frame(now) {
       _drsT = 0; if (Math.abs(ns - renderScale) > 0.01) { renderScale = Math.round(ns * 10) / 10; dispatchEvent(new Event('resize')); }
     }
   }
-  let dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;   // (the first rAF timestamp can predate the startup clock: never a negative step) fps = fps * 0.95 + (1 / Math.max(dt, 1e-4)) * 0.05;
+  let dt = window.__fixedDt ?? Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;   // __fixedDt: dev hook (frame-exact captures)   // (the first rAF timestamp can predate the startup clock: never a negative step) fps = fps * 0.95 + (1 / Math.max(dt, 1e-4)) * 0.05;
   input.update(dt);
   const PH = photo.on; let gdt = 0;   // photo mode: the whole game is frozen, only the free camera moves
-  if (PH) { input.pressed('camMode'); input.pressed('mblur'); input.pressed('slow'); }
   if (!PH && input.pressed('camMode')) { const m = rig.toggleMode(); hud.toast(m === 'iso' ? 'Isometric camera' : 'Third-person camera'); }
   if (!PH && input.pressed('mblur')) { mblur.enabled = !mblur.enabled; hud.toast(mblur.enabled ? 'Motion blur on' : 'Motion blur off'); }
-  if (!PH && (input.pressed('slow') || input.pressed('dpadDown'))) { slow = slow === 1 ? 0.25 : 1; hud.toast(slow < 1 ? 'Slow motion' : 'Normal speed'); }
+  if (!PH && input.pressed('slow')) { slow = slow === 1 ? 0.25 : 1; hud.toast(slow < 1 ? 'Slow motion' : 'Normal speed'); }
   const canStart = () => !player.action || (player.action.mv.cancel && player.action.t >= (player.action.mv.cancel.attack ?? 9));
   // Berserk: entering it restores you to full health; while it burns it slowly drains you (never below 1 HP itself)
   if (bz.active && !_bzWas) { combat.hp = combat.maxHp; combat.hpChip = combat.maxHp; }
   if (bz.active && !combat.dead && !PH) combat.hp = Math.max(Math.min(combat.hp, 1), combat.hp - combat.maxHp * 0.015 * dt * slow);
   _bzWas = bz.active;
   bz.arenaRules = arena.active; combat.staminaRules = arena.active; if (!arena.active) combat.st = combat.maxSt;   // hit-based Berserk only in the Sanctum; swing-based in the test area
-  if (!PH && (input.pressed('arena') || input.pressed('dpadRight'))) startWarp();
-  if (!PH && (input.pressed('helmet') || input.pressed('dpadUp') || input.pressed('berserk')) && canStart()) {
+  if (!PH && input.pressed('warp')) startWarp();
+  // A: Jump · X: Blade Buff (player actions from the moves branch; inert until player.jump / player.buff exist)
+  if (!PH && input.pressed('jump') && typeof player.jump === 'function') player.jump();
+  if (!PH && input.pressed('buff') && typeof player.buff === 'function') player.buff();
+  if (!PH && input.pressed('berserk') && canStart()) {
     if (bz.active || bz.ready) player.startAction(player.stance + (bz.active ? '/calm' : '/berserk'), { blendIn: 0.15 });
   }
   // Berserk runs on a timer: when it burns out, the beast recedes by itself (power-down as soon as you're free to)
