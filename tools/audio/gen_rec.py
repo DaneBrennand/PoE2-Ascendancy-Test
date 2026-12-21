@@ -6,7 +6,7 @@
 # (sources in CREDITS.md; takes.json from takes.py splits multi-take recordings).
 import sys, os, json, zlib, numpy as np
 from scipy.io import wavfile
-from dsp import SR, N, lp, hp, sine, glide, expdec, sat, norm, rms, write
+from dsp import SR, N, lp, hp, sine, glide, expdec, sat, norm, rms, write, lshelf
 import dsp
 
 SRC, TAKES, OLD, OUT = sys.argv[1:5]
@@ -547,6 +547,377 @@ SOUNDS.update({
     'transform_eyes': (tf_eyes, 1, -1), 'transform_scream': (tf_scream, 1, -2),
 })
 LOOPS |= {'buff_frost_loop', 'buff_flame_loop', 'rift_loop', 'lance_loop', 'amb_terrace', 'transform_sizzle'}
+
+
+# ================================================================== v4 (00:15): dark, punchy, NOTHING tonal / musical
+# User: "no weird musical sound effects", "meaty swings, not puny slashes", "punchy, dark fantasy, impactful, no high
+# fantasy / whimsical, dark and morose and slick". Every chime / bell / ding / magic-spell tone / synth swell / synth
+# drone source is banned (guard below), swings are rebuilt from deep real air whooshes, hits get thick bodies + a low
+# thump made from REAL low-passed impact recordings (the old synthetic sine 'sub' sweep is gone).
+BANNED = ('bell-dingschimes', '4-metal-dingsrings', 'magic-spell-sfx', 'cure-magic', 'fantasy-magic-spell', 'spell-sounds', 'teleport-spell',
+          'earth-element-magic-spell', 'electricity-game-sound-pack', 'dark-ambiences', '3-dark-magic-spells', 'ghost-breath', 'loopable-dungeon-ambience',
+          'hit-sounds__Metal_Hit_5', 'wind__', 'swishes-sound-pack__swish-3', 'swishes-sound-pack__swish-4', '20-sword-sound-effects')
+_F0 = F
+def F(key):
+    if any(key.startswith(b) or b in key for b in BANNED): raise RuntimeError('banned (tonal / musical) source: ' + key)
+    return _F0(key)
+def old(*a, **k): raise RuntimeError('v1 procedural / synth material is banned')
+
+BAMBOO = ['swish-bamboo-stick-weapon-swhoshes__swosh-%02d' % i for i in [1, 2, 3, 4, 6, 9, 10, 13, 18, 21, 40, 43]]   # low-centroid real air whooshes
+BAMBOO_M = ['swish-bamboo-stick-weapon-swhoshes__swosh-%02d' % i for i in [5, 7, 8, 11, 12, 14, 15, 16, 17, 22]]
+MEGA = ['wind-hit-time-morph__qubodup-megaswosh1', 'wind-hit-time-morph__qubodup-megaswosh2']
+SLOMO = 'wind-hit-time-morph__qubodup-slomo1'
+CDF = 'cdda-melee_hit_flesh-'
+FLESH_BIG = [CDF + 'big_cutting__big_cutting_flesh_1', CDF + 'big_cutting__big_cutting_flesh_2', CDF + 'big_stabbing__big_stabbing_flesh_1', CDF + 'big_stabbing__big_stabbing_flesh_3',
+             CDF + 'big_bash__big_bash_flesh_1', CDF + 'big_bash__big_bash_flesh_2']
+FLESH_SM = [CDF + 'small_cutting__small_cutting_flesh_%d' % i for i in (1, 2, 3)] + [CDF + 'small_stabbing__small_stabbing_flesh_%d' % i for i in (1, 3, 4, 5)]
+DEEPBR = ['deep-bone-crackbreak-sfx__Deep_Break_%d' % i for i in range(1, 11)]
+TFLOOR = ['12-wet-towel-hittingfallingpunching-floor-sounds__wet_towel_on_floor-%02d' % i for i in range(1, 13)]
+LOWSRC = ['cannon-hit__cannon_hit_0', 'chunky-explosion__Chunky_Explosion', 'mech-stomp-step-sound__stomp', 'explosions-4__explosion3', 'hit-sounds__Hard_Hits'] + DEEPBR[:4]
+RUMBLE = 'rumble-fx__rumble'; QUAKE = 'earthquake-and-open-sesame__shake'; MWIND = 'mild-wind-background-noise__wind_background_noise_2'
+SPARK = 'electricity-sound-effects-0__continuousspark'
+CLASH = [c for c in CLASH]
+METALHIT = [m for m in METALHIT if not m.endswith('_5')]
+SWISH = [s for s in SWISH if not (s.endswith('swish-3') or s.endswith('swish-4'))]
+
+
+def thump(dur=0.6, tau=0.18, src=None):   # low body: a real impact recording low-passed to its sub / low-mid weight
+    x = take(src or pick(LOWSRC)); x = lp(lp(x, 170), 170); n = N(dur)
+    x = np.resize(x, n) if len(x) < n else x[:n]
+    return nrm(x * expdec(n, tau, 0.002))
+def sub(dur=0.6, f0=70, f1=35, tau=0.18): return thump(dur, tau)
+
+
+def rumble(dur, lo=0.0):   # a real low rumble bed (rumble fx / earthquake), low-passed
+    x = F(RUMBLE) if R() < 0.6 else F(QUAKE); i = int(R(0, max(1, len(x) - N(dur) - 1))); y = x[i:i + N(dur)]
+    if len(y) < N(dur): y = np.resize(y, N(dur))
+    return nrm(lp(y, 400))
+
+
+def air(semis, at, src=None):   # a deep real whoosh, pitched DOWN, its loudest moment at `at`
+    x = take(src or pick(BAMBOO)); return align(pitch(x, semis), at)
+
+
+def body(x, f=200, g=6):   # weight: low shelf boost on the air layer itself
+    return lshelf(x, f, g)
+
+
+def cloth(): return nrm(take(pick(SQUEEZE))[:N(0.35)]) if R() < 0.5 else nrm(take(pick(BUCKLE)))
+def ring(at, db):   # the steel: a short, dark edge (bright tail filtered and cut: no singing ring)
+    x = hp(take(M + 'Katana_Swing', pre=0.0, post=0.0), 2500); x = lp(x, 7000); x = align(x, at)[:N(at + 0.12)]
+    return (fade(nrm(x), 0.002, 0.08), 0, db)
+
+
+# ---- swings: big air displacement + body + subtle edge + cloth/armour; dual = two blades a few ms apart
+def sw_dual():
+    a = air(R(-4, -2), 0.16); b = air(R(-5, -3), 0.16 + R(0.03, 0.05), pick(BAMBOO_M))
+    return fade(mix(0.5, (nrm(body(a, 220, 6)), 0, 0), (nrm(b), 0, -5), ring(0.16, -15), (cloth(), 0.05, -16), (align(thump(0.3, 0.06), 0.17), 0, -13)), 0.002, 0.08)
+
+
+def sw_dual_heavy():
+    a = air(R(-5, -3), 0.22, pick(MEGA)); b = air(R(-5, -3), 0.22 + R(0.04, 0.06))
+    return fade(mix(0.65, (nrm(body(a, 220, 7)), 0, 0), (nrm(b), 0, -3), ring(0.22, -14), (cloth(), 0.08, -15), (align(thump(0.4, 0.08), 0.23), 0, -10)), 0.002, 0.1)
+
+
+def sw_gs():
+    a = air(R(-7, -5), 0.27, pick(MEGA)); b = air(R(-6, -4), 0.27)
+    return fade(mix(0.8, (nrm(body(a, 200, 8)), 0, 0), (nrm(body(b, 200, 4)), 0, -4), ring(0.27, -16), (nrm(take(pick(ARMOR))), 0.12, -14), (cloth(), 0.1, -14),
+                    (align(thump(0.5, 0.1), 0.28), 0, -8)), 0.002, 0.12)
+
+
+def sw_gs_heavy():
+    a = air(R(-9, -7), 0.36, SLOMO); b = air(R(-7, -5), 0.36, pick(MEGA))
+    return fade(mix(1.0, (nrm(body(a, 180, 9)), 0, 0), (nrm(body(b, 200, 5)), 0, -3), ring(0.36, -17), (nrm(take(pick(ARMOR))), 0.15, -13), (cloth(), 0.12, -13),
+                    (align(thump(0.6, 0.14), 0.37), 0, -6)), 0.002, 0.15)
+
+
+def sw_fire():   # Berserk: a dark fire roar riding the swing (low-passed: no hiss / sparkle)
+    a = lp(take(pick(FIRESTAFF))[:N(0.6)], 3500)
+    return fade(mix(0.65, (nrm(hp(a, 120)), 0.0, 0), (nrm(lp(take(FB), 2500)[:N(0.6)]), 0.03, -4)), 0.005, 0.12)
+
+
+# ---- hits: thick flesh / armour body + crunch + low thump
+def hit_flesh():
+    return fade(mix(0.7, (nrm(take(pick(FLESH_BIG))), 0, 0), (nrm(take(pick(TOWEL))), 0, -3), (nrm(hp(cut(take(pick(WETBR)), 0.22), 300)), 0.004, -7),
+                    (nrm(cut(take(pick(PUNCH)), 0.3)), 0.002, -6), (thump(0.35, 0.07), 0, -5)), 0.001, 0.1)
+
+
+def hit_dummy():
+    return fade(mix(0.6, (nrm(take(pick(TOWEL))), 0, 0), (nrm(take(pick(FLESH_SM))), 0, -4), (nrm(cut(take(pick(PUNCH)), 0.3)), 0.002, -4), (nrm(lp(cut(take(pick(WOOD)), 0.2), 2500)), 0.004, -10),
+                    (thump(0.3, 0.06), 0, -5)), 0.001, 0.1)
+
+
+def hit_armor():   # plate: a hard, dark clank (the ringing tail cut), the body under it, and a thump
+    c = lp(cut(take(pick(CLASH), post=0.1), 0.18), 6000); s = cut(take(pick(SHIELD)), 0.25); h = lp(cut(take('hit-sounds__Hard_Metal_Hits'), 0.2), 5000)
+    return fade(mix(0.7, (nrm(c), 0, -2), (nrm(s), 0, 0), (nrm(h), 0.002, -6), (nrm(take(pick(TOWEL))), 0, -6), (thump(0.4, 0.08), 0, -4)), 0.001, 0.12)
+
+
+def hit_heavy():
+    return fade(mix(0.9, (nrm(take(pick(FLESH_BIG))), 0, 0), (nrm(take(pick(TOWEL))), 0, -2), (nrm(take(pick(DEEPBR))[:N(0.5)]), 0.005, -5),
+                    (nrm(take(pick(CRUNCH))), 0, -9), (thump(0.7, 0.15), 0, -2)), 0.001, 0.2)
+
+
+def hit_bone(): return fade(mix(0.8, (nrm(take(pick(DEEPBR))[:N(0.6)]), 0, 0), (nrm(take(pick(FLESH_BIG))), 0, -4), (nrm(cut(take(pick(WETBR)), 0.3)), 0.01, -6), (thump(0.4, 0.08), 0, -6)), 0.001, 0.15)
+def blood(): return fade(mix(0.5, (nrm(lp(take(pick(SPLAT))[:N(0.4)], 5000)), 0, 0), (nrm(take(pick(TFLOOR))), 0, -6)), 0.002, 0.15)
+
+
+def wave_launch():
+    f = lp(take(pick(FIRESTAFF))[:N(0.7)], 4000)
+    return fade(mix(0.8, (nrm(f), 0, 0), (nrm(air(R(-6, -4), 0.12, pick(MEGA))), 0, -3), (thump(0.35, 0.07), 0.05, -9)), 0.002, 0.15)
+
+
+# ---- foley
+def r_dash(): return fade(mix(0.75, (nrm(air(R(-4, -2), 0.18, pick(MEGA))), 0, 0), (nrm(pitch(take('air-woosh-move__air_move'), R(-3, -1))), 0, -4), (cloth(), 0.1, -12)), 0.002, 0.15)
+def stance(): return fade(mix(0.5, (nrm(lp(take(M + 'Katana_Draw_Fast'), 6000)), 0, 0), (cloth(), 0.02, -9)), 0.002, 0.1)
+def swap_rip(): return fade(mix(0.9, (nrm(lp(take(M + 'Sabre_Draw_Fast'), 6500)), 0, 0), (nrm(lp(take(M + 'Dagger_Draw_Fast'), 6500)), 0.05, -4), (cloth(), 0.03, -10)), 0.002, 0.2)
+def swap_snap(): return fade(mix(1.0, (nrm(air(-4, 0.1)), 0, -6), (nrm(lp(cut(take(pick(CLASH), post=0.1), 0.2), 6000)), 0.13, 0), (nrm(take(pick(BUCKLE))), 0.15, -8), (thump(0.3, 0.06), 0.13, -8)), 0.002, 0.2)
+
+
+# ---- big arts (no synth: rumble, fire, stone, real blasts)
+def charge_start(): return fade(mix(1.4, (nrm(rumble(1.4)), 0, 0), (nrm(lp(take('catching-fire__flame_0'), 3000)), 0.1, -4), (nrm(lp(take(FB), 2500)), 0.2, -6)), 0.15, 0.25)
+def charge_loop(): f = np.resize(seg(FIRE1, 0, 2.8), N(4.9)); return loopify(nrm(rumble(4.9)) + 0.6 * nrm(lp(f, 3000)) + 0.25 * nrm(lp(np.resize(F(SPARK), N(4.9)), 2500)), 0.6)
+
+
+def tier(k):
+    L = [(nrm(lp(take(FB), 3000)), 0, 0), (nrm(take(pick(DEEPBR))[:N(0.6)]), 0.05, -5), (thump(1.0, 0.25), 0.02, -2), (nrm(rumble(1.6)), 0.05, -8)]
+    if k == 2: L += [(nrm(take('explosion-somewhere-far__explosion_somewhere_far')), 0.02, -3)]
+    return fade(mix(2.0, *L), 0.002, 0.4)
+
+
+def splitter_impact(t):
+    L = [(nrm(take('breaking-rock__rock_break_0')), 0, -2), (nrm(take(pick(CRUNCH))), 0, -4), (thump(1.4, 0.35 + 0.15 * t), 0, -1)]
+    if t == 0: L += [(nrm(take('explosions-4__explosion3')), 0, -1)]
+    if t >= 1: L += [(nrm(take('chunky-explosion__Chunky_Explosion')), 0, 0), (nrm(take(pick(DEEPBR))), 0, -6)]
+    if t == 2: L += [(nrm(take('cave-in__cave_in_-_starninjas_0')), 0.15, -3), (nrm(take('cannon-hit__cannon_hit_0')), 0, -2), (nrm(rumble(3.5)), 0.1, -6)]
+    return fade(mix([2.2, 3.2, 4.4][t], *L), 0.001, 0.6)
+
+
+def ice_lance():   # cold, dark, forceful: the freeze body low-passed (no glassy sparkle) + a deep whoosh
+    return fade(mix(1.5, (nrm(lp(take('freeze-spell-0__freeze'), 5000)), 0, 0), (nrm(lp(take('ice-spells__coldsnap'), 4500)), 0, -4), (nrm(air(-6, 0.12, pick(MEGA))), 0, -2), (thump(0.5, 0.1), 0.05, -8)), 0.002, 0.3)
+def ice_impact(): return fade(mix(1.0, (nrm(lp(take(pick(ICE)), 5000)), 0, 0), (nrm(take(pick(TOWEL))), 0, -6), (thump(0.4, 0.08), 0, -6)), 0.001, 0.25)
+def frost(): return fade(mix(1.3, (nrm(lp(take('ice-spells__ice'), 4500)), 0, -2), (nrm(lp(take(pick(ICE)), 4000)), 0.05, -8)), 0.01, 0.4)
+
+
+def bz_gather(): return fade(mix(0.75, (nrm(rumble(0.75)), 0, 0), (nrm(seg('heartbeat-sounds__heartbeat_slow_0', 0, 0.5)), 0.2, -2), (nrm(lp(take('catching-fire__flame_0'), 2500)), 0.3, -6)), 0.05, 0.01)
+
+
+def bz_nova(enter):
+    if enter:
+        return fade(mix(3.4, (nrm(take('chunky-explosion__Chunky_Explosion')), 0, 0), (nrm(lp(take(FB), 3000)), 0, -3), (thump(1.5, 0.4, 'cannon-hit__cannon_hit_0'), 0, -1),
+                        (nrm(rumble(3.0)), 0.1, -6), (nrm(lp(seg(FIRE2, 0, 3), 3000)), 0.2, -9)), 0.001, 0.6)
+    return fade(mix(2.4, (nrm(take('explosion-somewhere-far__explosion_somewhere_far')), 0, 0), (nrm(lp(take(FB), 2500)), 0, -4), (thump(1.0, 0.3), 0, -5)), 0.001, 0.5)
+
+
+def bz_ready(): return fade(mix(1.8, (nrm(lp(take(FB), 2500)), 0, 0), (thump(1.0, 0.25), 0, -3), (nrm(seg('heartbeat-sounds__heartbeat_slow_0', 0, 0.886)), 0.05, -4)), 0.002, 0.5)
+def ghost_loop(): f = np.resize(seg(FIRE1, 0, 2.87), N(7)); return loopify(nrm(lp(f, 1600)) * 0.8 + 0.4 * nrm(lp(np.resize(F(MWIND)[N(5):N(12)], N(7)), 900)), 0.8)
+
+
+# ---- the Arbiter (holy = blinding force + thunder + fire; never chimes)
+def boss_slam():
+    return fade(mix(3.0, (nrm(take('cannon-hit__cannon_hit_0')[:N(2.8)]), 0, 0), (nrm(take('explosions-4__explosion3')), 0, -3), (nrm(take(pick(DEEPBR))), 0.01, -6),
+                    (thump(1.0, 0.25), 0, -2)), 0.001, 0.5)
+
+
+def boss_dive(): return fade(mix(1.2, (nrm(air(-8, 0.5, SLOMO)), 0, 0), (nrm(pitch(take('air-woosh-move__air_move'), -5)), 0.1, -3)), 0.01, 0.2)
+def spear_throw(): return fade(mix(1.0, (nrm(air(-6, 0.25, pick(MEGA))), 0, 0), (nrm(lp(take(SPARK), 3000)), 0.1, -12)), 0.002, 0.2)
+
+
+def thunder_crack(): return lp(hp(take(pick(EXPL_S)), 200), 6000)
+def holy_strike(big=False):
+    L = [(nrm(thunder_crack()), 0, 0), (nrm(THUNDER()), 0, -2 if big else -5), (thump(0.8, 0.2), 0, -3)]
+    if big: L += [(nrm(take('chunky-explosion__Chunky_Explosion')), 0, -1), (nrm(rumble(2.5)), 0.2, -6)]
+    return fade(mix(3.4 if big else 2.6, *L), 0.001, 0.6)
+
+
+def sigil(): return fade(mix(1.0, (nrm(lp(take('catching-fire__flame_0'), 3000)), 0, 0), (nrm(lp(seg(FIRE1, R(0, 1.5), 2.8), 2500)), 0.05, -6)), 0.03, 0.3)
+def boss_cast(): return fade(mix(1.8, (nrm(rumble(1.8)), 0, 0), (nrm(lp(seg(FIRE2, 0, 1.8), 2500)), 0.1, -5)), 0.15, 0.3)
+def ire_gather(): return fade(mix(2.2, (nrm(rumble(2.2)), 0, 0), (nrm(lp(seg(FIRE1, 0, 2.2), 3000)), 0.3, -4)), 0.6, 0.02)
+def ire_fire(): return fade(mix(2.2, (nrm(take('explosions-4__explosion1_0')), 0, 0), (nrm(THUNDER()), 0, -3), (thump(1.0, 0.25), 0, -2)), 0.001, 0.4)
+def ire_loop(): return loopify(nrm(lp(np.resize(seg(FIRE2, 0, 3.59), N(4.9)), 3500)) + 0.7 * nrm(rumble(4.9)) + 0.25 * nrm(lp(np.resize(F(SPARK), N(4.9)), 3000)), 0.6)
+def ire_end(): return fade(mix(1.8, (nrm(lp(seg(FIRE1, 0, 1.8), 2500)), 0, 0), (nrm(rumble(1.8)), 0, -4)), 0.005, 0.8)
+def rf_ignite(): return fade(mix(2.4, (nrm(take(FB)), 0, 0), (nrm(take('catching-fire__flame_0')), 0.05, -3), (thump(0.8, 0.2), 0, -5), (nrm(lp(seg(FIRE1, 0, 2), 3500)), 0.3, -8)), 0.002, 0.4)
+def rf_loop(): f = FIRELOOP(); return loopify(nrm(lp(f, 4000)), 0.5)
+def blink_out(): return fade(mix(1.3, (nrm(air(-6, 0.3, pick(MEGA))), 0, 0), (nrm(thunder_crack()), 0.05, -6)), 0.005, 0.15)
+def phase_rise(): return fade(mix(1.8, (nrm(rumble(1.8)), 0, 0), (nrm(lp(seg(FIRE2, 0, 1.8), 2500)), 0.2, -5)), 0.4, 0.02)
+
+
+def phase_ascend():
+    return fade(mix(5.0, (nrm(take('chunky-explosion__Chunky_Explosion')), 0, 0), (nrm(THUNDER()), 0, -2), (nrm(take('cave-in__cave_in_-_starninjas_0')), 0.1, -4), (thump(1.5, 0.4), 0, -1),
+                    (nrm(rumble(4.5)), 0.2, -6)), 0.001, 0.8)
+
+
+def boss_death():
+    return fade(mix(7.0, (boss_knockdown(), 0, -2), (nrm(take('cave-in__cave_in_-_starninjas_0')), 0.4, -4), (nrm(rumble(6.0)), 0.3, -6), (nrm(take('muffled-distant-explosion__NenadSimic_-_Muffled_Distant_Explosion')), 0.3, -4)), 0.001, 1.0)
+
+
+def boss_dissolve(): return fade(mix(4.5, (nrm(lp(F(MWIND)[N(20):N(24.5)], 2500)), 0, 0), (nrm(lp(seg(FIRE2, 0, 3.5), 2500)), 0.3, -6), (nrm(rumble(4.0)), 0.2, -8)), 0.5, 1.0)
+def boss_intro(): return fade(mix(2.1, (nrm(rumble(2.1)), 0, 0), (nrm(lp(F(MWIND)[N(30):N(32.1)], 2000)), 0, -5)), 0.5, 0.01)
+
+
+def boss_land():
+    return fade(mix(4.5, (nrm(take('chunky-explosion__Chunky_Explosion')), 0, 0), (nrm(take('cannon-hit__cannon_hit_0')), 0, -3), (nrm(THUNDER()), 0, -3), (thump(1.5, 0.4), 0, -1)), 0.001, 0.8)
+
+
+# ---- UI: dark, dry, non-musical
+def ui_died():   # a deep, distant collapse + rumble under the YOU DIED card (no stinger chord)
+    x = fade(mix(5.0, (nrm(take('muffled-distant-explosion__NenadSimic_-_Muffled_Distant_Explosion')), 0.3, 0), (thump(2.0, 0.6, 'cannon-hit__cannon_hit_0'), 0.3, -2), (nrm(rumble(4.5)), 0, -8)), 0.05, 0.8)
+    return np.stack([x, np.roll(x, N(0.013))], 1)
+
+
+def ui_felled():   # a vast armoured body crashing down, stone settling
+    x = fade(mix(6.0, (nrm(take('cave-in__cave_in_-_starninjas_0')), 0.0, -2), (thump(2.0, 0.6), 0, 0), (nrm(lp(cut(take('hit-sounds__Hard_Metal_Hits'), 0.4), 4000)), 0.02, -6), (nrm(rumble(5.0)), 0.2, -7)), 0.001, 1.0)
+    return np.stack([x, np.roll(x, N(0.011))], 1)
+
+
+def ui_tick(): x = cut(take(M + 'Dagger_Draw_Fast'), 0.05); return fade(nrm(lp(hp(x, 600), 5000)), 0.001, 0.03)
+def ui_lock(): return fade(mix(0.12, (nrm(lp(cut(take(pick(BUCKLE)), 0.08), 5000)), 0, 0), (nrm(lp(cut(take(M + 'Dagger_Draw_Fast'), 0.05), 5000)), 0.0, -6)), 0.001, 0.04)
+def ui_unlock(): return fade(nrm(lp(cut(take(pick(BUCKLE)), 0.07), 4000)), 0.001, 0.04)
+def ui_warp(): return fade(mix(1.6, (nrm(lp(air(-8, 0.5, SLOMO), 3000)), 0, 0), (nrm(rumble(1.2)), 0.2, -8)), 0.05, 0.4)
+
+
+# ---- ambience (no drones, no tones: air, fire, earth)
+def amb_terrace():
+    w = F(MWIND); n = N(24); a = lp(w[N(2):N(2) + n], 1400); b = lp(w[N(19):N(19) + n], 1400)
+    r = lp(F(RUMBLE)[:n] if len(F(RUMBLE)) > n else np.resize(F(RUMBLE), n), 200)
+    return loopify(np.stack([nrm(a) + 0.2 * nrm(r), nrm(b) + 0.2 * nrm(np.roll(r, N(3)))], 1), 2.0)
+
+
+def amb_sanctum():   # fire roar of the braziers in a stone enclosure, low earth, faint air
+    f = lp(np.resize(FIRELOOP(), N(20)), 2200); w = lp(F(MWIND)[N(22):N(42)], 900); r = lp(np.resize(F(RUMBLE), N(20)), 180)
+    L = nrm(f) * 0.6 + 0.35 * nrm(w) + 0.25 * nrm(r); Rr = nrm(np.roll(f, N(2.0))) * 0.6 + 0.35 * nrm(np.roll(w, N(1.5))) + 0.25 * nrm(np.roll(r, N(4)))
+    return loopify(np.stack([L, Rr], 1), 2.0)
+
+
+def amb_wrath():   # phase two: the ground groans, fire everywhere
+    q = lp(np.resize(F(QUAKE), N(16)), 300); r = lp(np.resize(F(RUMBLE), N(16)), 250); f = lp(np.resize(FIRELOOP(), N(16)), 1800)
+    L = nrm(r) + 0.5 * nrm(q) + 0.4 * nrm(f); Rr = nrm(np.roll(r, N(5))) + 0.5 * nrm(np.roll(q, N(2))) + 0.4 * nrm(np.roll(f, N(1)))
+    return loopify(np.stack([L, Rr], 1), 2.0)
+
+
+# ---- v3 items that used tonal layers
+def buff(frost):
+    if frost: L = [(nrm(lp(take('ice-spells__coldsnap')[:N(1.6)], 4500)), 0, 0), (nrm(lp(seg('freeze-spell-0__freeze', 0, 1.6), 4500)), 0.05, -3), (nrm(air(-5, 0.2)), 0, -4), (thump(0.5, 0.1), 0.05, -9)]
+    else: L = [(nrm(lp(take(FB)[:N(1.5)], 3000)), 0, 0), (nrm(take('catching-fire__flame_0')), 0.25, -3), (nrm(air(-5, 0.2)), 0, -4), (nrm(lp(seg(FIRE1, R(0, 0.8), 2.6), 3000)), 0.3, -9), (thump(0.5, 0.1), 0.05, -9)]
+    return fade(mix(1.8, *L), 0.01, 0.4)
+
+
+def buff_loop(frost):
+    if frost: x = nrm(lp(np.resize(seg('ice-spells__coldsnap', 0.6, 2.6), N(5.0)), 3500)) * 0.6 + 0.4 * nrm(am(lp(hp(np.resize(seg(FIRE2, 0, 3.59), N(5.0)), 1500), 4000), 10, 0.7))
+    else: x = nrm(lp(FIRELOOP()[:N(5.0)], 3500))
+    return loopify(x, 0.6)
+
+
+def lance_loop():
+    a = lp(np.resize(seg('freeze-spell-0__freeze', 0.3, 2.0), N(4.0)), 4000); c = lp(np.resize(seg('ice-spells__coldsnap', 0.5, 2.5), N(4.0)), 3500)
+    return loopify(nrm(a) + 0.6 * nrm(c) + 0.7 * nrm(rumble(4.0)), 0.5)
+
+
+def lance_explode():
+    return fade(mix(1.8, (nrm(take(pick(EXPL_S))), 0, 0), (nrm(lp(take(pick(ICE)), 4500)), 0.0, -3), (thump(0.8, 0.2), 0, -2)), 0.001, 0.4)
+
+
+def holy_flash(): return fade(mix(2.0, (nrm(thunder_crack()), 0, 0), (nrm(THUNDER()), 0.02, -5), (thump(0.8, 0.2), 0, -4)), 0.001, 0.5)
+
+
+def tf_whoosh(): return fade(mix(2.2, (nrm(air(-9, 0.5, SLOMO)), 0, 0), (nrm(lp(take(FB), 2500)), 0.1, -3), (thump(1.0, 0.3), 0.3, -3)), 0.01, 0.5)
+def tf_eyes():   # the eyes igniting: a cold, hard ignition - force, not shimmer
+    return fade(mix(2.0, (nrm(lp(take('ice-spells__coldsnap')[:N(1.5)], 4000)), 0, 0), (nrm(air(-6, 0.15, pick(MEGA))), 0, -3), (thump(0.8, 0.2), 0, -4), (nrm(lp(take(FB), 2000)), 0.05, -8)), 0.003, 0.6)
+def tf_scream():   # (no voice: the body's agony as deep tearing + groaning earth)
+    return fade(mix(3.4, (nrm(rumble(3.4)), 0, 0), (nrm(pitch(cut(take(pick(DEEPBR)), 0.6), -5)), 0.4, -4), (nrm(pitch(take(pick(SPLAT)), -6)), 1.0, -6), (nrm(seg('heartbeat-sounds__heartbeat_fast_0', 0, 1.6)), 0, -6)), 0.1, 0.8)
+
+
+def tf_bone():
+    L = [(nrm(take(pick(DEEPBR))[:N(0.5)]), 0, 0), (nrm(pitch(take(pick(CRUNCH))[:N(0.35)], R(-2, 1))), 0.01, -6)]
+    if R() < 0.5: L += [(nrm(hp(cut(take(pick(WETBR)), 0.2), 300)), R(0.08, 0.2), -5)]
+    return fade(mix(0.7, *L), 0.001, 0.15)
+
+
+def tf_gore():
+    L = [(nrm(take(pick(SPLAT))), 0, 0), (nrm(take(pick(FLESH_BIG))), 0, -2), (nrm(take(pick(TOWEL))), 0, -3), (thump(0.7, 0.15), 0, -3)]
+    L += [(nrm(take(pick(TFLOOR))), 0.25 + i * R(0.08, 0.15), -5 - i * 2) for i in range(4)]
+    return fade(mix(1.6, *L), 0.001, 0.3)
+
+
+def tf_splash(): return fade(mix(0.6, (nrm(take(pick(TFLOOR))), 0, 0), (nrm(lp(take(pick(SPLAT))[:N(0.45)], 4000)), 0, -6)), 0.002, 0.15)
+
+
+def body_fall(): return fade(mix(0.7, (nrm(take(pick(TFLOOR))), 0, -1), (nrm(take(pick(ARMOR))), 0.004, 0), (nrm(lp(cut(take(pick(METALHIT)), 0.15), 4000)), 0.008, -12), (thump(0.35, 0.07), 0, -5)), 0.001, 0.15)
+def land(): return fade(mix(0.6, (nrm(take(pick(BOOTJ))), 0, 0), (nrm(take(pick(STONE))), 0.01, -3), (nrm(take(pick(ARMOR))), 0.015, -6), (thump(0.3, 0.06), 0, -8)), 0.001, 0.1)
+def jump(): return fade(mix(0.7, (nrm(take(pick(BOOTJ))), 0, 0), (nrm(take(pick(STONE))), 0.0, -4), (nrm(take(pick(ARMOR))), 0.02, -7), (cloth(), 0.04, -10), (nrm(air(-5, 0.12)), 0.03, -8)), 0.001, 0.12)
+
+
+def roll():
+    return fade(mix(1.0, (nrm(air(-4, 0.1)), 0, -4), (nrm(take(pick(BOOTJ))), 0.16, 0), (cloth(), 0.14, -8), (nrm(take(pick(ARMOR))), 0.2, -5), (nrm(take(pick(TFLOOR))), 0.25, -8),
+                    (nrm(take(pick(STONE))), 0.62, -3), (nrm(take(pick(STONE))), 0.74, -5)), 0.002, 0.1)
+
+
+def bz_dash():
+    return fade(mix(1.0, (nrm(air(-6, 0.15, pick(MEGA))), 0, 0), (nrm(lp(take(FB)[:N(0.9)], 3000)), 0, -3), (thump(0.4, 0.1), 0, -7), (nrm(take(pick(STONE))), 0.55, -6)), 0.002, 0.2)
+
+
+def wing_flap(): return fade(lshelf(nrm(pitch(take('large-wings-flap__wings_flap_large'), R(-5, -2)) if R() < 0.7 else take('dragon-flap-0__dragonflap')[:N(0.9)]), 250, 5), 0.005, 0.1)
+
+
+for _k, _v in {
+    'sw_dual': (sw_dual, 8, -1), 'sw_dual_heavy': (sw_dual_heavy, 5, -0.8), 'sw_gs': (sw_gs, 6, -0.8), 'sw_gs_heavy': (sw_gs_heavy, 4, -0.5), 'sw_fire': (sw_fire, 4, -4),
+    'hit_flesh': (hit_flesh, 6, -0.5), 'hit_dummy': (hit_dummy, 6, -0.5), 'hit_armor': (hit_armor, 6, -0.5), 'hit_heavy': (hit_heavy, 4, -0.3), 'hit_bone': (hit_bone, 5, -0.8),
+    'blood': (blood, 6, -8), 'wave_launch': (wave_launch, 4, -2), 'r_dash': (r_dash, 2, -1.5), 'stance': (stance, 3, -5), 'swap_rip': (swap_rip, 2, -2), 'swap_snap': (swap_snap, 2, -2),
+    'charge_start': (charge_start, 1, -3), 'charge_loop': (charge_loop, 1, -5), 'tier1': (lambda: tier(1), 1, -1), 'tier2': (lambda: tier(2), 1, -0.5),
+    'splitter_impact0': (lambda: splitter_impact(0), 1, -0.3), 'splitter_impact1': (lambda: splitter_impact(1), 1, -0.3), 'splitter_impact2': (lambda: splitter_impact(2), 1, -0.3),
+    'ice_lance': (ice_lance, 2, -1), 'ice_impact': (ice_impact, 2, -2), 'frost': (frost, 2, -8),
+    'bz_gather': (bz_gather, 1, -2), 'bz_enter': (lambda: bz_nova(True), 1, -0.3), 'bz_exit': (lambda: bz_nova(False), 1, -1), 'bz_ready': (bz_ready, 1, -2), 'ghost_loop': (ghost_loop, 1, -8),
+    'boss_slam': (boss_slam, 2, -0.5), 'boss_dive': (boss_dive, 2, -1), 'spear_throw': (spear_throw, 2, -1.5), 'holy_strike': (lambda: holy_strike(False), 5, -0.8), 'holy_detonate': (lambda: holy_strike(True), 2, -0.3),
+    'sigil': (sigil, 4, -8), 'boss_cast': (boss_cast, 2, -3), 'ire_gather': (ire_gather, 1, -2), 'ire_fire': (ire_fire, 1, -0.5), 'ire_loop': (ire_loop, 1, -3), 'ire_end': (ire_end, 1, -3),
+    'rf_ignite': (rf_ignite, 1, -1), 'rf_loop': (rf_loop, 1, -5), 'blink_out': (blink_out, 1, -2), 'phase_rise': (phase_rise, 1, -2), 'phase_ascend': (phase_ascend, 1, -0.3),
+    'boss_death': (boss_death, 1, -0.5), 'boss_dissolve': (boss_dissolve, 1, -4), 'boss_intro': (boss_intro, 1, -2), 'boss_land': (boss_land, 1, -0.3), 'wing_flap': (wing_flap, 5, -3),
+    'ui_died': (ui_died, 1, -1), 'ui_felled': (ui_felled, 1, -1), 'ui_tick': (ui_tick, 3, -8), 'ui_lock': (ui_lock, 2, -8), 'ui_unlock': (ui_unlock, 2, -9), 'ui_click': (ui_tick, 2, -8), 'ui_warp': (ui_warp, 1, -4),
+    'amb_terrace': (amb_terrace, 1, -7), 'amb_sanctum': (amb_sanctum, 1, -8), 'amb_wrath': (amb_wrath, 1, -6),
+    'buff_frost': (lambda: buff(True), 2, -1.5), 'buff_flame': (lambda: buff(False), 2, -1.5), 'buff_frost_loop': (lambda: buff_loop(True), 1, -10), 'buff_flame_loop': (lambda: buff_loop(False), 1, -10),
+    'lance_loop': (lance_loop, 1, -4), 'lance_explode': (lance_explode, 3, -0.5), 'holy_flash': (holy_flash, 2, -1), 'body_fall': (body_fall, 5, -2), 'land': (land, 3, -3), 'jump': (jump, 4, -3),
+    'roll': (roll, 3, -3), 'bz_dash': (bz_dash, 3, -1.5),
+    'transform_whoosh': (tf_whoosh, 2, -0.5), 'transform_eyes': (tf_eyes, 1, -1), 'transform_scream': (tf_scream, 1, -2), 'transform_bone': (tf_bone, 6, -1), 'transform_gore': (tf_gore, 3, -0.5), 'transform_splash': (tf_splash, 6, -4),
+}.items(): SOUNDS[_k] = _v
+def boss_swing():   # the Arbiter's spear: huge, slow air
+    return fade(mix(0.9, (nrm(body(air(R(-10, -8), 0.3, SLOMO), 180, 9)), 0, 0), (nrm(air(R(-8, -6), 0.3, pick(MEGA))), 0, -4), (align(thump(0.5, 0.12), 0.31), 0, -8)), 0.002, 0.15)
+def boss_thrust(): return fade(mix(0.7, (nrm(body(air(R(-8, -6), 0.25, pick(MEGA)), 200, 8)), 0, 0), (nrm(air(-7, 0.25)), 0, -4), (align(thump(0.4, 0.1), 0.26), 0, -9)), 0.002, 0.12)
+SOUNDS['boss_swing'] = (boss_swing, 5, -1); SOUNDS['boss_thrust'] = (boss_thrust, 4, -1)
+LOOPS |= {'amb_wrath'}
+KEEP = []
+
+
+# ================================================================== v5 (00:21): no sci-fi. Dropped packs: electricity-sound-effects-0 (zaps), mech-stomp-step-sound
+# (robot stomp), freeze-spell-0 + ice-spells (designed spell whooshes), fire-staff-sound-effects (designed magic-staff fire),
+# explosions-4 / explosion-0 / explosion-8 (game-y designed blasts). Any call for one of them now gets an ORGANIC
+# substitute built from real dark-fantasy recordings (fire, ice cracking, stone, cloth / flesh thuds, real blasts),
+# long enough for every take / segment the old call asked for. The ban guard throws if anything else slips through.
+SCIFI = ('electricity-sound-effects-0', 'mech-stomp-step-sound', 'freeze-spell-0', 'ice-spells', 'fire-staff-sound-effects', 'explosions-4', 'explosion-0__', 'explosion-8')
+_subst = {}
+def _fit(x, n): return np.concatenate([x, np.zeros(n - len(x))]) if len(x) < n else x[:n]
+def _organic(key):
+    n = len(_F0(key)) if False else None
+    if key in _subst: return _subst[key]
+    rr = np.random.default_rng(zlib.crc32(key.encode()))
+    if key.startswith(('explosions-4', 'explosion-0', 'explosion-8')):
+        a = _F0(['chunky-explosion__Chunky_Explosion', 'cannon-hit__cannon_hit_0', 'explosion-somewhere-far__explosion_somewhere_far'][int(rr.integers(3))])
+        b = _F0('breaking-rock__rock_break_0'); y = a.copy(); y[:len(b)] += 0.4 * b * np.max(np.abs(a)) / (np.max(np.abs(b)) + 1e-9); out = y
+    elif key.startswith('electricity-sound-effects-0'):   # spark -> the crackle band of real fire
+        f = np.concatenate([_F0(FIRE1), _F0(FIRE2)]); out = hp(f, 1500)[: N(6)]
+    elif key.startswith('mech-stomp-step-sound'):   # a giant's footfall: body thud on stone + boot, low-weighted
+        t = _F0(TFLOOR[2]); st = _F0(STONE[0]); y = np.zeros(max(len(t), len(st)) + N(0.2)); y[:len(t)] += t / (np.max(np.abs(t)) + 1e-9); y[:len(st)] += 0.6 * st / (np.max(np.abs(st)) + 1e-9)
+        out = lshelf(y, 200, 9)
+    elif key.startswith(('freeze-spell-0', 'ice-spells')):   # frost: real ice cracking / shattering, layered and darkened, + fire-crackle hiss
+        parts = [pitch(_F0(k), float(rr.uniform(-5, -2))) for k in ICE for _ in range(2)]; rr.shuffle(parts)
+        y = np.concatenate(parts); c = np.resize(hp(np.concatenate([_F0(FIRE1), _F0(FIRE2)]), 2500), len(y))
+        out = lp(y / (np.max(np.abs(y)) + 1e-9) + 0.3 * c / (np.max(np.abs(c)) + 1e-9), 6000)
+    elif key.startswith('fire-staff-sound-effects'):   # magic staff -> real fire: flare + fireball + crackle
+        y = np.concatenate([_F0('catching-fire__flame_0'), _F0(FB), _F0(FIRE1), _F0('catching-fire__flame_0'), _F0(FB)]); out = y
+    else: raise RuntimeError('no organic substitute for ' + key)
+    _subst[key] = out = _fit(out, max(len(out), N(9)))
+    return out
+_F4 = F
+def F(key):
+    if key.startswith(SCIFI): return _organic(key)
+    return _F4(key)
 
 
 if __name__ == '__main__':
