@@ -15,7 +15,7 @@
 //      areas give some light to their shadowed neighbours, red reaches furthest, and the terminator softens and warms.
 import * as THREE from 'three';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
-import { SSS_DIFFUSE } from './character.js';
+import { SSS_DIFFUSE, cutoutFor } from './character.js';
 
 const QUAD_VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const BLUR_FS = /* glsl */`
@@ -96,6 +96,7 @@ export class SSSPass extends Pass {
   setSize(w, h) { this.dRT.setSize(Math.max(4, w), Math.max(4, h)); for (const rt of [this.hRT, this.vRT]) rt.setSize(Math.max(4, w >> 1), Math.max(4, h >> 1)); }   // blur at half res (it is a wide blur anyway)
   // occluder material that still respects alpha cutouts (so the D-pass silhouette matches the main frame)
   black(m) {
+    if (m.userData && m.userData.trLayer !== undefined) return cutoutFor(this.blackMat, m);   // ascension mask (trmask.js)
     if (!(m.alphaTest > 0 && m.map)) return this.blackMat;
     let b = this.blackCut.get(m); if (!b) { b = this.zeroA(new THREE.MeshBasicMaterial({ color: 0x000000, map: m.map, alphaTest: m.alphaTest, side: m.side })); this.blackCut.set(m, b); }
     return b;

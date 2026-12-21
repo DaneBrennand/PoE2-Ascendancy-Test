@@ -68,17 +68,18 @@ const TRAIL_FS = TRAIL_SHAPE + 'uniform float uThemeRed, uReady, uHuman;' + GHOS
     float thr = smoothstep(0.15, 1.0, age) * 0.75 + (1.0 - smoothstep(0.25, 0.7, u)) * 0.45;
     float body = s.x * smoothstep(thr, thr + 0.18, st * 0.7 + st2 * 0.45);
     if (uHuman > 0.5) {
-      // HUMAN (vanilla) form: a plain physical slash - no element, no glow. A pale steel-white cutting edge and a thin
-      // dusty beige wake behind it, painted with normal coverage (stays far below the bloom threshold)
+      // HUMAN (vanilla) form: a plain physical steel slash - no element, no glow, nothing above the bloom threshold.
+      // Read like the bone slashes but in steel: a thin hot-white cutting edge with a beige halo, and only a narrow,
+      // broken streaky wake hugging the edge (never a filled pale band across the whole ribbon), fading softly.
       float I = min(uIntensity, 1.0);
-      vec3 dustC = mix(vec3(0.20, 0.18, 0.15), vec3(0.34, 0.31, 0.26), smoothstep(0.2, 0.8, st));     // beige dust toward the hilt / tail
-      vec3 steelC = vec3(0.56, 0.56, 0.54);                                                            // pale steel along the arc
-      vec3 cB = mix(dustC, steelC, smoothstep(0.55, 0.95, u) * (1.0 - smoothstep(0.1, 0.55, age))) * (0.92 + 0.12 * stri);
-      float aB = body * (0.22 + 0.3 * smoothstep(0.6, 0.95, u)) * (1.0 - 0.5 * smoothstep(0.2, 0.8, age)) * I;
-      float g = s.y; float aE = clamp(g * g * 0.75, 0.0, 1.0) * I;                                      // thin white edge
-      vec3 cE = vec3(0.78, 0.77, 0.74);
-      float aT = clamp(aB + aE * (1.0 - aB), 0.0, 0.85);
-      gl_FragColor = vec4(cB * aB * (1.0 - aE) + cE * aE, aT);   // premultiplied
+      float near = smoothstep(0.6, 0.97, u);                                                           // the wake hugs the edge
+      float streak = smoothstep(0.35, 0.8, st2 * 0.55 + stri * 0.45 + (st - 0.5) * 0.3);               // broken streaks along the arc
+      float aB = body * near * near * streak * 0.42 * (1.0 - smoothstep(0.05, 0.6, age)) * I;
+      vec3 cB = mix(vec3(0.28, 0.25, 0.2), vec3(0.6, 0.58, 0.54), near) * (0.8 + 0.35 * stri);       // beige dust inward, steel at the edge
+      float g = s.y; float gc = g * g * g;
+      vec3 cE = vec3(0.86, 0.85, 0.81) * gc + vec3(0.5, 0.44, 0.34) * (g - gc) * 0.9;                // white-hot core -> beige halo
+      float aE = clamp(g * 0.85, 0.0, 1.0) * I;
+      gl_FragColor = vec4(cB * aB * (1.0 - aE) + cE * I, clamp(aB + aE * 0.7, 0.0, 0.85));            // premultiplied
       return;
     }
     // palette: black demonic smoke and deep arterial red, with a flash of hotter red that burns out quickly.

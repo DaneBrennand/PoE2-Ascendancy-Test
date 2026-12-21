@@ -5,7 +5,11 @@ import { BUFF } from './bladebuff.js';
 import { BERSERK, BERSERK_GLSL } from './berserk.js';
 import { THEME, GHOST_GLSL } from './theme.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+<<<<<<< HEAD
 import { bitmapTexture } from './texload.js';
+=======
+import { trCutChunks } from './trmask.js';
+>>>>>>> master
 
 const TEX = 'assets/tex/';
 const texCache = new Map();
@@ -189,11 +193,14 @@ export function cutoutVariant(base, src) {
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
         if (texture2D(uCutMap, vCutUv).a < uCutTest) discard;
         ${src.userData.skirtDissolve ? '{ vec4 diffuseColor = vec4(1.0); ' + BERSERK_GLSL.skirt + ' }' : ''}`);
+    if (src.userData.trLayer !== undefined) trCutChunks(src.userData.trLayer).inject(sh);   // ascension burn / reveal mask (trmask.js)
   };
-  m.customProgramCacheKey = () => 'cut_' + (src.userData.skirtDissolve ? 's' : '') + base.type;
+  m.customProgramCacheKey = () => 'cut_' + (src.userData.skirtDissolve ? 's' : '') + (src.userData.trLayer !== undefined ? 'tr' : '') + base.type;
   return m;
 }
 // per-source cached variant of a shared override material (e.g. GTAO's MeshNormalMaterial)
+// does this material need its own auxiliary-pass variant (alpha cutout or the ascension mask)?
+export const needsCut = (m) => (m.alphaTest > 0 && !!m.map) || (m.userData && m.userData.trLayer !== undefined);
 export function cutoutFor(overrideMat, src) {
   let byOv = _cutCache.get(src); if (!byOv) { byOv = new Map(); _cutCache.set(src, byOv); }
   let v = byOv.get(overrideMat);
