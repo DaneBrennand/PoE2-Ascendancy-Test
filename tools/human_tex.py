@@ -36,7 +36,10 @@ e = load(B + 'Eye_Colour.png'); mk = load(B + 'Eye_Mask.png')
 from PIL import Image as _I
 ring = np.asarray(_I.fromarray((mk[..., 3] * 255).astype(np.uint8)).resize(e.shape[1::-1], _I.BILINEAR)).astype(np.float32) / 255
 lum = (s2l(e[..., :3]) @ np.array([0.3, 0.55, 0.15]))[..., None]
-iris = np.array([0.279, 0.144, 0.077]) * (lum / max(1e-4, float((lum[..., 0] * ring).sum() / max(1, ring.sum())))) * 0.9
+# the material's Eye Colour as a hue only: its chroma at the texture's own iris luminance (keeps the iris dark and
+# fibrous, never an amber glow), blended 75 % over the authored grey-blue iris
+tint = np.array([0.279, 0.144, 0.077]); tint = tint / float(tint @ np.array([0.3, 0.55, 0.15]))
+iris = s2l(e[..., :3]) * 0.25 + lum * tint * 0.75 * 0.8
 alb = s2l(e[..., :3]) * (1 - ring[..., None]) + iris * ring[..., None]
 save(l2s(alb), 'HumanEyes_albedo.webp', 92)
 save(np.stack([e[..., 3] * 0.6 + 0.4, np.full(e.shape[:2], 0.12, np.float32), np.zeros(e.shape[:2], np.float32)], -1), 'HumanEyes_orm.webp', 90)
@@ -48,7 +51,7 @@ def hair(name, colour_path, nrm_path, tint, gain=1.0, size=None):
     save(np.dstack([l2s(alb), a]), name + '_albedo.webp', 92, size)
     packed(name, nrm_path, size=size)
 H = CH + 'Hair/STRDEX/'
-hair('HumanHair', H + 'C/Hair_STRDEX_C_Colour.png', H + 'C/Hair_STRDEX_C_Normal.png', [0.0426, 0.0238, 0.0157], 1.6)
+hair('HumanHair', H + 'C/Hair_STRDEX_C_Colour.png', H + 'C/Hair_STRDEX_C_Normal.png', [0.0426, 0.0238, 0.0157], 1.15)
 f = load(H + 'C/Hair_STRDEX_C_Flow.png', 'RGB'); save(f, 'HumanHair_flow.webp', 90, 1024)
 hair('HumanScalp', H + 'A/Hair_STRDEX_A_Skull_Colour.png', H + 'A/Hair_STRDEX_A_Skull_Normal.png', [0.0388, 0.0160, 0.0081], 1.5)
 hair('HumanBrows', H + 'A/Hair_STRDEX_M_Eyes_Colour.png', H + 'A/Hair_STRDEX_M_Eyes_Normal.png', [0.0465, 0.0202, 0.0138], 1.5)

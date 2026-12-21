@@ -120,7 +120,7 @@ const sscsPass = new ContactShadowPass(scene, camera, { sun, spot: focus }); ssc
 sscsPass.setSize(innerWidth * _pr, innerHeight * _pr); composer.addPass(sscsPass);   // screen-space contact shadows (feeds the material lighting)
 composer.addPass(new RenderPass(scene, camera));
 const sssPass = new SSSPass(scene, camera); composer.addPass(sssPass);   // screen-space subsurface scattering (world-space profile)
-const _skinDist = new THREE.Vector3(0.0062, 0.0024, 0.0013), _skinTint = new THREE.Color(1.0, 0.36, 0.22);   // human skin scatter profile (m) + transmitted tint
+const _skinDist = new THREE.Vector3(0.0032, 0.0013, 0.0008), _skinTint = new THREE.Color(1.0, 0.36, 0.22);   // human skin scatter profile (m) + transmitted tint
 const gtao = new GTAOPass(scene, camera, innerWidth, innerHeight);
 gtao.updateGtaoMaterial({ radius: 0.45, distanceExponent: 1.4, thickness: 1.2, scale: 1.0, samples: 16, distanceFallOff: 1.0 });
 gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });

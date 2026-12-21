@@ -41,7 +41,7 @@ function humanMaterial(name, r) {
       m = pbr(name, r, { physical: true, noNormal: true, params: { clearcoat: 1, clearcoatRoughness: 0.04, ior: 1.376 } });
       break;
     case 'HumanHair':   // Hair.fxgraph: anisotropic sheen along the strands (cards run along V), cut out with alpha-to-coverage
-      m = pbr(name, r, { physical: true, params: { anisotropy: 0.65, anisotropyRotation: Math.PI / 2, specularIntensity: 0.6, sheen: 0.25, sheenRoughness: 0.4,
+      m = pbr(name, r, { physical: true, params: { anisotropy: 0.5, anisotropyRotation: Math.PI / 2, specularIntensity: 0.35, sheen: 0.25, sheenRoughness: 0.4,
         sheenColor: new THREE.Color(0.35, 0.24, 0.17), side: THREE.DoubleSide, alphaTest: 0.45, alphaToCoverage: true } });
       break;
     case 'HumanBrows':
