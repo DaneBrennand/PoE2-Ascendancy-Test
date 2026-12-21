@@ -321,3 +321,10 @@ UI
 - ❌ (in progress) Berserk readiness lights up on the HUD; no 'Berserk Ready' text.
 - ❌ (in progress) Boss HUD top centre from HUD_BOSS_Back/Bar/Front; boss stun meter not visible.
 - ❌ (in progress) Boss slashes must be streaking slash trails like the player's (reuse the player's slash trail system), not particle masses.
+
+## 21 Dec 23:02
+- ✅ Work from the new location E:\Work\GGG\____ToCommit\BeastShell\Demo (PC test worker restarted there; the D: copy is retired).
+- ❌ (in progress, branch boot) First boot: bright glitchy stutter / white flash when the load screen disappears, then the camera turns and moves in weirdly.
+- ❌ (in progress, branch boot) Ground/world textures spazzing, shifting and moving; limestone randomly flickers.
+- ❌ (in progress, branch inputs) Use every HUD input: give the unbound shortcuts real uses and icons (from D:\4.0\art\2DArt\SkillIcons\4K): warp to test area / boss arena, debug panel, camera switch on D-pad down, etc.
+- ❌ (in progress, branch moves) New moves to fill slots: a jump (animations from Interactions or similar) and a sword spell buff (SpellBuff anim) that coats the blades in extra flame (Berserk) / frost (bone) depending on form.
