@@ -42,6 +42,66 @@ const GLSL = /* glsl */`
   float scN1(float x){ float i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(scH1(i), scH1(i + 1.0), f); }
   // cracks: ridged 3D noise (thin connected lines where the noise crosses zero) - cheap, no cell search
   float scCrack(vec3 x){ float n = scN3(x) * 0.65 + scN3(x * 2.3 + 7.1) * 0.35; return abs(n - 0.5) * 2.0; }
+  // ---- impact fracture network (radial marks). Everything in crater-radius units (q = distance / radius) and
+  // "sector units" (u: the angle scaled so the primary fractures sit ~1 apart). Evaluated analytically per pixel:
+  // no cell search, fixed tiny loop counts (2 primaries x 3 fork levels x 2 children).
+  float scL1(float x){ float i = floor(x); return mix(scH1(i), scH1(i + 1.0), x - i); }   // linear: straight runs, sharp kinks
+  // a fracture's sideways wander: piecewise-straight segments with sharp kinks at irregular spacing (lightning, never
+  // a smooth sine), two octaves
+  float scZig(float q, float h){ return (scL1(q * 5.1 + h * 61.0) - 0.5) * 0.075 + (scL1(q * 13.0 + h * 37.0) - 0.5) * 0.06 + (scL1(q * 33.0 + h * 13.0) - 0.5) * 0.016; }
+  // one fracture's coverage at lateral distance d: width tapers toward the tip, swells / pinches, and breaks into
+  // intermittent segments. returns x coverage, y glow weight (fades toward the tip)
+  vec2 scLine(float d, float q, float rs, float re, float w, float h, float gapT, float e){
+    float t = clamp((q - rs) / max(re - rs, 1e-3), 0.0, 1.0);
+    float m = smoothstep(rs - 0.006, rs + 0.012, q) * (1.0 - smoothstep(0.72, 1.0, t));
+    float gap = smoothstep(gapT, gapT + 0.12, scN1(q * 15.0 + h * 53.0) * 0.75 + scH1(floor(q * 40.0) + h * 7.0) * 0.25);
+    float wd = w * (1.0 - 0.8 * t) * (0.55 + 0.9 * scL1(q * 9.0 + h * 29.0)) * gap;   // pinches (linear: abrupt, never sausages); gaps pinch shut
+    d = max(d + e * wd * 0.7, 0.0);   // ragged, crumbling lips (fine noise), never a clean tube
+    float v = (1.0 - smoothstep(wd * 0.25, wd + 0.002, d)) * m * step(0.002, wd);   // the fracture itself
+    float hl = (1.0 - smoothstep(0.0, wd * 1.5 + 0.004, d)) * m * (0.4 + 0.6 * gap);   // heat bleeding into the lips
+    return vec2(v, max(v, hl * hl * 0.3) * (1.0 - 0.6 * t) * (0.65 + 0.35 * scL1(q * 23.0 + h * 11.0))); }   // hot spots along it
+  // x primary fractures, y forks (glow-weighted), z any fracture (coverage), w broken-slab displacement (signed)
+  vec4 scFract(float q, float u, float K, float sd, float e, out float dmin){
+    float su = 6.2832 * max(q, 0.03) / K;   // one sector unit in crater-radius units at this radius
+    float prim = 0.0, frk = 0.0, cov = 0.0, slab = 0.0; dmin = 9.0;
+    float j0 = floor(u - 0.5);
+    for (int c = 0; c < 2; c++) {
+      float j = j0 + float(c), jm = mod(j, K);
+      float h = scH1(jm * 7.13 + sd * 3.1 + 0.5);
+      float rs = 0.03 + 0.12 * scH1(h * 91.0), re = 0.55 + 0.75 * scH1(h * 47.0);
+      float pp = j + 0.5 + (h - 0.5) * 0.6 + scZig(q, h) / su;
+      float d = abs(u - pp) * su;
+      vec2 L = scLine(d, q, rs, re, 0.009 + 0.009 * scH1(h * 13.0), h, 0.18, e);
+      prim = max(prim, L.y); cov = max(cov, L.x);
+      float mE = smoothstep(rs, rs + 0.05, q) * (1.0 - smoothstep(re * 0.9, re * 1.05, q));
+      if (mE > 0.0) dmin = min(dmin, d);
+      slab += clamp((u - pp) * su / 0.025, -1.0, 1.0) * (1.0 - smoothstep(0.12, 0.42, abs(u - pp))) * (scH1(h * 5.0) - 0.35) * mE;   // a fault: one side lifted, the other sunk (local: never steps where the candidates swap)
+      // forks: descend the tree toward this pixel; each level forks off its parent at an angle, thinner and shorter
+      float hp = h, rsP = rs, reP = re, wv = 0.0085, gk = 0.85;
+      for (int k = 1; k < 4; k++) {
+        float bestD = 9.0, bPos = pp, bH = hp, bRs = rsP, bRe = reP;
+        for (int s = 0; s < 2; s++) {
+          float hc = scH1(hp * 113.0 + float(s) * 7.0 + float(k) * 31.0);
+          if (scH1(hc * 17.0) > 0.97 - 0.08 * float(k)) continue;   // not every node forks
+          float rsC = mix(rsP, reP, 0.08 + 0.55 * scH1(hc * 23.0));
+          float reC = min(rsC + (reP - rsP) * (0.35 + 0.5 * scH1(hc * 41.0)) + 0.06, 1.35);
+          float side = s == 0 ? -1.0 : 1.0;
+          float tn = 0.3 + 0.85 * scH1(hc * 59.0);   // branch angle ~17..49 deg
+          float dq = max(q - rsC, 0.0);
+          float pc = pp + (side * tn * dq + scZig(q, hc) * clamp(dq * 9.0, 0.0, 1.0) * 0.8) / su;
+          float dc = abs(u - pc) * su;
+          vec2 Lc = scLine(dc, q, rsC, reC, wv * (0.7 + 0.6 * scH1(hc * 3.0)), hc, 0.26 + 0.04 * float(k), e);
+          frk = max(frk, Lc.y * gk); cov = max(cov, Lc.x);
+          float mC = smoothstep(rsC, rsC + 0.04, q) * (1.0 - smoothstep(reC * 0.9, reC * 1.05, q));
+          if (mC > 0.0) dmin = min(dmin, dc + 0.01 * float(k));
+          slab += clamp((u - pc) * su / 0.015, -1.0, 1.0) * (1.0 - smoothstep(0.012, 0.05, dc)) * (scH1(hc * 5.0) - 0.5) * 0.6 * mC;
+          if (q > rsC && dc < bestD) { bestD = dc; bPos = pc; bH = hc; bRs = rsC; bRe = reC; }
+        }
+        if (bestD > 8.0) break;
+        pp = bPos; hp = bH; rsP = bRs; reP = bRe; wv *= 0.68; gk *= 0.82;
+      }
+    }
+    return vec4(prim, frk, cov, slab); }
   // a line mark's centre wanders: a sum of incommensurate sines (mirrored exactly in JS, so the rising embers come
   // out of the actual rift)
   float scMeander(float a, vec3 o){ float ph = o.x * 1.3 + o.z * 0.7;
@@ -49,13 +109,14 @@ const GLSL = /* glsl */`
   // charred-ground texture coordinates: picked per facet (floor / either wall axis) so walls don't smear the floor tile
   vec2 scUVof(vec3 w){ vec3 fn = cross(dFdx(w), dFdy(w)); vec3 an = abs(fn);
     vec2 uv = an.y > 0.6 * length(fn) ? w.xz : (an.x > an.z ? w.zy : w.xy); return uv * 0.45; }
-  // glowing crack colour by temperature. Burn: dark -> blood red -> red-orange -> yellow-orange -> yellow-white.
+  // glowing crack colour by temperature. Burn (the Berserk red, matching the character / blade glow - never yellow or
+  // orange-gold): dark -> deep blood red -> crimson -> bright red -> at the very peak a hot red-white core.
   // Frost (bone form cyan, green ~ blue): dark -> deep teal -> cyan -> pale ice-white.
   vec3 scHot(float T){
-    vec3 c = mix(vec3(0.0), vec3(0.42, 0.018, 0.006), smoothstep(0.03, 0.2, T));
-    c = mix(c, vec3(1.7, 0.16, 0.025), smoothstep(0.18, 0.42, T));
-    c = mix(c, vec3(3.4, 1.05, 0.14), smoothstep(0.42, 0.75, T));
-    return mix(c, vec3(4.8, 3.0, 1.05), smoothstep(0.8, 1.15, T)); }
+    vec3 c = mix(vec3(0.0), vec3(0.34, 0.008, 0.01), smoothstep(0.03, 0.2, T));
+    c = mix(c, vec3(1.5, 0.04, 0.035), smoothstep(0.18, 0.42, T));
+    c = mix(c, vec3(3.6, 0.2, 0.15), smoothstep(0.42, 0.75, T));
+    return mix(c, vec3(5.0, 1.15, 0.95), smoothstep(0.85, 1.2, T)); }
   vec3 scCold(float T){
     vec3 c = mix(vec3(0.0), vec3(0.0, 0.1, 0.11), smoothstep(0.03, 0.2, T));
     c = mix(c, vec3(0.12, 0.85, 0.9), smoothstep(0.18, 0.45, T));
@@ -90,6 +151,7 @@ const GLSL = /* glsl */`
       vec3 wr = SC_ROT * w;   // noise domain rotated off the world / floor-tile axes: value noise is grid-built, thresholded on-axis it reads as rows of rounded squares
       float n1 = scN3(wr * 1.4 + sd), n2 = scN3(SC_ROT * wr * 4.7), n3 = scN3(wr * 2.3 + 3.7), n4 = scN3(SC_ROT * wr * 9.0 + 1.3);
       float inA, lc, W, u, cen, wv, sA, sB;
+      vec4 frc = vec4(0.0); float fq = 0.0, fdm = 9.0, ang2 = 0.0;   // radial: fracture network (see scFract), radius in crater units, distance to it
       if (rad) {
         // impact crater: spokes radiating from the centre (7 sectors, each spoke wandering), a ragged disc of damage
         float ang = atan(rel3.z + rel3.y * 0.6, rel3.x - rel3.y * 0.6 + 1e-4);   // (offset: atan(0, 0) is undefined)
@@ -99,6 +161,11 @@ const GLSL = /* glsl */`
         u = rr / max(Wb, 0.05) * (0.85 + 0.3 * n3) + (n1 - 0.5) * 0.55 + (n2 - 0.5) * 0.25 + (cm.a - 0.5) * 0.2 + (cm.g - 0.5) * 0.12;
         cen = 1.0 - smoothstep(0.0, 1.0, rr / max(Wb, 0.05) + (n3 - 0.5) * 0.3);
         sA = s * 0.8976 * rr; sB = rr;
+        // the branching fracture network: 5-8 primaries at uneven spacing (per-mark seed), domain-warped sideways
+        fq = rr / max(Wb, 0.05); ang2 = ang;
+        float Kp = 5.0 + floor(3.999 * scH1(sd * 1.7 + 0.3));
+        float dl = (n1 - 0.5) * 0.07 + (n3 - 0.5) * 0.04;
+        frc = scFract(fq, ang / 6.2832 * Kp + dl * Kp / (6.2832 * max(fq, 0.05)), Kp, sd, (n4 - 0.5) * 1.1 + (cm2.g - 0.5) * 0.7, fdm);
       } else {
         // the furrow starts with a ragged, burst-open end and runs to the blade's advancing front
         float endN = (n1 - 0.5) * 1.1 + (n2 - 0.5) * 0.3;
@@ -135,20 +202,42 @@ const GLSL = /* glsl */`
       // ... and a branching fracture network around it: domain-warped ridged noise (thin connected lines), gated by
       // noise so it breaks into separate branches, plus the char texture's own fractures at two scales
       vec3 wq = w + vec3(n1, 0.0, n3) * 0.35;
-      float rid = (1.0 - smoothstep(0.0, 0.07, scCrack(wq * vec3(2.4, 2.0, 2.4)))) * smoothstep(0.36, 0.58, n3 * 0.6 + n1 * 0.4);
+      float crk = scCrack(rad ? SC_ROT * wq * 11.0 : wq * vec3(2.4, 2.0, 2.4));
+      float rid = (1.0 - smoothstep(0.0, 0.07, crk)) * smoothstep(0.36, 0.58, n3 * 0.6 + n1 * 0.4);
       float net = smoothstep(0.3, 0.75, max(cm.r, cm2.r * 0.85));
       float branch = max(rid, net * 0.8) * smoothstep(0.0, 0.7, cen);
       // burn: a sparser, thinner network held near the centre (small slices are just the fissure + a few branches)
       branch = mix(branch, max(rid * smoothstep(0.62, 0.75, n3 * 0.6 + n1 * 0.4), net * 0.75) * smoothstep(0.35, 0.9, cen) * smoothstep(0.3, 0.9, Wb), bz);
+      float heart = 0.0;
+      if (rad) {
+        // a second, finer layer: hairline fractures feathering off the network (broken by noise), dense in the
+        // shattered heart of the impact, where the crushed ground glows through
+        float hairT = 1.0 - smoothstep(0.0, 0.04, crk);
+        float shat = 1.0 - smoothstep(0.06, 0.42, fq + (n1 - 0.5) * 0.34 + (n2 - 0.5) * 0.2 + (n4 - 0.5) * 0.1 + (cm.a - 0.5) * 0.16);   // ragged, lobed edge
+        float nearF = (1.0 - smoothstep(0.01, 0.07, fdm)) * smoothstep(0.38, 0.56, n4 * 0.55 + n2 * 0.45);
+        float hair = hairT * max(nearF * 0.4, shat) * (1.0 - smoothstep(0.85, 1.15, fq));
+        // the shattered heart: a dense ring of short radial microfractures (uneven spacing / lengths, broken)
+        float a2 = ang2 * 3.7 + (n2 - 0.5) * 0.9 + (n4 - 0.5) * 0.35;   // ~23 sectors round
+        float ci2 = floor(a2), hq = scH1(ci2 + sd * 5.0);
+        float q0 = 0.03 + 0.09 * scH1(hq * 13.0), q1 = q0 + 0.08 + 0.22 * scH1(hq * 7.0);   // each starts and ends at its own radius: no point they all meet
+        float mf = (1.0 - smoothstep(0.003, 0.009 * (1.0 - smoothstep(q0, q1, fq)) + 0.004, abs(fract(a2) - 0.25 - 0.5 * hq) * fq / 3.7 * 6.2832)) * step(0.3, scH1(hq * 31.0))
+                 * smoothstep(q0, q0 + 0.02, fq) * (1.0 - smoothstep(q1 - 0.05, q1, fq)) * smoothstep(0.35, 0.5, n4 * 0.6 + scN1(fq * 30.0 + hq * 9.0) * 0.4);
+        hair = max(hair, mf);
+        float grit = smoothstep(0.55, 0.85, max(cm.r, cm2.r * 0.9) + (n4 - 0.5) * 0.4) * shat;   // crushed ground between the hairlines
+        heart = shat * (0.1 + 0.3 * shat * shat + (0.9 - 0.3 * shat * shat) * max(hair, grit)) * (0.45 + 0.55 * smoothstep(0.3, 0.65, n4 * 0.55 + cm2.b * 0.45)) * (0.55 + 0.45 * shat);   // crushed, broken glow - never a smooth disc
+        rift = frc.x; fork = 0.0;
+        branch = max(frc.y, hair * 0.7);
+      }
       float cracks = clamp(max(max(rift, fork * 0.85), branch * 0.85), 0.0, 1.0);
+      if (rad) cracks = max(max(cracks, frc.z), heart * 0.7);
       float depth = clamp(max(rift, fork * 0.8) * (0.55 + 0.45 * cen) + branch * mix(0.45 + 0.5 * cen, 0.2 + 0.45 * cen, bz), 0.0, 1.0);
-      if (rad) depth = max(depth, (1.0 - smoothstep(0.0, mix(0.32, 0.12, bz), u)) * 0.65 * smoothstep(0.4, 0.72, n2 * 0.6 + cm.r * 0.6) * smoothstep(0.15, 0.55, max(cracks, cm.r)));   // the crater's heart: broken molten pockets, never a solid blob
+      if (rad) depth = clamp(max(max(frc.x * (0.72 + 0.28 * cen), frc.y * 0.9), max(branch * 0.5, heart)), 0.0, 1.0);   // fractures taper in glow toward their tips; the shattered heart glows through its crushed grit
       // ---- glow: the surface flashes and darkens within a second; the cracks hold it much longer, the deepest
       // (central rift) longest: (burn) yellow-orange -> red-orange (~5 s) -> deep red (~12 s) -> dark (~20 s);
       // smaller marks (life scale) cool proportionally faster
-      float tau = (1.2 + 5.5 * depth * depth + 2.0 * rift) * Ls;
+      float tau = (1.2 + 5.5 * depth * depth + 2.0 * rift + 3.5 * heart) * Ls;   // (radial: the shattered heart stays hot longest)
       float Tc = depth * 1.18 * exp(-age / tau) * (0.88 + 0.12 * sin(uScTime * 2.6 + n2 * 18.0));   // breathing glow
-      float Ts = core * exp(-age / 0.3) * (0.35 + 0.25 * cm.b) * clamp(max(cracks, cm.r * 0.7), 0.0, 1.0);   // the impact flash runs through the fractures (never noise blobs)
+      float Ts = core * exp(-age / 0.3) * (0.35 + 0.25 * cm.b) * clamp(max(cracks, rad ? heart : cm.r * 0.7), 0.0, 1.0);   // the impact flash runs through the fractures (never noise blobs)
       // glints: sparse jittered points sitting in the deeper cracks, each flickering and dying on its own schedule
       vec3 ec = w * 9.0; vec3 ci = floor(ec); float eh = scH3(ci + 0.37);
       vec3 jit = vec3(scH3(ci + 1.7), scH3(ci + 5.3), scH3(ci + 9.1)) - 0.5;
@@ -167,6 +256,7 @@ const GLSL = /* glsl */`
       r.y = max(r.y, (1.0 - smoothstep(0.0, 1.0, u)) * k * min(1.0, Wb * 1.5));
       if (T * inA > r.z) { r.z = T * inA; r.w = age; }
       bx.x = max(bx.x, ashA * k);
+      if (rad) fr.y += frc.w * k * (1.0 - smoothstep(0.8, 1.2, fq));   // broken slabs: lifted / sunk along the fractures
       bx.y = max(bx.y, cracks * k);
       bx.z = max(bx.z, smoothstep(0.72, 1.0, u) * (1.0 - smoothstep(1.0, 1.4, u)) * k);
       emberE += (frost ? scCold(T) : scHot(T)) * inA;
@@ -200,7 +290,7 @@ export function applyScorchToMaterial(mat) {
       vec4 scNt = texture2D(tCharN, scUV);   // sampled in uniform control flow
       float scC = max(scS.x, scF.x);
       if (scS.y + scC > 0.001) {   // bump: the furrow / crater (sunken floor, raised lip, recessed cracks) + grain (surface-gradient bump)
-        float scHt = -scS.y * 0.05 + scB.z * 0.012 - scB.y * 0.018 + (scN3(vScW * 30.0) - 0.5) * 0.0015 * scC;
+        float scHt = -scS.y * 0.05 + scB.z * 0.012 - scB.y * 0.018 + scF.y * 0.028 + (scN3(vScW * 30.0) - 0.5) * 0.0015 * scC;
         vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition);
         vec3 R1 = cross(dpy, normal), R2 = cross(normal, dpx); float det = dot(dpx, R1);
         vec3 grad = sign(det) * (dFdx(scHt) * R1 + dFdy(scHt) * R2);
@@ -308,7 +398,7 @@ export class ScorchField {
           _p.set(x, y + 0.03, z);
           if (s.frost) gp.emit(_p, _v.set((Math.random() - 0.5) * 0.3, 0.3 + Math.random() * 0.6, (Math.random() - 0.5) * 0.3), 1.0 + Math.random() * 1.4, 21, 0.003 + Math.random() * 0.003);
           else if (smoke) gp.emit(_p, _v.set((Math.random() - 0.5) * 0.25, 0.25 + Math.random() * 0.45, (Math.random() - 0.5) * 0.25), 2.4 + Math.random() * 1.8, 20, 0.022 + Math.random() * 0.026);
-          else gp.emit(_p, _v.set((Math.random() - 0.5) * 0.5, 0.5 + Math.random() * 1.3, (Math.random() - 0.5) * 0.5), 0.9 + Math.random() * 1.3, 11, 0.0035 + Math.random() * 0.004);
+          else gp.emit(_p, _v.set((Math.random() - 0.5) * 0.5, 0.5 + Math.random() * 1.3, (Math.random() - 0.5) * 0.5), 0.9 + Math.random() * 1.3, 0, 0.0035 + Math.random() * 0.004);   // kind 0: the Berserk crimson ember (never orange flame)
         }
       }
     }
