@@ -22,11 +22,13 @@ export default async function (T) {
   await log('perf idle', await perf(1.5));
   const du = () => { const sl = G.hud.frame && G.hud.frame.slots && G.hud.frame.slots.find((x) => x.id === 'du'); return sl ? sl.icon : '?'; };
   await log('HUD D-up while human:', du());
-  await run('A', 0.55, 3.3, 0.1, 0.09, 60, 0.08, false, true);
+  await run('A', 0.35, 3.0, -0.08, 0.06, 70, 0.06, false, true);   // front 3/4, low: dense frames (the pelvis reveal)
   await log('HUD D-up after the ascension:', du());   // the real input: V                // front 3/4: full body
   A.reset(); P.pos.x += 5; P.group.position.copy(P.pos); await sleep(1.5);
   await run('B', Math.PI * 0.8, 3.6, 0.32, 0.15);      // back 3/4, a little higher
-  A.reset(); P.pos.x -= 10; P.group.position.copy(P.pos); await sleep(1.5);
+  A.reset(); P.pos.x -= 5; P.group.position.copy(P.pos); await sleep(1.5);
+  await run('S', Math.PI / 2, 2.8, -0.2, 0.1, 45, 0.1);   // side, low angle
+  A.reset(); P.pos.x -= 5; P.group.position.copy(P.pos); await sleep(1.5);
   await run('F', 0.15, 1.15, -0.02, 0.2, 30, 0.2);     // face / eyes close-up
   A.reset(); P.pos.x += 10; P.group.position.copy(P.pos); await sleep(1.5);
   await run('Q', Math.PI, 4.75, 0.22, 0.15, 40, 0.15, false, true);   // gameplay camera (behind, default distance), V key
