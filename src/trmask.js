@@ -57,6 +57,9 @@ const FRAG_ALBEDO = /* glsl */`
       float wS = uTrLayer > 0.5 ? 0.11 : 0.17, wC = uTrLayer > 0.5 ? 0.05 : 0.08, wE = uTrLayer > 0.5 ? 0.03 : 0.045;
       float e = trE - (grain - 0.5) * 0.02;
       float scorch = 1.0 - smoothstep(wC, wS, e), chr = 1.0 - smoothstep(wE * 0.6, wC, e);
+#ifdef TR_RIGID
+      chr *= 0.3;   // rigid burnables (steel blades, scabbards): heat-darkened, not charred to a black husk - the ember rim eats them
+#endif
       diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.42, 0.27, 0.15), scorch * 0.85);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.018, 0.014, 0.012), chr);
       trEmb = (1.0 - smoothstep(0.0, wE, e)) * (0.55 + 0.9 * grain);
@@ -140,7 +143,7 @@ function inject(sh, layerU, rigid = false) {
   Object.assign(sh.uniforms, { uTrToLocal: TR.uTrToLocal, uTrFront: TR.uTrFront, uTrBrief: TR.uTrBrief, uTrTime: TR.uTrTime, uTrHeat: TR.uTrHeat, uTrWet: TR.uTrWet, uTrGlow: TR.uTrGlow, uTrCrack: TR.uTrCrack, uTrLayer: layerU });
   // skinned meshes: bind-pose position; rigid burnables (weapons, scabbards on bones): their world position in the character's root space
   sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vTrP; uniform mat4 uTrToLocal;\n' + TR_VERT + '\nvoid main() {\n  vTrP = ' + (rigid ? '(uTrToLocal * modelMatrix * vec4(position, 1.0)).xyz' : 'position') + ';');
-  sh.fragmentShader = sh.fragmentShader.replace('void main() {', TR_GLSL + '\nvoid main() {');
+  sh.fragmentShader = sh.fragmentShader.replace('void main() {', (rigid ? '#define TR_RIGID\n' : '') + TR_GLSL + '\nvoid main() {');
 }
 // shaded material: cut + burn / tear / wet shading. layer: TR_LAYER value. Call before the material first compiles.
 export function applyTrMask(m, layer, rigid = false) {
