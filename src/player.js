@@ -236,16 +236,19 @@ export class Player {
   }
   // human swap hand-offs (timed on the clips: release at the end of the reversed outgoing draw, grab at the first
   // frame of the incoming draw; both weapons glide hand <-> socket during the short pose blend between them)
+  // Scabbards (weapons.js): the outgoing blades go home along their scabbard axis over the last TS of the reversed draw
+  // (seated as the hands reach the clip's first frame), the incoming blades slide out along theirs from the incoming
+  // draw's first frame (TD; the hand's own pull drives the slide where it is faster).
   humanSwapTiming(a) {
     const hs = a.mv.humanSwap, out = this.clip('swap', hs.from), inc = this.clip('swap', hs.to);
-    const D1 = out.dur / hs.r1, D2 = inc.dur / hs.r2; return { hs, out, inc, D1, D2, X: hs.x };
+    const D1 = out.dur / hs.r1, D2 = inc.dur / hs.r2; return { hs, out, inc, D1, D2, X: hs.x, TS: hs.ts ?? 0.22, TD: hs.td ?? 0.24 };
   }
   updateHumanSwap(a) {
     const T = this.humanSwapTiming(a), h = a.hswap, W = this.weapons;
-    if (!h.released && a.el >= T.D1) { h.released = true; for (const k of (T.hs.from === 'dual' ? ['R1', 'L1'] : ['GS0'])) W.humanStow(k, true, T.X); for (const k of (T.hs.to === 'dual' ? ['R1', 'L1'] : ['GS0'])) W.humanStow(k, false, T.X); }
-    if (!h.grabbed && a.el >= T.D1 + T.X) { h.grabbed = true; W.setStance(T.hs.to, false); W.humanStance(T.hs.to, 0); }
+    if (!h.released && a.el >= T.D1 - T.TS) { h.released = true; for (const k of (T.hs.from === 'dual' ? ['R1', 'L1'] : ['GS0'])) W.humanStow(k, true, T.TS); }
+    if (!h.grabbed && a.el >= T.D1 + T.X) { h.grabbed = true; W.setStance(T.hs.to, false); W.humanStance(T.hs.to, T.TD); }
   }
-  finishHumanSwap(a) { const h = a.hswap; if (!h || h.grabbed) return; h.grabbed = h.released = true; const to = a.mv.humanSwap.to; this.weapons.setStance(to, false); this.weapons.humanStance(to, 0.15); }
+  finishHumanSwap(a) { const h = a.hswap; if (!h || h.grabbed) return; h.grabbed = h.released = true; const to = a.mv.humanSwap.to; this.weapons.setStance(to, false); this.weapons.humanStance(to, 0.2); }
   trySwap() {
     const to = this.stance === 'dual' ? 'gs' : 'dual';
     this.stance = to;

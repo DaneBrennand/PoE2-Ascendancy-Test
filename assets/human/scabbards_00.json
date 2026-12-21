@@ -1,0 +1,53 @@
+{
+ "H_Commander_Sheath_00": {
+  "slot": "R1",
+  "material": "HumanCommander",
+  "verts": 1016,
+  "bbox": [
+   [
+    -0.066,
+    0.131,
+    -0.024
+   ],
+   [
+    0.085,
+    1.055,
+    0.024
+   ]
+  ]
+ },
+ "H_Falchion_Sheath_00": {
+  "slot": "L1",
+  "material": "HumanFalchion",
+  "verts": 662,
+  "bbox": [
+   [
+    -0.112,
+    0.113,
+    -0.036
+   ],
+   [
+    0.114,
+    1.05,
+    0.035
+   ]
+  ]
+ },
+ "H_Montante_Scabbard_00": {
+  "slot": "GS0",
+  "material": "HumanScabbardD0",
+  "verts": 1862,
+  "bbox": [
+   [
+    -0.057,
+    0.135,
+    -0.022
+   ],
+   [
+    0.048,
+    0.444,
+    0.026
+   ]
+  ]
+ }
+}
