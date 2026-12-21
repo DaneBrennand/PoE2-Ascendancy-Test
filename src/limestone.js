@@ -8,13 +8,13 @@
 // Every limestone material shares ONE program (variants are uniforms only): no extra compiles, all built at load.
 // Texture sampling uses textureGrad with derivatives taken outside branches (D3D/ANGLE safe), no loops.
 import * as THREE from 'three';
+import { bitmapTexture } from './texload.js';
 
 const TILE_M = 2.6;   // metres per texture tile
 let TEX = null;
 function textures() {
   if (TEX) return TEX;
-  const L = new THREE.TextureLoader();
-  const ld = (f, srgb) => { const t = L.load('assets/tex/' + f); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; return t; };
+  const ld = (f, srgb) => { const t = bitmapTexture('assets/tex/' + f, { srgb, flipY: true }); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; return t; };
   TEX = { a: ld('limestone_albedo.webp', true), n: ld('limestone_normal.webp', false), r: ld('limestone_orm.webp', false) };
   return TEX;
 }

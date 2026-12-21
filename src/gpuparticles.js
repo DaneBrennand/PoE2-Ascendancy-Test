@@ -5,6 +5,7 @@
 //   abyssal smoke darkens - deep reds stay deep over bright backgrounds.
 // kinds: 0 ember (swirling crimson glow), 1 abyss smoke (dark wisps), 2 spark (fast, hot, falls), 3 blood droplet (falls)
 import * as THREE from 'three';
+import { bitmapTexture } from './texload.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { THEME, GHOST_GLSL, ELEMENT, elementRed } from './theme.js';
 
@@ -360,7 +361,7 @@ export class GPUParticles {
     // with a random start frame, mirror and slight tilt per particle, growth over life, temperature erosion as it burns out
     // and a blackbody colour ramp per element. Embers (kinds 14 / 22) are thin hot streaks. Drawn crisp at full resolution
     // (never through the blurred haze field) with premultiplied blending: fire adds light, its smoke darkens a little.
-    const ftex = new THREE.TextureLoader().load('assets/tex/flame_flipbook.webp');
+    const ftex = bitmapTexture('assets/tex/flame_flipbook.webp', { flipY: true });
     ftex.colorSpace = THREE.NoColorSpace; ftex.generateMipmaps = true; ftex.minFilter = THREE.LinearMipmapLinearFilter; ftex.magFilter = THREE.LinearFilter; ftex.anisotropy = 4;
     this.flameMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,

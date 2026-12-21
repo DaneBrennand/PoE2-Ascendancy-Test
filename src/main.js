@@ -12,6 +12,7 @@ import { DebugViews, DEBUG_VIEW_MODES } from './debugview.js';
 import { VolumetricLightPass } from './volumetric.js';
 import { loadCharacter, SSS, cutoutFor } from './character.js';
 import { loadHuman } from './human.js';
+import { setTextureUploader, texturesSettled } from './texload.js';
 import { PhotoMode } from './photomode.js';
 import { Combat } from './combat.js';
 import { Arena, ARENA_C, ARENA_R } from './arena.js';
@@ -85,6 +86,7 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.prepend(renderer.domElement);
+setTextureUploader(renderer);   // every texture is uploaded the moment its off-thread decode finishes (texload.js)
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x07090d);
@@ -694,11 +696,25 @@ mark('pre-boss'); await bossReady; mark('boss'); if (boss) sfx.attachBoss(boss);
   for (const kind of [0, 1, 3, 5]) fx.gp.emit(c.clone().setY(-50), new THREE.Vector3(), 0.02, kind, 0.01);
   blood.update(dt0); blood.warm();   // (the blood sim pass compiles now, not at the first blood)
   renderer.setRenderTarget(composer.renderTarget1);   // compile the variants actually used (linear HDR target), not canvas ones
-  mark('warm-start'); try { const all = (async () => { await renderer.compileAsync(scene, camera); await renderer.compileAsync(fxScene, camera); await renderer.compileAsync(DISTORT_SCENE, camera); })();
+  // load profiling (?loadprof): per-stage program / texture counts, the programs each warm-up render still had to create,
+  // and each warm-up render's real cost (a 1-px readback waits for the GPU process). Inert otherwise.
+  const LP = params.has('loadprof') ? (window.__loadInfo = { stages: {}, late: [] }) : null;
+  const lpStage = (k) => { if (!LP) return; const i = renderer.info; LP.stages[k] = { t: Math.round(performance.now() - __t0), programs: i.programs.length, textures: i.memory.textures, geoms: i.memory.geometries }; };
+  const lpSync = () => { const gl = renderer.getContext(); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); };
+  lpStage('warm-start');
+  await Promise.race([texturesSettled(), new Promise((r) => setTimeout(r, 15000))]); mark('textures'); lpStage('textures');   // every file texture decoded + resident
+  mark('warm-start'); try { const all = Promise.all([renderer.compileAsync(scene, camera), renderer.compileAsync(fxScene, camera), renderer.compileAsync(DISTORT_SCENE, camera)]);
+    lpStage('compile-issued');
+    // while the driver compiles: upload every remaining texture (the GLB-embedded ones) so no first draw uploads
+    const texs = new Set(); for (const sc of [scene, fxScene, DISTORT_SCENE]) sc.traverse((o) => { for (const m of [].concat(o.material || [])) { for (const v of Object.values(m)) if (v && v.isTexture) texs.add(v); if (m.uniforms) for (const u of Object.values(m.uniforms)) if (u && u.value && u.value.isTexture) texs.add(u.value); } });
+    for (const t of texs) if (t.image && !t.isRenderTargetTexture) renderer.initTexture(t);
+    lpStage('tex-init');
     await Promise.race([all, new Promise((r) => setTimeout(r, 12000))]);   // never wait forever on the driver
   } catch (e) { renderer.compile(scene, camera); renderer.compile(fxScene, camera); renderer.compile(DISTORT_SCENE, camera); }
-  renderer.setRenderTarget(null); mark('compiled');
-  for (let i = 0; i < 3; i++) { blood.renderReflection([fx.gp.points]); composer.render(); }
+  renderer.setRenderTarget(null); mark('compiled'); lpStage('compiled');
+  if (LP) lpSync(), lpStage('compiled-sync');
+  for (let i = 0; i < 3; i++) { const n0 = renderer.info.programs.length; blood.renderReflection([fx.gp.points]); composer.render();
+    if (LP) { lpSync(); lpStage('r' + i); for (const q of renderer.info.programs.slice(n0)) LP.late.push(i + ':' + q.name + ':' + q.id); } }
   if (window.__bootHook) window.__bootHook('warm');   // autotest: the last warm-up frame (inert otherwise)
   mark('rendered');
   for (const [o, fc, keep] of shown) { if (!keep) o.visible = false; o.frustumCulled = fc; }
