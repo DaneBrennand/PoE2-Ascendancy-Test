@@ -137,7 +137,7 @@ export class BladeContact {
     // the mark: begins where the edge met the stone, aimed along its travel (lengthened while it slides on)
     const S = fx.cx && fx.cx.scorchField;
     const same = st.h && st.hKey === a.key + ':' + st.win && st.hAct === a;   // this edge already marked the stone in this swing
-    const cont = same && S && (S.extendScuff(st.h, h.c) || (st.last2 && st.last2.distanceTo(h.c) < 0.35 && !!(st.h = S.addScuff(st.last2, h.n, _d.subVectors(h.c, st.last2), { halfWidth: st.hw, strength: st.k * 0.8, elem: st.elem, length: st.last2.distanceTo(h.c), cyl: this._cyl(h.s, st.last2) }))));
+    const cont = same && !st.edgeBite && S && (S.extendScuff(st.h, h.c) || (st.last2 && st.last2.distanceTo(h.c) < 0.35 && !!(st.h = S.addScuff(st.last2, h.n, _d.subVectors(h.c, st.last2), { halfWidth: st.hw, strength: st.k * 0.8, elem: st.elem, length: st.last2.distanceTo(h.c), cyl: this._cyl(h.s, st.last2) }))));
     // (re-entering it elsewhere in the same swing - the clip carrying the blade on through - only adds sparks: one
     // continuous stroke per edge per swing, never a hatch of separate strokes)
     st.hAct = a; st.hKey = a.key + ':' + st.win;
@@ -153,6 +153,7 @@ export class BladeContact {
       const dir = new THREE.Vector3().copy(tv).multiplyScalar(1 - wE).addScaledVector(bd, wE); if (dir.lengthSq() < 1e-6) dir.copy(vh);
       dir.normalize();
       const len = wE > 0.5 ? (gs ? 0.22 : 0.15) + 0.2 * k * wE : 0.03 + 0.05 * k, p0 = h.c.clone().addScaledVector(dir, -len * 0.55 * wE);
+      st.edgeBite = wE > 0.5; if (st.edgeBite) st.mark = false;   // a head-on bite is the whole mark: the edge grinding on afterwards (held at the face) adds sparks, not a second stroke across it
       st.h = S.addScuff(p0, h.n, dir, { halfWidth: st.hw, strength: Math.min(1, 0.35 + 0.75 * k * (hard ? 1 : 0.7)), elem: st.elem, length: len, cyl: this._cyl(h.s, p0) });
     }
     if (again) { this.sparks(h.c, h.n, vh, k * 0.5, impact, Math.round(4 + 6 * k)); return; }
