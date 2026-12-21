@@ -34,7 +34,8 @@ import { VolumeFire, VolumePass } from './volume.js';
 import { BladeFire } from './bladefire.js';
 import { BloodField, applyBloodToMaterial } from './blood.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
-import { loadAnimLib } from './anim.js';
+import { loadAnimLib, Clip } from './anim.js';
+import { loadJumpClips } from './moves.js';
 import { Input } from './input.js';
 import { World, MAP } from './world.js';
 import { Player } from './player.js';
@@ -358,7 +359,7 @@ const audio = new AudioEngine(); const audioReady = audio.load().catch((e) => co
 const libReady = loadAnimLib(); const bossModelReady = BossModel.load(renderer); bossModelReady.catch(() => {});
 const char = await loadCharacter(renderer); await loadHuman(char, renderer); mark('character');   // BeastShell (the Ascendancy) + the human base form on the same skeleton
 setStatus('Loading');
-const lib = await libReady; await loadAscendClips(lib); mark('anims');
+const lib = await libReady; await Promise.all([loadAscendClips(lib), loadJumpClips(lib, Clip)]); mark('anims');
 const feetBaked = fetch('assets/foot_tables.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);   // baked foot-matching tables
 setStatus('Loading');
 const world = new World(scene);
