@@ -405,7 +405,7 @@ export class Ragdoll {
     this.contacts = [];
     for (const b of B) if (b.par) this.solveJoint(b, h);
     for (let i = 0; i < this.pairs.length; i++) { const [a, b, k] = this.pairs[i]; if (this.live[i]) this.selfCollide(a, b, k); else if (this.capDist(a, b, k) > 0.01) this.live[i] = true; }
-    for (const b of B) { b.cacc = b.cacc || new Float32Array(32); b.cacc.fill(0); this.worldCollide(b); }
+    for (const b of B) { b.cacc = b.cacc || new Float32Array(32); b.cacc.fill(0); b.gnd2 = false; this.worldCollide(b); }
     // second relaxation pass: impacts (contacts / self-contacts) push segments apart; re-close the joints and limits
     // right away and re-project onto the world last, so a hard landing never shows a gap or a joint past its limit
     for (const b of B) if (b.par) this.solveJoint(b, h, true);
@@ -426,6 +426,7 @@ export class Ragdoll {
       const L = l * Math.min(1, kj * b.jf) / wsum, Ln = _v3.copy(n).multiplyScalar(L);
       b.w.sub(b.iinv(Ln, _v2)); p.w.add(p.iinv(Ln, _v2));
     }
+    for (const b of B) b.gnd = b.gnd2;
     // safety: never let a non-finite value through
     for (const b of B) if (!fin(b.x) || !fin(b.v) || !fin(b.w) || !Number.isFinite(b.q.w)) { b.x.copy(b.xp); b.q.copy(b.qp); b.v.set(0, 0, 0); b.w.set(0, 0, 0); this.nanFix++; }
   }
@@ -454,11 +455,13 @@ export class Ragdoll {
     }
     if (hit) {
       const sw = quatFromRotVec(_v4.set(0, a, bb), _q2), tw = _q3.set(Math.sin(t / 2), 0, 0, Math.cos(t / 2));
-      this.angTo(b, sw.multiply(tw), 1);
+      // a segment held by the ground (a foot planted, a hand pinned) is 'heavier' for its limit: the limit turns the
+      // free parent instead, so ground contact and joint limit don't fight (no ankle forced past its range)
+      this.angTo(b, sw.multiply(tw), 1, b.gnd && !b.par.gnd ? 0.25 : 1);
     }
   }
   // rotate the child (and counter-rotate the parent) so their relative rotation moves toward Rt by fraction k
-  angTo(b, Rt, k) {
+  angTo(b, Rt, k, sc = 1) {
     const p = b.par;
     const tgt = _q4.copy(p.q).multiply(b.A).multiply(Rt).multiply(_q3.copy(b.B).invert());   // child world rotation wanted
     const dq = tgt.multiply(_q3.copy(b.q).invert());
@@ -479,8 +482,19 @@ export class Ragdoll {
     if (dist >= rr || dist < 1e-7) return;
     const n = d.divideScalar(dist), C = rr - dist;
     const ra = pa.addScaledVector(n, a.r * k).sub(a.x), rb = pb.addScaledVector(n, -b.r * k).sub(b.x);
-    const w = a.wAt(ra, n) + b.wAt(rb, n), P = n.multiplyScalar(C / w);
+    const w = a.wAt(ra, n) + b.wAt(rb, n), P = n.clone().multiplyScalar(C / w);
     a.impulse(P, ra, -1); b.impulse(P, rb, 1);
+    // static friction between the segments (an arm lying across the chest stays there instead of slowly sliding off):
+    // undo the relative tangential slip of the two contact points this substep, if within the normal push
+    const la = ra.clone().applyQuaternion(_q1.copy(a.q).invert()), lb = rb.clone().applyQuaternion(_q1.copy(b.q).invert());
+    const sa = la.clone().applyQuaternion(a.q).add(a.x).sub(_v1.copy(la).applyQuaternion(a.qp).add(a.xp));
+    const sb = lb.clone().applyQuaternion(b.q).add(b.x).sub(_v1.copy(lb).applyQuaternion(b.qp).add(b.xp));
+    const sl = sa.sub(sb); sl.addScaledVector(n, -sl.dot(n)); const dl = sl.length();
+    if (dl > 1e-9 && dl < 0.7 * C) {
+      const tdir = sl.divideScalar(dl), r1 = la.applyQuaternion(a.q), r2 = lb.applyQuaternion(b.q);
+      const wt = a.wAt(r1, tdir) + b.wAt(r2, tdir), Pt = tdir.multiplyScalar(dl / wt);
+      a.impulse(Pt, r1, -1); b.impulse(Pt, r2, 1);
+    }
   }
   // deepest contact of a sphere with the world (ground plane + collider boxes / ramps): {n, d} or null
   sphereWorld(c, r, out) {
@@ -528,6 +542,7 @@ export class Ragdoll {
       const c = lc.clone().applyQuaternion(b.q).add(b.x);
       const hit = this.sphereWorld(c, rad, this.qc || (this.qc = { n: new THREE.Vector3(), d: 0 }));
       if (!hit) continue;
+      b.gnd2 = true;
       // the contact is always fully resolved, but only up to MAX_DEPEN * h of it may turn into velocity: the rest (seed
       // overlaps such as a foot through the floor in the death pose, deep pushes from joints) moves the body without
       // launching it - the previous pose moves along, XPBD derives no speed from it
@@ -585,9 +600,10 @@ export class Ragdoll {
     if (!this.win) { this.win = this.bodies.map((b) => [b.x.clone(), b.q.clone()]); this.winT = 0; }
     if (this.winT >= 0.3) {
       let still = this.t > 0.8;
-      this.bodies.forEach((b, i) => { const [x, q] = this.win[i]; if (b.x.distanceTo(x) > 0.012 || 2 * Math.acos(Math.min(1, Math.abs(b.q.dot(q)))) > 0.044) still = false; x.copy(b.x); q.copy(b.q); });
+      this.bodies.forEach((b, i) => { const [x, q] = this.win[i]; if (b.x.distanceTo(x) > 0.02 || 2 * Math.acos(Math.min(1, Math.abs(b.q.dot(q)))) > 0.06) still = false; x.copy(b.x); q.copy(b.q); });
       this.winT = 0;
-      if (still) this.stillN = (this.stillN || 0) + 1; else this.stillN = 0;
+      // late on, slow residual creep (< ~10 cm/s at any segment surface) counts as settled too
+      if (still || (this.t > 2.4 && this.maxS < 0.1)) this.stillN = (this.stillN || 0) + 1; else this.stillN = 0;
     }
     if (this.stillN >= 1 || this.t > 6) { this.asleep = true; this.settleT = this.t; for (const b of this.bodies) { b.v.set(0, 0, 0); b.w.set(0, 0, 0); } }
   }
