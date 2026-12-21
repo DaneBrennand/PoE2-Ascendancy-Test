@@ -48,7 +48,7 @@ export function addSSS(m, matName, renderer, opts = {}) {
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + BERSERK_GLSL.emissive);
     }
     if (opts.extra) opts.extra(sh); for (const k of Object.keys(SSS)) sh.uniforms[k] = SSS[k];
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uSssMap; uniform vec3 uSunDirView; uniform vec3 uSunColor; uniform float uSssStrength; uniform vec3 uSssDist; uniform vec3 uSssTint; uniform float uTransmit, uSunRange; uniform int uTapN; uniform vec2 uSpotNF, uNBias;\n#define SSS_AMT_SCALE ' + (opts.amount ?? 1).toFixed(3) + '\n' + SSS_AMOUNT)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uSssMap; uniform vec3 uSunDirView; uniform vec3 uSunColor; uniform float uSssStrength; uniform vec3 uSssDist; uniform vec3 uSssTint; uniform float uTransmit, uSunRange; uniform int uTapN; uniform vec2 uSpotNF, uNBias;\n#define SSS_AMT_SCALE ' + (opts.amount ?? 1).toFixed(3) + '\n#define SSS_SIGN ' + (opts.skin ? '-1.0' : '1.0') + '\n' + SSS_AMOUNT)
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n#define TRANS_WRAP ' + (opts.transmitWrap ?? 0.25).toFixed(3) + '\n' + TRANSMIT_GLSL)
       .replace('#include <opaque_fragment>', `
         #ifdef SSS_DIFFUSE_PASS
@@ -56,7 +56,7 @@ export function addSSS(m, matName, renderer, opts = {}) {
           // colour map (metal never scatters); specular and emission are excluded - they stay sharp
           // rgb: ALL the diffuse light that entered the (non-metal) surface - the pass diffuses it like a real subsurface
           // profile; a: SSS surface mask (>0) + how strongly this texel scatters (authored SSS map)
-          gl_FragColor = vec4(totalDiffuse * (1.0 - metalnessFactor), 0.02 + 0.98 * sssAmount() * (1.0 - metalnessFactor));
+          gl_FragColor = vec4(totalDiffuse * (1.0 - metalnessFactor), SSS_SIGN * (0.02 + 0.98 * sssAmount() * (1.0 - metalnessFactor)));   // negative alpha: human skin (sss.js limits its scatter gain)
         #else
           #include <opaque_fragment>
         #endif`);
