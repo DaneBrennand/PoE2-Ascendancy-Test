@@ -3,8 +3,9 @@
 // arches, a vast broken halo hanging in the dark, braziers of white-gold righteous fire, drifting motes of light.
 // Has its own lighting/fog/sky profile; warping in/out fades through black.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-export const ARENA_C = new THREE.Vector3(0, 0, -900);
+export const ARENA_C = new THREE.Vector3(-24, 0, -58.6);   // north of the Temple of Trials, reached on foot (world.js MAP)
 export const ARENA_R = 24;
 
 const NOISE = /* glsl */`
@@ -57,7 +58,7 @@ export class Arena {
   constructor(scene, world, gp) {
     this.scene = scene; this.world = world; this.gp = gp; this.active = false;
     this.U = { uCorrupt: { value: 0 }, uTime: { value: 0 }, uSigil: { value: 1 }, uCenter: { value: ARENA_C.clone() } };
-    this.group = new THREE.Group(); scene.add(this.group); this.group.visible = false;
+    this.group = new THREE.Group(); scene.add(this.group);
     this.build();
   }
   build() {
@@ -76,21 +77,32 @@ export class Arena {
       ring.rotation.x = -Math.PI / 2; ring.position.copy(C).y -= 0.35 * (k + 1); ring.receiveShadow = true; G.add(ring);
     }
     // the balustrade wall (collision) - low, broken in places, so you can see out into the void
+    // the sanctum floor itself (collision: the open floor of the map is the temple level, far below)
+    this.world.addCollider({ x: C.x, z: C.z, y: C.y - 3, w: 2 * (ARENA_R + 6), d: 2 * (ARENA_R + 6), h: 3 });
     for (let i = 0; i < 48; i++) {
-      const a = i / 48 * Math.PI * 2; if (i % 12 === 5 || i % 12 === 6) continue;   // breaches
+      const a = i / 48 * Math.PI * 2;
+      if (i >= 11 && i <= 13) continue;   // the south gate: the causeway from the temple's great doors arrives here
       const x = C.x + Math.cos(a) * (ARENA_R + 3.5), z = C.z + Math.sin(a) * (ARENA_R + 3.5);
+      this.world.addCollider({ x, z, w: 3.3, d: 0.6, h: 2.5, yaw: -a + Math.PI / 2 });   // (breaches stay open to the eye, not to the feet)
+      if (i % 12 === 5 || i % 12 === 6) continue;   // breaches
       const h = 0.95 - (i % 7 === 3 ? 0.5 : 0);
-      this.world.addCollider({ x, z, w: 3.3, d: 0.6, h: 2.5, yaw: -a + Math.PI / 2 });
       const m = new THREE.Mesh(new THREE.BoxGeometry(3.25, h, 0.55), stone); m.position.set(x, C.y + h / 2, z); m.rotation.y = -a + Math.PI / 2; m.castShadow = m.receiveShadow = true; G.add(m);
       const cap = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.12, 0.7), gold); cap.position.set(x, C.y + h + 0.06, z); cap.rotation.y = m.rotation.y; G.add(cap);
+    }
+    // gate posts flanking the south entrance (close the balustrade onto the causeway parapets)
+    for (const sx of [-1, 1]) {
+      const x = C.x + sx * 4.4, z = C.z + Math.sqrt((ARENA_R + 3.5) ** 2 - 4.4 * 4.4);
+      const m = new THREE.Mesh(new THREE.BoxGeometry(1.6, 2.2, 1.0), stone); m.position.set(x, C.y + 1.1, z); m.castShadow = m.receiveShadow = true; G.add(m);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.14, 1.15), gold); cap.position.set(x, C.y + 2.27, z); G.add(cap);
+      this.world.addCollider({ x, z, w: 1.6, d: 1.0, h: 2.5 });
     }
     // pillars: fluted marble shafts with gold capitals, some shattered mid-height
     const shaft = new THREE.CylinderGeometry(0.85, 0.95, 1, 48, 24, false);
     { const p = shaft.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); const a = Math.atan2(z, x); const r = Math.hypot(x, z); if (r < 0.5) continue; const k = 1 - 0.05 * Math.pow(Math.abs(Math.sin(a * 12)), 0.6); p.setX(i, x * k); p.setZ(i, z * k); } shaft.computeVertexNormals(); }
     const capG = new THREE.CylinderGeometry(1.35, 0.95, 0.9, 48); const baseG = new THREE.CylinderGeometry(1.25, 1.4, 0.8, 48);
-    this.pillars = [];
+    this.pillars = [];   // (ring turned half a bay so no pillar stands in the south entrance)
     for (let i = 0; i < 14; i++) {
-      const a = (i + 0.5) / 14 * Math.PI * 2, R = ARENA_R + 1.2; const x = C.x + Math.cos(a) * R, z = C.z + Math.sin(a) * R;
+      const a = i / 14 * Math.PI * 2, R = ARENA_R + 1.2; const x = C.x + Math.cos(a) * R, z = C.z + Math.sin(a) * R;
       const broken = i % 4 === 1 || i === 6; const H = broken ? 3.5 + (i % 3) * 2.2 : 15 + (i % 2) * 1.5;
       const s = new THREE.Mesh(shaft, stone); s.scale.y = H; s.position.set(x, C.y + 0.8 + H / 2, z); s.castShadow = s.receiveShadow = true; G.add(s);
       const b = new THREE.Mesh(baseG, dark); b.position.set(x, C.y + 0.4, z); b.castShadow = b.receiveShadow = true; G.add(b);
@@ -154,6 +166,15 @@ export class Arena {
           gl_FragColor = vec4(vec3(1.0, 0.86, 0.6) * a, a); }` });
     this.shaft = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 48, 1, true), shaftMat); this.shaft.position.set(C.x, C.y + 8, C.z); this.shaft.scale.set(8.5, 16.2, 8.5); this.shaft.renderOrder = 3; this.shaft.userData.noVelocity = true; G.add(this.shaft);
     this.shaftMat = shaftMat; this.shaft.visible = false;   // the volumetric lighting pass now provides the light shaft (real scattering, with shadows)
+    // static architecture merged into one mesh per material (the sanctum is always in the scene now: few draw calls)
+    const byMat = new Map(), drop = [];
+    for (const m of G.children) {
+      if (!m.isMesh || m === floor || m === this.shaft || ![stone, dark, gold].includes(m.material)) continue;
+      m.updateMatrix(); const g = m.geometry.clone().applyMatrix4(m.matrix);
+      (byMat.get(m.material) || byMat.set(m.material, []).get(m.material)).push(g); drop.push(m);
+    }
+    for (const m of drop) G.remove(m);
+    for (const [mat, list] of byMat) { const mm = new THREE.Mesh(mergeGeometries(list, false), mat); mm.castShadow = mm.receiveShadow = true; G.add(mm); for (const g of list) g.dispose(); }
   }
   // lighting / atmosphere profile while inside
   profile() {
@@ -172,7 +193,7 @@ export class Arena {
     this.beam = { x, z, rB };
   }
   update(dt, t, playerPos) {
-    if (!this.active) return;
+    if (!this.active && !this.awake) return;   // awake: in view on the approach (main.js), so the fires already burn as you arrive
     this.U.uTime.value = t;
     this.halo.rotation.z += dt * 0.02;
     for (let i = 0; i < this.lights.length; i++) this.lights[i].intensity = 3.2 + 1.3 * Math.sin(t * 9 + i * 1.7) * Math.sin(t * 4.3 + i);

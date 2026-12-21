@@ -29,7 +29,7 @@ import { BloodField, applyBloodToMaterial } from './blood.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { loadAnimLib } from './anim.js';
 import { Input } from './input.js';
-import { World } from './world.js';
+import { World, MAP } from './world.js';
 import { Player } from './player.js';
 import { Skirt } from './skirt.js';
 import { Weapons } from './weapons.js';
@@ -337,7 +337,7 @@ const player = new Player({ char, lib, world, input, fx, weapons, scene, hud });
 const photo = new PhotoMode({ camera, dom: renderer.domElement, player, char, weapons, input });
 const skirt = new Skirt(char, world);
 const rig = new CameraRig(camera, world);
-player.pos.set(0, 0, -2); player.yaw = 0;
+player.pos.set(0, MAP.F, 15); player.yaw = Math.PI;   // temple spawn, facing the great staircase
 // hide alt helmet set (Berserk) for now
 for (const n of ['BerserkHelmet', 'BerserkGorget', 'BerserkVisor']) { const o = char.root.getObjectByName(n); if (o) o.visible = false; }
 const bz = new Berserk(scene, char, fx, world); bz.blood = blood; fx.blood = blood; bz.vol = fire; fx.blast = blast;
@@ -358,38 +358,64 @@ const ZONES = {
 const _sF = new THREE.Vector3(), _sR = new THREE.Vector3(), _sU = new THREE.Vector3(), _sP = new THREE.Vector3(), _sUp = new THREE.Vector3(0, 1, 0), _sX = new THREE.Vector3(1, 0, 0);
 const _fc = new THREE.Vector3(), _fcAt = new THREE.Vector3(); let _fcInit = false, _fcR = 6;
 let lunge = null, _lungeT = 0; let zone = 'hub'; let _ftAvg = 1 / 60, _drsT = 0, _drsUp = 0; const _lockW = new THREE.Vector3(); let _lockFor = null, _lockS = null; let _bzWas = false; const sunDir = ZONES.hub.sun.dir.clone().normalize().multiplyScalar(62);
+// ---- zones on one continuous map: the rules switch at the great doors' threshold (applyZone), the lighting /
+// atmosphere blends smoothly with the position along the approach (blendZone)
+const _c3 = new THREE.Color(), _c3b = new THREE.Color();
 function applyZone(z) {
-  const Z = ZONES[z]; zone = z;
-  sun.color.set(Z.sun.color); sun.intensity = Z.sun.intensity; sunDir.copy(Z.sun.dir).normalize().multiplyScalar(62);
-  hemi.color.set(Z.hemi.sky); hemi.groundColor.set(Z.hemi.ground); hemi.intensity = Z.hemi.intensity; rim.color.set(Z.rim.color); rim.intensity = Z.rim.intensity;
-  focus.color.set(Z.focus.color); focus.intensity = Z.focus.intensity; scene.fog.color.set(Z.fog.color); scene.fog.density = Z.fog.density; scene.background.set(Z.bg);
-  sky.material.uniforms.uA.value.setRGB(...Z.sky.a); sky.material.uniforms.uB.value.setRGB(...Z.sky.b); sky.material.uniforms.uC.value.setRGB(...Z.sky.c); scene.environmentIntensity = Z.envI;
-  volLight.density = z === 'arena' ? 0.03 : 0.012; volLight.floorY = z === 'arena' ? ARENA_C.y : 0;
-  arena.active = z === 'arena'; arena.group.visible = arena.active; if (!arena.active) for (const L of arena.lights) L.intensity = 0; world.group.visible = !arena.active; hud.inArena = arena.active;
-  for (const d of world.dummies) if (d.group && !d.isBoss) d.group.visible = !arena.active;
+  zone = z;
+  arena.active = z === 'arena'; hud.inArena = arena.active;
   if (window.__lightTest && window.__lightTest.saved) window.__lightTest.saved = null;
 }
+let zoneK = 0;   // 0 = temple profile, 1 = sanctum profile
+function blendZone(k) {
+  zoneK = k; const A = ZONES.hub, B = ZONES.arena, L = (a, b) => a + (b - a) * k;
+  const col = (o, a, b) => o.copy(_c3.set(a)).lerp(_c3b.set(b), k);
+  col(sun.color, A.sun.color, B.sun.color); sun.intensity = L(A.sun.intensity, B.sun.intensity);
+  sunDir.copy(A.sun.dir).normalize().lerp(_sR.copy(B.sun.dir).normalize(), k).normalize().multiplyScalar(62);
+  col(hemi.color, A.hemi.sky, B.hemi.sky); col(hemi.groundColor, A.hemi.ground, B.hemi.ground); hemi.intensity = L(A.hemi.intensity, B.hemi.intensity);
+  col(rim.color, A.rim.color, B.rim.color); rim.intensity = L(A.rim.intensity, B.rim.intensity);
+  col(focus.color, A.focus.color, B.focus.color); focus.intensity = L(A.focus.intensity, B.focus.intensity);
+  col(scene.fog.color, A.fog.color, B.fog.color); scene.fog.density = L(A.fog.density, B.fog.density); col(scene.background, A.bg, B.bg);
+  const U = sky.material.uniforms; for (const q of ['a', 'b', 'c']) U['u' + q.toUpperCase()].value.setRGB(...A.sky[q].map((v, i) => L(v, B.sky[q][i])));
+  scene.environmentIntensity = L(A.envI, B.envI);
+  volLight.density = L(0.012, 0.03); volLight.floorY = L(MAP.F, ARENA_C.y); blood.planeY = k < 0.5 ? MAP.F : ARENA_C.y;
+  if (window.__lightTest && window.__lightTest.saved) window.__lightTest.saved = null;
+}
+// where the player stands decides the zone: north of the door threshold (hysteresis +-0.3 m) is the sanctum
+const DOOR_Z = MAP.doorZ, BLEND_Z0 = DOOR_Z + 7, BLEND_Z1 = DOOR_Z - 9;   // the light changes from inside the gate hall to the causeway's end
+function zoneTarget(p) { const t = THREE.MathUtils.clamp((BLEND_Z0 - p.z) / (BLEND_Z0 - BLEND_Z1), 0, 1); return t * t * (3 - 2 * t); }
+function updateZone(dt, snap = false) {
+  const p = player.pos;
+  const inside = zone === 'arena' ? p.z < DOOR_Z + 0.3 : p.z < DOOR_Z - 0.3;
+  if (inside && zone !== 'arena') { applyZone('arena'); combat.hp = combat.maxHp; combat.st = combat.maxSt; }
+  else if (!inside && zone === 'arena') { applyZone('hub'); if (boss) { boss.reset(); combat.boss = null; } combat.hp = combat.maxHp; combat.st = combat.maxSt; }   // walking back out: the fight resets
+  const kt = zoneTarget(p);
+  const k = snap ? kt : zoneK + (kt - zoneK) * (1 - Math.exp(-4 * dt));   // spatial blend, eased in time (no pops after a debug warp)
+  if (Math.abs(k - zoneK) > 1e-4 || snap) blendZone(k);
+  arena.awake = zone === 'arena' || (p.z < DOOR_Z + 18 && p.y > -1.5);   // the sanctum's fires burn once it can be seen (from the gallery landing / gate hall on)
+}
 function teleport(p, yaw) {
-  // hard cut (under the black veil): the camera's follow state jumps with the player - no drift across the map
+  // hard cut (under the black veil / at load): the camera's follow state jumps with the player - no drift across the map
   const dp = new THREE.Vector3().subVectors(p, player.pos); rig.pivot.add(dp); rig.anchor.add(dp); rig.lockAim.add(dp); rig.bigK = 0;
   player.pos.copy(p); player.vel.set(0, 0, 0); player.yaw = yaw; player.action = null; player.lock = null;
   player.group.position.copy(p); skirt.inited = false; rig.yaw = yaw + Math.PI; rig.pitch = 0.2;
   if (mblur.reset) mblur.reset();
 }
-const ARENA_SPAWN = ARENA_C.clone().add(new THREE.Vector3(0, 0, ARENA_R - 4)), HUB_SPAWN = new THREE.Vector3(0, 0, -2);
+const ARENA_SPAWN = ARENA_C.clone().add(new THREE.Vector3(0, 0, ARENA_R - 4)), HUB_SPAWN = new THREE.Vector3(0, MAP.F, 15);
 let boss = null;
 const combat = new Combat({ player, bz, hud, fx, world, input, scene, onReset: () => {
-  if (zone === 'arena') { teleport(ARENA_SPAWN, Math.PI); if (boss) boss.reset(); } else teleport(HUB_SPAWN, 0);
+  if (zone === 'arena') { teleport(ARENA_SPAWN, Math.PI); if (boss) boss.reset(); } else teleport(HUB_SPAWN, Math.PI);
 } });
 combat.bloodHit = (p, dir, dmg) => { if (!bz.drops) return; for (let i = 0; i < 4 + dmg / 60; i++) bz.drops.fling(p.clone(), dir.clone().multiplyScalar(1.5 + Math.random() * 2).add(new THREE.Vector3((Math.random() - 0.5) * 2, Math.random() * 2, (Math.random() - 0.5) * 2)), 0.006); };
-let warp = null;   // fade through black between the training grounds and the sanctum
+let warp = null;   // DEBUG shortcut only (B / D-right): fade through black between the temple spawn and the sanctum entrance - the real route is on foot
 function startWarp() { if (warp || combat.dead) return; warp = { t: 0, to: zone === 'arena' ? 'hub' : 'arena', done: false }; }
 function updateWarp(dt) {
   if (!warp) return;
   warp.t += dt; const v = document.getElementById('veil');
   if (!warp.done) { v.style.opacity = Math.min(1, warp.t / 0.6); if (warp.t >= 0.65) {
-    warp.done = true; warp.t = 0; applyZone(warp.to);
-    if (warp.to === 'arena') { teleport(ARENA_SPAWN, Math.PI); if (boss) boss.reset(); } else { teleport(HUB_SPAWN, 0); if (boss) { boss.reset(); combat.boss = null; } }
+    warp.done = true; warp.t = 0;
+    if (warp.to === 'arena') { teleport(ARENA_SPAWN, Math.PI); if (boss) boss.reset(); } else { teleport(HUB_SPAWN, Math.PI); if (boss) { boss.reset(); combat.boss = null; } }
+    updateZone(0, true);   // the doorway trigger + light profile follow the new position at once (under the veil)
     combat.hp = combat.maxHp; combat.st = combat.maxSt;
   } } else { v.style.opacity = Math.max(0, 1 - Math.max(0, warp.t - 0.25) / 0.8); if (warp.t > 1.05) warp = null; }   // hold black a beat after the cut, then fade in
 }
@@ -422,7 +448,8 @@ function updateLightPool() {
 let _sscsScan = 0;
 function scanContactShadows() { scene.traverse((o) => { if (o.isMesh && o.material && !Array.isArray(o.material) && o.receiveShadow !== false) applyContactShadows(o.material); }); }
 const debugView = new DebugViews(renderer, scene, camera);
-window.GAME = { debugView, sscsPass, SSCS, photo, combat, arena, applyZone, startWarp, sssPass, fire, blood, bz, mblur, player, skirt, world, weapons, fx, rig, lib, char, renderer, scene, camera, input, composer, gradePass, blast };
+player.pos.set(0, 0, 0); teleport(HUB_SPAWN, Math.PI); updateZone(0, true);   // start in the temple (facing the great staircase): test rules, temple light
+window.GAME = { MAP, updateZone, get zone() { return zone; }, get zoneK() { return zoneK; }, debugView, sscsPass, SSCS, photo, combat, arena, applyZone, startWarp, sssPass, fire, blood, bz, mblur, player, skirt, world, weapons, fx, rig, lib, char, renderer, scene, camera, input, composer, gradePass, blast };
 
 let slow = 1; let paused = false;
 const debugInfo = () => {
@@ -477,11 +504,12 @@ function frame(now) {
   if (fx.hitstop > 0) { fx.hitstop -= dt; gdt *= 0.05; }
   player.berserk = bz.active;
   weapons.setBaseTier(bz.active || (player.morphEarly && player.action && player.action.mv.transformAt !== undefined && player.action.mv.clip !== 'calm') ? 1 : 0);   // Berserk: the greatsword rests in its 2nd phase
-  fx.gp.setGridCenter(player.pos);
+  fx.gp.setGridCenter(player.pos); fx.gp.floorY = player.ground ? player.ground.y : MAP.F;
   if (!combat.dead) { player.update(gdt * (bz.active ? 1.15 : 1), camera); combat.postPose(); }
   if (lunge) { _lungeT += gdt; lunge.update(player, gdt, _lungeT); }
   world.artsMul = bz.active ? 1.5 : 1;   // Berserk: everything about you runs ~15% faster
   combat.update(gdt, dt);
+  updateZone(dt);
   if (boss) boss.update(gdt); arena.update(gdt, performance.now() / 1000, player.pos);
   ghosts.update(gdt, player, bz.active);
   skirt.update(gdt);
@@ -519,7 +547,7 @@ function frame(now) {
   // player, brightest at the centre; in the Sanctum its volumetric beam and dust hang in the same cone
   focus.angle = 0.72; focus.penumbra = 1.0; focus.distance = 18;
   focus.position.set(p.x + 0.8, p.y + 7.5, p.z + 1.2); focus.target.position.set(p.x, p.y + 0.6, p.z);
-  if (zone === 'arena') arena.setShaft(p.x + 0.4, p.z + 0.6, Math.tan(focus.angle) * 7.5 * 0.7, 1, 7.5);
+  if (zoneK > 0.001) arena.setShaft(p.x + 0.4, p.z + 0.6, Math.tan(focus.angle) * 7.5 * 0.7, 1, 7.5);
 
   _sunV.copy(sun.position).sub(sun.target.position).normalize().transformDirection(camera.matrixWorldInverse); SSS.uSunDirView.value.copy(_sunV);
   {   // subsurface profile per form: bone = waxy white jade (near-white light spreading wide and soft); Berserk = blood and

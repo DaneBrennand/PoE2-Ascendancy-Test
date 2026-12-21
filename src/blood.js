@@ -153,13 +153,14 @@ export class BloodField {
     const camPos = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld);
     const look = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.getWorldQuaternion(new THREE.Quaternion())).add(camPos);
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.getWorldQuaternion(new THREE.Quaternion()));
-    rc.position.set(camPos.x, -camPos.y, camPos.z);
+    const py = this.planeY || 0;   // the floor the blood lies on (temple level / sanctum level)
+    rc.position.set(camPos.x, 2 * py - camPos.y, camPos.z);
     rc.up.set(up.x, -up.y, up.z);
-    rc.lookAt(look.x, -look.y, look.z);
+    rc.lookAt(look.x, 2 * py - look.y, look.z);
     rc.near = cam.near; rc.far = cam.far; rc.fov = cam.fov; rc.aspect = cam.aspect; rc.updateProjectionMatrix();
     rc.updateMatrixWorld(); rc.matrixWorldInverse.copy(rc.matrixWorld).invert();
     BLOOD.uReflMat.value.copy(this.bias).multiply(rc.projectionMatrix).multiply(rc.matrixWorldInverse);
-    const cp = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.002).applyMatrix4(rc.matrixWorldInverse);
+    const cp = new THREE.Plane(new THREE.Vector3(0, 1, 0), -py - 0.002).applyMatrix4(rc.matrixWorldInverse);
     const clip = new THREE.Vector4(cp.normal.x, cp.normal.y, cp.normal.z, cp.constant);
     const P = rc.projectionMatrix.elements; const q = new THREE.Vector4(
       (Math.sign(clip.x) + P[8]) / P[0], (Math.sign(clip.y) + P[9]) / P[5], -1.0, (1.0 + P[10]) / P[14]);

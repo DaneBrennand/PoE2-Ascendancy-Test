@@ -11,7 +11,7 @@ import { THEME, GHOST_GLSL, ELEMENT, elementRed } from './theme.js';
 const W = 256, H = 256, N = W * H, SPAWN = 4096;
 const QUAD_VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const COMMON = /* glsl */`
-  uniform sampler2D tPos, tVel, tAttr, tSpawn; uniform float uDt, uTime; uniform int uStart, uCount;
+  uniform sampler2D tPos, tVel, tAttr, tSpawn; uniform float uDt, uTime, uFloor; uniform int uStart, uCount;
   int slot(){ ivec2 c = ivec2(gl_FragCoord.xy); return c.y * ${W} + c.x; }
   int spawnIndex(){ int k = slot() - uStart; if (k < 0) k += ${N}; return k < uCount ? k : -1; }
   // ---- multi-octave curl noise: curl of a vector potential built from 3D gradient noise at three scales
@@ -108,21 +108,21 @@ export class GPUParticles {
     this.count = 0;
     this.seg = { uSegA: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] }, uSegB: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] }, uSegN: { value: 0 } };
     this.grid = { tGrid: { value: null }, uGMin: { value: new THREE.Vector3() }, uGSize: { value: 14 } };
-    const uni = () => ({ ...this.grid, tPos: { value: null }, tVel: { value: null }, tAttr: { value: null }, tSpawn: { value: this.spawnTex }, uDt: { value: 0 }, uTime: { value: 0 }, uStart: { value: 0 }, uCount: { value: 0 }, ...this.seg });
+    const uni = () => ({ ...this.grid, tPos: { value: null }, tVel: { value: null }, tAttr: { value: null }, tSpawn: { value: this.spawnTex }, uDt: { value: 0 }, uFloor: { value: 0 }, uTime: { value: 0 }, uStart: { value: 0 }, uCount: { value: 0 }, ...this.seg });
     this.posQ = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: uni(), vertexShader: QUAD_VS, fragmentShader: COMMON + `
       void main(){ int k = spawnIndex(); ivec2 c = ivec2(gl_FragCoord.xy);
         if (k >= 0) { gl_FragColor = texelFetch(tSpawn, ivec2(k, 0), 0); return; }
         vec4 P = texelFetch(tPos, c, 0); if (P.w <= 0.0) { gl_FragColor = vec4(0.0, -999.0, 0.0, 0.0); return; }
         vec4 V = texelFetch(tVel, c, 0); vec4 A = texelFetch(tAttr, c, 0);
         vec3 p = P.xyz + V.xyz * uDt;   // integrate with the velocity solved last pass (curl evaluated once per particle)
-        if (A.y > 2.5 && A.y < 3.5 && p.y < 0.02) p.y = 0.02;
+        if (A.y > 2.5 && A.y < 3.5 && p.y < uFloor + 0.02) p.y = uFloor + 0.02;
         gl_FragColor = vec4(p, P.w - uDt); }` }));
     this.velQ = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: uni(), vertexShader: QUAD_VS, fragmentShader: COMMON + `
       void main(){ int k = spawnIndex(); ivec2 c = ivec2(gl_FragCoord.xy);
         if (k >= 0) { gl_FragColor = texelFetch(tSpawn, ivec2(k, 1), 0); return; }
         vec4 P = texelFetch(tPos, c, 0); if (P.w <= 0.0) { gl_FragColor = vec4(0.0); return; }
         vec4 V = texelFetch(tVel, c, 0); vec4 A = texelFetch(tAttr, c, 0);
-        vec3 v = newVel(P, V, A); if (A.y > 2.5 && A.y < 3.5 && P.y < 0.03) v = vec3(0.0);
+        vec3 v = newVel(P, V, A); if (A.y > 2.5 && A.y < 3.5 && P.y < uFloor + 0.03) v = vec3(0.0);
         gl_FragColor = vec4(v, V.w); }` }));
     this.attrQ = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: uni(), vertexShader: QUAD_VS, fragmentShader: COMMON + `
       void main(){ int k = spawnIndex(); ivec2 c = ivec2(gl_FragCoord.xy);
@@ -395,7 +395,7 @@ export class GPUParticles {
     }
     for (const [q, out] of [[this.posQ, dst.pos], [this.velQ, dst.vel], [this.attrQ, dst.attr]]) {
       const u = q.material.uniforms; u.tPos.value = src.pos.texture; u.tVel.value = src.vel.texture; u.tAttr.value = src.attr.texture;
-      u.uDt.value = dt; u.uTime.value = this.time; u.uStart.value = this.head; u.uCount.value = this.count;
+      u.uDt.value = dt; u.uFloor.value = this.floorY || 0; u.uTime.value = this.time; u.uStart.value = this.head; u.uCount.value = this.count;
       r.setRenderTarget(out); q.render(r);
     }
     r.setRenderTarget(prev);
