@@ -376,7 +376,7 @@ export class GPUParticles {
             vEnergy = clamp(Wd / max(Wd, pxw * 1.2), 0.2, 1.0); Wd = max(Wd, pxw * 1.2);   // never thinner than ~1 px (no shimmer), energy kept
           }
           vec3 r = cross(up, view); float rl = length(r);
-          right = normalize(mix(camR, r / max(rl, 1e-4), smoothstep(0.08, 0.3, rl)));
+          vec3 rr = mix(camR, r / max(rl, 1e-4), smoothstep(0.08, 0.3, rl)); right = dot(rr, rr) > 1e-6 ? normalize(rr) : camR;   // never normalize a zero vector (NaN)
           vec2 o = vec2(position.x * 0.5 * Wd, (position.y - anchor) * H);
           o = vec2(o.x * cos(rot) - o.y * sin(rot), o.x * sin(rot) + o.y * cos(rot));
           vec4 cp = viewMatrix * vec4(P.xyz + right * o.x + up * o.y, 1.0);
