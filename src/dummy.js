@@ -24,7 +24,8 @@ function mats() {
     rope: set('rope', { normalScale: new THREE.Vector2(1.2, 1.2) }),
     straw: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0 }),
     iron: new THREE.MeshStandardMaterial({ color: 0x2a2724, roughness: 0.62, metalness: 0.85 }),
-    shield: set('dwood', { color: 0x9a8f86 }),   // shield planks: the same oak, older and greyer
+    shield: set('dwood', { color: 0x9a8f86 }),
+    patch: set('burlap', { color: 0x9c8466 }),   // a darker, older piece of sacking sewn on as a patch (same program)   // shield planks: the same oak, older and greyer
   };
   return MATS;
 }
@@ -76,19 +77,32 @@ function ropeAlong(curve, r, segs = 64, closed = false) {
   return g;
 }
 // lathe-like sack surface: profile [[y, r]...] around Y, lumpy stuffing, gathered folds near ties, elliptical section
-function sack(profile, { seed = 1, sx = 1, sz = 0.86, sxf = null, lump = 0.02, folds = [], segs = 56, rowsPer = 6, uRep = 6, T = 0.25 } = {}) {
+// options: square (0..1) squares the cross-section (a stuffed bag's corners), lump2 = broad stuffing bulges, sag = drooping
+// vertical creases [[y0, y1, depth]] (burlap hanging slack below a tie), slump = [k, y0] leans the bag over (x += k (y-y0)^2)
+function sack(profile, { seed = 1, sx = 1, sz = 0.86, sxf = null, lump = 0.02, lump2 = 0, square = 0, sag = [], slump = null, folds = [], segs = 56, rowsPer = 6, uRep = 6, T = 0.25 } = {}) {
   const rows = []; for (let i = 0; i < profile.length - 1; i++) for (let k = 0; k < rowsPer; k++) { const t = k / rowsPer; rows.push([profile[i][0] + (profile[i + 1][0] - profile[i][0]) * t, profile[i][1] + (profile[i + 1][1] - profile[i][1]) * t]); }
   rows.push(profile[profile.length - 1]);
   // smooth the piecewise profile (Catmull-like relaxation) so the sack reads soft, not faceted
   for (let it = 0; it < 3; it++) for (let i = 1; i < rows.length - 1; i++) rows[i][1] = rows[i][1] * 0.5 + (rows[i - 1][1] + rows[i + 1][1]) * 0.25;
+  const surfPt = (a, y, r) => {
+    const ca = Math.cos(a), sa = Math.sin(a);
+    let rr = r * (1 + lump / Math.max(r, 0.05) * fbm3(ca * 2.2, y * 4.5, sa * 2.2, seed));
+    if (lump2) rr *= 1 + lump2 * fbm3(ca * 1.1 + 3.0, y * 2.2, sa * 1.1, seed + 3);                        // broad stuffing bulges
+    if (square) rr *= 1 + square * (Math.pow(Math.pow(Math.abs(ca), 4) + Math.pow(Math.abs(sa), 4), -0.25) - 1);   // squared bag
+    for (const [y0, y1, d] of sag) {   // slack burlap: wandering vertical creases, deepest just under the upper tie
+      if (y < y0 || y > y1) continue; const t = (y - y0) / (y1 - y0), w = Math.sin(Math.PI * t) * (0.4 + 0.6 * t);
+      const c = Math.sin(a * 7 + fbm3(ca * 1.3, y * 2.5, sa * 1.3, seed + 11) * 5.0); rr *= 1 - d * w * Math.pow(Math.max(0, c), 3);
+    }
+    for (const [fy, fw, amp, n] of folds) { const k = Math.exp(-(((y - fy) / fw) ** 2)); rr *= 1 - k * amp * (0.5 + 0.5 * Math.sin(a * n + fbm3(ca, y * 9, sa, seed + 7) * 2.5)); }   // gathered folds at a tie
+    const sh = slump ? slump[0] * Math.max(0, y - slump[1]) ** 2 : 0;
+    return [ca * rr * sx * (sxf ? sxf(y) : 1) + sh, y, sa * rr * sz];
+  };
   const pos = [], uv = [], idx = []; let arc = 0;
   for (let j = 0; j < rows.length; j++) {
     const [y, r] = rows[j]; if (j) arc += Math.hypot(y - rows[j - 1][0], r - rows[j - 1][1]);
     for (let i = 0; i <= segs; i++) {
       const a = (i / segs) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
-      let rr = r * (1 + lump / Math.max(r, 0.05) * fbm3(ca * 2.2, y * 4.5, sa * 2.2, seed));
-      for (const [fy, fw, amp, n] of folds) { const k = Math.exp(-(((y - fy) / fw) ** 2)); rr *= 1 - k * amp * (0.5 + 0.5 * Math.sin(a * n + fbm3(ca, y * 9, sa, seed + 7) * 2.5)); }   // gathered folds at a tie
-      pos.push(ca * rr * sx * (sxf ? sxf(y) : 1), y, sa * rr * sz); uv.push(i / segs * uRep, arc / T);
+      const P = surfPt(a, y, r); pos.push(P[0], P[1], P[2]); uv.push(i / segs * uRep, arc / T);
     }
   }
   const W = segs + 1; for (let j = 0; j < rows.length - 1; j++) for (let i = 0; i < segs; i++) { const a = j * W + i, b = a + W; idx.push(a, b, a + 1, b, b + 1, a + 1); }
@@ -96,14 +110,14 @@ function sack(profile, { seed = 1, sx = 1, sz = 0.86, sxf = null, lump = 0.02, f
   g.computeVertexNormals();
   // the seam column (i = 0 / segs) shares positions: average its normals so no crease shows
   const Nn = g.attributes.normal; for (let j = 0; j < rows.length; j++) { const a = j * W, b = a + segs; const nx = Nn.getX(a) + Nn.getX(b), ny = Nn.getY(a) + Nn.getY(b), nz = Nn.getZ(a) + Nn.getZ(b), l = Math.hypot(nx, ny, nz) || 1; Nn.setXYZ(a, nx / l, ny / l, nz / l); Nn.setXYZ(b, nx / l, ny / l, nz / l); }
-  g.userData.rows = rows; g.userData.sx = sx; g.userData.sz = sz;
+  g.userData.rows = rows; g.userData.sx = sx; g.userData.sz = sz; g.userData.surf = (a, y) => surfPt(a, y, sackR(g, y));
   return g;
 }
 // radius of a sack profile at height y (for placing ropes / straw on its surface)
 function sackR(g, y) { const R = g.userData.rows; for (let i = 0; i < R.length - 1; i++) if (y >= R[i][0] && y <= R[i + 1][0]) { const t = (y - R[i][0]) / (R[i + 1][0] - R[i][0] || 1); return R[i][1] + (R[i + 1][1] - R[i][1]) * t; } return R[R.length - 1][1]; }
 
 // straw stalks: thin tapered, slightly bent tubes with per-stalk colour (pale gold .. grey-brown), merged per tuft
-const STRAW_COLS = [[0.7, 0.57, 0.3], [0.62, 0.5, 0.25], [0.55, 0.45, 0.24], [0.45, 0.38, 0.24], [0.74, 0.63, 0.36]];
+const STRAW_COLS = [[0.76, 0.62, 0.33], [0.68, 0.55, 0.28], [0.6, 0.5, 0.27], [0.5, 0.42, 0.26], [0.8, 0.69, 0.4]];
 function stalk(p0, dir, len, r, bend, col, out) {
   const n = 4, sides = 4; const up = Math.abs(dir.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
   const t1 = new THREE.Vector3().crossVectors(dir, up).normalize(), t2 = new THREE.Vector3().crossVectors(dir, t1).normalize();
@@ -152,12 +166,16 @@ export function buildDummy(variant = 0, seed = 1) {
   const tProf = [[0.86, 0.05], [0.9, 0.14], [0.96, 0.235], [1.04, 0.255], [1.14, 0.245], [1.26, 0.26], [1.37, 0.3], [1.45, 0.315], [1.52, 0.3], [1.575, 0.25], [1.615, 0.16], [1.65, 0.09], [1.69, 0.07]];
   const TSZ = 0.7, sxf = (y) => 1 + 0.16 * Math.exp(-(((y - 1.49) / 0.09) ** 2)) - 0.05 * Math.exp(-(((y - 1.15) / 0.12) ** 2));   // shoulders, waist
   const bands = [1.19, 1.4];
-  const torsoG = sack(tProf, { seed: seed * 3 + 1, sz: TSZ, sxf, lump: 0.022, folds: [[0.9, 0.05, 0.18, 11], [1.655, 0.04, 0.22, 9], ...bands.map((b) => [b, 0.025, 0.07, 14])], uRep: 7 });
+  const torsoG = sack(tProf, { seed: seed * 3 + 1, sz: TSZ, sxf, lump: 0.03, lump2: 0.07, sag: [[0.93, 1.18, 0.05], [1.2, 1.39, 0.045], [1.41, 1.6, 0.03]], folds: [[0.9, 0.05, 0.18, 11], [1.655, 0.04, 0.22, 9], ...bands.map((b) => [b, 0.025, 0.07, 14])], uRep: 7 });
   const burlapParts = [S(torsoG)];
   // sack head (its own pivot at the neck so it lags the post)
   const head = new THREE.Group(); head.position.set(0, 1.68 - 0.14, 0); sway.add(head);
-  const hProf = [[1.66, 0.065], [1.7, 0.1], [1.76, 0.145], [1.84, 0.155], [1.92, 0.135], [1.97, 0.09], [2.0, 0.05], [2.03, 0.03], [2.07, 0.05], [2.1, 0.035]];
-  const headG = sack(hProf, { seed: seed * 5 + 2, lump: 0.014, sz: 0.92, folds: [[1.675, 0.03, 0.18, 8], [2.03, 0.025, 0.25, 7]], uRep: 4, rowsPer: 5 });
+  // a stuffed burlap bag pulled over the post top: squared, slumped a little to one side, cinched at the neck by the rope
+  // with a short gathered frill of sacking below the tie (no top-knot: the closed end of the sack is the top)
+  const slumpK = (R() < 0.5 ? -1 : 1) * (0.25 + R() * 0.25);
+  const hProf = [[1.625, 0.152], [1.645, 0.11], [1.66, 0.08], [1.668, 0.066], [1.682, 0.085], [1.715, 0.135], [1.77, 0.158], [1.85, 0.165], [1.92, 0.155], [1.965, 0.125], [1.99, 0.075], [2.002, 0.02]];
+  const headG = sack(hProf, { seed: seed * 5 + 2, lump: 0.02, lump2: 0.06, square: 0.55, sz: 0.84, slump: [slumpK, 1.7], sag: [[1.69, 1.8, 0.05]],
+    folds: [[1.64, 0.03, 0.32, 10], [1.668, 0.012, 0.15, 12], [1.985, 0.03, 0.12, 2]], uRep: 4, rowsPer: 6 });
   headG.translate(0, -1.68, 0);
   // padded arm ends (burlap wraps)
   const pads = [];
@@ -189,7 +207,41 @@ export function buildDummy(variant = 0, seed = 1) {
     const cx = s * (armL / 2 - 0.25 + x), pts = []; for (let i = 0; i < 24; i++) { const a = (i / 24) * Math.PI * 2; pts.push(V(cx, armY + Math.cos(a) * 0.066, Math.sin(a) * 0.066)); }
     ropes.push(ropeAlong(new THREE.CatmullRomCurve3(pts, true), 0.0095, 40, true));
   }
-  const headRopes = [];
+  const headRopes = []; const fray0 = [];
+  // a stitched side seam (a folded burlap welt sewn with twine) and a sewn-on patch on the chest: real geometry lifted
+  // off the sack surface, with twine stitches across their edges
+  const surf = (a, y, lift) => { const q = torsoG.userData.surf(a, y); const l = Math.hypot(q[0], q[2]) || 1; return V(q[0] + q[0] / l * lift, q[1], q[2] + q[2] / l * lift); };
+  const patchParts = [];
+  {
+    const aS = Math.PI + (R() - 0.5) * 0.3, pts = [];
+    for (let y = 0.95; y <= 1.6; y += 0.025) pts.push(surf(aS + Math.sin(y * 9 + seed) * 0.03, y, 0.002));
+    const welt = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 60, 0.0055, 5, false); { const U = welt.attributes.uv; for (let i = 0; i < U.count; i++) U.setXY(i, U.getY(i) * 0.15, U.getX(i) * 2.6); }
+    burlapParts.push(S(welt));
+    for (let y = 0.98; y < 1.58; y += 0.032 + R() * 0.008) {
+      const a0 = aS + Math.sin(y * 9 + seed) * 0.03, c = new THREE.LineCurve3(surf(a0 - 0.05, y, 0.004), surf(a0 + 0.05, y + 0.014, 0.004));
+      ropes.push(ropeAlong(c, 0.0018, 2));
+    }
+    // the patch: a frayed-edged rectangle of older sacking on the chest, its weave turned against the sack's
+    const aP = Math.PI / 2 + (R() < 0.5 ? -1 : 1) * (0.45 + R() * 0.25), yP = 1.25 + R() * 0.04, hw = 0.32, hh = 0.06, NU = 14, NV = 8, ppos = [], puv = [], pidx = [];
+    const rot = 0.3 + R() * 0.4, cr = Math.cos(rot), sr = Math.sin(rot), edge = [];
+    for (let j = 0; j <= NV; j++) for (let i = 0; i <= NU; i++) {
+      let u = (i / NU) * 2 - 1, v = (j / NV) * 2 - 1;
+      const border = i === 0 || i === NU || j === 0 || j === NV;
+      if (border) { u *= 1 + (fbm3(i * 0.7, j * 0.7, seed, 5) * 0.12); v *= 1 + (fbm3(j * 0.9, i * 0.6, seed, 6) * 0.16); }   // ragged, frayed outline
+      const a = aP + u * hw, y = yP + v * hh, P = surf(a, y, 0.0045 - (border ? 0.002 : 0));
+      ppos.push(P.x, P.y, P.z); const su = u * hw * 0.27 / 0.25, sv = v * hh / 0.25; puv.push(su * cr - sv * sr + 0.37, su * sr + sv * cr);
+      if (border) edge.push([a, y, u, v]);
+    }
+    for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) { const a = j * (NU + 1) + i, b = a + NU + 1; pidx.push(a, b, a + 1, b, b + 1, a + 1); }
+    const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(ppos, 3)); pg.setAttribute('uv', new THREE.Float32BufferAttribute(puv, 2)); pg.setIndex(pidx); pg.computeVertexNormals();
+    patchParts.push(S(pg));
+    for (const [a, y, u, v] of edge) {   // twine stitches across the patch edge (every border vertex)
+      const inA = a - Math.sign(u) * (Math.abs(u) > 0.99 ? 0.035 : 0) , inY = y - Math.sign(v) * (Math.abs(v) > 0.99 ? 0.012 : 0);
+      const outA = a + Math.sign(u) * (Math.abs(u) > 0.99 ? 0.02 : 0), outY = y + Math.sign(v) * (Math.abs(v) > 0.99 ? 0.008 : 0);
+      ropes.push(ropeAlong(new THREE.LineCurve3(surf(inA, inY, 0.006), surf(outA, outY, 0.004)), 0.0016, 2));
+    }
+    for (let k = 0; k < 16; k++) { const e = edge[(R() * edge.length) | 0]; fray0.push([surf(e[0], e[1], 0.005), V(Math.cos(e[0]) * e[2] * 0.3, e[3] * 0.5 - 0.6, Math.sin(e[0]) * e[2] * 0.3)]); }   // loose threads off the patch
+  }
   // straw: tufts out of the bottom gather, the neck, the head's top knot, the pad ends, and a few through seams
   const st = { pos: [], nrm: [], col: [], idx: [] }, hst = { pos: [], nrm: [], col: [], idx: [] };
   const tuft = (out, c, dirMean, spread, n, len, rad = 0.0016) => {
@@ -201,7 +253,12 @@ export function buildDummy(variant = 0, seed = 1) {
   };
   tuft(st, V(0, 0.885, 0), V(0, -1, 0), 1.6, 60, 0.13);                                         // out of the bottom gather
   for (let k = 0; k < 10; k++) { const a = R() * Math.PI * 2; tuft(st, V(Math.cos(a) * 0.075, 1.675, Math.sin(a) * 0.065), V(Math.cos(a), 0.6, Math.sin(a)), 0.7, 4, 0.07); }   // neck
-  tuft(hst, V(0, 2.075 - 1.68, 0), V(0, 1, 0), 1.3, 34, 0.11);                                    // the head sack's top knot
+  for (let k = 0; k < 3; k++) { const a = Math.PI / 2 + (R() - 0.5) * 2.2; tuft(hst, V(Math.cos(a) * 0.08, 1.66 - 1.68, Math.sin(a) * 0.07), V(Math.cos(a), -0.3, Math.sin(a)), 0.8, 6, 0.08); }   // escaping from the neck tie
+  const FIB = [[0.4, 0.31, 0.18], [0.35, 0.27, 0.15], [0.45, 0.36, 0.22]];
+  const fray = (out, c, dir, n, len) => { for (let i = 0; i < n; i++) { const d = dir.clone().add(V((R() - 0.5) * 0.5, (R() - 0.5) * 0.3, (R() - 0.5) * 0.5)).normalize(); stalk(c.clone().add(V((R() - 0.5) * 0.01, 0, (R() - 0.5) * 0.01)), d, len * (0.4 + R()), 0.0008, V((R() - 0.5) * 0.2, -0.3, (R() - 0.5) * 0.2), FIB[(R() * 3) | 0], out); } };
+  for (let k = 0; k < 26; k++) { const a = (k / 26) * Math.PI * 2 + R() * 0.2; fray(hst, V(Math.cos(a) * 0.132, 1.628 - 1.68, Math.sin(a) * 0.132 * 0.84), V(Math.cos(a) * 0.6, -1, Math.sin(a) * 0.5), 2, 0.035); }   // frayed frill hem
+  for (const [c, d] of fray0) fray(st, c, d.normalize(), 1, 0.03);
+  for (let k = 0; k < 18; k++) { const a = R() * Math.PI * 2; fray(st, V(Math.cos(a) * 0.12, 0.9, Math.sin(a) * 0.12 * TSZ), V(Math.cos(a) * 0.4, -1, Math.sin(a) * 0.4), 2, 0.04); }   // frayed bottom gather
   for (const [, s] of pads) tuft(st, V(s * (armL / 2 + 0.0), armY, 0), V(s, 0, 0), 1.1, 22, 0.09); // pad ends
   for (let k = 0; k < 7; k++) {                                                                   // poking through seams / holes
     const y = 1.0 + R() * 0.55, a = R() * Math.PI * 2, r = sackR(torsoG, y);
@@ -223,7 +280,7 @@ export function buildDummy(variant = 0, seed = 1) {
   add(sway, woodParts, M.wood); add(sway, ironParts.map((g) => { g.deleteAttribute('uv'); return g; }), M.iron);
   add(sway, burlapParts.map(cleanUV), M.burlap);
   add(sway, ropes.map((g) => S(cleanUV(g.index ? g.toNonIndexed() : g))), M.rope);
-  add(head, [cleanUV(headG)], M.burlap);
+  add(head, [cleanUV(headG)], M.burlap); add(sway, patchParts, M.patch);
   const strawM = new THREE.Mesh(S(strawGeo(st)), M.straw); strawM.castShadow = true; strawM.receiveShadow = true; sway.add(strawM);
   const hs = new THREE.Mesh(strawGeo(hst), M.straw); hs.castShadow = true; head.add(hs);
   footMesh.castShadow = footMesh.receiveShadow = true;
@@ -246,7 +303,7 @@ class Bits {
   spawn(p, v, { size = 0.08, life = 7, gy = 0, drag = 3, col = [0.6, 0.5, 0.3], flat = 1 } = {}) {
     const q = this.P[this.i]; const id = this.i; this.i = (this.i + 1) % this.N;
     q.on = true; q.rest = false; q.t = 0; q.life = life * (0.75 + Math.random() * 0.5); q.gy = gy; q.drag = drag; q.p.copy(p); q.v.copy(v);
-    q.r.set(Math.random() * 6.28, Math.random() * 6.28, Math.random() * 6.28); q.w.set(rnd(18), rnd(18), rnd(18)); q.s = size; q.sx = flat;
+    q.r.set(Math.random() * 6.28, Math.random() * 6.28, Math.random() * 6.28); q.w.set(rnd(7), rnd(7), rnd(7));   // a slow, lazy tumble (light stalks catch the air) q.s = size; q.sx = flat;
     this.mesh.setColorAt(id, _c.setRGB(col[0], col[1], col[2])); this.mesh.instanceColor.needsUpdate = true; this.mesh.visible = true;
   }
   update(dt) {
@@ -274,7 +331,12 @@ export class DummyImpacts {
     // straw stalk: unit length along Y, ~1/60 thick; fibre = the same, thinner (scale x/z); splinter = a flat tapered sliver
     const stalkG = new THREE.CylinderGeometry(0.012, 0.018, 1, 5, 2); stalkG.translate(0, 0, 0);
     const spl = new THREE.CylinderGeometry(0.004, 0.045, 1, 4, 1); spl.scale(1, 1, 0.35);
-    const mStraw = new THREE.MeshStandardMaterial({ roughness: 0.62, metalness: 0 });
+    // flying straw / splinters: a faint backlit sheen on the grazing edges so the thin stalks still read against the night
+    // (a view-angle rim of their own colour, well below the bloom threshold; built at load, one program)
+    const mStraw = new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0 });
+    mStraw.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      { float rim = pow(1.0 - clamp(abs(dot(normalize(normal), normalize(vViewPosition))), 0.0, 1.0), 2.5); totalEmissiveRadiance += diffuseColor.rgb * rim * 0.22; }`); };
+    mStraw.customProgramCacheKey = () => 'dummyStrawRim1';
     this.straw = new Bits(scene, stalkG, 640, mStraw);
     this.splinters = new Bits(scene, spl, 120, mStraw);
   }
@@ -299,14 +361,14 @@ export class DummyImpacts {
     const gy = W ? W.groundAt(grp.position.x, grp.position.z, base + 0.3).y : base;   // the floor under the dummy (not the top of its post's collider)
     // contact point on the dummy's surface, toward the attacker
     if (rH > 0.05) { const r = wood ? 0.09 : 0.29; p.x = grp.position.x + dx / rH * r; p.z = grp.position.z + dz / rH * r; }
-    const n = Math.round((wood ? 14 : 42) * power);
+    const n = Math.round((wood ? 14 : 50) * power);
     for (let i = 0; i < n; i++) {
             const v = new THREE.Vector3().addScaledVector(sd, 0.8 + Math.random() * 1.8).addScaledVector(out, -0.4 + Math.random() * 1.8).add(new THREE.Vector3(rnd(1.0), 0.6 + Math.random() * 1.6, rnd(1.0))).multiplyScalar((0.6 + 0.4 * power) * 0.7);   // sprayed out of the struck face (mostly back toward the attacker) and along the swing
       if (wood) this.splinters.spawn(p.clone().add(new THREE.Vector3(rnd(0.03), rnd(0.04), rnd(0.03))), v.multiplyScalar(1.2), { size: 0.05 + Math.random() * 0.07, life: 10, gy, drag: 0.9, col: [0.3 + rnd(0.04), 0.22 + rnd(0.03), 0.14], flat: 1 });
       else {
         const fibre = Math.random() < 0.3;   // burlap fibres: thinner, darker, lighter (float longer)
         const c = fibre ? [0.36, 0.27, 0.15] : STRAW_COLS[(Math.random() * STRAW_COLS.length) | 0];
-        this.straw.spawn(p.clone().add(new THREE.Vector3(rnd(0.04), rnd(0.05), rnd(0.04))), v, { size: fibre ? 0.07 + Math.random() * 0.07 : 0.1 + Math.random() * 0.12, life: 12, gy, drag: fibre ? 4.5 : 2.8, col: c, flat: fibre ? 0.45 : 1 });
+        this.straw.spawn(p.clone().add(new THREE.Vector3(rnd(0.04), rnd(0.05), rnd(0.04))), v, { size: fibre ? 0.08 + Math.random() * 0.07 : 0.13 + Math.random() * 0.13, life: 12, gy, drag: fibre ? 4.5 : 3.2, col: c, flat: fibre ? 0.45 : 1 });
       }
     }
     if (wood && Math.random() < 0.6) for (let i = 0; i < 3; i++) this.straw.spawn(p.clone(), new THREE.Vector3(rnd(0.8), 0.5 + Math.random(), rnd(0.8)), { size: 0.05, life: 5, gy, drag: 4, col: [0.34, 0.26, 0.15], flat: 0.5 });   // a few loose fibres off a padded end
