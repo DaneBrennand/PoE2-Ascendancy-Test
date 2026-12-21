@@ -845,7 +845,8 @@ export class Player {
           if (swing.lengthSq() < 1e-6) swing.copy(this.facingVec(new THREE.Vector3()));
           const sw2 = new THREE.Vector2(swing.x, swing.z); if (sw2.lengthSq() > 1e-6) sw2.normalize();
           d.wobV.x += (local.x * 2.0 + sw2.x * 1.6) * dmg; d.wobV.y += (local.y * 2.0 + sw2.y * 1.6) * dmg; d.flash = 1.2;
-          const hp = new THREE.Vector3(d.pos.x, THREE.MathUtils.clamp(p1.clone().lerp(p0, 0.35).y, 0.5, 2.0), d.pos.z).addScaledVector(new THREE.Vector3(-push.x, 0, -push.y), d.radius * 0.8);
+          // (the clamp is floor-relative: the old absolute 0.5..2.0 m only fit the sanctum floor at y = 0 - on the terrace (6.4 m lower) every dummy hit was placed ~7 m up in the air)
+          const hp = new THREE.Vector3(d.pos.x, THREE.MathUtils.clamp(p1.clone().lerp(p0, 0.35).y, (d.training ? d.group.position.y : 0) + 0.5, (d.training ? d.group.position.y : 0) + 2.0), d.pos.z).addScaledVector(new THREE.Vector3(-push.x, 0, -push.y), d.radius * 0.8);
           this.fx.hitSpark(hp, dmg, this, swing, d);
           this.events.push({ type: 'hit', dmg }); const tierK = a.mv.splitter && a.charge ? [1, 1.8, 3.5][Math.min(2, a.charge.tier | 0)] : 1;   // World Splitter scales hard with charge: full charge is the biggest hit in the kit
           const base = dmg * 45 * tierK * (this.berserk ? 1.8 : 1);
