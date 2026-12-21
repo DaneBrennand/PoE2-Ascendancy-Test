@@ -19,7 +19,7 @@
 //      intensity 0..1 (sources are combined; the form's own ambient fire is source 'form').
 import * as THREE from 'three';
 
-const TAPS = 8, MAXLAG = 0.15, NB = 8192, NL = 4096;
+const TAPS = 8, MAXLAG = 0.11, NB = 8192, NL = 4096;
 const RED_EL = new Set(['flame', 'fire', 'red', 'berserk', 'hellfire']);
 
 const SHARED_VS = /* glsl */`
@@ -39,14 +39,18 @@ const SHARED_VS = /* glsl */`
     float life = aB.x; s = uTime - aA.w; age = s / life; seed = aB.z;
     float fl = aB.w; int h = int(mod(fl, 2.0) + 0.5); red = step(1.5, mod(fl, 4.0)); smoke = step(3.5, fl);
     if (age < 0.0 || age >= 1.0 || life <= 0.0) return false;
-    float lag = min(s * uLag * (0.75 + 0.5 * h1(seed * 17.3)) * (smoke > 0.5 ? 1.4 : 1.0), ${MAXLAG.toFixed(4)});
+    float lag = min(s * uLag * (0.75 + 0.5 * h1(seed * 17.3)) * (smoke > 0.5 ? 2.2 : 1.0) * (0.6 + age), ${MAXLAG.toFixed(4)});   // drags more as it ages
     vec3 base = tapPos(h, aA.xyz, lag), prev = tapPos(h, aA.xyz, lag + 0.03);
     // coherent turbulence in blade space, scrolling up the flame: nearby particles lick together
-    vec3 q = aA.xyz * 9.0 + vec3(0.0, -uTime * 3.2, uTime * 0.7) + seed * 0.35;
+    // caustic flow: a domain-warped multi-octave noise field in blade space, scrolling up the blade; particles from the
+    // same region follow the same streamlines and gather into thin licking veins that drag off and thin out
+    vec3 q = aA.xyz * vec3(14.0, 5.0, 14.0) + vec3(0.0, -uTime * 2.6, uTime * 0.5) + aC * s * 6.0;
+    vec3 wq = vec3(vn3(q * 0.7 + 3.1), vn3(q * 0.7 + 11.7), vn3(q * 0.7 + 23.3)) - 0.5;
+    q += wq * 2.2;
     vec3 n = vec3(vn3(q), vn3(q + 17.1), vn3(q + 31.7)) - 0.5;
-    vec3 q2 = aA.xyz * 23.0 + vec3(uTime * 1.3, -uTime * 6.0, 0.0) + seed;
-    n += 0.5 * (vec3(vn3(q2), vn3(q2 + 5.3), vn3(q2 + 9.1)) - 0.5);
-    P = base + aC * s + vec3(0.0, uBuoy * (smoke > 0.5 ? 1.8 : 1.0), 0.0) * s * s + n * uTurb * (0.25 + s * 2.2);
+    vec3 q2 = q * 2.3 + vec3(uTime * 1.1, -uTime * 4.5, 0.0);
+    n += 0.45 * (vec3(vn3(q2), vn3(q2 + 5.3), vn3(q2 + 9.1)) - 0.5);
+    P = base + aC * s + vec3(0.0, uBuoy * (smoke > 0.5 ? 1.8 : 1.0), 0.0) * s * s + n * uTurb * (0.15 + s * 3.0) * (smoke > 0.5 ? 1.6 : 1.0);
     trail = prev - base;
     return true; }`;
 
@@ -56,8 +60,8 @@ const BODY_VS = SHARED_VS + /* glsl */`
     vec3 P, tr; float age, s, seed, red, smoke;
     if (!fireState(P, tr, age, s, seed, red, smoke)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
     vAge = age; vSeed = seed; vRed = red; vSmoke = smoke;
-    float w = aB.y * (0.65 + 0.9 * age) * (smoke > 0.5 ? 1.0 + age * 1.5 : 1.0);
-    vec3 hv = (viewMatrix * vec4(P, 1.0)).xyz, tv = (viewMatrix * vec4(P + tr * 1.1, 1.0)).xyz;   // smear over ~33 ms of motion
+    float w = aB.y * (0.7 + 0.8 * age) * (smoke > 0.5 ? 1.0 + age * 1.2 : 1.0);
+    vec3 hv = (viewMatrix * vec4(P, 1.0)).xyz, tv = (viewMatrix * vec4(P + tr * 0.6, 1.0)).xyz;   // smear over ~18 ms of motion
     vec2 ax = tv.xy - hv.xy; float L = length(ax); vec2 d = L > 1e-4 ? ax / L : vec2(0.0, 1.0); vec2 pp = vec2(-d.y, d.x);
     float half_ = 0.5 * L;
     vec3 c = mix(hv, tv, 0.5);
@@ -78,19 +82,19 @@ const BODY_FS = /* glsl */`#include <packing>
     if (g < 0.004) discard;
     float sd = texture2D(tDepth, gl_FragCoord.xy / uScreen).r;
     float soft = clamp((perspectiveDepthToViewZ(gl_FragCoord.z, uNear, uFar) - perspectiveDepthToViewZ(sd, uNear, uFar)) / vSoft, 0.0, 1.0) * vFade;
-    float a = smoothstep(0.0, 0.1, vAge) * (1.0 - smoothstep(0.55, 1.0, vAge));
+    float a = smoothstep(0.0, 0.1, vAge) * (1.0 - smoothstep(0.4, 1.0, vAge));
     float heat = clamp((1.0 - vAge) * (0.45 + 0.75 * g) * (0.8 + 0.4 * h(vec2(vSeed, 3.1))), 0.0, 1.0);
     vec3 col; float cov;
     if (vRed > 0.5) {
-      col = mix(vec3(0.05, 0.0, 0.008), vec3(1.15, 0.02, 0.035), smoothstep(0.05, 0.45, heat));     // smoke -> blood red
-      col = mix(col, vec3(2.6, 0.32, 0.42), smoothstep(0.55, 0.95, heat));                           // -> hot pink-red core
-      cov = 0.12 + 0.45 * smoothstep(0.3, 0.9, vAge);
-      if (vSmoke > 0.5) { col = mix(vec3(0.5, 0.0, 0.01), vec3(0.02, 0.0, 0.004), smoothstep(0.0, 0.35, vAge)); cov = 0.7; }
+      col = mix(vec3(0.04, 0.0, 0.006), vec3(0.55, 0.008, 0.016), smoothstep(0.05, 0.45, heat));    // smoke -> blood red
+      col = mix(col, vec3(1.2, 0.12, 0.16), smoothstep(0.6, 0.97, heat));                            // -> hot pink-red core
+      cov = 0.05 + 0.2 * smoothstep(0.3, 0.9, vAge);
+      if (vSmoke > 0.5) { col = mix(vec3(0.42, 0.005, 0.012), vec3(0.03, 0.0, 0.005), smoothstep(0.0, 0.6, vAge)); cov = 0.18; }
     } else {
-      col = mix(vec3(0.0, 0.05, 0.06), vec3(0.16, 1.25, 1.42), smoothstep(0.05, 0.45, heat));       // fading -> cyan
-      col = mix(col, vec3(1.9, 2.9, 3.0), smoothstep(0.6, 0.97, heat));                              // -> white-cyan core
-      cov = 0.04;
-      if (vSmoke > 0.5) { col = vec3(0.02, 0.12, 0.14) * (1.0 - vAge); cov = 0.25; }
+      col = mix(vec3(0.0, 0.03, 0.035), vec3(0.04, 0.45, 0.52), smoothstep(0.05, 0.45, heat));      // fading -> cyan
+      col = mix(col, vec3(0.55, 1.2, 1.28), smoothstep(0.6, 0.97, heat));                            // -> white-cyan core
+      cov = 0.02;
+      if (vSmoke > 0.5) { col = mix(vec3(0.05, 0.4, 0.46), vec3(0.0, 0.05, 0.06), smoothstep(0.0, 0.6, vAge)); cov = 0.04; }
     }
     float k = g * a * soft;
     gl_FragColor = vec4(col * k * uI, k * cov);
@@ -104,9 +108,9 @@ const LICK_VS = SHARED_VS + /* glsl */`
     vAge = age; vSeed = seed; vRed = red;
     float sp = length(tr) / 0.03;   // m/s at this point of the blade
     // the tongue rises, and is blown back along the arc behind a moving blade (stretching with speed)
-    vec3 ax = normalize(vec3(0.0, 1.0, 0.0) + (sp > 0.05 ? tr / max(length(tr), 1e-5) : vec3(0.0)) * min(sp * 0.22, 3.0));
-    float H = aB.y * (0.7 + 0.55 * age) * (1.0 + min(sp * 0.05, 1.3));
-    float Wd = aB.y * (0.38 + 0.3 * h1(seed * 5.1)) * (0.8 + 0.4 * age);
+    vec3 ax = normalize(vec3(0.0, 1.0, 0.0) + (sp > 0.05 ? tr / max(length(tr), 1e-5) : vec3(0.0)) * min(sp * 0.07, 1.1));
+    float H = aB.y * (0.7 + 0.55 * age) * (1.0 + min(sp * 0.025, 0.5));
+    float Wd = aB.y * (0.55 + 0.3 * h1(seed * 5.1)) * (0.8 + 0.4 * age);
     vec3 view = normalize(P - cameraPosition);
     vec3 camR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
     vec3 r = cross(ax, view); float rl = length(r);
@@ -132,9 +136,9 @@ const LICK_FS = /* glsl */`#include <packing>
     // domain warp: every lick is distorted by its own scrolling noise (breaks the atlas's repetition, adds licking)
     vec2 w = vec2(n2(vUv * vec2(3.0, 5.0) + vec2(vSeed * 19.0, -uTime * 5.0)), n2(vUv * vec2(4.0, 3.0) + vec2(-uTime * 2.0, vSeed * 7.0))) - 0.5;
     vec2 uv = clamp(vUv + w * vec2(0.18, 0.1) * (0.4 + vUv.y), 0.0, 1.0);
-    uv = vec2(0.5 + (uv.x - 0.5) * 1.15, uv.y * 0.92 + 0.04);   // crop to the atlas flame's own extent
+    uv = vec2(0.5 + (uv.x - 0.5) * 0.62, uv.y * 0.9 + 0.03);   // crop to the atlas flame's own extent
     float f0 = floor(vFrame); vec4 t = mix(frameAt(f0, uv), frameAt(f0 + 1.0, uv), vFrame - f0);
-    float edge = smoothstep(0.0, 0.08, uv.x) * smoothstep(1.0, 0.92, uv.x) * smoothstep(0.0, 0.04, uv.y) * smoothstep(1.0, 0.9, uv.y);
+    float edge = smoothstep(0.0, 0.3, vUv.x) * smoothstep(1.0, 0.7, vUv.x) * smoothstep(0.0, 0.08, vUv.y) * smoothstep(1.0, 0.75, vUv.y);   // the sprite fades out well inside its quad: never a hard edge
     float T = t.r * edge;
     T *= smoothstep(vAge * 0.55, vAge * 0.55 + 0.3, T + 0.12 * (n2(uv * 7.0 + vSeed * 13.0) - 0.5));   // burns away from the thin parts
     float sd = texture2D(tDepth, gl_FragCoord.xy / uScreen).r;
@@ -143,14 +147,14 @@ const LICK_FS = /* glsl */`#include <packing>
     float heat = T * (1.05 - 0.45 * vAge);
     vec3 col; float cov;
     if (vRed > 0.5) {
-      col = mix(vec3(0.16, 0.0, 0.01), vec3(1.25, 0.025, 0.04), smoothstep(0.03, 0.3, heat));
-      col = mix(col, vec3(2.4, 0.3, 0.38), smoothstep(0.35, 0.7, heat));
-      col = mix(col, vec3(3.4, 1.1, 1.25), smoothstep(0.72, 1.0, heat));   // pink-white heart (never yellow)
+      col = mix(vec3(0.07, 0.0, 0.006), vec3(0.62, 0.012, 0.02), smoothstep(0.03, 0.3, heat));    // dark ember -> blood red
+      col = mix(col, vec3(1.25, 0.09, 0.12), smoothstep(0.35, 0.72, heat));                        // -> hot red
+      col = mix(col, vec3(1.9, 0.38, 0.48), smoothstep(0.78, 1.0, heat));                          // pinkish heart (never yellow)
       cov = t.g * edge * 0.35 * smoothstep(0.2, 0.8, vAge);
     } else {
-      col = mix(vec3(0.0, 0.08, 0.1), vec3(0.15, 1.2, 1.38), smoothstep(0.03, 0.3, heat));
-      col = mix(col, vec3(0.75, 2.3, 2.5), smoothstep(0.35, 0.7, heat));
-      col = mix(col, vec3(2.6, 3.3, 3.4), smoothstep(0.72, 1.0, heat));
+      col = mix(vec3(0.0, 0.03, 0.04), vec3(0.05, 0.5, 0.58), smoothstep(0.03, 0.3, heat));
+      col = mix(col, vec3(0.2, 1.05, 1.15), smoothstep(0.35, 0.72, heat));
+      col = mix(col, vec3(0.8, 1.6, 1.7), smoothstep(0.78, 1.0, heat));
       cov = 0.0;
     }
     float e = smoothstep(0.0, 0.12, T);
@@ -181,13 +185,13 @@ export class BladeFire {
     this.src = [new Map(), new Map()];            // per hand: source -> { red, k }
     this.hist = [[], []];                          // per hand: { t, m } newest last
     this.acc = {};
-    this.ambient = { bone: 0.6, berserk: 0.75 };   // the forms' own fire on the blades (0 = off)
-    this.rates = { body: 1500, lick: 360, smoke: 120 };   // particles / s / metre of blade at intensity 1
+    this.ambient = { bone: 0, berserk: 0 };   // the forms' own fire on the blades: off (user: blade fire only while the Blade Buff is on)
+    this.rates = { body: 2200, lick: 70, smoke: 260 };   // smoke = the wisps that drag off and dissipate   // particles / s / metre of blade at intensity 1
     this.mats = Array.from({ length: 2 * TAPS }, () => new THREE.Matrix4());
-    const common = { uM: { value: this.mats }, uTime: { value: 0 }, uLag: { value: 0.5 }, uBuoy: { value: 1.6 }, uTurb: { value: 0.05 } };
+    const common = { uM: { value: this.mats }, uTime: { value: 0 }, uLag: { value: 0.35 }, uBuoy: { value: 2.2 }, uTurb: { value: 0.035 } };
     const G = gp.mat.uniforms, F = gp.flameMat.uniforms;
-    this.body = mkLayer(NB, BODY_VS, BODY_FS, { ...common, tDepth: G.tDepth, uScreen: G.uScreen, uNear: G.uNear, uFar: G.uFar, uI: { value: 1.0 } }, 'field');
-    this.licks = mkLayer(NL, LICK_VS, LICK_FS, { ...common, tFlame: F.tFlame, tDepth: F.tDepth, uScreen: F.uScreen, uNear: F.uNear, uFar: F.uFar, uI: { value: 1.0 } }, 'flame');
+    this.body = mkLayer(NB, BODY_VS, BODY_FS, { ...common, tDepth: G.tDepth, uScreen: G.uScreen, uNear: G.uNear, uFar: G.uFar, uI: { value: 0.55 } }, 'field');
+    this.licks = mkLayer(NL, LICK_VS, LICK_FS, { ...common, tFlame: F.tFlame, tDepth: F.tDepth, uScreen: F.uScreen, uNear: F.uNear, uFar: F.uFar, uI: { value: 0.6 } }, 'flame');
     this.common = common;
     this.body.mesh.renderOrder = 6; this.licks.mesh.renderOrder = 7;
     this._m = new THREE.Matrix4(); this._v = new THREE.Vector3(); this._w = new THREE.Vector3();
@@ -205,12 +209,34 @@ export class BladeFire {
     const vis = (k) => (W.state[k] ? 1 - W.state[k].v : 0);
     if (W.stance === 'dual') {
       const bz = W.baseTier >= 1, L = bz ? 1.42 : 1.16;
-      out.push({ h: 0, y0: 0.12, y1: L, w: bz ? 0.035 : 0.025, vis: vis(bz ? 'BR' : 'R1') }, { h: 1, y0: 0.12, y1: L, w: bz ? 0.035 : 0.025, vis: vis(bz ? 'BL' : 'L1') });
+      out.push({ h: 0, y0: 0.12, y1: L, w: bz ? 0.035 : 0.025, item: bz ? 'BR' : 'R1', vis: vis(bz ? 'BR' : 'R1') }, { h: 1, y0: 0.12, y1: L, w: bz ? 0.035 : 0.025, item: bz ? 'BL' : 'L1', vis: vis(bz ? 'BL' : 'L1') });
     } else if (W.stance === 'gs') {
       const len = W.tier === 2 ? 2.7 : W.tier === 1 ? 2.05 : 1.42;
-      out.push({ h: 0, y0: 0.15, y1: len, w: 0.045 + 0.02 * W.tier, vis: Math.max(vis('GS0'), vis('GS1'), vis('GS2')) });
+      out.push({ h: 0, y0: 0.15, y1: len, w: 0.045 + 0.02 * W.tier, item: W.tier === 2 ? 'GS2' : W.tier === 1 ? 'GS1' : 'GS0', vis: Math.max(vis('GS0'), vis('GS1'), vis('GS2')) });
     }
     return out;
+  }
+  // the blade's own silhouette in hand space, binned along the blade: per bin [centre x, half width x, centre z, half
+  // width z] (from the weapon mesh's vertices; cached per weapon). Falls back to a thin uniform blade.
+  profile(sp) {
+    const W = this.weapons, k = sp.item; this.prof = this.prof || {};
+    const id = k + ':' + sp.y1.toFixed(2); if (this.prof[id]) return this.prof[id];
+    const n = 28, y0 = sp.y0, dy = (sp.y1 - sp.y0) / n, mn = [], mx = [];
+    for (let i = 0; i < n; i++) { mn.push([1e9, 1e9]); mx.push([-1e9, -1e9]); }
+    const o = k && W.items[k], hand = this.hands[sp.h];
+    if (o) {
+      o.updateWorldMatrix(true, true); const inv = new THREE.Matrix4().copy(hand.matrixWorld).invert(), v = new THREE.Vector3();
+      o.traverse((m) => { if (!m.isMesh) return; const M = new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld), pa = m.geometry.attributes.position;
+        const st = Math.max(1, Math.floor(pa.count / 20000));
+        for (let i = 0; i < pa.count; i += st) { v.fromBufferAttribute(pa, i).applyMatrix4(M); const b = Math.floor((v.y - y0) / dy); if (b < 0 || b >= n) continue;
+          mn[b][0] = Math.min(mn[b][0], v.x); mx[b][0] = Math.max(mx[b][0], v.x); mn[b][1] = Math.min(mn[b][1], v.z); mx[b][1] = Math.max(mx[b][1], v.z); } });
+    }
+    const r = []; let last = [0, sp.w, 0, sp.w * 0.3];
+    for (let i = 0; i < n; i++) {
+      if (mx[i][0] > mn[i][0]) last = [(mn[i][0] + mx[i][0]) / 2, Math.min(0.2, (mx[i][0] - mn[i][0]) / 2), (mn[i][1] + mx[i][1]) / 2, Math.min(0.2, (mx[i][1] - mn[i][1]) / 2)];
+      r.push(last.slice());
+    }
+    return (this.prof[id] = { n, y0, dy, r });
   }
   record() {
     for (let h = 0; h < 2; h++) {
@@ -276,18 +302,27 @@ export class BladeFire {
       // blade speed at the tip (more particles while it moves, so a swing's arc stays continuously covered)
       const H = this.hist[sp.h]; let tipV = 0;
       if (H.length >= 2) { const a = H[H.length - 2], b = H[H.length - 1]; this._v.set(0, sp.y1, 0).applyMatrix4(a.m); this._w.set(0, sp.y1, 0).applyMatrix4(b.m); tipV = this._v.distanceTo(this._w) / Math.max(1e-4, b.t - a.t); }
-      const mv = 1 + Math.min(2.5, tipV / 7), len = sp.y1 - sp.y0, big = sp.w / 0.03;
+      const mv = 1 + Math.min(0.6, tipV / 16), len = sp.y1 - sp.y0, prof = this.profile(sp);
       const key = sp.h + (this.weapons.stance || '');
-      const nb = this.rate('b' + key, this.rates.body * len * K * mv, dt), nl = this.rate('l' + key, this.rates.lick * len * Math.sqrt(K) * mv, dt), ns = this.rate('s' + key, this.rates.smoke * len * K * pRed, dt);
-      const along = () => sp.y0 + len * (0.04 + 0.96 * Math.pow(Math.random(), 0.85));
-      const across = () => (Math.random() + Math.random() - 1) * sp.w;
+      const nb = this.rate('b' + key, this.rates.body * len * K * mv, dt), nl = this.rate('l' + key, this.rates.lick * len * K * mv, dt), ns = this.rate('s' + key, this.rates.smoke * len * K * mv, dt);
+      const g = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;   // ~gaussian in [-1, 1]: dense at the core
+      const P = this._v;
+      // a point inside the blade's own silhouette at a random height: its width at that height (tapering to the tip),
+      // denser toward the core line; c = how far in (0 = edge, 1 = core)
+      const inside = (spread) => {
+        const y = sp.y0 + len * (0.03 + 0.97 * Math.pow(Math.random(), 0.9));
+        const bi = Math.min(prof.n - 1, Math.max(0, Math.floor((y - prof.y0) / prof.dy))), r = prof.r[bi];
+        const gx = g() * spread, gz = g() * spread;
+        P.set(r[0] + gx * r[1], y, r[2] + gz * r[3]);
+        return { y, w: Math.max(r[1], r[3]), c: 1 - Math.min(1, Math.hypot(gx, gz)) };
+      };
       for (let i = 0; i < nb + nl + ns; i++) {
         const isL = i >= nb && i < nb + nl, isS = i >= nb + nl, r = Math.random() < pRed;
         const birth = t0 - Math.random() * dt;   // spread over the frame: along the arc between last frame's blade and this one
         const flags = sp.h + (r ? 2 : 0) + (isS ? 4 : 0);
-        if (isL) this.write(this.licks, across(), along(), across(), birth, 0.2 + Math.random() * 0.2, (0.08 + Math.random() * 0.12) * (0.75 + 0.35 * K) * Math.min(1.5, big), Math.random(), flags, rnd(0.1), 0.15 + Math.random() * 0.2, rnd(0.1));
-        else if (isS) this.write(this.body, across(), along(), across(), birth, 0.35 + Math.random() * 0.25, (0.03 + Math.random() * 0.03) * Math.min(1.5, big), Math.random(), flags, rnd(0.15), 0.35 + Math.random() * 0.25, rnd(0.15));
-        else this.write(this.body, across() * 1.3, along(), across() * 1.3, birth, 0.16 + Math.random() * 0.18, (0.02 + Math.random() * 0.032) * (0.8 + 0.3 * K) * Math.min(1.5, big), Math.random(), flags, rnd(0.15), 0.1 + Math.random() * 0.2, rnd(0.15));
+        if (isL) { const q = inside(0.5); this.write(this.licks, P.x, P.y, P.z, birth, 0.16 + Math.random() * 0.14, (0.035 + Math.random() * 0.05) * (0.6 + 0.5 * K) * (0.6 + 6 * q.w), Math.random(), flags, rnd(0.06), 0.08 + Math.random() * 0.1, rnd(0.06)); }
+        else if (isS) { const q = inside(0.8); this.write(this.body, P.x, P.y, P.z, birth, 0.3 + Math.random() * 0.3, (0.006 + Math.random() * 0.01) * (0.7 + 8 * q.w), Math.random(), flags, rnd(0.1), 0.12 + Math.random() * 0.18, rnd(0.1)); }
+        else { const q = inside(0.75); this.write(this.body, P.x, P.y, P.z, birth, 0.1 + Math.random() * 0.14, (0.005 + Math.random() * 0.009) * (0.8 + 10 * q.w) * (0.7 + 0.5 * q.c), Math.random(), flags, rnd(0.08), 0.05 + Math.random() * 0.12, rnd(0.08)); }
       }
     }
   }
