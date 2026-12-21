@@ -45,12 +45,16 @@ export class Weapons {
     // scabbards: hang point (pivot) / centre of mass along the scabbard axis (m, weapon space +y toward the tip), draw
     // length (tip to throat), sway spring (Hz, damping ratio), drive gains (linear / angular acceleration), angle limits
     // (rad: free sway, hard limit with body contact), collision sample points [x, y, z, swordOnly] + radius
-    const swordPts = [[0, -0.12, 0, 1], [0, 0.02, 0, 1], [0, 0.2, 0], [0, 0.36, 0], [0, 0.52, 0], [0, 0.68, 0], [0, 0.84, 0], [0, 1.0, 0], [0.06, 0.3, 0], [-0.06, 0.3, 0]];
+    const HS = 0.8;   // human one-handers + their scabbards at 80 % (user 10:35; human.js scales the meshes about their origin)
+    const swordPts = [[0, -0.12, 0, 1], [0, 0.02, 0, 1], [0, 0.2, 0], [0.05, 0.22, 0], [-0.05, 0.22, 0], [0, 0.28, 0], [0, 0.36, 0], [0, 0.52, 0], [0, 0.68, 0], [0, 0.84, 0], [0, 1.0, 0], [0.06, 0.3, 0], [-0.06, 0.3, 0]];
+    for (const p of swordPts) { p[0] *= HS; p[1] *= HS; }
     this.sheathCfg = {
-      hipPos: [0.285, 0.06, 0.125], hipDir: [0.1, -0.84, -0.53], falchionRoll: Math.PI,
-      R1: { pivot: 0.3, com: 0.5, out: 0.91, freq: 1.7, zeta: 0.68, ka: 0.38, kal: 0.22, twist: 0.3, max: 0.15, hardMax: 0.6, rad: 0.03, samples: swordPts },
-      L1: { pivot: 0.3, com: 0.5, out: 0.925, freq: 1.7, zeta: 0.68, ka: 0.38, kal: 0.22, twist: 0.3, max: 0.15, hardMax: 0.6, rad: 0.03, samples: swordPts },
-      GS0: { pivot: 0.25, com: 0.45, out: 0.32, freq: 2.4, zeta: 0.75, ka: 0.22, kal: 0.14, twist: 0.2, max: 0.07, hardMax: 0.4, rad: 0.025,
+      hipPos: [0.275, 0.106, 0.164], hipDir: [0.06, -0.76, -0.65], falchionRoll: Math.PI,   // (user 10:32: slid up its axis so the buckle sits at the top of the thigh, a little more diagonal; x = tightest rest pose without constant contact, PC scan)
+      backOff: [0, 0, -0.02], backRoll: 0.8,   // Montante mount: socket-space offset, roll about the blade axis (rad)
+      hipRoll: Math.PI,   // (user 10:18: the hip scabbards read upside down) turned 180 deg about the blade axis, sword re-seated with it
+      R1: { pivot: 0.13 * HS, com: 0.45 * HS, out: 0.91 * HS, freq: 1.5, zeta: 0.42, ka: 0.45, kal: 0.25, twist: 0.3, max: 0.21, lim: [0.21, 0.02, 0.17, 0.07], hardMax: 0.45, rad: 0.03, samples: swordPts },
+      L1: { pivot: 0.13 * HS, com: 0.45 * HS, out: 0.925 * HS, freq: 1.5, zeta: 0.42, ka: 0.45, kal: 0.25, twist: 0.3, max: 0.21, lim: [0.21, 0.02, 0.17, 0.07], hardMax: 0.45, rad: 0.03, samples: swordPts },
+      GS0: { pivot: 0.25, com: 0.45, out: 0.32, freq: 2.0, zeta: 0.45, ka: 0.22, kal: 0.14, twist: 0.2, max: 0.07, lim: [0.07, 0.01, 0.06, 0.04], hardMax: 0.25, rad: 0.025,
         samples: [[0, -0.3, 0, 1], [0, -0.1, 0, 1], [0.15, 0.16, 0, 1], [-0.15, 0.16, 0, 1], [0, 0.16, 0], [0, 0.3, 0], [0, 0.44, 0], [0, 0.65, 0, 1], [0, 0.9, 0, 1], [0, 1.15, 0, 1], [0, 1.4, 0, 1]] },
     };
     // grip: 180 deg about the blade axis for the twin swords (user 08:10: they were facing the wrong way in the hands)
@@ -93,13 +97,13 @@ export class Weapons {
     // Y = blade axis (toward the tip), X = forward edge (rings), Z = X x Y = the blade's flat normal ~ outward.
     const R1 = new THREE.Matrix4();
     { const Y = new THREE.Vector3(...this.sheathCfg.hipDir).normalize(), X = new THREE.Vector3(0, 0, 1).addScaledVector(Y, -Y.z).normalize(), Z = new THREE.Vector3().crossVectors(X, Y);
-      R1.makeBasis(X, Y, Z).setPosition(...this.sheathCfg.hipPos); }
+      R1.makeBasis(X, Y, Z).setPosition(...this.sheathCfg.hipPos).multiply(new THREE.Matrix4().makeRotationY(this.sheathCfg.hipRoll)); }
     // Falchion: mirrored across the pelvis (x is the body's left-right axis in the hip frame) and re-expressed in the left
     // hand's mirrored weapon frame (its mesh is baked rotY180), then turned about the blade so its rings face forward too
     const S = new THREE.Matrix4().makeScale(-1, 1, 1), Zf = new THREE.Matrix4().makeScale(1, 1, -1);
     const L1 = S.clone().multiply(R1).multiply(Zf).multiply(new THREE.Matrix4().makeRotationY(this.sheathCfg.falchionRoll));
     const GS0 = rel(Wg, 'aux_Back_attachment', 'aux_R_Weapon_attachment_jntBnd');   // the hand at the draw clip's first frame,
-    GS0.premultiply(new THREE.Matrix4().makeTranslation(0, 0, -0.02));   // 2 cm further off the back (less guard contact with the tunic's shoulder piece)
+    GS0.premultiply(new THREE.Matrix4().makeTranslation(...this.sheathCfg.backOff)).multiply(new THREE.Matrix4().makeRotationY(this.sheathCfg.backRoll));   // off the back, guard turned flatter to it (clears the tunic's shoulder piece)
     this.stowLocal = { R1, L1, GS0: GS0.multiply(this.hgrip.GS0) };
     this.stowSock = { R1: this.sockHip, L1: this.sockHip, GS0: this.sockBack };
     this.stowHand = { R1: this.handR, L1: this.handL, GS0: this.handR };
@@ -110,17 +114,18 @@ export class Weapons {
       const mesh = SC[k]; if (!mesh) continue;
       const cfg = this.sheathCfg[k];
       this.stowSock[k].add(mesh); mesh.matrixAutoUpdate = false; mesh.matrix.copy(this.stowLocal[k]); mesh.visible = this.human;
-      this.sheath[k] = { mesh, cfg, th: new THREE.Vector3(), w: new THREE.Vector3(), init: false, acc: 0,
+      this.sheath[k] = { mesh, cfg, off: new THREE.Vector3(), th: new THREE.Vector3(), w: new THREE.Vector3(), init: false, acc: 0,
         P: new THREE.Vector3(), V: new THREE.Vector3(), A: new THREE.Vector3(), Q: new THREE.Quaternion(), W: new THREE.Vector3(), Al: new THREE.Vector3(),
         world: new THREE.Matrix4(), maxTh: 0, hits: 0 };
     }
     // body collision capsules (bone segments, radii from the human body + outfit surface around each bone)
     const B = (n) => this.char.bones[this.char.meta.joints.indexOf(n)];
     this.capsules = [
-      ['L_thigh_jntBnd', 'L_knee_jntBnd', 0.115], ['R_thigh_jntBnd', 'R_knee_jntBnd', 0.115],
+      ['L_thigh_jntBnd', 'L_knee_jntBnd', 0.095], ['R_thigh_jntBnd', 'R_knee_jntBnd', 0.095],
       ['L_knee_jntBnd', 'L_ankle_jntBnd', 0.095], ['R_knee_jntBnd', 'R_ankle_jntBnd', 0.095],   // (the loose trouser legs)
-      ['L_thigh_jntBnd', 'R_thigh_jntBnd', 0.15],   // pelvis / buttocks
+      ['L_thigh_jntBnd', 'R_thigh_jntBnd', 0.135],   // pelvis / buttocks
       ['hip_jntBnd', 'spine_2_jntBnd', 0.15], ['spine_2_jntBnd', 'neck_jntBnd', 0.17],   // belly / back, chest / shoulder blades
+      ['L_elbow_jntBnd', 'L_wrist_jntBnd', 0.05], ['R_elbow_jntBnd', 'R_wrist_jntBnd', 0.05], ['L_wrist_jntBnd', 'aux_L_Weapon_attachment_jntBnd', 0.055], ['R_wrist_jntBnd', 'aux_R_Weapon_attachment_jntBnd', 0.055],   // forearms / hands swinging past the hilts
       ['L_clavicle_jntBnd', 'L_shoulder_jntBnd', 0.085], ['R_clavicle_jntBnd', 'R_shoulder_jntBnd', 0.085], ['neck_jntBnd', 'head_jntBnd', 0.11],
     ].map(([a, b, r]) => ({ a: B(a), b: B(b), r, pa: new THREE.Vector3(), pb: new THREE.Vector3() }));
   }
@@ -137,69 +142,92 @@ export class Weapons {
   }
   // all rigid human meshes for the Ascension burn (transform.js): the blades + Worldcutter and the three scabbards
   humanBurnList() { return [...Object.values(this.hitems).flat(), ...Object.values(this.sheath || {}).map((s) => s.mesh)]; }
-  resetSheaths() { for (const s of Object.values(this.sheath || {})) { s.init = false; s.th.set(0, 0, 0); s.w.set(0, 0, 0); } }
+  resetSheaths() { for (const s of Object.values(this.sheath || {})) { s.init = false; s.th.set(0, 0, 0); s.w.set(0, 0, 0); s.off.set(0, 0, 0); } }
   // ---- scabbard sway: a damped spring about the hang point, driven by the socket's linear + angular acceleration
   // (fixed 240 Hz substeps, frame-rate independent), angle-limited, then pushed out of the body capsules
+  // Drive: the character ROOT's motion (smooth physics / root motion: travel, turning), not the animated hip bone (its
+  // frame-to-frame noise from foot planting / breathing finite-differenced into accelerations made the scabbards snap at
+  // idle). Linear and angular accelerations are low-passed (80 ms) and clamped. Limits are soft (a stiffening spring past
+  // the free angle) and body contact is a penalty spring evaluated in the substeps (never a per-frame projection), so the
+  // response is continuous: no snapping at idle, no flips.
   updateSheaths(dt) {
-    const [m0, m1] = this._m, v = this._v || (this._v = [0, 1, 2, 3, 4, 5, 6, 7].map(() => new THREE.Vector3())), q = this._qq || (this._qq = [new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Quaternion()]);
-    let capsReady = false;
+    const v = this._v || (this._v = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(() => new THREE.Vector3())), q = this._qq || (this._qq = [new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Quaternion()]);
+    const m0 = this._ms0 || (this._ms0 = new THREE.Matrix4()), m1 = this._ms1 || (this._ms1 = new THREE.Matrix4());
+    const root = this.char.root; root.updateWorldMatrix(true, false);
+    const hipB = this.sockHip; hipB.updateWorldMatrix(true, false); const hy = hipB.matrixWorld.elements[13];
+    const D = this._drive || (this._drive = { hy: 0, hv: 0, ha: 0, init: false, P: new THREE.Vector3(), V: new THREE.Vector3(), A: new THREE.Vector3(), Q: new THREE.Quaternion(), W: new THREE.Vector3(), Al: new THREE.Vector3() });
+    const rp = v[0].setFromMatrixPosition(root.matrixWorld), rq = q[0].setFromRotationMatrix(root.matrixWorld);
+    if (!D.init || dt > 0.25 || rp.distanceTo(D.P) > 1.5) { D.init = true; D.P.copy(rp); D.V.set(0, 0, 0); D.A.set(0, 0, 0); D.Q.copy(rq); D.W.set(0, 0, 0); D.Al.set(0, 0, 0); D.hy = hy; D.hv = 0; D.ha = 0; this.resetSheaths(); }
+    else if (dt > 1e-5) {
+      const lp = 1 - Math.exp(-dt / 0.08);
+      const vel = v[1].subVectors(rp, D.P).divideScalar(dt), acc = v[2].subVectors(vel, D.V).divideScalar(dt); D.V.copy(vel); D.P.copy(rp);
+      if (acc.length() > 30) acc.setLength(30); D.A.lerp(acc, lp);
+      // footfall bounce: the pelvis' vertical acceleration, low-passed, a gentle part of the drive
+      { const vy = (hy - D.hy) / dt, ay = Math.max(-15, Math.min(15, (vy - D.hv) / dt)); D.hy = hy; D.hv = vy; D.ha += (ay - D.ha) * (1 - Math.exp(-dt / 0.06)); }
+      const dq = q[1].copy(rq).multiply(q[2].copy(D.Q).invert()); if (dq.w < 0) { dq.x = -dq.x; dq.y = -dq.y; dq.z = -dq.z; dq.w = -dq.w; }
+      const sn = Math.hypot(dq.x, dq.y, dq.z), ang = 2 * Math.atan2(sn, dq.w);
+      const om = v[3].set(dq.x, dq.y, dq.z).multiplyScalar(sn > 1e-9 ? ang / sn / dt : 0);
+      const al = v[4].subVectors(om, D.W).divideScalar(dt); if (al.length() > 60) al.setLength(60); D.Al.lerp(al, lp); D.W.copy(om); D.Q.copy(rq);
+    }
+    for (const C of this.capsules) { C.a.updateWorldMatrix(true, false); C.b.updateWorldMatrix(true, false); C.pa.setFromMatrixPosition(C.a.matrixWorld); C.pb.setFromMatrixPosition(C.b.matrixWorld); }
     for (const k of STOWABLE) {
       const S = this.sheath[k]; if (!S) continue; const c = S.cfg, sock = this.stowSock[k];
       sock.updateWorldMatrix(true, false);
       m0.multiplyMatrices(sock.matrixWorld, this.stowLocal[k]);   // rest frame (no sway)
-      const piv = v[0].set(0, c.pivot, 0).applyMatrix4(m0); const Qr = q[0].setFromRotationMatrix(m0);
-      if (!S.init || dt > 0.25 || piv.distanceTo(S.P) > 0.8) {   // first frame / teleport / long hitch: start at rest
-        S.init = true; S.P.copy(piv); S.V.set(0, 0, 0); S.A.set(0, 0, 0); S.Q.copy(Qr); S.W.set(0, 0, 0); S.Al.set(0, 0, 0); S.th.set(0, 0, 0); S.w.set(0, 0, 0); S.acc = 0;
-      } else if (dt > 1e-5) {
-        const vel = v[1].subVectors(piv, S.P).divideScalar(dt), acc = v[2].subVectors(vel, S.V).divideScalar(dt);
-        const lp = 1 - Math.exp(-dt / 0.03); S.A.lerp(acc, lp); S.V.copy(vel); S.P.copy(piv);
-        const dq = q[1].copy(Qr).multiply(q[2].copy(S.Q).invert()); if (dq.w < 0) { dq.x = -dq.x; dq.y = -dq.y; dq.z = -dq.z; dq.w = -dq.w; }
-        const sn = Math.hypot(dq.x, dq.y, dq.z), ang = 2 * Math.atan2(sn, dq.w);
-        const om = v[3].set(dq.x, dq.y, dq.z).multiplyScalar(sn > 1e-9 ? ang / sn / dt : 0);
-        const al = v[4].subVectors(om, S.W).divideScalar(dt); S.Al.lerp(al, lp); S.W.copy(om); S.Q.copy(Qr);
-        // drive in the rest frame
-        const iq = q[1].copy(Qr).invert();
-        const aL = v[5].copy(S.A).applyQuaternion(iq), alL = v[6].copy(S.Al).applyQuaternion(iq);
-        const w0 = c.freq * Math.PI * 2, k2 = w0 * w0, cd = 2 * c.zeta * w0, h = 1 / 240;
-        S.acc = Math.min(S.acc + dt, 0.1);
-        while (S.acc >= h) {
-          S.acc -= h;
-          const rc = v[7].set(0, c.com - c.pivot, 0).applyAxisAngle(this._ax(S.th), S.th.length());
-          const r2 = rc.lengthSq();
-          // inertial torque of the pivot's acceleration on the mass (r x -a)/r^2, and the body's angular acceleration
-          const tx = (rc.y * -aL.z - rc.z * -aL.y) / r2 * c.ka - alL.x * c.kal, ty = (rc.z * -aL.x - rc.x * -aL.z) / r2 * c.ka - alL.y * c.kal, tz = (rc.x * -aL.y - rc.y * -aL.x) / r2 * c.ka - alL.z * c.kal;
-          S.w.x += h * (tx - k2 * S.th.x - cd * S.w.x); S.w.y += h * (ty * c.twist - k2 * S.th.y - cd * S.w.y); S.w.z += h * (tz - k2 * S.th.z - cd * S.w.z);
-          S.th.addScaledVector(S.w, h);
-          const L = S.th.length(); if (L > c.max) { S.th.multiplyScalar(c.max / L); const n = v[1].copy(S.th).divideScalar(c.max), wn = S.w.dot(n); if (wn > 0) S.w.addScaledVector(n, -wn); }
-        }
-      }
-      // body collision: sample points (sheath, + the stowed sword) against the capsules; resolve by rotating about the hang point
-      if (!capsReady) { capsReady = true; for (const C of this.capsules) { C.a.updateWorldMatrix(true, false); C.b.updateWorldMatrix(true, false); C.pa.setFromMatrixPosition(C.a.matrixWorld); C.pb.setFromMatrixPosition(C.b.matrixWorld); } }
+      const piv = v[5].set(0, c.pivot, 0).applyMatrix4(m0), Qr = q[1].setFromRotationMatrix(m0), iq = q[2].copy(Qr).invert();
+      if (!S.init) { S.init = true; S.th.set(0, 0, 0); S.w.set(0, 0, 0); S.acc = 0; }
+      const aL = v[6].copy(D.A); aL.y += D.ha * 0.35; aL.applyQuaternion(iq); const _u = 0, alL = v[7].copy(D.Al).applyQuaternion(iq);
       const withSword = this.hstow[k].mode === 'stowed';
-      S.hits = 0;
-      for (let it = 0; it < 3; it++) {
-        this._sheathMatrix(k, S, m1);
-        const corr = v[1].set(0, 0, 0); let nh = 0;
-        for (const sp of c.samples) {
-          if ((!withSword && sp[3]) || Math.abs(sp[1] - c.pivot) < 0.15) continue;   // points at the hang point can't be moved by swinging (the belt holds them)
-          const p = v[2].set(sp[0], sp[1], sp[2]).applyMatrix4(m1);
-          for (const C of this.capsules) {
-            const ab = v[3].subVectors(C.pb, C.pa), t = Math.max(0, Math.min(1, v[4].subVectors(p, C.pa).dot(ab) / Math.max(1e-9, ab.lengthSq())));
-            const cp = v[4].copy(C.pa).addScaledVector(ab, t), d = v[5].subVectors(p, cp), dl = d.length(), R = C.r + c.rad;
-            if (dl >= R || dl < 1e-6) continue;
-            const push = d.multiplyScalar((R - dl) / dl), r = v[6].subVectors(p, piv), rl2 = Math.max(0.01, r.lengthSq());
-            corr.add(v[7].crossVectors(r, push).divideScalar(rl2)); nh++; if (this.debugCaps) this.debugCaps.push(k + ':' + this.capsules.indexOf(C) + ':' + c.samples.indexOf(sp) + ':' + ((R - dl) * 100).toFixed(1));
-          }
-        }
-        if (!nh) break;
-        S.hits += nh; corr.applyQuaternion(q[1].copy(Qr).invert()).multiplyScalar((it === 2 ? 1 : 0.8) / Math.max(1, nh * 0.5)); if (corr.length() > 0.08) corr.setLength(0.08);
-        S.th.add(corr); const n = corr.normalize(), wn = S.w.dot(n); if (wn < 0) S.w.addScaledVector(n, -wn);
-        const L = S.th.length(); if (L > c.hardMax) S.th.multiplyScalar(c.hardMax / L);
+      const w0 = c.freq * Math.PI * 2, k2 = w0 * w0, cd = 2 * c.zeta * w0, h = 1 / 240, kc = (2 * Math.PI * 4) ** 2, cc = 2 * 1.0 * 2 * Math.PI * 4;
+      // swing-twist limit axes (rest frame): eIo swings the tip toward the body (inward: almost none allowed), eFa fore / aft
+      const ctr = k === 'GS0' ? (this._spine2 || (this._spine2 = this.char.bones[this.char.meta.joints.indexOf('spine_2_jntBnd')])) : this.sockHip;   // body centre the scabbard must not swing toward
+      const bIn = v[8].setFromMatrixPosition(ctr.matrixWorld).sub(piv).applyQuaternion(iq); bIn.y = 0; if (bIn.lengthSq() < 1e-8) bIn.set(0, 0, 1);
+      const eIo = (S.eIo || (S.eIo = new THREE.Vector3())).set(0, 1, 0).cross(bIn.normalize()).normalize(), eFa = (S.eFa || (S.eFa = new THREE.Vector3())).set(0, 1, 0).cross(eIo).normalize();
+      const kl = k2 * 25, cl = cd * 2;
+      S.acc = Math.min(S.acc + dt, 0.1); S.hits = 0;
+      while (S.acc >= h) {
+        S.acc -= h;
+        const L = S.th.length(), ax = this._ax(S.th);
+        const rc = v[8].set(0, c.com - c.pivot, 0).applyAxisAngle(ax, L), r2 = rc.lengthSq();
+        // drive torque (rest frame): inertia of the pivot's acceleration on the mass, lag behind the body's angular acceleration
+        let tx = (rc.y * -aL.z - rc.z * -aL.y) / r2 * c.ka - alL.x * c.kal, ty = ((rc.z * -aL.x - rc.x * -aL.z) / r2 * c.ka - alL.y * c.kal) * c.twist, tz = (rc.x * -aL.y - rc.y * -aL.x) / r2 * c.ka - alL.z * c.kal;
+        tx -= k2 * S.th.x + cd * S.w.x; ty -= k2 * S.th.y + cd * S.w.y; tz -= k2 * S.th.z + cd * S.w.z;
+        // soft swing-twist limits about the rest orientation: [fore/aft, inward, outward, twist]; past an edge a stiff
+        // spring (+ damping of the velocity into it) brings it back - no hard clamp, no snap
+        const lim = c.lim, lc = (axis, val, lo, hi) => { const ex = val > hi ? val - hi : val < lo ? val - lo : 0; if (!ex) return;
+          const wv = S.w.dot(axis), f = -kl * ex - (wv * ex > 0 ? cl * wv : 0); tx += axis.x * f; ty += axis.y * f; tz += axis.z * f; };
+        lc(eFa, S.th.dot(eFa), -lim[0], lim[0]); lc(eIo, S.th.dot(eIo), -lim[2], lim[1]); lc(v[9].set(0, 1, 0), S.th.y, -lim[3], lim[3]);
+        // body contact: penalty spring toward the rotation that clears each penetrating sample (+ contact damping)
+        // body contact (every substep, any movement): eases in / out over ~40 ms - a soft cushion, the leg pushes it away
+        const ct = this._contact(k, S, c, withSword, piv, iq, v[9]); S.ct = S.ct || new THREE.Vector3(); S.ct.lerp(v[9], h / 0.04);
+        if (ct > 0) S.hits++;
+        if (S.ct.lengthSq() > 1e-8) { tx += kc * S.ct.x - cc * S.w.x * 0.5; ty += kc * S.ct.y - cc * S.w.y * 0.5; tz += kc * S.ct.z - cc * S.w.z * 0.5; }
+        S.w.x += h * tx; S.w.y += h * ty; S.w.z += h * tz;
+        S.th.addScaledVector(S.w, h);
+        const L2 = S.th.length(); if (L2 > c.hardMax) { S.th.multiplyScalar(c.hardMax / L2); }
       }
       this._sheathMatrix(k, S, S.world);
       S.maxTh = Math.max(S.maxTh, S.th.length());
       S.mesh.matrix.copy(sock.matrixWorld).invert().multiply(S.world); S.mesh.matrixWorldNeedsUpdate = true;
     }
+  }
+  // rotation (rest frame, rad) that would clear the sheath's sample points from the body capsules (0 if none touch)
+  _contact(k, S, c, withSword, piv, iq, out) {
+    const m = this._ms2 || (this._ms2 = new THREE.Matrix4()), u = this._cu || (this._cu = [0, 1, 2, 3, 4].map(() => new THREE.Vector3()));
+    this._sheathMatrix(k, S, m); out.set(0, 0, 0); let n = 0;
+    for (const sp of c.samples) {
+      if ((!withSword && sp[3]) || Math.abs(sp[1] - c.pivot) < 0.06) continue;   // (the belt ring itself is the fixed point)
+      const p = u[0].set(sp[0], sp[1], sp[2]).applyMatrix4(m);
+      for (const C of this.capsules) {
+        const ab = u[1].subVectors(C.pb, C.pa), t = Math.max(0, Math.min(1, u[2].subVectors(p, C.pa).dot(ab) / Math.max(1e-9, ab.lengthSq())));
+        const d = u[2].subVectors(p, u[3].copy(C.pa).addScaledVector(ab, t)), dl = d.length(), R = C.r + c.rad;
+        if (dl >= R || dl < 1e-6) continue;
+        d.multiplyScalar((R - dl) / dl); const r = u[3].subVectors(p, piv), rl2 = Math.max(0.02, r.lengthSq());
+        out.add(u[4].crossVectors(r, d).divideScalar(rl2)); n++;
+      }
+    }
+    if (n) { out.divideScalar(Math.max(1, n * 0.5)).applyQuaternion(iq); if (out.length() > 0.2) out.setLength(0.2); if (this.debugCaps) this.debugCaps.push(k + ':' + n); }
+    return n;
   }
   _ax(th) { const a = this._axv || (this._axv = new THREE.Vector3()); const L = th.length(); return L > 1e-9 ? a.copy(th).divideScalar(L) : a.set(1, 0, 0); }
   // scabbard world matrix: socket x stow placement x (rotation th about the hang point, in the rest frame)
@@ -353,7 +381,7 @@ export class Weapons {
       out.push({ key, pts, width: key === 'gs' ? 1 : 0.7 });
     };
     // human: Commander Sword / Falchion tips at 1.04 m, Montante 1.42 m, Worldcutter core 1.90 m / full 3.09 m
-    if (this.stance === 'dual') { const L = this.human ? 1.04 : this.baseTier >= 1 ? 1.42 : 1.16; add(this.handR, 0.12, L, 'r'); add(this.handL, 0.12, L, 'l'); }
+    if (this.stance === 'dual') { const L = this.human ? 1.04 * 0.8 : this.baseTier >= 1 ? 1.42 : 1.16, L0 = this.human ? 0.1 : 0.12; add(this.handR, L0, L, 'r'); add(this.handL, L0, L, 'l'); }   // (human one-handers at 80 %)
     else { const len = gsLen ?? this.gsLen(this.tier); add(this.handR, 0.15, len, 'gs'); }
     return out;
   }
