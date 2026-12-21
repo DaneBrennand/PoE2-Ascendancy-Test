@@ -165,6 +165,7 @@ function makeMaterial(matName, renderer) {
     m.alphaTest = 0.3; m.alphaToCoverage = true;   // smooth cutout edges with MSAA instead of hard aliased stair-steps
     m.transparent = false;
   }
+  if (matName === 'BeastShellHelmet') m.emissive.setRGB(1.0, 0.3, 0.2);   // Berserk visor / helmet glow: the authored map is orange-white; tinted so the eye slits burn blood red at HDR instead of blowing out to white slashes
   if (HAS_GLOW.has(matName)) m.userData.glowBase = 4.0;   // Berserk body/skull glow: HDR emission (blooms and reads as light without swamping the silhouette), scaled by Berserk k   // body glow: Berserk only (scaled at runtime)
   m.userData.skirtDissolve = isDouble;
   if (DEPTH_LAYERS[matName]) m.defines = Object.assign({}, m.defines, { DEPTH_LAYER: DEPTH_LAYERS[matName].toFixed(3) });
