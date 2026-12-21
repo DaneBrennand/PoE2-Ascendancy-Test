@@ -593,9 +593,10 @@ export class Player {
       const b = this.weapons.bladeSamples(9)[0], pts = b.pts, n = pts.length;
       const dys = pts.map((p) => p.y - this.world.groundAt(p.x, p.z, p.y + 0.3).y);
       const tip = pts[n - 1], tipDy = dys[n - 1];
-      const prev = a.splitPrev; a.splitPrev = { tip: tip.clone(), dy: tipDy };
+      const prev = a.splitPrev; const moved = !prev || a.t > prev.t + 1e-4;   // (frames that don't advance the clip - hitstop, a paused frame - prove nothing)
+      if (moved) a.splitPrev = { tip: tip.clone(), dy: tipDy, t: a.t };
       const touched = Math.min(...dys) <= 0.02;
-      const bottomed = prev && a.t >= mv.impactAt - 0.04 && tipDy >= prev.dy - 1e-3;   // a short blade that never reaches the floor: at its lowest
+      const bottomed = prev && moved && a.t >= mv.impactAt - 0.04 && tipDy > prev.dy + 0.01;   // a blade that never reaches the floor: rising again
       if (touched || bottomed || a.t >= mv.impactAt + 0.12) {
         a.impactDone = true; a.charge.done = true;
         const tier = a.charge.tier; a.splitLen = [1.42, 2.05, 2.7][Math.min(2, this.weapons.tier | 0)];
