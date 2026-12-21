@@ -129,14 +129,16 @@ for (const S of ['dual', 'gs']) MOVES[S + '/berserk'] = { clip: 'cast', warp: [[
 // (anims.json 'sole': the clip's own foot lift), and touchdown starts a landing move on the frame the feet reach the ground.
 // jump: { to: take-off (source s), td: authored touchdown, v0: launch speed m/s, g: gravity m/s^2 }
 for (const S of ['dual', 'gs']) {
-  MOVES[S + '/jump'] = { clip: 'jump', t0: 8 / 30, warp: [[0, 1.6]], blendIn: 0.12, ik: 'jump', upperCalm: 0.2, jump: { to: 18 / 30, td: 62 / 30, v0: 8.0, g: 21 } };
-  MOVES[S + '/jump_run'] = { clip: 'jump_run', t0: 17 / 30, warp: [[0, 1.6]], blendIn: 0.1, ik: 'jump', upperCalm: 0.2, jump: { to: 20 / 30, td: 72 / 30, v0: 8.0, g: 21, run: true } };
-  // landing in place: the deep authored landing crouch, feet planted, rising back into the stance (cancellable early)
-  MOVES[S + '/jump_land'] = { clip: 'jump', t0: 62 / 30, warp: [[0, 1.35]], blendIn: 0.08, blendOut: 0.3, end: 93 / 30, ik: 'plant', landing: true, upperCalm: 0.3,
-    cancel: { attack: 66 / 30, dodge: 65 / 30, move: 69 / 30, swap: 70 / 30 } };
+  // MaceLeapSlam leapslam_sword_sword_01_near (both stances): a two-footed crouch + push-off and a two-footed landing; the
+  // flight legs are posed procedurally (feet together under the pelvis, knees tucked) and the upper body is the stance idle
+  MOVES[S + '/jump'] = { clip: 'jump', t0: 9 / 30, warp: [[0, 1.6]], blendIn: 0.12, ik: 'jump', upperCalm: 0.1, jump: { to: 17 / 30, td: 67 / 30, v0: 8.0, g: 21, hipAir: 0.95 } };
+  MOVES[S + '/jump_run'] = { clip: 'jump', t0: 13 / 30, warp: [[0, 1.6]], blendIn: 0.1, ik: 'jump', upperCalm: 0.1, jump: { to: 17 / 30, td: 67 / 30, v0: 8.0, g: 21, run: true, hipAir: 0.95 } };
+  // landing in place: the two-footed landing crouch, feet planted, rising back toward the stance (cancellable early)
+  MOVES[S + '/jump_land'] = { clip: 'jump', t0: 67 / 30, warp: [[0, 1.35]], blendIn: 0.08, blendOut: 0.35, end: 82 / 30, ik: 'plant', landing: true, upperCalm: 0.15, holdTo: 76 / 30,
+    cancel: { attack: 71 / 30, dodge: 70 / 30, move: 73 / 30, swap: 74 / 30 } };
   // landing with momentum: legs hand straight back to the gait (phase-matched), the upper body absorbs the impact
-  MOVES[S + '/jump_land_run'] = { clip: 'jump', t0: 62 / 30, warp: [[0, 1.35]], blendIn: 0.1, blendOut: 0.3, end: 80 / 30, legs: true, turn: true, dip: 0.1, landing: true, upperCalm: 0.3,
-    cancel: { attack: 64 / 30, dodge: 63 / 30, move: 68 / 30, swap: 68 / 30 } };
+  MOVES[S + '/jump_land_run'] = { clip: 'jump', t0: 67 / 30, warp: [[0, 1.35]], blendIn: 0.1, blendOut: 0.3, end: 80 / 30, legs: true, turn: true, dip: 0.1, landing: true, upperCalm: 0.15,
+    cancel: { attack: 69 / 30, dodge: 68 / 30, move: 72 / 30, swap: 72 / 30 } };
 }
 // Blade Buff (pad X / key R): SpellBuff spell_buff_{sword_sword,2hsword}_01 - an authored held cast pose (the engine blends
 // into it and out again). The coat forms at buffAt (bladebuff.js). Legs keep walking (lower) so it can be cast on the move.

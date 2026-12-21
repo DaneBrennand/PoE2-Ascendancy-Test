@@ -323,10 +323,12 @@ export class Player {
       a.t = J.to + (J.td - 1 / 30 - J.to) * u;
     }
     a.airW = a.air ? smooth(0, 0.12, a.airT) : 0;
-    // the authored body lift (replaced by physics); the idle legs used in the air have none
-    this.jumpArc = (clip.sole ? clip.curveAt(clip.sole, Math.min(a.t, clip.dur)) : 0) * (1 - a.airW);
+    // the authored body lift is replaced by physics: on the ground (crouch / landing) the clip's own foot lift is taken out
+    // of the pelvis; in the air the pelvis is held at J.hipAir above the physics position (the legs are posed by the tuck IK)
+    const tc = Math.min(a.t, clip.dur), sole = clip.sole ? clip.curveAt(clip.sole, tc) : 0, hipY = clip.hipY ? clip.curveAt(clip.hipY, tc) : 0.93;
+    this.jumpArc = sole * (1 - a.airW) + (hipY - (a.mv.jump.hipAir || 0.95)) * a.airW;
     // knee tuck over the flight (0 at take-off / touchdown, most around the apex): both feet drawn up under the body
-    if (a.air) { const J = a.mv.jump, u = Math.min(1, Math.max(0, (J.v0 - this.vy) / (2 * J.v0))); this.jumpTuck = a.airW * Math.pow(Math.sin(Math.PI * Math.min(1, u * 1.08)), 0.75); }
+    if (a.air) { const J = a.mv.jump, u = Math.min(1, Math.max(0, (J.v0 - this.vy) / (2 * J.v0))); this.jumpTuck = Math.pow(Math.sin(Math.PI * Math.min(1, u * 1.06)), 0.8); }
     else this.jumpTuck = 0;
   }
   jumpFall(dt) {
@@ -972,9 +974,6 @@ export class Player {
         const I = P.calm || (P.calm = new Pose(P.act.n)); this.clip('idle').sample(this.idleT, I);
         if (!this._upperMask) { this._upperMask = new Float32Array(this.nj); for (let j = 0; j < this.nj; j++) this._upperMask[j] = 1 - this.lowerMask[j]; }
         blendPose(P.act, P.act, I, 1 - a.mv.upperCalm, this._upperMask);
-        // airborne: the legs leave the clip (whose flight sweeps both legs back) for the stance's own idle leg shape, which
-        // the procedural tuck then lifts up under the body (applyProcedural); blended in over the first 0.12 s of flight
-        if (a.mv.jump && a.air && a.airW > 0) blendPose(P.act, P.act, I, a.airW, this.lowerMask);
       }
       let lowerW;
       if (a.moving) { lowerW = 1; this.legW = 1; }   // running attack: legs are pure locomotion
@@ -1165,9 +1164,13 @@ export class Player {
       if ((F.contact ?? 1) < 0.6) { const ga = this.world.groundAt(ank.x + this.vel.x * 0.14, ank.z + this.vel.z * 0.14, this.pos.y + 0.55); if (ga.y > gy) gy = ga.y; }
       if (F.gy === undefined || Math.abs(F.gy - gy) > 0.9 || this.jumpAir) F.gy = gy; else F.gy = damp(F.gy, gy, gy > F.gy ? 20 : 11, dt);
       const tgt = ank.clone(); tgt.y = Math.max(F.gy, g.y - 0.01) + Math.max(animH, 0.07);
-      if (this.jumpAir && (this.jumpTuck || 0) > 0.001) {   // jump tuck: the idle foot lifted up under the body, knees coming forward (L a touch higher)
-        const lift = this.jumpTuck * (side === 'L' ? 0.42 : 0.36); tgt.y += lift; tgt.addScaledVector(this.facingVec(this.tmpv[3]), lift * 0.18);
-        const gyT = this.world.groundAt(tgt.x, tgt.z, tgt.y + 0.1).y; if (tgt.y < gyT + 0.07) tgt.y = gyT + 0.07;
+      const airW = this.jumpAir && a && a.mv.jump ? (a.airW || 0) : 0;
+      if (airW > 0.001) {   // airborne: both feet together under the pelvis, knees drawn up (tuck), legs reaching down again for the landing
+        const f = this.facingVec(this.tmpv[3]); const rx = f.z, rz = -f.x, sd = side === 'L' ? 1 : -1;
+        const T = _fdC.set(hipW.x + rx * 0.105 * sd + f.x * 0.05, 0, hipW.z + rz * 0.105 * sd + f.z * 0.05);
+        T.y = this.pos.y + 0.075 + (this.jumpTuck || 0) * (side === 'L' ? 0.46 : 0.42);
+        const gyT = this.world.groundAt(T.x, T.z, T.y + 0.1).y; if (T.y < gyT + 0.07) T.y = gyT + 0.07;
+        tgt.lerp(T, airW);
       }   // eased, but never below the surface actually under the foot (and the ankle never lower than a flat foot's: no heel sunk into the floor, e.g. the sprint-stop skid)
       F.normal = F.normal || new THREE.Vector3(); F.normal.set(g.nx, g.ny, g.nz);
       // contact
@@ -1223,12 +1226,13 @@ export class Player {
       const mid = th.clone().add(an).multiplyScalar(0.5); const pole = knee.sub(mid);
       if (pole.lengthSq() < 1e-5) pole.copy(this.facingVec());
       pole.addScaledVector(this.facingVec(), 0.02).normalize();
+      if (this.jumpAir && a && a.mv.jump && a.airW > 0) pole.lerp(this.facingVec(), a.airW).normalize();   // tucked knees point forward
       const Fw = this.feet[side];
       // at a run: the swing leg is solved too (so the tucked foot target is honoured); the knee keeps its authored aim
       const runK = (inLoco && msp > 1.8) ? smooth(1.8, 3.4, msp) : 0;
       if (runK > 0) pole.lerp(mdir, runK * 0.3).normalize();   // knees keep the authored direction, only nudged along the run (no splay)
       const animAnkQ = runK > 0 ? leg.ankle.getWorldQuaternion(new THREE.Quaternion()).premultiply(qHipLeanInv) : null;   // the authored foot orientation (without the pelvis lean)
-      const legW = Math.max(1 - smooth(0.18, 0.4, Fw.animH), runK, Fw.lock ? this.planterW * Fw.w : 0, this.jumpAir ? Math.min(1, (this.jumpTuck || 0) * 4) : 0);   // a planted foot is always fully solved (heel high in the toe-off)
+      const legW = Math.max(1 - smooth(0.18, 0.4, Fw.animH), runK, Fw.lock ? this.planterW * Fw.w : 0, this.jumpAir && a && a.mv.jump ? (a.airW || 0) : 0);   // a planted foot is always fully solved (heel high in the toe-off)
       solveTwoBone(leg.thigh, leg.knee, leg.ankle, targets[side], pole, legW);
       // foot orientation: planted yaw lock + ground normal alignment
       const F = this.feet[side];
@@ -1453,7 +1457,7 @@ export class Player {
       return;
     }
     F.release = false; F.phase = null; F.rstep = null;
-    const la = this.action, landHold = !!(la && la.mv.landing && !la.mv.legs && la.t < 72 / 30 && this.landLockT !== undefined && this.time - this.landLockT < 0.6);   // planted landing: the touchdown plant holds through the crouch
+    const la = this.action, landHold = !!(la && la.mv.landing && !la.mv.legs && la.t < (la.mv.holdTo ?? 72 / 30) && this.landLockT !== undefined && this.time - this.landLockT < 0.6);   // planted landing: the touchdown plant holds through the crouch
     // ...and the planted foot keeps the ANIMATED foot orientation (flat on the floor in the crouch / landing pose): a foot
     // orientation captured mid-air or mid-swing swung the toe ~5 cm around the locked ankle
     if (landHold || (la && la.mv.jump && !la.air)) F.quat.copy(ankleQ);

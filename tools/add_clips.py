@@ -15,8 +15,7 @@ from fk import fk
 STANCES = {'dual': 'sword_sword', 'gs': '2hsword'}
 # game clip -> (source, loop, frame range [f0, f1) or None)
 NEW = {
-    'jump': ('leap_{S}_01_near', False, None),        # AscendancyKnight/SquireLeap: standing leap (in place), weapons in hand
-    'jump_run': ('leap_{S}_01_moving', False, None),  # running take-off (one-foot plant), in place
+    'jump': ('leapslam_sword_sword_01_near', False, None),   # MaceLeapSlam: two-footed take-off + landing (legs only are used; both stances)
     'buff': ('spell_buff_{S}_01', False, None),       # SpellBuff: blade coat cast
 }
 CM = 0.01
