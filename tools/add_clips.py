@@ -15,9 +15,8 @@ from fk import fk
 STANCES = {'dual': 'sword_sword', 'gs': '2hsword'}
 # game clip -> (source, loop, frame range [f0, f1) or None)
 NEW = {
-    'jump': ('leap_{S}_01_near', False, None),        # AscendancyKnight/SquireLeap: standing leap (in place), weapons in hand
-    'jump_run': ('leap_{S}_01_moving', False, None),  # running take-off (one-foot plant), in place
-    'buff': ('spell_buff_{S}_01', False, None),       # SpellBuff: blade coat cast
+    'jump': ('leapslam_sword_sword_01_near', False, None),   # MaceLeapSlam: two-footed take-off + landing (legs only are used; both stances)
+    'buff': ('warcry_{S}_01', False, None),           # WarCry: a real gathering-and-release gesture (SpellBuff's files hold a single static pose)
 }
 CM = 0.01
 feet = {'L': [RN.index('L_ankle_jntBnd'), RN.index('L_toe_jntBnd')], 'R': [RN.index('R_ankle_jntBnd'), RN.index('R_toe_jntBnd')]}

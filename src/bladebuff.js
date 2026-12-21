@@ -31,9 +31,7 @@ export class BladeBuff {
         if (this.frost) {
           gp.flowBurst(p, 70, 0.7, 0.7, { radius: 0.05, size: 0.0024, kind: 21, per: 7, delay: i * 0.025 });
           for (let n = 0; n < 3; n++) gp.emit(_p.set(p.x + rnd(0.1), p.y + rnd(0.1), p.z + rnd(0.1)), _v.set(rnd(0.5), -0.2 + rnd(0.3), rnd(0.5)), 0.9 + Math.random() * 0.6, 4.25, 0.016 + Math.random() * 0.01);
-        } else {
-          for (let n = 0; n < 6; n++) gp.emit(_p.set(p.x + rnd(0.05), p.y + rnd(0.05), p.z + rnd(0.05)), _v.set(rnd(0.6), 0.6 + Math.random() * 0.8, rnd(0.6)), 0.35 + Math.random() * 0.3, 12, 0.0032 + Math.random() * 0.0014);
-        }
+        }   // (flame: no ignition burst of loose flames - the coat itself fades in on the blade)
       }
     }
     gp.forceRed = fr;
