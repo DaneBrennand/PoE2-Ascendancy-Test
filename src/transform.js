@@ -76,7 +76,8 @@ export class Ascension {
     for (const L of [0, 1, 2]) { const s = this.samples[L]; if (!s.length) { this.range[L] = [0, 1]; continue; }
       let a = 1e9, b = -1e9; for (const x of s) { a = Math.min(a, x.f); b = Math.max(b, x.f); } this.range[L] = [a - 0.01, b + 0.01]; s.sort((p, q) => p.f - q.f); }
     // ---- gore: droplets (the shared wet blood material) and a few torn wet bits, both splash into the blood field
-    this.drops = new BloodDrops(scene, 420);
+    // (a little less mirror-like than the Berserk drips: dozens of tiny highlights under the burst light read as glitter)
+    this.drops = new BloodDrops(scene, 420, { mat: new THREE.MeshPhysicalMaterial({ color: 0x2a0002, roughness: 0.22, metalness: 0, clearcoat: 0.45, clearcoatRoughness: 0.2, ior: 1.36, specularIntensity: 0.6 }) });
     const lump = new THREE.IcosahedronGeometry(1, 2); { const p = lump.attributes.position; for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const k = 0.7 + 0.45 * Math.abs(Math.sin(v.x * 5.1 + v.y * 3.7) * Math.cos(v.z * 4.3 - v.y * 2.2)); p.setXYZ(i, v.x * k, v.y * k * 0.75, v.z * k); } lump.computeVertexNormals(); }
     this.chunks = new BloodDrops(scene, 80, { geo: lump, mat: new THREE.MeshPhysicalMaterial({ color: 0x3a0606, roughness: 0.32, metalness: 0, clearcoat: 0.8, clearcoatRoughness: 0.12, sheen: 0.4, sheenColor: new THREE.Color(0x601010) }) });
     // ---- lights (virtual: main.js' light pool carries them) and the eyes' glow
@@ -287,7 +288,7 @@ export class Ascension {
     const c = this.J.chest.getWorldPosition(this._c || (this._c = new THREE.Vector3()));
     const fl = 0.75 + 0.25 * Math.sin(TR.uTrTime.value * 23) * Math.sin(TR.uTrTime.value * 13.7 + 1);
     this.fireLight.position.copy(c); this.fireLight.intensity = 12 * fire * fl;
-    this.burstLight.position.copy(c).add(new THREE.Vector3(0, 0.25, 0)); this.burstLight.intensity = 5 * flash;   // local: lights the body and the floor around it, never the whole view
+    this.burstLight.position.copy(c).add(new THREE.Vector3(0, 0.25, 0)); this.burstLight.intensity = 3.5 * flash;   // local: lights the body and the floor around it, never the whole view
   }
   updateEyes(dt) {
     const I = this.eyeI;
