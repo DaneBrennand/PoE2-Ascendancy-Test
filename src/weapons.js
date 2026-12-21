@@ -66,6 +66,12 @@ export class Weapons {
     lib.clips['dual/swap'].sample(0, P); const Wd = fk(P);
     lib.clips['gs/swap'].sample(0, P); const Wg = fk(P);
     const R1 = rel(Wd, 'hip_jntBnd', 'aux_R_Weapon_attachment_jntBnd');
+    // the clip grabs the hilt mid-draw (blade level, pointing back); sheathed, the sword hangs from the belt: grip at
+    // the left hip just above the belt, blade angled down and back (a scabbard's hang). The hand-off glide absorbs the
+    // ~10 cm / ~45 deg between this and the clip's first frame.
+    { const pos = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(); R1.decompose(pos, q, sc);
+      const d = new THREE.Vector3(0, 1, 0).applyQuaternion(q), t = new THREE.Vector3(0.22, -0.72, -0.62).normalize();
+      q.premultiply(new THREE.Quaternion().setFromUnitVectors(d, t)); pos.set(0.2, 0.07, 0.12); R1.compose(pos, q, sc); }
     // Falchion: the right-hand stow mirrored across the pelvis (x is the body's left-right axis in the hip frame) and
     // re-expressed in the left hand's (mirrored) weapon frame
     const S = new THREE.Matrix4().makeScale(-1, 1, 1), Z = new THREE.Matrix4().makeScale(1, 1, -1);
