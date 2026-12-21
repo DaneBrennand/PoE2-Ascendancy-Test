@@ -145,6 +145,13 @@ export class BloodField {
     o.set(nx, nz); this._placed = true;
     if (this.any && this._shift) this.update(0);   // apply the scroll right away (same frame as the new origin)
   }
+  // load warm-up: run the simulation pass once (into the idle buffer, no splats, nothing swapped) so its program is
+  // compiled behind the loading screen - otherwise it compiled at the first blood of the session (a hitch on the first hit)
+  warm() {
+    const r = this.renderer, prev = r.getRenderTarget(), u = this.sim.material.uniforms;
+    u.tPrev.value = this.rt[this.cur].texture; u.uN.value = 0; u.uDt.value = 0;
+    r.setRenderTarget(this.rt[1 - this.cur]); this.sim.render(r); r.setRenderTarget(prev);
+  }
   update(dt) {
     if (!this.any) return;
     this.time += dt;

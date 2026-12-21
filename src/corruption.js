@@ -432,11 +432,10 @@ export class Corruption {
     this.fx.post.dark = Math.max(this.fx.post.dark || 0, progress * 0.85);   // the world sinks into red-black as the power gathers
   }
   endSwirl() { this.swirls = []; }
-  // the nova: ONE continuous blade of energy - the same energy-blade look as the wave slashes (churning body, hot leading
-  // edge, ragged torn trailing edge, consumed per section where it strikes), closed into a ring lying at chest height and
-  // expanding outward - with streak particles riding and trailing it (updateNova)
-  novaRing(center, player, groundY) {
-    if (!this.novaMesh) {
+  // the nova's blade mesh: built once (also at load, so its shader compiles behind the loading screen - it used to
+  // compile at the first Berserk transform)
+  mkNova() {
+    if (this.novaMesh) return this.novaMesh;
       const seg = 192, rows = 6, pos = [], au = [], idx = [];
       for (let i = 0; i <= seg; i++) for (let j = 0; j <= rows; j++) { pos.push(0, 0, 0); au.push(i / seg, j / rows); }
       for (let i = 0; i < seg; i++) for (let j = 0; j < rows; j++) { const a = i * (rows + 1) + j, b = a + rows + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
@@ -473,7 +472,13 @@ export class Corruption {
       this.novaMesh = new THREE.Mesh(g, themeShader(mat)); this.novaMesh.frustumCulled = false; this.novaMesh.userData.noVelocity = true; this.novaMesh.visible = false;
       this.novaEl = { value: 1 }; this.novaMesh.material.uniforms.uThemeRed = this.novaEl;   // its own element (set at launch)
       this.scene.add(this.novaMesh);
-    }
+    return this.novaMesh;
+  }
+  // the nova: ONE continuous blade of energy - the same energy-blade look as the wave slashes (churning body, hot leading
+  // edge, ragged torn trailing edge, consumed per section where it strikes), closed into a ring lying at chest height and
+  // expanding outward - with streak particles riding and trailing it (updateNova)
+  novaRing(center, player, groundY) {
+    this.mkNova();
     const alive = this.novaMesh.material.uniforms.uAlive.value; alive.fill(1);
     this.novaEl.value = THEME.uThemeRed.value > 0.5 ? 1 : 0;
     this.novaS = { c: center.clone(), g: groundY, R: 0.6, speed: 17, Rmax: 22, t: 0, player, alive, hit: new Set(), lastBurst: -9, red: this.novaEl.value > 0.5 };
