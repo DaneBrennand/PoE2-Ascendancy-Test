@@ -36,7 +36,7 @@ export class Spirit {
       return { outer, inner, p: new THREE.Vector3(), prev: null };
     });
     this.eyeLight = new THREE.PointLight(0x3cf2ff, 0, 1.0, 2); scene.add(this.eyeLight);
-    this.bladeLight = new THREE.PointLight(0x3cf2ff, 0, 3.0, 2); scene.add(this.bladeLight);
+    this.bladeLight = new THREE.PointLight(0x3cf2ff, 0, 1.6, 2); scene.add(this.bladeLight);
     bz.boneEyes = [new THREE.Vector3(), new THREE.Vector3()];
   }
   // fractional-rate emission without per-frame jitter in the count
@@ -108,7 +108,7 @@ export class Spirit {
       }
     }
     if (lp) this.bladeLight.position.copy(lp);
-    this.bladeLight.intensity = lp ? 1.6 * bone * (0.85 + 0.15 * Math.sin(this.t * 17.0)) : 0;
+    this.bladeLight.intensity = lp ? 0.6 * bone * (0.85 + 0.15 * Math.sin(this.t * 17.0)) : 0;
     // ---- body: cold shadow mist pooling off the bones toward the ground
     if (gp && bone > 0.05) {
       for (let k = this.rate('mist', 6 * bone, dt); k > 0; k--) {

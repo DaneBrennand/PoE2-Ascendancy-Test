@@ -366,6 +366,14 @@ function applyZone(z) {
   arena.active = z === 'arena'; hud.inArena = arena.active;
   if (window.__lightTest && window.__lightTest.saved) window.__lightTest.saved = null;
 }
+// The key light follows the player, so any shadow it casts moves with you. Static architecture must not cast into it
+// (in the temple the columns' and walls' shadows swung and reshaped as you walked): only characters (player, boss,
+// dummies) cast into the follow light's shadow map (shadow camera layer 2); the fixed moonlight shadows the world.
+const SPOT_CASTERS = 2; focus.shadow.camera.layers.set(SPOT_CASTERS);
+function markSpotCasters() {
+  const mark = (o) => { if (o) o.traverse((c) => c.layers.enable(SPOT_CASTERS)); };
+  mark(player.group); if (boss && boss.model) mark(boss.model.root); for (const d of world.dummies) mark(d.group);
+}
 let zoneK = 0;   // 0 = temple profile, 1 = sanctum profile
 function blendZone(k) {
   zoneK = k; const A = ZONES.hub, B = ZONES.arena, L = (a, b) => a + (b - a) * k;
@@ -613,6 +621,7 @@ mark('pre-boss'); await bossReady; mark('boss');   // the boss is part of the lo
   for (const k of ['r', 'l', 'gs']) fx.trail(k);   // swing trails (and their distortion meshes) exist before the first swing
   scanContactShadows();
   setupLightPool();
+  markSpotCasters();   // the follow key light shadows only the characters (see SPOT_CASTERS)
   const shown = [];
   scene.traverse((o) => { if (!o.isLight && !o.visible) { shown.push([o, o.frustumCulled]); o.visible = true; o.frustumCulled = false; } else if (o.isMesh || o.isPoints || o.isLine) { shown.push([o, o.frustumCulled, true]); o.frustumCulled = false; } });
   const c = player.pos.clone(), dt0 = 1 / 60;
