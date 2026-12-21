@@ -22,6 +22,11 @@ export default async function (T) {
     const t0 = performance.now(); const el = () => (performance.now() - t0) / 1000;
     for (let i = 0; i < TIMES.length; i++) { while (el() < TIMES[i]) await frame(); await grab(i, el().toFixed(2) + ' s ' + (DD.released ? 'released' : 'held')); }
     while (DD.bodies.some((b) => !b.asleep) && el() < 3.6) await frame();
+    await cap(tag + '_settled');
+    { const RD = C.ragdoll, out = {}; for (const sm of DD.samples(40) || []) for (const p of sm.pts) for (const b of RD.bodies) {
+        const a = b.c0.clone().applyQuaternion(b.q).add(b.x), e = b.c1.clone().applyQuaternion(b.q).add(b.x), ab = e.sub(a), t = Math.max(0, Math.min(1, p.clone().sub(a).dot(ab) / (ab.lengthSq() || 1)));
+        const d = p.distanceTo(a.addScaledVector(ab, t)); if (d < b.r) out[sm.key + ':' + b.k] = Math.max(out[sm.key + ':' + b.k] || 0, +((b.r - d) * 100).toFixed(1)); }
+      await log(tag, 'blade inside corpse capsules (cm)', out); }
     await log(tag, 'bodies', DD.bodies.map((b) => b.key + ' asleep=' + b.asleep + ' t=' + b.t.toFixed(2) + ' clear(cm)=' + (b.clearance() * 100).toFixed(1) + ' axisY=' + new THREE.Vector3(0, 1, 0).applyQuaternion(b.q).y.toFixed(2)));
     const P0 = DD.bodies.map((b) => b.group.position.clone()), Q0 = DD.bodies.map((b) => b.group.quaternion.clone()); let dp = 0, da = 0;
     const samples = [];
