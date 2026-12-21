@@ -82,6 +82,7 @@ const COMMON = /* glsl */`
     else if (kind > 7.5)  { sc = 3.0; ts = 0.6; amp = 0.6; drag = 3.0; off = vec3(2.0); }                                                   // arc mote
     else if (kind > 6.5)  { sc = 2.6; ts = 0.9; amp = 7.0; drag = 3.0; off = vec3(5.3); }                                                   // crackle
     else if (kind > 5.5)  { sc = 3.2; ts = 0.5; amp = 3.6; drag = 5.5; off = vec3(1.7); }                                                   // flow filament
+    else if (kind > 3.5 && kind < 4.5) { sc = 0.9; ts = 0.4; amp = 1.0 + age * 1.4; drag = 2.6; off = vec3(21.1); extra = vec3(0.0, 0.3, 0.0); }   // dust: heavy, rolling, settling slowly
     else if (kind > 2.5 && kind < 3.5) { v += vec3(0.0, -9.8, 0.0) * dt; v *= exp(-0.4 * dt); return v; }                                  // blood
     if (kind > 8.5 && kind < 9.5) {   // liquid inflow: damped spring toward the nearest blade point, turbulence strongest far out
       vec3 to = nearestOnBlades(P.xyz) - P.xyz; float d = length(to);
@@ -192,7 +193,8 @@ export class GPUParticles {
             c = mix(vec3(1.9, 0.32, 0.1), vec3(1.0, 0.0, 0.02), smoothstep(0.0, 0.6, age)); a = 0.9 * fadeOut; stretch = 0.07;
           } else if (kind < 3.5) { // blood
             c = vec3(0.45, 0.0, 0.02) + vec3(0.4, 0.01, 0.02) * (1.0 - age); a = 0.85 * fadeOut; stretch = 0.05;
-          } else if (kind < 4.5) { c = vec3(0.0); a = 0.0; stretch = 0.1;
+          } else if (kind < 4.5) { // dust / rock smoke: pale warm grey, billowing out and thinning (reads on a dark floor)
+            c = vec3(0.85, 0.8, 0.74) * (1.0 - 0.35 * age); a = smoothstep(0.0, 0.1, age) * (1.0 - smoothstep(0.3, 1.0, age)) * 0.6; stretch = 0.02; size *= 0.8 + age * 1.6;
           } else if (kind < 5.5) { c = vec3(0.0); a = 0.0; stretch = 0.0;
           } else if (kind > 20.5) { // frost mote: ice-white glint cooling to glacial blue, twinkling
             float tw = 0.55 + 0.9 * fract(sin(seed * 63.1 + floor(age * 18.0 + seed * 5.0) * 7.3) * 4375.5);
@@ -246,9 +248,9 @@ export class GPUParticles {
           }
           vCol = ((kind > 5.5 && kind < 9.5) || (kind > 16.5 && kind < 19.5) || (kind > 20.5 && kind < 21.5)) ? vec4(c * a, a * 0.06) : (kind > 15.5 && kind < 16.5) || kind > 19.5 ? vec4(c * a, a * mix(0.18, 0.8, smoothstep(0.45, 0.8, age))) : kind > 11.5 ? vec4(c * a, a * mix(0.22, 0.85, smoothstep(0.45, 0.8, age))) : kind > 10.5 ? vec4(c * a, a * 0.1) : vec4(c * a, a);   // filaments are (almost) purely additive
           vKind = kind; vAgeK = age; vSeed = seed; vAge = age;
-          if ((kind < 2.5 || kind > 3.5) && kind < 13.5) vCol.rgb = ghostify(vCol.rgb, 1.0 - formRed);   // per-particle element (stamped at birth); kind 14/15 = always red   // bone form: ghostfire cyan (blood stays blood)
+          if ((kind < 2.5 || kind > 4.5) && kind < 13.5) vCol.rgb = ghostify(vCol.rgb, 1.0 - formRed);   // per-particle element (stamped at birth); kind 14/15 = always red   // bone form: ghostfire cyan (blood stays blood)
           float vl = length(V.xyz); vec3 vdir = vl > 0.05 ? V.xyz / vl : vec3(0.0, 1.0, 0.0);
-          bool smoky = (kind > 9.5 && kind < 10.5) || (kind > 19.5 && kind < 20.5);   // shadow smoke / ash: billowing noise-eroded puffs (Niagara-style smoke), not dots
+          bool smoky = (kind > 9.5 && kind < 10.5) || (kind > 19.5 && kind < 20.5) || (kind > 3.5 && kind < 4.5);   // shadow smoke / ash: billowing noise-eroded puffs (Niagara-style smoke), not dots
           if (smoky) { size *= 3.2; vCol *= 0.16; }
           bool round = (kind > 4.5 && kind < 5.5) || (kind > 15.5 && kind < 17.5) || kind > 19.5 || smoky;   // smoke / holy flame / holy mote / ash: round soft sprites, never velocity sticks
           if (kind > 17.5 && kind < 18.5) stretch = min(stretch, 0.012);                             // holy sparks: short glinting trails
@@ -308,7 +310,7 @@ export class GPUParticles {
             gl_FragColor = vec4(vCol.rgb * (body * 0.75 + core * 0.9), vCol.a * body) * softFade();
             return;
           }
-          if ((vKind > 9.5 && vKind < 10.5) || (vKind > 19.5 && vKind < 20.5)) {
+          if ((vKind > 9.5 && vKind < 10.5) || (vKind > 19.5 && vKind < 20.5) || (vKind > 3.5 && vKind < 4.5)) {
             // smoke puff: domain-warped fbm body, slowly rotating, eaten from the thin parts as it dissipates
             vec2 q = vec2(x, y * 2.0 - 1.0); float r = length(q); if (r > 1.0) discard;
             float ang = vSeed * 6.28 + uTime * (0.2 + vSeed * 0.3) * (vSeed > 0.5 ? 1.0 : -1.0);
