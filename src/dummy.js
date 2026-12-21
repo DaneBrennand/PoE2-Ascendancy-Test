@@ -364,14 +364,14 @@ export class DummyImpacts {
     const gy = W ? W.groundAt(grp.position.x, grp.position.z, base + 0.3).y : base;   // the floor under the dummy (not the top of its post's collider)
     // contact point on the dummy's surface, toward the attacker
     if (rH > 0.05) { const r = wood ? 0.09 : 0.29; p.x = grp.position.x + dx / rH * r; p.z = grp.position.z + dz / rH * r; }
-    const n = Math.round((wood ? 12 : 36) * power);
+    const n = Math.round((wood ? 10 : 24) * power);
     for (let i = 0; i < n; i++) {
             const v = new THREE.Vector3().addScaledVector(sd, 0.8 + Math.random() * 1.8).addScaledVector(out, -0.4 + Math.random() * 1.8).add(new THREE.Vector3(rnd(1.0), 0.6 + Math.random() * 1.6, rnd(1.0))).multiplyScalar((0.6 + 0.4 * power) * 0.7);   // sprayed out of the struck face (mostly back toward the attacker) and along the swing
       if (wood) this.splinters.spawn(p.clone().add(new THREE.Vector3(rnd(0.03), rnd(0.04), rnd(0.03))), v.multiplyScalar(1.2), { size: 0.05 + Math.random() * 0.07, life: 10, gy, drag: 0.9, col: [0.3 + rnd(0.04), 0.22 + rnd(0.03), 0.14], flat: 1 });
       else {
         const fibre = Math.random() < 0.3;   // burlap fibres: thinner, darker, lighter (float longer)
         const c = fibre ? [0.36, 0.27, 0.15] : STRAW_COLS[(Math.random() * STRAW_COLS.length) | 0];
-        this.straw.spawn(p.clone().add(new THREE.Vector3(rnd(0.09), rnd(0.1), rnd(0.09))), v, { size: fibre ? 0.06 + Math.random() * 0.05 : 0.08 + Math.random() * 0.1, life: 12, gy, drag: fibre ? 4.5 : 3.2, col: c, flat: fibre ? 0.45 : 1 });
+        this.straw.spawn(p.clone().add(new THREE.Vector3(rnd(0.09), rnd(0.1), rnd(0.09))), v, { size: fibre ? 0.04 + Math.random() * 0.04 : 0.05 + Math.random() * 0.07, life: 12, gy, drag: fibre ? 4.5 : 3.2, col: c, flat: fibre ? 0.45 : 1 });
       }
     }
     if (wood && Math.random() < 0.6) for (let i = 0; i < 3; i++) this.straw.spawn(p.clone(), new THREE.Vector3(rnd(0.8), 0.5 + Math.random(), rnd(0.8)), { size: 0.05, life: 5, gy, drag: 4, col: [0.34, 0.26, 0.15], flat: 0.5 });   // a few loose fibres off a padded end
