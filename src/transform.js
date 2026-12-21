@@ -1,0 +1,309 @@
+// The Ascension: the human base form becomes the bone Ascendancy (D↑ / V in human form).
+// One continuous, animation-timed event (player locked, feet planted, ~4 s):
+//   1. power gathers: the eyes begin to burn cyan, the air heats
+//   2. the outfit and the hair ignite at the sternum and burn away along a noise front (trmask.js): scorching,
+//      charring, a glowing ember rim, flipbook flames licking off the front, embers, ash and smoke shed from it
+//   3. the skin sears and blisters, cyan bone-light splits through fissures
+//   4. BURST: the skin tears open along the same front and explodes in blood - a red mist, droplets and wet chunks
+//      thrown out that land and splash into the floor's blood field - the bone body is revealed exactly where the skin
+//      goes (shared mask), wet with blood; the eyes burst into ghostly cyan with long anamorphic lens flares, a moderate
+//      shake and a local light flash (no white-out)
+//   5. the bone form settles (blood runs off it), player.human = false: the existing bone / Berserk gameplay continues
+// Plugs into the human agent's contract: char.setHuman(bool), char.humanMats, char.humanEyes. Until that exists the
+// game starts in the bone form as before; ?trproxy builds a stand-in "human" layer from the current meshes (testing).
+import * as THREE from 'three';
+import { TR, TR_LAYER, applyTrMask, trFieldJS } from './trmask.js';
+import { cutoutVariant, SSS_DIFFUSE } from './character.js';
+import { BloodDrops } from './berserk.js';
+import { ELEMENT } from './theme.js';
+import { Clip } from './anim.js';
+import { MOVES } from './moves.js';
+
+// ---- the animation: the PoE2 war cry (WarCry/warcry_{sword_sword,2hsword}_01, feet planted throughout), paced as the
+// transformation: a quick hunch, held in agony while the outfit burns (slow), the explosive rise into the roar at the
+// burst, the roar held while the blood rains, then the recovery. warp = [[source t0, rate]] (moves.js convention).
+const ASCEND_WARP = [[0, 0.8], [0.2, 0.14], [0.4, 0.85], [0.68, 0.36], [1.2, 1.0]];
+const SRC_BURST = 0.655;   // the roar's release: chest thrown open, arms flung wide (source frame ~19.6, measured)
+const realAt = (src) => { let t = 0, s = 0; for (let i = 0; i < ASCEND_WARP.length; i++) { const [t0, r] = ASCEND_WARP[i], t1 = i + 1 < ASCEND_WARP.length ? ASCEND_WARP[i + 1][0] : 1e9;
+  if (src <= t0) break; const e = Math.min(src, t1); t += (e - t0) / r; s = e; } void s; return t; };
+for (const S of ['dual', 'gs']) MOVES[S + '/ascend'] = { clip: 'ascend', warp: ASCEND_WARP, blendIn: 0.3, blendOut: 0.45, end: 1.5, ik: 'plant', skill: true,
+  iframes: [0, 9], cancel: {} };   // locked: no cancels, untouchable while it happens
+// the clips live in their own small pack (tools/build_ascend_anim.py) so the main anims.bin is never touched
+export async function loadAscendClips(lib) {
+  try {
+    const [meta, buf] = await Promise.all([fetch('assets/anims_tr.json').then((r) => r.json()), fetch('assets/anims_tr.bin').then((r) => r.arrayBuffer())]);
+    for (const [k, m] of Object.entries(meta.clips)) lib.clips[k] = new Clip(k, m, buf, lib.nj);
+  } catch (e) { console.warn('ascension clips missing', e); }
+}
+const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+// timeline (seconds of the action, at the clip's own pacing). BURST is matched to the animation's release beat.
+// timeline in real (game) seconds from the press; BURST lands on the roar's release
+const B0 = realAt(SRC_BURST);
+export const TL = { glow: 0.2, ignite: [0.35, B0 - 0.12], hair: [0.42, B0 - 0.75], heat: [B0 - 1.0, B0], crack: [B0 - 0.55, B0], BURST: B0, tear: 0.5, wetFade: 6, END: realAt(1.5) };
+const GLOW_VS = 'varying vec3 vN; varying vec3 vV; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vN = normalize(mat3(modelMatrix) * normal); vV = cameraPosition - w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }';
+const GLOW_FS = 'uniform vec3 uCol; uniform float uI, uPow; varying vec3 vN; varying vec3 vV; void main(){ float mu = max(dot(normalize(vN), normalize(vV)), 0.0); gl_FragColor = vec4(uCol * pow(mu, uPow) * uI, 0.0); }';
+
+export class Ascension {
+  constructor({ scene, char, player, fx, blood, bz, spirit, world, input, rig, params }) {
+    Object.assign(this, { scene, char, player, fx, blood, bz, spirit, world, input, rig });
+    this.active = false; this.t = 0; this.eyeBurst = 0; this.ownsAudio = true; this.audio = null; this.eyeI = 0; this.eyeData = [];
+    this.real = typeof char.setHuman === 'function';
+    this.proxy = !this.real && !!(params && params.has('trproxy'));
+    const J = (n) => char.bones[char.meta.joints.indexOf(n)];
+    this.J = { hip: J('hip_jntBnd'), neck: J('neck_jntBnd'), chest: J('chest_jntBnd'), head: J('head_jntBnd'), L: J('L_ankle_jntBnd'), R: J('R_ankle_jntBnd') };
+    // ---- the human set (layers) and the bone set (revealed)
+    if (this.proxy) this.buildProxy();
+    const humanMats = new Set(this.real ? (char.humanMats || []) : this.proxy ? this.proxyMats : []);
+    this.humanMeshes = []; this.boneMeshes = [];
+    char.root.traverse((o) => {
+      if (!o.isMesh || !o.material || Array.isArray(o.material)) return;
+      if (humanMats.has(o.material)) this.humanMeshes.push(o);
+      else if (o.isSkinnedMesh) this.boneMeshes.push(o);
+    });
+    for (const m of humanMats) this.mask(m, this.layerOf(m));
+    for (const o of this.boneMeshes) this.mask(o.material, TR_LAYER.bone);
+    for (const o of [...this.humanMeshes, ...this.boneMeshes]) {   // shadows lose the burned / unrevealed parts too
+      if (!o.customDepthMaterial) o.customDepthMaterial = cutoutVariant(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), o.material);
+    }
+    // ---- CPU twin of the front: sample points over the human surfaces (bind pose) with their field value
+    this.samples = { 0: [], 1: [], 2: [] }; this.range = {};
+    const v = new THREE.Vector3();
+    for (const o of this.humanMeshes) {
+      const L = o.material.userData.trLayer; if (!(L in this.samples)) continue;
+      const pos = o.geometry.attributes.position, n = pos.count, want = Math.min(n, L === 2 ? 900 : 700);
+      for (let k = 0; k < want; k++) { const i = Math.floor(Math.random() * n); v.fromBufferAttribute(pos, i); this.samples[L].push({ o, i, f: trFieldJS(v) }); }
+    }
+    for (const L of [0, 1, 2]) { const s = this.samples[L]; if (!s.length) { this.range[L] = [0, 1]; continue; }
+      let a = 1e9, b = -1e9; for (const x of s) { a = Math.min(a, x.f); b = Math.max(b, x.f); } this.range[L] = [a - 0.01, b + 0.01]; s.sort((p, q) => p.f - q.f); }
+    // ---- gore: droplets (the shared wet blood material) and a few torn wet bits, both splash into the blood field
+    // (a little less mirror-like than the Berserk drips: dozens of tiny highlights under the burst light read as glitter)
+    this.drops = new BloodDrops(scene, 420, { mat: new THREE.MeshPhysicalMaterial({ color: 0x2a0002, roughness: 0.22, metalness: 0, clearcoat: 0.45, clearcoatRoughness: 0.2, ior: 1.36, specularIntensity: 0.6 }) });
+    const lump = new THREE.IcosahedronGeometry(1, 2); { const p = lump.attributes.position; for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const k = 0.7 + 0.45 * Math.abs(Math.sin(v.x * 5.1 + v.y * 3.7) * Math.cos(v.z * 4.3 - v.y * 2.2)); p.setXYZ(i, v.x * k, v.y * k * 0.75, v.z * k); } lump.computeVertexNormals(); }
+    this.chunks = new BloodDrops(scene, 80, { geo: lump, mat: new THREE.MeshPhysicalMaterial({ color: 0x3a0606, roughness: 0.32, metalness: 0, clearcoat: 0.8, clearcoatRoughness: 0.12, sheen: 0.4, sheenColor: new THREE.Color(0x601010) }) });
+    // ---- lights (virtual: main.js' light pool carries them) and the eyes' glow
+    this.fireLight = new THREE.PointLight(0xff7a2a, 0, 4.5, 2); scene.add(this.fireLight);
+    this.burstLight = new THREE.PointLight(0x7ff4ff, 0, 4, 2); scene.add(this.burstLight);
+    const mk = (pow) => new THREE.ShaderMaterial({ vertexShader: GLOW_VS, fragmentShader: GLOW_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uCol: { value: new THREE.Color(0.22, 2.05, 2.2) }, uI: { value: 0 }, uPow: { value: pow } } });
+    const sg = new THREE.SphereGeometry(1, 16, 12);
+    this.eyes = [0, 1].map(() => { const a = new THREE.Mesh(sg, mk(1.6)), b = new THREE.Mesh(sg, mk(3.0)); for (const m of [a, b]) { m.frustumCulled = false; m.userData.noVelocity = true; m.renderOrder = 6; scene.add(m); } a.scale.setScalar(0.012); b.scale.setScalar(0.0055); return { a, b, p: new THREE.Vector3() }; });
+    this.acc = {};
+    // ---- starting form
+    if (this.real) { if (player.human === undefined) player.human = true; char.setHuman(!!player.human); }
+    else if (this.proxy) { player.human = true; this.setProxyHuman(true); }
+    else player.human = false;
+    this.formK = player.human ? 0 : 1; if (spirit) spirit.formK = this.formK;
+  }
+  // which layer a human material belongs to: explicit userData.trLayer (human agent) or its name
+  layerOf(m) {
+    if (typeof m.userData.trLayerHint === 'number') return m.userData.trLayerHint;
+    const n = (m.name || '').toLowerCase();
+    if (/hair|beard|brow|lash|scalp/.test(n)) return TR_LAYER.hair;
+    if (/skin|eye|body|head|face|flesh|hand|arm|leg|torso/.test(n) && !/cloth|armou?r|sandal|boot|belt|strap|leather|metal|plate/.test(n)) return TR_LAYER.skin;
+    return TR_LAYER.cloth;
+  }
+  mask(m, layer) { applyTrMask(m, layer); const tw = SSS_DIFFUSE.get(m); if (tw) applyTrMask(tw, layer); }
+  rate(k, perSec, dt) { const a = (this.acc[k] || 0) + perSec * dt; const n = Math.floor(a); this.acc[k] = a - n; return n; }
+
+  // ------------------------------------------------------------------ stand-in human (?trproxy, until the real model lands)
+  buildProxy() {
+    this.proxyMats = []; this.proxyMeshes = [];
+    const src = []; this.char.root.traverse((o) => { if (o.isSkinnedMesh && o.visible && !/BodyDouble|Berserk/.test(o.name) && !/Berserk/.test(o.parent && o.parent.name)) src.push(o); });
+    const mat = (o, layer, tint, rough, inflate) => {
+      const m = new THREE.MeshStandardMaterial({ map: o.material.map, normalMap: o.material.normalMap, color: tint, roughness: rough, metalness: 0 });
+      m.normalScale.set(1, -1); m.name = ['Proxy_Cloth', 'Proxy_Hair', 'Proxy_Skin'][layer];
+      if (inflate) { m.onBeforeCompile = (sh) => { sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += objectNormal * ' + inflate.toFixed(4) + ';'); }; m.customProgramCacheKey = () => 'trproxy' + inflate; }
+      m.userData.trLayerHint = layer; this.proxyMats.push(m); return m;
+    };
+    for (const o of src) {
+      const head = /Helmet/.test(o.name);
+      const add = (layer, tint, rough, inflate) => { const c = new THREE.SkinnedMesh(o.geometry, mat(o, layer, tint, rough, inflate)); c.bind(o.skeleton, o.bindMatrix); c.name = o.name + '_trProxy' + layer;
+        c.position.copy(o.position); c.quaternion.copy(o.quaternion); c.scale.copy(o.scale); c.frustumCulled = false; c.castShadow = c.receiveShadow = true; o.parent.add(c); this.proxyMeshes.push(c); };
+      add(TR_LAYER.skin, new THREE.Color(0.86, 0.6, 0.5), 0.5, 0);                       // "skin" over the bone
+      if (head) add(TR_LAYER.hair, new THREE.Color(0.09, 0.06, 0.04), 0.7, 0.008);       // "hair" over the head
+      else add(TR_LAYER.cloth, new THREE.Color(0.32, 0.22, 0.15), 0.85, 0.007);          // "clothes" over the body
+    }
+    this.proxyBone = src;
+  }
+  setProxyHuman(h) { for (const o of this.proxyMeshes) o.visible = h; for (const o of this.proxyBone) o.visible = !h; }
+  setHuman(h) { if (this.real) this.char.setHuman(h); else if (this.proxy) this.setProxyHuman(h); }
+
+  // ------------------------------------------------------------------ control
+  canStart() { return this.player.human && !this.active && (this.real || this.proxy) && !!this.player.clip('ascend'); }
+  start() {
+    if (!this.canStart()) return false;
+    if (!this.player.startAction(this.player.stance + '/ascend', { blendIn: 0.3 })) return false;
+    this.active = true; this.t = 0; this.burst = false; this.done = false; this.lastF = { 0: -9, 1: -9, 2: -9 };
+    this.input.rumble(0.25, 0.35, 300);
+    this.sound();
+    return true;
+  }
+  // eyes: the human's (contract: char.humanEyes) until the skull takes over, then the bone sockets (spirit.js)
+  eyePos(i, out) {
+    const E = this.char.humanEyes;
+    if (!this.burst && E) {
+      if (typeof E.world === 'function') return out.copy(E.world()[i]);   // human.js: { bone, local, world() }
+      const e = typeof E === 'function' ? E(i) : E[i];
+      if (e && e.isVector3) return out.copy(e);
+      if (e && e.bone && e.local) return out.copy(e.local).applyMatrix4(e.bone.matrixWorld);
+      if (e && e.p) return out.copy(e.p);
+    }
+    return out.copy((this.bz.boneEyes && this.bz.boneEyes[i]) || this.J.head.getWorldPosition(out));
+  }
+  front(L, p) { const r = this.range[L]; return r[0] + (r[1] - r[0]) * p; }
+  worldOf(s, out) { s.o.getVertexPosition(s.i, out); return out.applyMatrix4(s.o.matrixWorld); }
+  // outward direction from the body's core (closest point on the hip -> neck segment)
+  outward(p, out) {
+    const a = this.J.hip.getWorldPosition(this._a || (this._a = new THREE.Vector3())), b = this.J.neck.getWorldPosition(this._b || (this._b = new THREE.Vector3()));
+    const ab = b.clone().sub(a); const t = Math.min(1, Math.max(0, p.clone().sub(a).dot(ab) / ab.lengthSq()));
+    out.copy(p).sub(a.addScaledVector(ab, t)); if (out.lengthSq() < 1e-6) out.set(0, 0, 1); return out.normalize();
+  }
+
+  update(dt) {
+    const P = this.player, gp = this.fx.gp; TR.uTrTime.value += dt; this.eyeBurst = Math.max(0, this.eyeBurst - dt * 0.9);
+    this.drops.update(dt, this.world, this.blood); this.chunks.update(dt, this.world, this.blood);
+    // form crossfade for the bone-form ambience (spirit eyes, wisps, ghostfire) - nothing of it in human form
+    this.formK += ((P.human && !this.burst ? 0 : 1) - this.formK) * Math.min(1, dt * (this.active ? 0.9 : 3)); if (this.spirit) this.spirit.formK = this.formK;
+    if (!this.active) {
+      this.eyeI = Math.max(0, this.eyeI - dt * 1.5);
+      TR.uTrWet.value = Math.max(0, TR.uTrWet.value - dt / TL.wetFade);
+      this.lights(dt, 0, 0); this.updateEyes(dt); return;
+    }
+    const a = P.action;
+    if (!a || !/\/ascend$/.test(a.key)) { this.finish(); return; }   // (interrupted - e.g. death)
+    this.t += dt; const t = this.t;   // real (game) time since the press: the effects keep their own pacing through the warp
+    // ---- fronts
+    const pc = ss(TL.ignite[0], TL.ignite[1], t), ph = ss(TL.hair[0], TL.hair[1], t);
+    const ps = t < TL.BURST ? 0 : Math.min(1, Math.pow((t - TL.BURST) / TL.tear, 0.7));
+    const F = TR.uTrFront.value;
+    F.x = pc > 0 ? this.front(0, pc) : -1; F.y = ph > 0 ? this.front(1, ph) : -1;
+    F.z = t >= TL.BURST ? this.front(2, ps) : -1;
+    // bone shows only where the skin has just gone; once the skin is gone the front keeps sweeping out (anything of the
+    // bone body beyond the human's extent - horns, plate rims - is revealed the same way, never popped in)
+    F.w = t >= TL.BURST ? this.front(2, ps) - 0.012 + Math.max(0, t - TL.BURST - TL.tear) * 1.5 : -1;
+    TR.uTrHeat.value = ss(TL.heat[0], TL.heat[1], t); TR.uTrCrack.value = ss(TL.crack[0], TL.crack[1], t); TR.uTrGlow.value = 1;
+    // ---- burning front: flames, embers, ash, smoke shed exactly where the outfit / hair is burning (CPU twin of the mask)
+    const w = new THREE.Vector3(), o = new THREE.Vector3();
+    ELEMENT.force = true;   // real fire: hellfire ramp (orange-white cores, deep red bodies, smoke)
+    for (const L of [0, 1]) {
+      const th = L === 0 ? F.x : F.y; if (th < -0.5) continue;
+      const band = this.samples[L].filter((s) => s.f >= th && s.f < th + 0.06);   // samples on the glowing rim
+      if (!band.length) continue;
+      const k = L === 1 ? 0.7 : 1, nF = this.rate('fl' + L, 150 * k, dt), nE = this.rate('em' + L, 70 * k, dt), nS = this.rate('sm' + L, 26 * k, dt), nA = this.rate('as' + L, 30 * k, dt);
+      for (let i = 0; i < nF + nE + nS + nA; i++) {
+        const s = band[(Math.random() * band.length) | 0]; this.worldOf(s, w); this.outward(w, o);
+        if (i < nF) gp.emit(w.clone().addScaledVector(o, 0.015), o.clone().multiplyScalar(0.12).add(new THREE.Vector3(0, 0.35 + Math.random() * 0.35, 0)), 0.38 + Math.random() * 0.3, 12, 0.0045 + Math.random() * 0.0045);     // flipbook flame licks (18-36 cm tongues up the front)
+        else if (i < nF + nE) gp.emit(w.clone().addScaledVector(o, 0.01), o.clone().multiplyScalar(0.05 + Math.random() * 0.1).add(new THREE.Vector3((Math.random() - 0.5) * 0.08, 0.08 + Math.random() * 0.18, (Math.random() - 0.5) * 0.08)), 0.25 + Math.random() * 0.35, 17, 0.0035 + Math.random() * 0.0035);   // embers: soft glowing motes clinging to the body (no streaks)
+        else if (i < nF + nE + nS) gp.emit(w, o.clone().multiplyScalar(0.2).add(new THREE.Vector3(0, 0.45 + Math.random() * 0.3, 0)), 1.4 + Math.random() * 1.2, 10, 0.03 + Math.random() * 0.03);   // smoke
+        else gp.emit(w, o.clone().multiplyScalar(0.3).add(new THREE.Vector3((Math.random() - 0.5) * 0.3, 0.3 + Math.random() * 0.4, (Math.random() - 0.5) * 0.3)), 1.5 + Math.random() * 1.0, 20, 0.012 + Math.random() * 0.012);   // ash (smouldering)
+      }
+    }
+    // melting skin: glossy molten drops swell on the body, cling as it moves and drip to the floor (blood field)
+    if (TR.uTrHeat.value > 0.25 && !this.burst) {
+      const S = this.samples[2]; for (let i = this.rate('melt', 45 * TR.uTrHeat.value, dt); i > 0 && S.length; i--) { const s = S[(Math.random() * S.length) | 0]; const v3 = new THREE.Vector3();
+        this.drops.hang(() => this.worldOf(s, v3), 0.004 + Math.random() * 0.006, 0.25 + Math.random() * 0.5); }
+    }
+    // searing skin: thin smoke / steam off the hottest areas before it tears
+    if (TR.uTrHeat.value > 0.2 && !this.burst) {
+      const S = this.samples[2]; for (let i = this.rate('st', 30 * TR.uTrHeat.value, dt); i > 0 && S.length; i--) { const s = S[(Math.random() * S.length) | 0]; this.worldOf(s, w); this.outward(w, o);
+        gp.emit(w, o.multiplyScalar(0.15).add(new THREE.Vector3(0, 0.35, 0)), 1.2 + Math.random(), 10, 0.025 + Math.random() * 0.02); }
+    }
+    ELEMENT.force = null;
+    if (this.audio && this.audio.loop) this.audio.loop('trSizzle', 'transform_sizzle', t > TL.ignite[0] && t < TL.BURST + 0.8 ? 1 : 0, { follow: () => P.pos.clone().setY(P.pos.y + 1.0), attack: 0.3, release: 0.8 });   // the burning / searing bed
+    // ---- BURST
+    if (!this.burst && t >= TL.BURST) this.doBurst();
+    if (this.burst) {   // gore at the tearing front: mist, droplets, chunks thrown out where the skin breaks
+      const th = F.z, prev = this.lastF[2]; this.lastF[2] = th;
+      const S = this.samples[2];
+      for (const s of S) { if (s.f <= prev) continue; if (s.f > th) break;
+        if (Math.random() > 0.8) continue;
+        this.worldOf(s, w); this.outward(w, o);
+        const sp = 1.2 + Math.random() * 2.6;
+        if (Math.random() < 0.55) gp.emit(w.clone().addScaledVector(o, 0.02), o.clone().multiplyScalar(0.6 + Math.random() * 1.4).add(new THREE.Vector3(0, 0.2 + Math.random() * 0.5, 0)), 0.5 + Math.random() * 0.6, 23, 0.008 + Math.random() * 0.01);   // fine blood mist (soft field)
+        if (Math.random() < 0.75) this.drops.fling(w, o.clone().multiplyScalar(sp).add(new THREE.Vector3((Math.random() - 0.5) * 1.2, 0.6 + Math.random() * 2.2, (Math.random() - 0.5) * 1.2)), 0.005 + Math.random() * 0.016);
+        if (Math.random() < 0.12) this.chunks.fling(w, o.clone().multiplyScalar(sp * 0.8).add(new THREE.Vector3((Math.random() - 0.5), 0.8 + Math.random() * 1.6, (Math.random() - 0.5))), 0.008 + Math.random() * 0.01);
+      }
+      // the bone body bleeds: drops run off it for a while after
+      const wet = TR.uTrWet.value;
+      for (let i = this.rate('dr', 26 * wet, dt); i > 0; i--) { const s = S[(Math.random() * S.length) | 0]; this.worldOf(s, w); this.drops.fling(w, new THREE.Vector3((Math.random() - 0.5) * 0.3, -0.2, (Math.random() - 0.5) * 0.3), 0.003 + Math.random() * 0.005); }
+      TR.uTrWet.value = Math.max(0, 1 - (t - TL.BURST - TL.tear) / TL.wetFade);
+      if (ps >= 1 && !this.done) { this.done = true; P.human = false; }
+    }
+    // ---- light, eyes, flares
+    const fire = pc * (1 - ss(TL.ignite[1] - 0.2, TL.ignite[1] + 0.4, t)) + 0.4 * TR.uTrHeat.value * (this.burst ? 0 : 1);
+    this.lights(dt, fire, this.burst ? Math.exp(-(t - TL.BURST) * 3.2) : 0);
+    this.eyeI = ss(TL.glow, TL.BURST, t) * 0.6 + (this.burst ? 0.4 : 0);
+    this.updateEyes(dt);
+    if (a.t >= (a.mv.end ?? a.clip.dur) - 0.02) this.finish();
+  }
+  doBurst() {
+    this.burst = true; this.lastF[2] = -9;
+    this.setHuman(false);
+    for (const o of this.humanMeshes) o.visible = true;   // the burning human layers stay until their fronts finish
+    if (this.char.humanSet) this.char.humanSet.visible = true;   // (human.js shows / hides the whole set as a group)
+    this.eyeBurst = 1.1;
+    this.fx.addShake(0.5); this.fx.hitstop = Math.max(this.fx.hitstop || 0, 0.05); this.input.rumble(1, 0.8, 420);
+    TR.uTrWet.value = 1;
+    // blood hits the floor around the feet: a pool under the body and smears flung outward
+    const c = this.player.pos, g = this.world.groundAt(c.x, c.z, c.y + 0.5).y;
+    this.blood.splat(c.x, c.z, 0.35, 0.12);
+    for (let i = 0; i < 5; i++) { const a = Math.random() * 6.283, r = 0.3 + Math.random() * 0.8, dx = Math.cos(a), dz = Math.sin(a);   // a few irregular smears thrown outward
+      this.blood.splat(c.x + dx * r, c.z + dz * r, 0.04 + Math.random() * 0.08, 0.04 + Math.random() * 0.05, dx, dz, 0.8 + Math.random() * 2.2); }
+    // the eruption itself: a thick spray out of the chest and back as the body bursts open
+    const ch = this.J.chest.getWorldPosition(new THREE.Vector3()), gp = this.fx.gp, o = new THREE.Vector3();
+    for (let i = 0; i < 70; i++) {
+      o.set(Math.random() - 0.5, Math.random() * 0.7 - 0.15, Math.random() - 0.5).normalize();
+      const p = ch.clone().addScaledVector(o, 0.12 + Math.random() * 0.08).add(new THREE.Vector3(0, (Math.random() - 0.5) * 0.5, 0));
+      if (i < 45) gp.emit(p, o.clone().multiplyScalar(1.0 + Math.random() * 2.2).add(new THREE.Vector3(0, 0.4, 0)), 0.6 + Math.random() * 0.7, 23, 0.012 + Math.random() * 0.014);
+      this.drops.fling(p, o.clone().multiplyScalar(2 + Math.random() * 3.5).add(new THREE.Vector3(0, 1 + Math.random() * 2, 0)), 0.006 + Math.random() * 0.016);
+      if (i < 10) this.chunks.fling(p, o.clone().multiplyScalar(1.5 + Math.random() * 2.5).add(new THREE.Vector3(0, 1.2 + Math.random() * 1.5, 0)), 0.01 + Math.random() * 0.012);
+    }
+    void g;
+  }
+  // sound beats (assets/audio transform_* layers, audio.js), placed on this timeline: the burn catches, the skin
+  // sizzles (managed loop in update), the scream peaks on the roar, then tear / bone / eyes / gore / whoosh at the burst
+  // and the blood splashing down after it
+  sound() {
+    const A = this.audio; if (!A) return;
+    const P = this.player, follow = () => P.pos.clone().setY(P.pos.y + 1.0), B = TL.BURST;
+    const beats = [[TL.ignite[0], 'transform_burn'], [TL.ignite[0] + 0.55, 'transform_burn', 0.7], [TL.heat[0], 'transform_sizzle_hit'], [B - 0.45, 'transform_sizzle_hit', 0.8],
+      [B - 0.3, 'transform_scream'], [B, 'transform_tear'], [B, 'transform_gore'], [B + 0.02, 'transform_whoosh'], [B + 0.05, 'transform_eyes'], [B + 0.1, 'transform_bone'],
+      [B + 0.22, 'transform_tear', 0.8], [B + 0.3, 'transform_bone', 0.8], [B + 0.45, 'transform_bone', 0.6],
+      [B + 0.4, 'transform_splash'], [B + 0.55, 'transform_splash', 0.8], [B + 0.75, 'transform_splash', 0.7], [B + 1.0, 'transform_splash', 0.55], [B + 1.3, 'transform_splash', 0.4]];
+    for (const [t, n, g] of beats) A.play(n, { follow, delay: t, gain: g ?? 1 });
+    A.duckFor(0.35, B + 0.8, 1.5);
+  }
+  // test / debug helper: back to the human base form (the blood already on the floor stays)
+  reset() { this.finish(); this.player.human = true; this.setHuman(true); TR.uTrWet.value = 0; TR.uTrFront.value.set(-1, -1, -1, 9); this.eyeBurst = 0; this.eyeI = 0; this.formK = 0; if (this.spirit) this.spirit.formK = 0; }
+  finish() {
+    if (!this.active) return;
+    this.active = false;
+    if (this.audio && this.audio.loop) this.audio.loop('trSizzle', 'transform_sizzle', 0, {});
+    if (!this.burst) { this.doBurst(); }
+    TR.uTrFront.value.set(-1, -1, -1, 9); TR.uTrHeat.value = 0; TR.uTrCrack.value = 0;
+    for (const o of this.humanMeshes) o.visible = false;
+    if (this.char.humanSet) { this.char.humanSet.visible = false; for (const o of this.humanMeshes) o.visible = true; }   // group hidden; meshes ready for setHuman(true)
+    this.player.human = false; this.burst = false;
+  }
+  lights(dt, fire, flash) {
+    const c = this.J.chest.getWorldPosition(this._c || (this._c = new THREE.Vector3()));
+    const fl = 0.75 + 0.25 * Math.sin(TR.uTrTime.value * 23) * Math.sin(TR.uTrTime.value * 13.7 + 1);
+    this.fireLight.position.copy(c); this.fireLight.intensity = 12 * fire * fl;
+    this.burstLight.position.copy(c).add(new THREE.Vector3(0, 0.25, 0)); this.burstLight.intensity = 3.5 * flash;   // local: lights the body and the floor around it, never the whole view
+  }
+  updateEyes(dt) {
+    const I = this.eyeI;
+    this.eyeData.length = 0;
+    const cam = this.fx.camera;
+    for (let i = 0; i < 2; i++) {
+      const e = this.eyes[i]; this.eyePos(i, e.p);
+      for (const m of [e.a, e.b]) { m.position.copy(e.p); m.visible = I > 0.01; }
+      e.a.material.uniforms.uI.value = 1.4 * I + this.eyeBurst * 0.4; e.b.material.uniforms.uI.value = 4.5 * I + this.eyeBurst * 1.5;
+      // lens flare intensity: facing the camera (the glow streams forward out of the eyes)
+      const toCam = cam.position.clone().sub(e.p).normalize(); const fwd = this.player.facingVec(new THREE.Vector3());
+      const vis = THREE.MathUtils.smoothstep(fwd.dot(toCam), -0.1, 0.35);
+      // the flare: a strong burst on the roar that settles within ~1.5 s; afterwards the skull's own soft glow (spirit.js) carries the eyes
+      const settle = this.active ? Math.max(0, 1 - Math.max(0, this.t - TL.BURST - 0.4) / 1.2) : 0;
+      this.eyeData.push({ p: e.p.clone(), I: (I * 0.25 * (this.burst ? settle : 1) + this.eyeBurst * 0.42) * vis });
+    }
+  }
+}

@@ -3,7 +3,7 @@
 import { lib } from './contact2_lib.js';
 export default async function (T) {
   const { G, THREE, sleep, cap, log } = T; const P = G.player, C = G.contact; const L = lib(T);
-  const gs = /_g/.test(T.run); const form = /_z/.test(T.run) ? 'z' : 'b';
+  const gs = /_g/.test(T.run); C.noHold = /nohold/.test(T.run); const form = /_z/.test(T.run) ? 'z' : 'b';
   await L.form(form); await L.stance(gs ? 'gs' : 'dual');
   L.tp(11, 37.2, Math.PI, Math.PI + Math.PI / 2 + 0.25, 0.12, 3.4); await sleep(0.8);
   L.hold(true); const n0 = C.count; P.startAction(gs ? 'gs/light_a' : 'dual/light_a'); const a = P.action;

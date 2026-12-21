@@ -214,10 +214,11 @@ export class BladeContact {
     const R = this.recoil; if (!R) return;
     R.t += dt; if (R.t > 0.9) { this.recoil = null; return; }
     const B = this.bones;
-    const rot = (bone, hand, dir, ang) => {   // turn bone so the hand moves toward dir
+    const rot = (bone, hand, dir, ang, axis = null) => {   // turn bone so the hand moves toward dir (or about a fixed axis)
       if (!bone || !bone.parent || Math.abs(ang) < 1e-5) return;
-      bone.getWorldPosition(_a); hand.getWorldPosition(_b); _c.subVectors(_b, _a);
-      _n.crossVectors(_c, dir); const l = _n.length(); if (l < 1e-4) return; _n.divideScalar(l);
+      if (axis) _n.copy(axis); else {
+        bone.getWorldPosition(_a); hand.getWorldPosition(_b); _c.subVectors(_b, _a);
+        _n.crossVectors(_c, dir); const l = _n.length(); if (l < 1e-4) return; _n.divideScalar(l); }
       bone.getWorldQuaternion(_q0); bone.parent.getWorldQuaternion(_q1);
       _q2.setFromAxisAngle(_n, ang).multiply(_q0); bone.quaternion.copy(_q1.invert().multiply(_q2)); bone.updateMatrixWorld(true);
     };
@@ -226,7 +227,7 @@ export class BladeContact {
     // upper body (greatsword) is turned just enough to keep the edge at the surface - it grinds along the face instead of
     // passing through it - eased in and out (smoothed angle, capped) so it never pops; released once the clip carries
     // the blade away, or the window closes
-    const H = R.hold;
+    const H = this.noHold ? null : R.hold;   // (noHold: test switch)
     if (H) {
       const P = this.player, a = P.action, live = a === H.a && this._window(a) === H.win;
       H.w = live ? 1 : Math.max(0, H.w - dt / 0.15);
@@ -234,13 +235,14 @@ export class BladeContact {
       if (H.w > 0) {
         const b = this.weapons.bladeSamples(9).find((x) => x.key === R.key);
         if (b) for (let i = 2; i < b.pts.length; i++) { const d = _d.subVectors(H.p, b.pts[i]).dot(H.n); if (d > need) { need = d; deep = b.pts[i].clone(); } }
-        if (deep) { (gs ? B.chest : side.sh).getWorldPosition(_a); need = Math.min(0.4, Math.atan2(need, Math.max(0.3, deep.distanceTo(_a)))); }
+        if (deep) { (gs ? B.chest : side.sh).getWorldPosition(_a); if (!H.axis) { const ax = new THREE.Vector3().subVectors(deep, _a).cross(H.n); if (ax.lengthSq() > 1e-8) H.axis = ax.normalize(); } need = Math.min(0.4, Math.atan2(need, Math.max(0.3, deep.distanceTo(_a)))); }
       }
       const want = need * H.w;
       const dA = (want - H.ang) * Math.min(1, dt * (want > H.ang ? 18 : 8)); H.ang += Math.max(-dt * 3, Math.min(dt * 3.5, dA));   // catch the edge quickly, let go gently - never faster than ~3.5 rad/s (no pops)
-      if (H.ang > 1e-4) {
-        if (gs) { rot(B.spine2, B.r.hand, H.n, H.ang * 0.45); rot(B.chest, B.r.hand, H.n, H.ang * 0.55); }
-        else { rot(side.sh, side.hand, H.n, H.ang * 0.8); rot(side.el, side.hand, H.n, H.ang * 0.2); }
+      if (H.ang > 1e-4 && H.axis) {
+        // (about ONE axis fixed at the strike: a per-frame axis swings the offset round as the arm moves - a pop)
+        if (gs) { rot(B.spine2, B.r.hand, H.n, H.ang * 0.45, H.axis); rot(B.chest, B.r.hand, H.n, H.ang * 0.55, H.axis); }
+        else { rot(side.sh, side.hand, H.n, H.ang * 0.8, H.axis); rot(side.el, side.hand, H.n, H.ang * 0.2, H.axis); }
       }
       if (H.w <= 0 && H.ang < 1e-3) R.hold = null;
     }

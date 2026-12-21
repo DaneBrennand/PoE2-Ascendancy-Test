@@ -5,6 +5,7 @@ import { BUFF } from './bladebuff.js';
 import { BERSERK, BERSERK_GLSL } from './berserk.js';
 import { THEME, GHOST_GLSL } from './theme.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { trCutChunks } from './trmask.js';
 
 const TEX = 'assets/tex/';
 const texLoader = new THREE.TextureLoader();
@@ -48,7 +49,7 @@ export function addSSS(m, matName, renderer, opts = {}) {
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + BERSERK_GLSL.emissive);
     }
     if (opts.extra) opts.extra(sh); for (const k of Object.keys(SSS)) sh.uniforms[k] = SSS[k];
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uSssMap; uniform vec3 uSunDirView; uniform vec3 uSunColor; uniform float uSssStrength; uniform vec3 uSssDist; uniform vec3 uSssTint; uniform float uTransmit, uSunRange; uniform int uTapN; uniform vec2 uSpotNF, uNBias;\n#define SSS_AMT_SCALE ' + (opts.amount ?? 1).toFixed(3) + '\n' + SSS_AMOUNT)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uSssMap; uniform vec3 uSunDirView; uniform vec3 uSunColor; uniform float uSssStrength; uniform vec3 uSssDist; uniform vec3 uSssTint; uniform float uTransmit, uSunRange; uniform int uTapN; uniform vec2 uSpotNF, uNBias;\n#define SSS_AMT_SCALE ' + (opts.amount ?? 1).toFixed(3) + '\n#define SSS_SIGN ' + (opts.skin ? '-1.0' : '1.0') + '\n' + SSS_AMOUNT)
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n#define TRANS_WRAP ' + (opts.transmitWrap ?? 0.25).toFixed(3) + '\n' + TRANSMIT_GLSL)
       .replace('#include <opaque_fragment>', `
         #ifdef SSS_DIFFUSE_PASS
@@ -56,7 +57,7 @@ export function addSSS(m, matName, renderer, opts = {}) {
           // colour map (metal never scatters); specular and emission are excluded - they stay sharp
           // rgb: ALL the diffuse light that entered the (non-metal) surface - the pass diffuses it like a real subsurface
           // profile; a: SSS surface mask (>0) + how strongly this texel scatters (authored SSS map)
-          gl_FragColor = vec4(totalDiffuse * (1.0 - metalnessFactor), 0.02 + 0.98 * sssAmount() * (1.0 - metalnessFactor));
+          gl_FragColor = vec4(totalDiffuse * (1.0 - metalnessFactor), SSS_SIGN * (0.02 + 0.98 * sssAmount() * (1.0 - metalnessFactor)));   // negative alpha: human skin (sss.js limits its scatter gain)
         #else
           #include <opaque_fragment>
         #endif`);
@@ -191,11 +192,14 @@ export function cutoutVariant(base, src) {
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
         if (texture2D(uCutMap, vCutUv).a < uCutTest) discard;
         ${src.userData.skirtDissolve ? '{ vec4 diffuseColor = vec4(1.0); ' + BERSERK_GLSL.skirt + ' }' : ''}`);
+    if (src.userData.trLayer !== undefined) trCutChunks(src.userData.trLayer).inject(sh);   // ascension burn / reveal mask (trmask.js)
   };
-  m.customProgramCacheKey = () => 'cut_' + (src.userData.skirtDissolve ? 's' : '') + base.type;
+  m.customProgramCacheKey = () => 'cut_' + (src.userData.skirtDissolve ? 's' : '') + (src.userData.trLayer !== undefined ? 'tr' : '') + base.type;
   return m;
 }
 // per-source cached variant of a shared override material (e.g. GTAO's MeshNormalMaterial)
+// does this material need its own auxiliary-pass variant (alpha cutout or the ascension mask)?
+export const needsCut = (m) => (m.alphaTest > 0 && !!m.map) || (m.userData && m.userData.trLayer !== undefined);
 export function cutoutFor(overrideMat, src) {
   let byOv = _cutCache.get(src); if (!byOv) { byOv = new Map(); _cutCache.set(src, byOv); }
   let v = byOv.get(overrideMat);

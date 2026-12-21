@@ -183,11 +183,11 @@ const FLAME_FS = /* glsl */`
 // Real blood droplets: glossy beads with the same wet material as the floor blood. A drop swells while hanging from a
 // point on the armour or blade (following it as it moves), lets go, falls ballistically (stretching with speed) and
 // splats into the floor blood field exactly where it lands.
-class BloodDrops {
-  constructor(scene, max = 96) {
+export class BloodDrops {   // (opts.geo / opts.mat: other wet bits, e.g. the ascension's gore - transform.js)
+  constructor(scene, max = 96, opts = {}) {
     this.max = max; this.list = [];
-    const mat = new THREE.MeshPhysicalMaterial({ color: 0x2a0002, roughness: 0.06, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04, ior: 1.36, specularIntensity: 1, sheen: 0 });
-    this.mesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 9), mat, max);
+    const mat = opts.mat || new THREE.MeshPhysicalMaterial({ color: 0x2a0002, roughness: 0.06, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04, ior: 1.36, specularIntensity: 1, sheen: 0 });
+    this.mesh = new THREE.InstancedMesh(opts.geo || new THREE.SphereGeometry(1, 12, 9), mat, max);
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.mesh.frustumCulled = false; this.mesh.castShadow = false; this.mesh.count = 0;
     this.mesh.userData.noVelocity = true; scene.add(this.mesh);
     this.m4 = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.sc = new THREE.Vector3(); this.up = new THREE.Vector3(0, 1, 0);

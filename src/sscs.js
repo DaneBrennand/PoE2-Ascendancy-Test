@@ -10,6 +10,7 @@
 //   3. small edge-aware blur (depth-weighted), then every lit material multiplies its light by the mask
 import * as THREE from 'three';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { cutoutFor } from './character.js';
 
 export const SSCS = { tSSCS: { value: null }, uSSCSInv: { value: new THREE.Vector2(1, 1) }, uSSCSOn: { value: 1 } };
 
@@ -84,6 +85,7 @@ export class ContactShadowPass extends Pass {
   }
   setSize(w, h) { this.dRT.setSize(w, h); this.mRT.setSize(w, h); this.bRT.setSize(w, h); }
   depthFor(m) {
+    if (m.userData && m.userData.trLayer !== undefined) return cutoutFor(this.depthMat, m);   // ascension mask (trmask.js)
     if (!(m.alphaTest > 0 && m.map)) return this.depthMat;
     let d = this.cut.get(m); if (!d) { d = new THREE.MeshDepthMaterial({ map: m.map, alphaTest: m.alphaTest, side: m.side }); this.cut.set(m, d); }
     return d;

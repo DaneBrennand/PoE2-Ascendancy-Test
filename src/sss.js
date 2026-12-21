@@ -15,7 +15,7 @@
 //      areas give some light to their shadowed neighbours, red reaches furthest, and the terminator softens and warms.
 import * as THREE from 'three';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
-import { SSS_DIFFUSE } from './character.js';
+import { SSS_DIFFUSE, cutoutFor } from './character.js';
 
 const QUAD_VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const BLUR_FS = /* glsl */`
@@ -33,7 +33,7 @@ const BLUR_FS = /* glsl */`
     // a non-finite capture texel (degenerate skinned normal on a stretched triangle) must never enter the blur: one bad
     // tap spreads along the 25-tap H then V kernel into a black RECTANGLE on the composite
     if (!fin4(c)) { gl_FragColor = vec4(0.0); return; }
-    if (c.a < 0.01) { gl_FragColor = c; return; }
+    if (abs(c.a) < 0.01) { gl_FragColor = c; return; }
     float z = vz(vUv);
     float pxPerM = uProjY * 0.5 * uRes.y / z;
     float rMax = uDist.r * 3.0 * 3.0;                         // reach of the red tail (m)
@@ -48,7 +48,7 @@ const BLUR_FS = /* glsl */`
       float dz = vz(uv) - z;
       float r = abs(o) / pxPerM;
       float r3 = sqrt(r * r + dz * dz);                         // true 3D distance along the surface
-      vec3 w = profile(r3) * step(0.01, s.a) * exp(-dz * dz / (2.0 * zTol * zTol));
+      vec3 w = profile(r3) * step(0.01, abs(s.a)) * exp(-dz * dz / (2.0 * zTol * zTol));
       if (!fin4(s) || dz != dz) continue;
       acc += s.rgb * w; wsum += w;
     }
@@ -60,8 +60,13 @@ const COMP_FS = /* glsl */`
   void main(){
     vec4 s = texture2D(tScene, vUv); vec4 d = texture2D(tD, vUv); vec3 b = texture2D(tB, vUv).rgb;
     if (!fin4(d) || !fin4(vec4(b, 1.0))) { gl_FragColor = s; return; }   // never composite an invalid scatter sample
-    float amt = clamp((d.a - 0.02) / 0.98, 0.0, 1.0) * step(0.01, d.a);
-    s.rgb = max(s.rgb + (b - d.rgb) * amt * uStrength, 0.0);
+    float amt = clamp((abs(d.a) - 0.02) / 0.98, 0.0, 1.0) * step(0.01, abs(d.a));
+    vec3 add = b - d.rgb;
+    // human skin (negative alpha): scatter may redistribute light but never paint a crevice brighter than ~2x its
+    // own lit diffuse - nostril rims / eyelid creases / mouth corners otherwise glow as thin red lines, because the
+    // half-res blur pulls bright neighbours into sub-pixel-thin dark geometry
+    if (d.a < 0.0) add = min(add, vec3(dot(d.rgb, vec3(0.2126, 0.7152, 0.0722))) * 2.0 + 1e-5);
+    s.rgb = max(s.rgb + add * amt * uStrength, 0.0);
     gl_FragColor = s;
   }`;
 
@@ -91,6 +96,7 @@ export class SSSPass extends Pass {
   setSize(w, h) { this.dRT.setSize(Math.max(4, w), Math.max(4, h)); for (const rt of [this.hRT, this.vRT]) rt.setSize(Math.max(4, w >> 1), Math.max(4, h >> 1)); }   // blur at half res (it is a wide blur anyway)
   // occluder material that still respects alpha cutouts (so the D-pass silhouette matches the main frame)
   black(m) {
+    if (m.userData && m.userData.trLayer !== undefined) return cutoutFor(this.blackMat, m);   // ascension mask (trmask.js)
     if (!(m.alphaTest > 0 && m.map)) return this.blackMat;
     let b = this.blackCut.get(m); if (!b) { b = this.zeroA(new THREE.MeshBasicMaterial({ color: 0x000000, map: m.map, alphaTest: m.alphaTest, side: m.side })); this.blackCut.set(m, b); }
     return b;
