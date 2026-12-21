@@ -34,7 +34,7 @@ export class Combat {
     };
     // Berserk is built by hits that LAND (any source), never by whiffs
     world.hitListeners.push((d, dmg, pos, kind) => {
-      if (this.dead) return;
+      if (this.dead || player.human) return;   // human form: no Berserk until ascended
       const p = kind === 'melee' ? 1 : kind === 'impact' || kind === 'slash' || kind === 'wave' ? 0.7 : 0.35;
       bz.addHit(p * (d.isBoss ? 1 : 0.8));
     });
