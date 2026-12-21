@@ -1,0 +1,176 @@
+// Natural limestone for every environment surface (temple, plaza, stairs, sanctum). One shared PBR texture set
+// (tools/gen_limestone.py -> assets/tex/limestone_*.webp: albedo, normal, cavity-AO / roughness / height), mapped in
+// WORLD space (triplanar, sharp blend) so merged geometry, stairs and rotated pieces all line up with no UVs.
+// Anti-tiling: every masonry block samples the texture at its own random offset (seams hide the discontinuity),
+// two octaves of low-frequency world noise tint and roughen it (macro breakup), and per-block tone varies.
+// Masonry: optional ashlar courses / head joints (running bond with jittered joints, noise-warped and chipped arrises,
+// recessed grooves in the normal, darker / rougher / occluded joints). Joints fade out by pixel footprint (no shimmer).
+// Every limestone material shares ONE program (variants are uniforms only): no extra compiles, all built at load.
+// Texture sampling uses textureGrad with derivatives taken outside branches (D3D/ANGLE safe), no loops.
+import * as THREE from 'three';
+
+const TILE_M = 2.6;   // metres per texture tile
+let TEX = null;
+function textures() {
+  if (TEX) return TEX;
+  const L = new THREE.TextureLoader();
+  const ld = (f, srgb) => { const t = L.load('assets/tex/' + f); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; return t; };
+  TEX = { a: ld('limestone_albedo.webp', true), n: ld('limestone_normal.webp', false), r: ld('limestone_orm.webp', false) };
+  return TEX;
+}
+
+export const LIME_GLSL = /* glsl */`
+  uniform sampler2D tLimeA, tLimeN, tLimeR;
+  uniform vec3 uLimeTint;          // albedo multiplier (per material)
+  uniform vec4 uLimeSeam;          // x: course height (0 = no courses), y: head-joint length (0 = none), z: bed origin y, w: joint width (m)
+  uniform vec4 uLimeTop;           // horizontal faces: x,y block size (0 = no joints), z: normal strength, w: macro strength
+  uniform float uLimeRough;        // roughness offset
+  float lh1(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float ln2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(lh1(i), lh1(i + vec2(1.0, 0.0)), f.x), mix(lh1(i + vec2(0.0, 1.0)), lh1(i + vec2(1.0, 1.0)), f.x), f.y); }
+  // ashlar: p = (along, up) in metres, S = (block length, course height). Returns joint profile (0 centre .. 1 in the
+  // joint), tilt (groove wall normal in the face plane), cell id. Head joints jitter per row; edges warp + chip with noise
+  // rowK >= 0: the row is given (steps: one stone per step, no bed joints)
+  vec3 limeAshlar(vec2 p, vec2 S, float jw, float rowK, out vec2 cell, out vec2 tilt){
+    vec2 w = vec2(ln2(p * 1.7 + 3.1), ln2(p * 1.7 + 17.9)) - 0.5;
+    p += w * 0.018 + (vec2(ln2(p * 7.3), ln2(p * 7.3 + 9.0)) - 0.5) * 0.006;   // joints never perfectly straight
+    if (rowK >= 0.0) S.y = 0.0;
+    float row = S.y > 0.0 ? floor(p.y / S.y) : max(rowK, 0.0);
+    float vy = S.y > 0.0 ? p.y - row * S.y : 1e3;
+    float dv = S.y > 0.0 ? min(vy, S.y - vy) : 1e3;
+    float sv = vy < S.y * 0.5 ? -1.0 : 1.0;
+    float du = 1e3, su = 0.0, col = 0.0;
+    if (S.x > 0.0) {
+      float off = (fract(row * 0.5) + (lh1(vec2(row, 3.7)) - 0.5) * 0.3) * S.x;
+      float u = p.x - off, k = floor(u / S.x);
+      float b0 = (k + 0.32 * (lh1(vec2(k, row)) - 0.5)) * S.x, b1 = (k + 1.0 + 0.32 * (lh1(vec2(k + 1.0, row)) - 0.5)) * S.x;
+      if (u < b0) { k -= 1.0; b1 = b0; b0 = (k + 0.32 * (lh1(vec2(k, row)) - 0.5)) * S.x; }
+      else if (u > b1) { k += 1.0; b0 = b1; b1 = (k + 1.0 + 0.32 * (lh1(vec2(k + 1.0, row)) - 0.5)) * S.x; }
+      du = min(u - b0, b1 - u); su = (u - b0) < (b1 - u) ? -1.0 : 1.0; col = k;
+    }
+    cell = vec2(col, row);
+    float chip = smoothstep(0.55, 0.85, ln2(p * 5.0 + cell * 7.0)) * 0.022 + smoothstep(0.6, 0.9, ln2(p * 19.0)) * 0.008;   // chipped arrises
+    float jwu = jw * (0.8 + 0.4 * ln2(p * 2.3 + 5.0));
+    float d = min(du, dv), hw = jwu * 0.5 + chip;
+    float prof = 1.0 - smoothstep(hw * 0.55, hw + 0.012, d);          // groove + bevelled edge
+    prof = max(prof, (1.0 - smoothstep(hw, hw + 0.05, d)) * 0.35 * (0.6 + 0.8 * ln2(p * 3.7 + 1.0)));   // grime / weathering spreading from the joint
+    float wall = smoothstep(hw * 0.4, hw, d) * (1.0 - smoothstep(hw, hw + 0.014, d));   // the sloped arris
+    tilt = du < dv ? vec2(-su * wall, 0.0) : vec2(0.0, -sv * wall);
+    return vec3(prof, d, hw);
+  }
+`;
+
+// shared per-fragment evaluation: albedo, roughness, AO, world normal
+const FRAG_EVAL = /* glsl */`
+  vec3 limeAlb = vec3(0.0); float limeR = 0.85, limeAO = 1.0; vec3 limeNW;
+  {
+    vec3 nW = normalize(vLimeN); vec3 P = vLimeW;
+    vec3 bw = pow(abs(nW), vec3(6.0)); bw /= (bw.x + bw.y + bw.z);
+    vec3 sgn = vec3(nW.x < 0.0 ? -1.0 : 1.0, nW.y < 0.0 ? -1.0 : 1.0, nW.z < 0.0 ? -1.0 : 1.0);
+    // projection coordinates in metres: X face (z, y), Y face (x, z), Z face (x, y)
+    vec2 pX = vec2(P.z * sgn.x, P.y), pY = vec2(P.x * sgn.y, P.z), pZ = vec2(-P.x * sgn.z, P.y);
+    vec2 gXx = dFdx(pX), gXy = dFdy(pX), gYx = dFdx(pY), gYy = dFdy(pY), gZx = dFdx(pZ), gZy = dFdy(pZ);
+    float fw = max(length(fwidth(P)), 1e-4);                         // metres per pixel (joint anti-aliasing)
+    float jw = uLimeSeam.w;
+    float jfade = clamp((jw * 4.0 + 0.03) / fw - 0.5, 0.0, 1.0);    // joints (with their grime band) thinner than ~a pixel fade away
+    // macro breakup: two octaves of world noise + a slow third
+    float m1 = ln2(P.xz * 0.14 + P.y * 0.09), m2 = ln2(P.xz * 0.47 + vec2(P.y * 0.31, 3.0)), m3 = ln2(P.xz * 0.031 + 11.0);
+    float macro = (m1 * 0.5 + m2 * 0.3 + m3 * 0.2) - 0.5;
+    vec3 aS = vec3(0.0), nS = vec3(0.0); vec3 rS = vec3(0.0); float joint = 0.0, tone = 0.0;
+    const float TI = 1.0 / ${TILE_M.toFixed(2)};
+    float rowK = uLimeSeam.x < 0.0 ? ceil((P.y - uLimeSeam.z) / -uLimeSeam.x - 0.03) : -1.0;   // step mode: course < 0 = riser height
+    if (bw.x > 0.01) {
+      vec2 cell = vec2(0.0), tl = vec2(0.0); vec3 j = vec3(0.0);
+      if (uLimeSeam.x != 0.0 || uLimeSeam.y > 0.0) j = limeAshlar(vec2(pX.x, pX.y - uLimeSeam.z), uLimeSeam.yx, jw, rowK, cell, tl);
+      vec2 o = vec2(lh1(cell + 0.3), lh1(cell + 7.7)) * vec2(5.3, 3.1);
+      vec2 uv = pX * TI + o;
+      vec3 a = textureGrad(tLimeA, uv, gXx * TI, gXy * TI).rgb; vec3 r = textureGrad(tLimeR, uv, gXx * TI, gXy * TI).rgb;
+      vec3 tn = textureGrad(tLimeN, uv, gXx * TI, gXy * TI).xyz * 2.0 - 1.0; tn.xy *= uLimeTop.z;
+      tn.xy += tl * 0.9 * jfade;
+      tn = vec3(tn.xy + nW.zy * vec2(sgn.x, 1.0), abs(tn.z) * nW.x);   // whiteout blend (sign-corrected)
+      aS += a * bw.x; rS += r * bw.x; nS += vec3(tn.z, tn.y, tn.x * sgn.x) * bw.x; joint += j.x * bw.x * jfade; tone += (lh1(cell + 2.1) - 0.5) * bw.x * step(0.001, abs(uLimeSeam.x) + uLimeSeam.y);
+    }
+    if (bw.y > 0.01) {
+      vec2 cell = vec2(0.0), tl = vec2(0.0); vec3 j = vec3(0.0);
+      if (uLimeTop.x > 0.0 || uLimeTop.y > 0.0) j = limeAshlar(pY, uLimeTop.xy, jw, rowK, cell, tl);
+      vec2 o = vec2(lh1(cell + 1.3), lh1(cell + 5.7)) * vec2(4.7, 6.1);
+      vec2 uv = pY * TI + o;
+      vec3 a = textureGrad(tLimeA, uv, gYx * TI, gYy * TI).rgb; vec3 r = textureGrad(tLimeR, uv, gYx * TI, gYy * TI).rgb;
+      vec3 tn = textureGrad(tLimeN, uv, gYx * TI, gYy * TI).xyz * 2.0 - 1.0; tn.xy *= uLimeTop.z;
+      tn.xy += tl * 0.9 * jfade;
+      tn = vec3(tn.xy + nW.xz * vec2(sgn.y, 1.0), abs(tn.z) * nW.y);
+      aS += a * bw.y; rS += r * bw.y; nS += vec3(tn.x * sgn.y, tn.z, tn.y) * bw.y; joint += j.x * bw.y * jfade; tone += (lh1(cell + 4.1) - 0.5) * bw.y * step(0.001, uLimeTop.x + uLimeTop.y);
+    }
+    if (bw.z > 0.01) {
+      vec2 cell = vec2(0.0), tl = vec2(0.0); vec3 j = vec3(0.0);
+      if (uLimeSeam.x != 0.0 || uLimeSeam.y > 0.0) j = limeAshlar(vec2(pZ.x, pZ.y - uLimeSeam.z), uLimeSeam.yx, jw, rowK, cell, tl);
+      vec2 o = vec2(lh1(cell + 9.3), lh1(cell + 3.7)) * vec2(6.3, 2.9);
+      vec2 uv = pZ * TI + o;
+      vec3 a = textureGrad(tLimeA, uv, gZx * TI, gZy * TI).rgb; vec3 r = textureGrad(tLimeR, uv, gZx * TI, gZy * TI).rgb;
+      vec3 tn = textureGrad(tLimeN, uv, gZx * TI, gZy * TI).xyz * 2.0 - 1.0; tn.xy *= uLimeTop.z;
+      tn.xy += tl * 0.9 * jfade;
+      tn = vec3(tn.xy + nW.xy * vec2(-sgn.z, 1.0), abs(tn.z) * nW.z);
+      aS += a * bw.z; rS += r * bw.z; nS += vec3(-tn.x * sgn.z, tn.y, tn.z) * bw.z; joint += j.x * bw.z * jfade; tone += (lh1(cell + 6.1) - 0.5) * bw.z * step(0.001, abs(uLimeSeam.x) + uLimeSeam.y);
+    }
+    limeNW = normalize(nS);
+    float mw = uLimeTop.w;
+    vec3 tint = uLimeTint * (1.0 + macro * 0.5 * mw + tone * 0.18) * mix(vec3(1.0), vec3(1.03, 1.0, 0.95), clamp(m2 - 0.35, 0.0, 1.0) * mw);   // warmer / cooler patches
+    limeAlb = aS * tint * (1.0 - joint * 0.45);
+    limeAO = rS.r * (1.0 - joint * 0.5);
+    limeR = clamp(rS.g + uLimeRough + macro * 0.12 * mw + joint * 0.08, 0.35, 1.0);
+  }
+`;
+
+// opts: tint [r,g,b] (multiplies the pale limestone), seam {course, len, y0, jw}, top [lx, lz] (horizontal joints),
+// normal (strength), macro (breakup strength), rough (offset), extra: { header, pre (before map_fragment, may change
+// limeAlb / limeR / limeMetal), key } for materials that layer more on top (the sanctum floor's gold sigil)
+export function limestone(mat, opts = {}) {
+  const T = textures();
+  const s = opts.seam || {};
+  const U = {
+    tLimeA: { value: T.a }, tLimeN: { value: T.n }, tLimeR: { value: T.r },
+    uLimeTint: { value: new THREE.Vector3(...(opts.tint || [1, 1, 1])) },
+    uLimeSeam: { value: new THREE.Vector4(s.course || 0, s.len || 0, s.y0 || 0, s.jw ?? 0.012) },
+    uLimeTop: { value: new THREE.Vector4(...(opts.top || [0, 0]), opts.normal ?? 0.55, opts.macro ?? 1.0) },
+    uLimeRough: { value: opts.rough ?? 0 },
+  };
+  const ex = opts.extra || {};
+  mat.userData.lime = U;
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, U, ex.uniforms || {});
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLimeW; varying vec3 vLimeN;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvLimeW = (modelMatrix * vec4(transformed, 1.0)).xyz; vLimeN = normalize(mat3(modelMatrix) * objectNormal);');
+    // everything is inserted BEFORE the standard chunks' include tokens, so the blood / scorch / holy-ground layers
+    // (which insert right after those tokens) still stack on top of the stone
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vLimeW; varying vec3 vLimeN;\n' + LIME_GLSL + (ex.header || ''))
+      .replace('#include <map_fragment>', FRAG_EVAL + '\nfloat limeMetal = metalness;\n' + (ex.pre || '') + '\ndiffuseColor.rgb *= limeAlb;\n#include <map_fragment>')
+      .replace('#include <roughnessmap_fragment>', '#define roughness limeR\n#include <roughnessmap_fragment>')
+      .replace('#include <metalnessmap_fragment>', '#undef roughness\n#define metalness limeMetal\n#include <metalnessmap_fragment>')
+      .replace('#include <normal_fragment_begin>', '#undef metalness\n#include <normal_fragment_begin>')
+      .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(limeNW, 0.0)).xyz);\n#include <normal_fragment_maps>')
+      .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= limeAO; reflectedLight.indirectSpecular *= mix(1.0, limeAO, 0.8);\n#include <aomap_fragment>');
+  };
+  const key = 'lime' + (ex.key || '');
+  mat.customProgramCacheKey = () => key + '|' + mat.onBeforeCompile.toString().length + mat.onBeforeCompile.toString().slice(0, 200);
+  return mat;
+}
+
+// preset materials (all share one program)
+export function limeMat(kind, extra = {}) {
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 });
+  const P = {
+    // walls / podium / large masonry: 0.8 m courses, ~1.7 m blocks
+    wall: { tint: [0.62, 0.6, 0.58], seam: { course: 0.8, len: 1.7, y0: -6.4, jw: 0.012 }, top: [1.7, 0.8] },
+    // paving: big flagstones
+    floor: { tint: [0.6, 0.585, 0.565], top: [1.8, 1.25], seam: { jw: 0.01 } },
+    // steps: one stone per step in depth, joints across the width (rows follow the 16/17 cm risers)
+    step: { tint: [0.64, 0.62, 0.6], seam: { course: -0.16, len: 1.9, y0: -6.4, jw: 0.01 }, top: [1.9, 0] },
+    // columns / round work: drums
+    column: { tint: [0.64, 0.62, 0.6], seam: { course: 1.45, len: 0, y0: -6.4, jw: 0.01 } },
+    // rough natural ground beyond the terrace: no joints, heavier breakup, darker
+    ground: { tint: [0.36, 0.35, 0.335], normal: 0.8, macro: 1.6, rough: 0.05 },
+    // weathered darker stone (trims, plinths, sanctum dark work)
+    dark: { tint: [0.4, 0.385, 0.37], seam: { course: 0, len: 0, jw: 0.01 }, rough: 0.03 },
+  }[kind];
+  return limestone(m, { ...P, ...extra });
+}
