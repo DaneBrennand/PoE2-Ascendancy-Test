@@ -1,6 +1,6 @@
 // The Sanctum of the Arbiter: a fallen holy place inside the Grand Temple (world.js). Natural limestone with a gold sigil
 // inlay (the corruption creeps through it as the fight turns), a ring of fluted pillars (some shattered), ruined
-// arches, a vast broken halo hanging in the dark, braziers of white-gold righteous fire, drifting motes of light.
+// arches on their piers, braziers of white-gold righteous fire, drifting motes of light.
 // Has its own lighting/fog/sky profile; warping in/out fades through black.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -101,24 +101,20 @@ export class Arena {
       const b = new THREE.Mesh(baseG, dark); b.position.set(x, C.y + 0.4, z); b.castShadow = b.receiveShadow = true; G.add(b);
       if (!broken) { const c = new THREE.Mesh(capG, gold); c.position.set(x, C.y + 0.8 + H + 0.45, z); c.castShadow = true; G.add(c); }
       else {   // the snapped-off drum lies in pieces nearby
-        for (let k = 0; k < 3; k++) { const d = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 1.4 + k * 0.4, 32), stone2); d.rotation.set(Math.PI / 2 + (k - 1) * 0.2, a + k, 0); d.position.set(x + Math.cos(a + 1.2 + k) * (1.8 + k), C.y + 0.85, z + Math.sin(a + 1.2 + k) * (1.8 + k)); d.castShadow = d.receiveShadow = true; G.add(d); }
+        for (let k = 0; k < 3; k++) { const d = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 1.4 + k * 0.4, 32), stone2); d.rotation.set(Math.PI / 2, a + k, 0, 'YXZ');   // lying flat on the floor (along a line), not propped up at one end
+          d.position.set(x + Math.cos(a + 1.2 + k) * (1.8 + k), C.y + 0.85, z + Math.sin(a + 1.2 + k) * (1.8 + k)); d.castShadow = d.receiveShadow = true; G.add(d); }
       }
       this.world.addCollider({ x, z, w: 2.0, d: 2.0, h: 1.6 + H });
       this.pillars.push({ x, z, H, broken });
     }
-    // ruined arches behind (north): a great gate with its keystone gone
+    // arches behind (north): three gates on square piers. Each arch springs from its piers' tops: the springline is
+    // the pier top and the ring runs a little past the half-circle at both ends, so it is seated INSIDE the piers
+    // (no floating ring, no open tube end showing)
     for (const [ax, w, h] of [[-9, 6, 12], [0, 8, 17], [9, 6, 12]]) {
-      const zA = C.z - ARENA_R - 9;
-      for (const sx of [-1, 1]) { const p = new THREE.Mesh(new THREE.BoxGeometry(1.6, h, 1.8), stone); p.position.set(C.x + ax + sx * w / 2, C.y + h / 2 - 1, zA); p.scale.y = (h + 0.45) / h; p.position.y -= 0.225; p.castShadow = true; G.add(p); }   // (piers reach down into the sunken court)
-      const arch = new THREE.Mesh(new THREE.TorusGeometry(w / 2, 0.75, 16, 48, Math.PI * (ax === 0 ? 0.78 : 1)), stone2); arch.position.set(C.x + ax, C.y + h - 1, zA); arch.rotation.z = ax === 0 ? 0.35 : 0; arch.castShadow = true; G.add(arch);
+      const zA = C.z - ARENA_R - 9, yTop = C.y + h - 1, dl = 0.14;
+      for (const sx of [-1, 1]) { const p = new THREE.Mesh(new THREE.BoxGeometry(1.6, h + 0.45, 1.8), stone); p.position.set(C.x + ax + sx * w / 2, yTop - (h + 0.45) / 2, zA); p.castShadow = true; G.add(p); }   // (piers reach down into the sunken court)
+      const arch = new THREE.Mesh(new THREE.TorusGeometry(w / 2, 0.75, 16, 48, Math.PI + 2 * dl), stone2); arch.position.set(C.x + ax, yTop, zA); arch.rotation.z = -dl; arch.castShadow = true; G.add(arch);
     }
-    // the broken halo: a colossal gold ring hanging over the sanctum, cracked through, slowly turning
-    this.halo = new THREE.Group(); this.halo.position.set(C.x, C.y + 22, C.z); G.add(this.halo);
-    const haloMat = new THREE.MeshStandardMaterial({ color: 0xe0b86a, metalness: 1, roughness: 0.2 });
-    this.haloMat = haloMat;
-    for (const [a0, a1] of [[0.1, 2.6], [2.75, 4.4], [4.55, 6.1]]) { const seg = new THREE.Mesh(new THREE.TorusGeometry(13, 0.55, 20, 128, a1 - a0), haloMat); seg.rotation.z = a0; this.halo.add(seg); }
-    const inner = new THREE.Mesh(new THREE.TorusGeometry(11.6, 0.12, 8, 160), haloMat); this.halo.add(inner);
-    this.halo.rotation.x = Math.PI / 2 - 0.18;
     // braziers of righteous fire
     this.braziers = [];
     for (let i = 0; i < 8; i++) {
@@ -131,7 +127,7 @@ export class Arena {
     // brazier light (a few, flickering) - shadows off: the key light carries shadows
     this.lights = [];
     for (let i = 0; i < 4; i++) { const L = new THREE.PointLight(0xffc070, 0, 11, 2); L.position.copy(this.braziers[i * 2]).y += 0.6; this.scene.add(L); this.lights.push(L); }   // always in the scene (dark outside the Sanctum): a changing light count recompiles every shader
-    // a column of holy light falling onto the centre from the broken halo
+    // a column of holy light falling onto the centre from above
     // A real volume, not a shell: only the cone's back faces are drawn, and each pixel marches the view ray from the
     // camera (or the cone's near surface) to that back face, integrating density inside the cone - so it reads the same
     // from outside, at its edge, or standing in the light, with no bright wall where the camera meets the surface.
@@ -188,7 +184,6 @@ export class Arena {
   update(dt, t, playerPos) {
     if (!this.active && !this.awake) return;   // awake: in view on the approach (main.js), so the fires already burn as you arrive
     this.U.uTime.value = t;
-    this.halo.rotation.z += dt * 0.02;
     for (let i = 0; i < this.lights.length; i++) this.lights[i].intensity = 3.2 + 1.3 * Math.sin(t * 9 + i * 1.7) * Math.sin(t * 4.3 + i);
     // righteous fire in the braziers + drifting motes of light
     const gp = this.gp; if (!gp) return;
