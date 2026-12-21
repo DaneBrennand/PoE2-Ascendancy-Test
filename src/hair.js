@@ -227,14 +227,14 @@ export class HairSim {
       const f = s / steps;
       for (const p of this.P) p.t.lerpVectors(p.t0, p.t1, f);
       // the body's own motion: this share of the head's displacement is carried with it (the rest is inertia)
-      _a.subVectors(this.headNow, this.headPrev).multiplyScalar(0.75 / steps);
+      _a.subVectors(this.headNow, this.headPrev).multiplyScalar(0.7 / steps);
       for (const p of this.P) {
         if (p.pin) { p.xp.copy(p.x); p.x.copy(p.t); continue; }
-        p.xp.add(_a);
+        p.x.add(_a); p.xp.add(_a);   // carried with the body (translation only: keeps its velocity relative to it)
         _v.subVectors(p.x, p.xp).multiplyScalar(0.955);   // velocity (damped)
         p.xp.copy(p.x); p.x.add(_v).addScaledVector(gRel, h2 * 0.8);
         // spring back to the animated pose: firm at the roots / fringe, soft toward the tips
-        const k = p.fringe ? 0.16 : (p.tip ? 0.03 : 0.05 / p.depth);
+        const k = p.fringe ? 0.18 : (p.tip ? 0.045 : 0.07 / p.depth);
         p.x.lerp(p.t, k);
       }
       for (let it = 0; it < 2; it++) this.constrain();
@@ -251,7 +251,7 @@ export class HairSim {
       _v.subVectors(p.x, u.x); const d = _v.length();
       if (d > 1e-6) p.x.copy(u.x).addScaledVector(_v, L / d);
       // deviation limit from the animated pose (soft locks never fly off)
-      const lim = p.fringe ? 0.02 : 0.025 + 0.02 * p.depth;
+      const lim = p.fringe ? 0.015 : 0.016 + 0.012 * p.depth;   // 2.8 / 4.0 / 5.2 cm down a lock
       _v.subVectors(p.x, p.t); const dv = _v.length();
       if (dv > lim) p.x.copy(p.t).addScaledVector(_v, lim / dv);
       // collisions, relative to the animated pose: never deeper in a sphere than the rest pose already is
