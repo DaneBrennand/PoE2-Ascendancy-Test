@@ -582,6 +582,7 @@ function frame(now) {
   if (boss) boss.update(gdt); arena.update(gdt, performance.now() / 1000, player.pos);
   ghosts.update(gdt, player, bz.active);
   skirt.update(gdt);
+  if (char.hair) char.hair.update(gdt);   // human hair strand physics (hair.js)
   weapons.update(gdt);
   world.update(gdt);
   fx.update(gdt, player, weapons);
