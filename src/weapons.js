@@ -41,7 +41,18 @@ export class Weapons {
     // pose at the first frame of its own draw clip (weapon_swap_*: the frame the hand closes on the hilt), relative to
     // the socket, so the hand-off between socket and hand is seamless (initHumanStow).
     this.sockHip = J('hip_jntBnd'); this.sockBack = J('aux_Back_attachment');
-    this.hstow = { R1: { s: 0, from: 0, to: 0, t: 1, dur: 1 }, L1: { s: 0, from: 0, to: 0, t: 1, dur: 1 }, GS0: { s: 1, from: 1, to: 1, t: 1, dur: 1 } };
+    this.hstow = { R1: { mode: 'hand', s: 0, d: 0, t: 1, dur: 1 }, L1: { mode: 'hand', s: 0, d: 0, t: 1, dur: 1 }, GS0: { mode: 'stowed', s: 1, d: 0, t: 1, dur: 1 } };
+    // scabbards: hang point (pivot) / centre of mass along the scabbard axis (m, weapon space +y toward the tip), draw
+    // length (tip to throat), sway spring (Hz, damping ratio), drive gains (linear / angular acceleration), angle limits
+    // (rad: free sway, hard limit with body contact), collision sample points [x, y, z, swordOnly] + radius
+    const swordPts = [[0, -0.12, 0, 1], [0, 0.02, 0, 1], [0, 0.2, 0], [0, 0.36, 0], [0, 0.52, 0], [0, 0.68, 0], [0, 0.84, 0], [0, 1.0, 0], [0.06, 0.3, 0], [-0.06, 0.3, 0]];
+    this.sheathCfg = {
+      hipPos: [0.285, 0.06, 0.125], hipDir: [0.1, -0.84, -0.53], falchionRoll: Math.PI,
+      R1: { pivot: 0.3, com: 0.5, out: 0.91, freq: 1.7, zeta: 0.68, ka: 0.38, kal: 0.22, twist: 0.3, max: 0.15, hardMax: 0.6, rad: 0.03, samples: swordPts },
+      L1: { pivot: 0.3, com: 0.5, out: 0.925, freq: 1.7, zeta: 0.68, ka: 0.38, kal: 0.22, twist: 0.3, max: 0.15, hardMax: 0.6, rad: 0.03, samples: swordPts },
+      GS0: { pivot: 0.25, com: 0.45, out: 0.32, freq: 2.4, zeta: 0.75, ka: 0.22, kal: 0.14, twist: 0.2, max: 0.07, hardMax: 0.4, rad: 0.025,
+        samples: [[0, -0.3, 0, 1], [0, -0.1, 0, 1], [0.15, 0.16, 0, 1], [-0.15, 0.16, 0, 1], [0, 0.16, 0], [0, 0.3, 0], [0, 0.44, 0], [0, 0.65, 0, 1], [0, 0.9, 0, 1], [0, 1.15, 0, 1], [0, 1.4, 0, 1]] },
+    };
     // grip: 180 deg about the blade axis for the twin swords (user 08:10: they were facing the wrong way in the hands)
     this.hgrip = { R1: new THREE.Matrix4().makeRotationY(Math.PI), L1: new THREE.Matrix4().makeRotationY(Math.PI), GS0: new THREE.Matrix4() };
     this._m = [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()]; this._p = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]; this._q = [new THREE.Quaternion(), new THREE.Quaternion()];
@@ -55,8 +66,14 @@ export class Weapons {
     const keep = STOWABLE.includes(k);   // human Commander / Falchion / Montante: always solid, in a hand or stowed
     for (const o of this.hitems[k]) { o.material.userData.dissolve.value = keep ? 0 : v; o.visible = this.human && (keep || v < 0.999); }
   }
-  // ---- human weapon stowing ---------------------------------------------------------------------------------------
-  // stowed placement = the hand's pose at frame 0 of the weapon's draw clip, relative to the socket (FK on the clip).
+  // ---- human weapon stowing + scabbards ---------------------------------------------------------------------------
+  // Each stowable human weapon has its scabbard (char.humanScabbards, tools/build_scabbards.py) mounted on its socket
+  // (Commander Sword: left hip, Falchion: right hip, Montante: back at aux_Back_attachment). The scabbard is authored in
+  // the weapon's own attachment space, co-registered with the sword, so the stowed sword = the scabbard's transform: the
+  // blade sits exactly inside it. Scabbards stay on the body in human form whether the sword is drawn or not.
+  // Draw / stow run along the scabbard's axis (the "rail"): drawing, the blade slides out along the axis (following the
+  // hand's own pull along it, never slower than the slide curve) and only leaves the rail once the tip is at the throat;
+  // stowing, the blade comes onto the rail tip-first at the throat and slides home. (sheath space: +y = toward the tip)
   initHumanStow(lib, meta) {
     const J = lib.joints, par = J.map((n) => { const p = meta.parents[meta.joints.indexOf(n)]; return p >= 0 ? J.indexOf(meta.joints[p]) : -1; });
     const fk = (pose) => { const W = []; const q = new THREE.Quaternion(), t = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
@@ -65,49 +82,168 @@ export class Weapons {
     const P = new Pose(lib.nj);
     lib.clips['dual/swap'].sample(0, P); const Wd = fk(P);
     lib.clips['gs/swap'].sample(0, P); const Wg = fk(P);
-    const R1 = rel(Wd, 'hip_jntBnd', 'aux_R_Weapon_attachment_jntBnd');
-    // the clip grabs the hilt mid-draw (blade level, pointing back); sheathed, the sword hangs from the belt: grip at
-    // the left hip just above the belt, blade angled down and back (a scabbard's hang). The hand-off glide absorbs the
-    // ~10 cm / ~45 deg between this and the clip's first frame.
-    { const pos = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(); R1.decompose(pos, q, sc);
-      const d = new THREE.Vector3(0, 1, 0).applyQuaternion(q), t = new THREE.Vector3(0.22, -0.72, -0.62).normalize();
-      q.premultiply(new THREE.Quaternion().setFromUnitVectors(d, t)); pos.set(0.2, 0.07, 0.12); R1.compose(pos, q, sc); }
-    // Falchion: the right-hand stow mirrored across the pelvis (x is the body's left-right axis in the hip frame) and
-    // re-expressed in the left hand's (mirrored) weapon frame
-    const S = new THREE.Matrix4().makeScale(-1, 1, 1), Z = new THREE.Matrix4().makeScale(1, 1, -1);
-    const L1 = S.clone().multiply(R1).multiply(Z);
-    const GS0 = rel(Wg, 'aux_Back_attachment', 'aux_R_Weapon_attachment_jntBnd');
-    this.stowLocal = { R1: R1.multiply(this.hgrip.R1), L1: L1.multiply(this.hgrip.L1), GS0: GS0.multiply(this.hgrip.GS0) };
+    // hip scabbards (user 09:xx): flat along the side of the hip / thigh, hung from the belt at the front-side and angled
+    // down and back (~32 deg from vertical, a belt-hung sword), only a slight outward splay; the scabbard's belt rings face
+    // forward-up (toward the belt). Built directly as the sword's frame in the hip frame (x = body left, y up, z forward):
+    // Y = blade axis (toward the tip), X = forward edge (rings), Z = X x Y = the blade's flat normal ~ outward.
+    const R1 = new THREE.Matrix4();
+    { const Y = new THREE.Vector3(...this.sheathCfg.hipDir).normalize(), X = new THREE.Vector3(0, 0, 1).addScaledVector(Y, -Y.z).normalize(), Z = new THREE.Vector3().crossVectors(X, Y);
+      R1.makeBasis(X, Y, Z).setPosition(...this.sheathCfg.hipPos); }
+    // Falchion: mirrored across the pelvis (x is the body's left-right axis in the hip frame) and re-expressed in the left
+    // hand's mirrored weapon frame (its mesh is baked rotY180), then turned about the blade so its rings face forward too
+    const S = new THREE.Matrix4().makeScale(-1, 1, 1), Zf = new THREE.Matrix4().makeScale(1, 1, -1);
+    const L1 = S.clone().multiply(R1).multiply(Zf).multiply(new THREE.Matrix4().makeRotationY(this.sheathCfg.falchionRoll));
+    const GS0 = rel(Wg, 'aux_Back_attachment', 'aux_R_Weapon_attachment_jntBnd');   // the hand at the draw clip's first frame,
+    GS0.premultiply(new THREE.Matrix4().makeTranslation(0, 0, -0.02));   // 2 cm further off the back (less guard contact with the tunic's shoulder piece)
+    this.stowLocal = { R1, L1, GS0: GS0.multiply(this.hgrip.GS0) };
     this.stowSock = { R1: this.sockHip, L1: this.sockHip, GS0: this.sockBack };
     this.stowHand = { R1: this.handR, L1: this.handL, GS0: this.handR };
+    // scabbards: parented to their socket bone, local matrix = stow placement x the sway rotation about the hang point
+    const SC = this.char.humanScabbards || {};
+    this.sheath = {};
+    for (const k of STOWABLE) {
+      const mesh = SC[k]; if (!mesh) continue;
+      const cfg = this.sheathCfg[k];
+      this.stowSock[k].add(mesh); mesh.matrixAutoUpdate = false; mesh.matrix.copy(this.stowLocal[k]); mesh.visible = this.human;
+      this.sheath[k] = { mesh, cfg, th: new THREE.Vector3(), w: new THREE.Vector3(), init: false, acc: 0,
+        P: new THREE.Vector3(), V: new THREE.Vector3(), A: new THREE.Vector3(), Q: new THREE.Quaternion(), W: new THREE.Vector3(), Al: new THREE.Vector3(),
+        world: new THREE.Matrix4(), maxTh: 0, hits: 0 };
+    }
+    // body collision capsules (bone segments, radii from the human body + outfit surface around each bone)
+    const B = (n) => this.char.bones[this.char.meta.joints.indexOf(n)];
+    this.capsules = [
+      ['L_thigh_jntBnd', 'L_knee_jntBnd', 0.115], ['R_thigh_jntBnd', 'R_knee_jntBnd', 0.115],
+      ['L_knee_jntBnd', 'L_ankle_jntBnd', 0.095], ['R_knee_jntBnd', 'R_ankle_jntBnd', 0.095],   // (the loose trouser legs)
+      ['L_thigh_jntBnd', 'R_thigh_jntBnd', 0.15],   // pelvis / buttocks
+      ['hip_jntBnd', 'spine_2_jntBnd', 0.15], ['spine_2_jntBnd', 'neck_jntBnd', 0.17],   // belly / back, chest / shoulder blades
+      ['L_clavicle_jntBnd', 'L_shoulder_jntBnd', 0.085], ['R_clavicle_jntBnd', 'R_shoulder_jntBnd', 0.085], ['neck_jntBnd', 'head_jntBnd', 0.11],
+    ].map(([a, b, r]) => ({ a: B(a), b: B(b), r, pa: new THREE.Vector3(), pb: new THREE.Vector3() }));
   }
-  // move a human weapon between its hand (0) and its stow socket (1) over dur seconds (eased); dur 0 = instant
-  humanStow(k, stowed, dur = 0) { const h = this.hstow[k]; const to = stowed ? 1 : 0; h.from = dur > 0 ? h.s : to; h.to = to; h.t = 0; h.dur = Math.max(1e-4, dur); if (dur <= 0) { h.s = to; h.t = 1; } }
+  // move a human weapon between its hand and its scabbard over dur seconds (along the scabbard axis); dur 0 = instant
+  humanStow(k, stowed, dur = 0) {
+    const h = this.hstow[k];
+    if (dur <= 0) { h.mode = stowed ? 'stowed' : 'hand'; h.s = stowed ? 1 : 0; h.t = 1; return; }
+    if (stowed ? (h.mode === 'stowed' || h.mode === 'in') : (h.mode === 'hand' || h.mode === 'out')) return;   // already there / on its way
+    h.mode = stowed ? 'in' : 'out'; h.t = 0; h.dur = dur;
+  }
   // stance change on the human: which weapons are in the hands (no dissolves); swap animation drives the timing
   humanStance(stance, dur = 0) {
     this.humanStow('R1', stance !== 'dual', dur); this.humanStow('L1', stance !== 'dual', dur); this.humanStow('GS0', stance !== 'gs', dur);
   }
-  updateHumanStow(dt) {
-    if (!this.human || !this.stowLocal) return;
-    const [Mh, Ms, Mw, inv] = this._m, [p0, p1, sc] = this._p, [q0, q1] = this._q;
+  // all rigid human meshes for the Ascension burn (transform.js): the blades + Worldcutter and the three scabbards
+  humanBurnList() { return [...Object.values(this.hitems).flat(), ...Object.values(this.sheath || {}).map((s) => s.mesh)]; }
+  resetSheaths() { for (const s of Object.values(this.sheath || {})) { s.init = false; s.th.set(0, 0, 0); s.w.set(0, 0, 0); } }
+  // ---- scabbard sway: a damped spring about the hang point, driven by the socket's linear + angular acceleration
+  // (fixed 240 Hz substeps, frame-rate independent), angle-limited, then pushed out of the body capsules
+  updateSheaths(dt) {
+    const [m0, m1] = this._m, v = this._v || (this._v = [0, 1, 2, 3, 4, 5, 6, 7].map(() => new THREE.Vector3())), q = this._qq || (this._qq = [new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Quaternion()]);
+    let capsReady = false;
     for (const k of STOWABLE) {
-      const h = this.hstow[k]; if (h.t < 1) { h.t = Math.min(1, h.t + dt / h.dur); const e = h.t * h.t * (3 - 2 * h.t); h.s = h.from + (h.to - h.from) * e; }
+      const S = this.sheath[k]; if (!S) continue; const c = S.cfg, sock = this.stowSock[k];
+      sock.updateWorldMatrix(true, false);
+      m0.multiplyMatrices(sock.matrixWorld, this.stowLocal[k]);   // rest frame (no sway)
+      const piv = v[0].set(0, c.pivot, 0).applyMatrix4(m0); const Qr = q[0].setFromRotationMatrix(m0);
+      if (!S.init || dt > 0.25 || piv.distanceTo(S.P) > 0.8) {   // first frame / teleport / long hitch: start at rest
+        S.init = true; S.P.copy(piv); S.V.set(0, 0, 0); S.A.set(0, 0, 0); S.Q.copy(Qr); S.W.set(0, 0, 0); S.Al.set(0, 0, 0); S.th.set(0, 0, 0); S.w.set(0, 0, 0); S.acc = 0;
+      } else if (dt > 1e-5) {
+        const vel = v[1].subVectors(piv, S.P).divideScalar(dt), acc = v[2].subVectors(vel, S.V).divideScalar(dt);
+        const lp = 1 - Math.exp(-dt / 0.03); S.A.lerp(acc, lp); S.V.copy(vel); S.P.copy(piv);
+        const dq = q[1].copy(Qr).multiply(q[2].copy(S.Q).invert()); if (dq.w < 0) { dq.x = -dq.x; dq.y = -dq.y; dq.z = -dq.z; dq.w = -dq.w; }
+        const sn = Math.hypot(dq.x, dq.y, dq.z), ang = 2 * Math.atan2(sn, dq.w);
+        const om = v[3].set(dq.x, dq.y, dq.z).multiplyScalar(sn > 1e-9 ? ang / sn / dt : 0);
+        const al = v[4].subVectors(om, S.W).divideScalar(dt); S.Al.lerp(al, lp); S.W.copy(om); S.Q.copy(Qr);
+        // drive in the rest frame
+        const iq = q[1].copy(Qr).invert();
+        const aL = v[5].copy(S.A).applyQuaternion(iq), alL = v[6].copy(S.Al).applyQuaternion(iq);
+        const w0 = c.freq * Math.PI * 2, k2 = w0 * w0, cd = 2 * c.zeta * w0, h = 1 / 240;
+        S.acc = Math.min(S.acc + dt, 0.1);
+        while (S.acc >= h) {
+          S.acc -= h;
+          const rc = v[7].set(0, c.com - c.pivot, 0).applyAxisAngle(this._ax(S.th), S.th.length());
+          const r2 = rc.lengthSq();
+          // inertial torque of the pivot's acceleration on the mass (r x -a)/r^2, and the body's angular acceleration
+          const tx = (rc.y * -aL.z - rc.z * -aL.y) / r2 * c.ka - alL.x * c.kal, ty = (rc.z * -aL.x - rc.x * -aL.z) / r2 * c.ka - alL.y * c.kal, tz = (rc.x * -aL.y - rc.y * -aL.x) / r2 * c.ka - alL.z * c.kal;
+          S.w.x += h * (tx - k2 * S.th.x - cd * S.w.x); S.w.y += h * (ty * c.twist - k2 * S.th.y - cd * S.w.y); S.w.z += h * (tz - k2 * S.th.z - cd * S.w.z);
+          S.th.addScaledVector(S.w, h);
+          const L = S.th.length(); if (L > c.max) { S.th.multiplyScalar(c.max / L); const n = v[1].copy(S.th).divideScalar(c.max), wn = S.w.dot(n); if (wn > 0) S.w.addScaledVector(n, -wn); }
+        }
+      }
+      // body collision: sample points (sheath, + the stowed sword) against the capsules; resolve by rotating about the hang point
+      if (!capsReady) { capsReady = true; for (const C of this.capsules) { C.a.updateWorldMatrix(true, false); C.b.updateWorldMatrix(true, false); C.pa.setFromMatrixPosition(C.a.matrixWorld); C.pb.setFromMatrixPosition(C.b.matrixWorld); } }
+      const withSword = this.hstow[k].mode === 'stowed';
+      S.hits = 0;
+      for (let it = 0; it < 3; it++) {
+        this._sheathMatrix(k, S, m1);
+        const corr = v[1].set(0, 0, 0); let nh = 0;
+        for (const sp of c.samples) {
+          if ((!withSword && sp[3]) || Math.abs(sp[1] - c.pivot) < 0.15) continue;   // points at the hang point can't be moved by swinging (the belt holds them)
+          const p = v[2].set(sp[0], sp[1], sp[2]).applyMatrix4(m1);
+          for (const C of this.capsules) {
+            const ab = v[3].subVectors(C.pb, C.pa), t = Math.max(0, Math.min(1, v[4].subVectors(p, C.pa).dot(ab) / Math.max(1e-9, ab.lengthSq())));
+            const cp = v[4].copy(C.pa).addScaledVector(ab, t), d = v[5].subVectors(p, cp), dl = d.length(), R = C.r + c.rad;
+            if (dl >= R || dl < 1e-6) continue;
+            const push = d.multiplyScalar((R - dl) / dl), r = v[6].subVectors(p, piv), rl2 = Math.max(0.01, r.lengthSq());
+            corr.add(v[7].crossVectors(r, push).divideScalar(rl2)); nh++; if (this.debugCaps) this.debugCaps.push(k + ':' + this.capsules.indexOf(C) + ':' + c.samples.indexOf(sp) + ':' + ((R - dl) * 100).toFixed(1));
+          }
+        }
+        if (!nh) break;
+        S.hits += nh; corr.applyQuaternion(q[1].copy(Qr).invert()).multiplyScalar((it === 2 ? 1 : 0.8) / Math.max(1, nh * 0.5)); if (corr.length() > 0.08) corr.setLength(0.08);
+        S.th.add(corr); const n = corr.normalize(), wn = S.w.dot(n); if (wn < 0) S.w.addScaledVector(n, -wn);
+        const L = S.th.length(); if (L > c.hardMax) S.th.multiplyScalar(c.hardMax / L);
+      }
+      this._sheathMatrix(k, S, S.world);
+      S.maxTh = Math.max(S.maxTh, S.th.length());
+      S.mesh.matrix.copy(sock.matrixWorld).invert().multiply(S.world); S.mesh.matrixWorldNeedsUpdate = true;
+    }
+  }
+  _ax(th) { const a = this._axv || (this._axv = new THREE.Vector3()); const L = th.length(); return L > 1e-9 ? a.copy(th).divideScalar(L) : a.set(1, 0, 0); }
+  // scabbard world matrix: socket x stow placement x (rotation th about the hang point, in the rest frame)
+  _sheathMatrix(k, S, out) {
+    const c = S.cfg, R = this._mr || (this._mr = new THREE.Matrix4()), T = this._mt || (this._mt = new THREE.Matrix4());
+    out.multiplyMatrices(this.stowSock[k].matrixWorld, this.stowLocal[k]);
+    out.multiply(T.makeTranslation(0, c.pivot, 0)).multiply(R.makeRotationAxis(this._ax(S.th), S.th.length())).multiply(T.makeTranslation(0, -c.pivot, 0));
+    return out;
+  }
+  updateHumanStow(dt) {
+    if (!this.stowLocal) return;
+    for (const s of Object.values(this.sheath)) s.mesh.visible = this.human;
+    if (!this.human) { this.resetSheaths(); return; }
+    this.updateSheaths(dt);
+    const [Mh, Ms, Mw, inv] = this._m, [p0, p1, sc] = this._p, [q0, q1] = this._q;
+    const ease = (x) => x * x * (3 - 2 * x), sm = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    for (const k of STOWABLE) {
+      const h = this.hstow[k], c = this.sheathCfg[k];
+      if (h.mode === 'in' || h.mode === 'out') { h.t = Math.min(1, h.t + dt / h.dur); }
       const hand = this.stowHand[k]; hand.updateWorldMatrix(true, false);
+      const S = this.sheath[k];
+      if (S) Ms.copy(S.world); else { const sock = this.stowSock[k]; sock.updateWorldMatrix(true, false); Ms.multiplyMatrices(sock.matrixWorld, this.stowLocal[k]); }
+      let d = 0, w = 0;   // d: how far the blade is drawn out along the axis; w: 0 on the rail .. 1 in the hand
+      if (h.mode === 'hand') w = 1;
+      else if (h.mode === 'out') {
+        Mh.multiplyMatrices(hand.matrixWorld, this.hgrip[k]);
+        const ax = p1.setFromMatrixColumn(Ms, 1).normalize().negate(), dh = p0.setFromMatrixPosition(Mh).sub(sc.setFromMatrixPosition(Ms)).dot(ax);   // the hand's own pull along the axis
+        d = Math.min(c.out, Math.max(c.out * ease(h.t), dh)); w = sm(0.72, 1, d / c.out);
+        if (h.t >= 1) { h.mode = 'hand'; w = 1; }
+      } else if (h.mode === 'in') {
+        d = c.out * (1 - ease(h.t)); w = sm(0.72, 1, d / c.out);
+        if (h.t >= 1) { h.mode = 'stowed'; d = 0; w = 0; }
+      }
+      h.s = 1 - w; h.d = d;
       for (const o of this.hitems[k]) {
-        if (h.s <= 1e-4) { o.matrixAutoUpdate = false; o.matrix.copy(this.hgrip[k]); o.matrixWorldNeedsUpdate = true; continue; }
-        const sock = this.stowSock[k]; sock.updateWorldMatrix(true, false);
-        Ms.multiplyMatrices(sock.matrixWorld, this.stowLocal[k]);
-        if (h.s < 0.9999) {   // in transit: interpolate the world pose between the hand grip and the socket
+        o.matrixAutoUpdate = false; o.matrixWorldNeedsUpdate = true;
+        if (w >= 1) { o.matrix.copy(this.hgrip[k]); continue; }
+        Mw.copy(Ms); if (d > 0) Mw.multiply(inv.makeTranslation(0, -d, 0));   // on the rail: d along the scabbard axis (toward the hilt)
+        if (w > 0) {   // leaving / joining the rail: blend with the hand grip
           Mh.multiplyMatrices(hand.matrixWorld, this.hgrip[k]);
-          Mh.decompose(p0, q0, sc); Ms.decompose(p1, q1, sc);
-          p0.lerp(p1, h.s); q0.slerp(q1, h.s); Mw.compose(p0, q0, sc.set(1, 1, 1));
-        } else Mw.copy(Ms);
+          Mw.decompose(p0, q0, sc); Mh.decompose(p1, q1, sc);
+          p0.lerp(p1, w); q0.slerp(q1, w); Mw.compose(p0, q0, sc.set(1, 1, 1));
+        }
         // the mesh stays parented to the hand: local = hand^-1 * world (hand scale is unit on this rig)
-        inv.copy(hand.matrixWorld).invert(); o.matrixAutoUpdate = false; o.matrix.multiplyMatrices(inv, Mw); o.matrixWorldNeedsUpdate = true;
+        inv.copy(hand.matrixWorld).invert(); o.matrix.multiplyMatrices(inv, Mw);
       }
     }
   }
-  setHuman(on) { this.human = !!on; for (const k of Object.keys(this.items)) this.setDissolve(k, this.state[k] ? this.state[k].v : 1); if (this.human) this.humanStance(this.stance || 'dual'); }
+  setHuman(on) { this.human = !!on; for (const k of Object.keys(this.items)) this.setDissolve(k, this.state[k] ? this.state[k].v : 1); if (this.human) this.humanStance(this.stance || 'dual'); this.resetSheaths(); if (this.sheath) for (const s of Object.values(this.sheath)) s.mesh.visible = this.human; }
   fade(k, target, speed) { const s = this.state[k]; s.target = target; s.speed = speed; }
   // Berserk: the greatsword's resting form becomes the 2nd phase (morphs up); leaving Berserk reduces it back
   setBaseTier(t) {
