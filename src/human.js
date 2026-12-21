@@ -8,6 +8,8 @@
 //   char.humanMeshes   { HumanSkin, HumanEyes, ... } skinned meshes
 //   char.humanEyes     { bone (head joint), local: [eye x<0, eye x>0] in head space, radius, world(out?) -> [Vector3, Vector3] }
 //   char.hair          HairSim (hair.js): strand physics, char.hair.update(dt) per frame, .reset()
+//   char.humanScabbards { R1, L1, GS0 } sheath meshes (mounted by weapons.js on the hips / back, with sway physics)
+//   char.humanBurnables () -> the scabbard meshes (for the Ascension burn; with char.humanWeapons = every rigid human mesh)
 //   char.humanK        1 = human, 0 = BeastShell (drives the skin subsurface profile in main.js; a transition may animate it)
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -118,16 +120,17 @@ function humanMaterial(name, r) {
   return m;
 }
 
-function weaponMaterial(name, r) {
+function weaponMaterial(name, r, o = {}) {
   const m = pbr(name, r);
   if (name.startsWith('Worldcutter')) {   // GlowAdd x2: the authored glow (its own pale light, not a magic tint)
     m.emissiveMap = T(name + '_glow.webp', true, r); m.emissive.set(0xffffff); m.emissiveIntensity = 2.0;
   }
-  return addDissolve(m, { plain: true });
+  return addDissolve(m, { plain: true, noBuff: !!o.noBuff });   // noBuff: scabbards never take the blade coat / Berserk stain
 }
 
 export async function loadHuman(char, renderer) {
-  const gltf = await new GLTFLoader().loadAsync('assets/human/human.glb');
+  // scabbards / sheaths (tools/build_scabbards.py): authored in each weapon's attachment space, co-registered with the sword
+  const [gltf, sgl] = await Promise.all([new GLTFLoader().loadAsync('assets/human/human.glb'), new GLTFLoader().loadAsync('assets/human/scabbards_00.glb')]);
   const sk = char.skeleton;
   let bsMesh = null; char.root.traverse((o) => { if (!bsMesh && o.isSkinnedMesh) bsMesh = o; });
   const parent = bsMesh.parent;
@@ -162,6 +165,15 @@ export async function loadHuman(char, renderer) {
     const rig = await (await fetch('assets/human/hair_rig.json')).json();
     const sim = new HairSim(char, meshes.HumanHair, rig); if (sim.ok) char.hair = sim;
   } catch (e) { console.warn('hair rig', e); }
+  // scabbards: one mesh per stowable slot (R1 Commander Sword sheath, L1 Falchion sheath, GS0 Montante back scabbard), with
+  // their own material instances (same programs as the blades); weapons.js mounts them on the hips / back
+  const scabbards = {};
+  for (const node of sgl.scene.children) {
+    const src = node.isMesh ? node : node.children.find((c) => c.isMesh); if (!src) continue;
+    const ex = node.userData || {};
+    const mesh = new THREE.Mesh(src.geometry, weaponMaterial(ex.material, renderer, { noBuff: true })); mesh.name = node.name; mesh.castShadow = true; mesh.receiveShadow = true;
+    mesh.userData.humanBurn = true; mesh.userData.slot = ex.slot; scabbards[ex.slot] = mesh;
+  }
   // eye centres (bind space) -> head joint space, for the Ascendancy transformation (glow / flares from the eyes)
   const head = char.bones[char.meta.joints.indexOf('head_jntBnd')];
   const hi = sk.bones.indexOf(head);
@@ -176,6 +188,8 @@ export async function loadHuman(char, renderer) {
   char.humanEyes = { bone: head, local, radius: rad, world(out = _w) { head.updateWorldMatrix(true, false); for (let i = 0; i < 2; i++) out[i].copy(local[i]).applyMatrix4(head.matrixWorld); return out; } };
   char.humanMats = Object.values(mats); char.humanMatsByName = mats; char.humanMeshes = meshes; char.humanWeapons = weapons;
   char.humanSet = hSet; char.beastSet = bsSet;
+  // Ascension burn list (transform.js rigidMeshes): the three scabbards; the human blades come from char.humanWeapons
+  char.humanScabbards = scabbards; char.humanBurnables = () => Object.values(scabbards);
   char.isHuman = false; char.humanK = 0;
   char.setHuman = (on) => {
     on = !!on; char.isHuman = on; char.humanK = on ? 1 : 0;
