@@ -500,3 +500,4 @@ UI
 - ❌ Hair strand physics (the original hair attachment may already have bones for this). (branch hair)
 - ❌ Use the scabbard/sheath models from the linked weapon basetypes on the hip/back attachment points; swords slot perfectly into them. Stowed scabbard + sword get slight rigid sway physics while moving and never clip the body. (branch human4)
 - ❌ Scabbards and stowed weapons burn away during the transformation too. (branch human4 -> transform)
+- ❌ (08:56) Jump upper body is too rigid: add slight shoulder lean/twist matching leg momentum, arms lower slightly with the force of the jump, more elasticity overall in the upper body. (branch jumpfix)
