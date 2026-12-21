@@ -39,6 +39,8 @@ import { FX } from './fx.js';
 import { CameraRig } from './camera.js';
 import { HUD } from './hud.js';
 import { MotionBlurPass } from './motionblur.js';
+import { AudioEngine } from './audio.js';
+import { installAudioHooks } from './audiohooks.js';
 
 // Spotlights with no visible edge: three's falloff is a smoothstep across the penumbra, which still reads as a disc on
 // the floor. Raising it to ~2.2 gives a gaussian-like pool - flat in the middle, a long soft tail, no ring.
@@ -335,6 +337,7 @@ addEventListener('resize', () => {
 
 // ---------------------------------------------------------------- game
 setStatus('Loading');
+const audio = new AudioEngine(); const audioReady = audio.load().catch((e) => console.warn('audio load failed', e));   // decoded alongside the rest of the load
 const char = await loadCharacter(renderer); await loadHuman(char, renderer); mark('character');   // BeastShell (the Ascendancy) + the human base form on the same skeleton
 setStatus('Loading');
 const lib = await loadAnimLib(); mark('anims');
@@ -442,7 +445,7 @@ const bossReady = BossModel.load(renderer).then((m) => {
   boss = new Arbiter({ model: m, scene, camera, world, fx, combat, player, arena, rig, hud });
   boss.onDefeat = () => { combat.felled(); };
   window.GAME.boss = boss; volLight.beam = boss.beam;
-  lunge = new LungeBeam(scene, fx.gp); volLight.beams = [boss.beam, lunge.beam];   // Lunging Strike's frost lance (bone form)
+  lunge = new LungeBeam(scene, fx.gp, fxScene); volLight.beams = [boss.beam, lunge.beam]; window.GAME.lunge = lunge;   // Lunging Strike's frost lance (bone form)
 }).catch((e) => console.error('boss load failed', e));
 // ---- point-light pool: every effect keeps its own PointLight (position / colour / intensity), but those are
 // "virtual" (never rendered); a fixed set of POOL_N real lights carries the most significant ones. Every lit shader is
@@ -478,7 +481,8 @@ let _sscsScan = 0;
 function scanContactShadows() { scene.traverse((o) => { if (o.isMesh && o.material && !Array.isArray(o.material) && o.receiveShadow !== false) applyContactShadows(o.material); }); }
 const debugView = new DebugViews(renderer, scene, camera);
 player.pos.set(0, 0, 0); teleport(HUB_SPAWN, Math.PI); updateZone(0, true);   // start in the temple (facing the great staircase): test rules, temple light
-window.GAME = { hud, spirit, MAP, updateZone, get zone() { return zone; }, debugView, sscsPass, SSCS, photo, combat, arena, applyZone, startWarp, sssPass, fire, blood, bz, mblur, player, skirt, world, weapons, fx, rig, lib, char, renderer, scene, camera, input, composer, gradePass, blast };
+const sfx = installAudioHooks(audio, { player, fx, combat, bz, world, hud, photo, arena, MAP, getLunge: () => lunge, getZone: () => zone, getBoss: () => boss });   // sound: observes the systems, no gameplay changes
+window.GAME = { hud, spirit, MAP, updateZone, get zone() { return zone; }, debugView, sscsPass, SSCS, photo, combat, arena, applyZone, startWarp, sssPass, fire, blood, bz, mblur, player, skirt, world, weapons, fx, rig, lib, char, renderer, scene, camera, input, composer, gradePass, blast, audio, sfx };
 
 let slow = 1; let paused = false;
 const debugInfo = () => {
@@ -508,7 +512,7 @@ function frame(now) {
       _drsT = 0; if (Math.abs(ns - renderScale) > 0.01) { renderScale = Math.round(ns * 10) / 10; dispatchEvent(new Event('resize')); }
     }
   }
-  let dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;   // (the first rAF timestamp can predate the startup clock: never a negative step) fps = fps * 0.95 + (1 / Math.max(dt, 1e-4)) * 0.05;
+  let dt = window.__fixedDt ?? Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;   // __fixedDt: dev hook (frame-exact captures)   // (the first rAF timestamp can predate the startup clock: never a negative step) fps = fps * 0.95 + (1 / Math.max(dt, 1e-4)) * 0.05;
   input.update(dt);
   const PH = photo.on; let gdt = 0;   // photo mode: the whole game is frozen, only the free camera moves
   if (!PH && input.pressed('camMode')) { const m = rig.toggleMode(); hud.toast(m === 'iso' ? 'Isometric camera' : 'Third-person camera'); }
@@ -555,6 +559,7 @@ function frame(now) {
   } else { input.mouseDX = input.mouseDY = 0; input.wheel = 0; photo.updateCamera(); }
   updateWarp(dt); sky.position.copy(camera.position);
   const gdtF = PH ? 0 : gdt;
+  sfx.update(dt, gdtF, camera);   // before player.events are cleared below
   for (const ev of player.events) {
     // (tier changes are shown by the charge pips and the blade itself - no banner)
   }
@@ -645,7 +650,7 @@ function frame(now) {
 }
 // warm-up behind the loading screen: every hidden mesh (berserk helmet/gorget/visor, skirt), the fluid fire and blast
 // simulations, particles, blood and every post pass are compiled/allocated now, so toggling Berserk never hitches
-mark('pre-boss'); await bossReady; mark('boss');   // the boss is part of the load: nothing streams in (or compiles) after the curtain lifts
+mark('pre-boss'); await bossReady; mark('boss'); if (boss) sfx.attachBoss(boss);   // the boss is part of the load: nothing streams in (or compiles) after the curtain lifts
 {
   // Every shader the session can ever need is compiled here, behind the loading screen, with the scene's final light
   // set (the light count is part of every program, so lights never appear/disappear later): the hub, the Sanctum,
@@ -676,6 +681,7 @@ mark('pre-boss'); await bossReady; mark('boss');   // the boss is part of the lo
   mark('feet');
   for (const v of [fire, blast]) { v.alive = false; v.k = 0; v.shock = 0; v.fade = 99; }   // warm-up done: volumes back to sleep
 }
+await audioReady; mark('audio');   // decoding overlapped the whole load (never blocks the shader warm-up)
 mark('done'); console.log('load timings', JSON.stringify(window.__loadT)); loading.classList.add('done');
 setTimeout(() => loading.remove(), 1200);
 

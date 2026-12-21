@@ -121,7 +121,7 @@ export class Weapons {
     }
   }
   // blade sample points (world) per active weapon: [hilt..tip]
-  bladeSamples(n = 7) {
+  bladeSamples(n = 7, gsLen = null) {   // gsLen: the greatsword's length at a given tier (it keeps the tier it struck with)
     const out = [];
     const add = (hand, len0, len1, key) => {
       const pts = []; for (let i = 0; i < n; i++) pts.push(new THREE.Vector3(0, len0 + (len1 - len0) * i / (n - 1), 0).applyMatrix4(hand.matrixWorld));
@@ -129,8 +129,9 @@ export class Weapons {
     };
     // human: Falchion / Commander Sword tips at 1.04 m, Montante 1.42 m, Worldcutter core 1.90 m / full 3.09 m
     if (this.stance === 'dual') { const L = this.human ? 1.04 : this.baseTier >= 1 ? 1.42 : 1.16; add(this.handR, 0.12, L, 'r'); add(this.handL, 0.12, L, 'l'); }
-    else { const len = this.human ? (this.tier === 2 ? 3.09 : this.tier === 1 ? 1.9 : 1.42) : this.tier === 2 ? 2.7 : this.tier === 1 ? 2.05 : 1.42; add(this.handR, 0.15, len, 'gs'); }
+    else { const len = gsLen ?? this.gsLen(this.tier); add(this.handR, 0.15, len, 'gs'); }
     return out;
   }
+  gsLen(tier) { const t = Math.min(2, tier | 0); return (this.human ? [1.42, 1.9, 3.09] : [1.42, 2.05, 2.7])[t]; }   // greatsword reach per World Splitter tier
   bladeSegments() { return this.bladeSamples(2).map((b) => [b.pts[0], b.pts[1]]); }
 }

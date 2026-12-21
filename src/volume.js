@@ -95,10 +95,10 @@ export class VolumeFire {
     if (o.x < 0.1 || o.y < 0.1 || o.z < 0.1 || o.x > B.x - 0.1 || o.y > B.y - 0.1 || o.z > B.z - 0.1) return;
     this.emit[this.ne].set(o.x, o.y, o.z, r); this.emitV[this.ne].set(v.x, v.y + this.emitLift, v.z, 0); this.ne++;
   }
-  shockOnly(pos) { this.burstPos = pos.clone(); this.shock = 1; this.noFire = true; }
+  shockOnly(pos, tint = null) { this.burstPos = pos.clone(); this.shock = 1; this.noFire = true; this.shockTint = tint; }   // tint: the instant flash colour (default warm white)
   // explosion: re-centre the grid on the blast and inject a radial fireball for a few frames
   burst(pos, power = 1) {
-    this.noFire = false;
+    this.noFire = false; this.shockTint = null;
     this.burstPos = pos.clone(); this.burstP = power; this.burstT = 0.12; this.shock = 1; this.anchor = pos.clone().setY(pos.y - 0.6); this.prevCenter = null; this.fade = 0;
   }
   update(dt, center, k) {
@@ -141,9 +141,9 @@ export class VolumePass extends Pass {
     super(); this.fire = fire; this.camera = camera; this.needsSwap = true;
     this.q = new FullScreenQuad(new THREE.ShaderMaterial({ vertexShader: QUAD_VS,
       uniforms: { tColor: { value: null }, tDepth: { value: depthTexture }, tScal: { value: null }, uInvPV: { value: new THREE.Matrix4() }, uCam: { value: new THREE.Vector3() },
-        uMin: { value: new THREE.Vector3() }, uBox: { value: BOX.clone() }, uRes: { value: new THREE.Vector2() }, uTime: { value: 0 }, uK: { value: 0 }, uShockC: { value: new THREE.Vector2() }, uShock: { value: 0 }, uSteps: { value: 72 } },
+        uMin: { value: new THREE.Vector3() }, uBox: { value: BOX.clone() }, uRes: { value: new THREE.Vector2() }, uTime: { value: 0 }, uK: { value: 0 }, uShockC: { value: new THREE.Vector2() }, uShock: { value: 0 }, uShockTint: { value: new THREE.Vector3(3.0, 1.6, 1.2) }, uSteps: { value: 72 } },
       fragmentShader: COMMON.replace('uniform float uDt; uniform vec3 uShift; uniform vec3 uBox;', 'uniform vec3 uBox;') + `
-        uniform sampler2D tColor, tDepth, tScal; uniform mat4 uInvPV; uniform vec3 uCam, uMin; uniform vec2 uRes, uShockC; uniform float uTime, uK, uShock; uniform int uSteps; varying vec2 vUv;
+        uniform sampler2D tColor, tDepth, tScal; uniform mat4 uInvPV; uniform vec3 uCam, uMin; uniform vec2 uRes, uShockC; uniform float uTime, uK, uShock; uniform vec3 uShockTint; uniform int uSteps; varying vec2 vUv;
         float ign(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
         float h3(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
         float vn(vec3 x){ vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
@@ -160,7 +160,7 @@ export class VolumePass extends Pass {
             suv += dir * ring * 0.035 * vec2(uRes.y / uRes.x, 1.0);   // invisible except as a heat-haze bend in the world
             vec4 bc = texture2D(tColor, suv);
             float core = exp(-r * r / 0.0025) * smoothstep(0.8, 1.0, uShock);       // blinding flash at the instant of impact
-            bc.rgb += vec3(3.0, 1.6, 1.2) * core;
+            bc.rgb += uShockTint * core;
             gl_FragColor = bc;
           }
           vec4 base = uShock > 0.0 ? gl_FragColor : texture2D(tColor, suv);
@@ -200,7 +200,7 @@ export class VolumePass extends Pass {
     u.uInvPV.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).invert(); u.uCam.value.setFromMatrixPosition(cam.matrixWorld);
     u.uBox.value.copy(this.fire.box); u.uMin.value.copy(this.fire.center).sub(this.fire.box.clone().multiplyScalar(0.5));
     u.uK.value = this.fire.noFire ? 0 : (this.fire.alive ? Math.max(Math.min(this.fire.k, 1), this.fire.burstPos ? 1 : 0.001) : 0);
-    u.uShock.value = this.fire.shock; u.uTime.value = this.fire.time;
+    u.uShock.value = this.fire.shock; u.uTime.value = this.fire.time; if (this.fire.shockTint) u.uShockTint.value.copy(this.fire.shockTint); else u.uShockTint.value.set(3.0, 1.6, 1.2);
     if (this.fire.shock > 0 && this.fire.burstPos) { const sp = this.fire.burstPos.clone().project(cam); u.uShockC.value.set(sp.x * 0.5 + 0.5, sp.y * 0.5 + 0.5); }
     u.uRes.value.set(readBuffer.width, readBuffer.height);
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.q.render(renderer);
