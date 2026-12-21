@@ -11,7 +11,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { addSSS, loadTex, cutoutVariant, addDissolve } from './character.js';
+import { hairShade, hairTangents } from './hair.js';
 
+const HAIRY = new Set(['HumanHair', 'HumanBrows', 'HumanScalp']);
 const T = (n, srgb, r) => loadTex('human/' + n, srgb, r);
 // clothing sits on the skin: each layer wins the depth test by up to this much along the view ray (same mechanism as
 // the BeastShell skirt / hip plates, character.js DEPTH_LAYER) - no z-fighting where the cloth hugs the body
@@ -65,15 +67,17 @@ function humanMaterial(name, r) {
       };
       m.defines = Object.assign({}, m.defines, { EYE_DEPTH: '0.035' });
       break;
-    case 'HumanHair':   // Hair.fxgraph: soft fibre sheen (three's anisotropy derived its tangent from screen derivatives on the thin cards and threw white fireflies at the temple), cut out with alpha-to-coverage
-      m = pbr(name, r, { physical: true, params: { specularIntensity: 0.35, specularColor: new THREE.Color(1.0, 0.86, 0.72), envMapIntensity: 0.5, sheen: 0.25, sheenRoughness: 0.4,
-        sheenColor: new THREE.Color(0.35, 0.24, 0.17), side: THREE.DoubleSide, alphaTest: 0.45, alphaToCoverage: true } });
+    case 'HumanHair':   // Hair.fxgraph: dual-lobe anisotropic strand shading along the authored flow map (hair.js), cut out with alpha-to-coverage
+      m = pbr(name, r, { params: { envMapIntensity: 0.35, side: THREE.DoubleSide, alphaTest: 0.45, alphaToCoverage: true } });
+      hairShade(m, { flow: T('HumanHair_flow.webp', false, r), lumMean: 0.03 });
       break;
-    case 'HumanBrows':
-      m = pbr(name, r, { params: { side: THREE.DoubleSide, alphaTest: 0.35, alphaToCoverage: true } });
+    case 'HumanBrows':  // brows / lashes: the same strand shading along the cards (no flow map), quieter
+      m = pbr(name, r, { params: { envMapIntensity: 0.3, side: THREE.DoubleSide, alphaTest: 0.35, alphaToCoverage: true } });
+      hairShade(m, { lumMean: 0.03, spec: 0.45, tt: 0.6, roughR: 0.38, roughTRT: 0.58 });
       break;
     case 'HumanScalp':  // stubble / hairline shadow cards: soft alpha over the skin (blended, never writes depth)
-      m = pbr(name, r, { params: { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 } });
+      m = pbr(name, r, { params: { envMapIntensity: 0.3, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 } });
+      hairShade(m, { lumMean: 0.03, spec: 0.3, tt: 0.4, roughR: 0.42, roughTRT: 0.6 });
       break;
     case 'HumanTunic':  // MetalRough (leather, cloth, buckles) with fringe cut-outs
       m = pbr(name, r, { params: { side: THREE.DoubleSide, alphaTest: 0.5, alphaToCoverage: true } });
@@ -86,7 +90,7 @@ function humanMaterial(name, r) {
   }
   // roughness floor: hair cards / stubble / skin never go mirror-sharp (thin cards at grazing angles otherwise throw
   // single-pixel specular fireflies that bloom into flickering white slashes around the head)
-  const RMIN = { HumanHair: 0.42, HumanBrows: 0.5, HumanScalp: 0.55, HumanSkin: 0.32, HumanTunic: 0.25, HumanBoots: 0.3, HumanGloves: 0.3 }[name];
+  const RMIN = { HumanHair: 0.5, HumanBrows: 0.5, HumanScalp: 0.55, HumanSkin: 0.32, HumanTunic: 0.25, HumanBoots: 0.3, HumanGloves: 0.3 }[name];
   if (RMIN) {
     const prev0 = m.onBeforeCompile;
     m.onBeforeCompile = (sh, r) => { if (prev0) prev0(sh, r);
@@ -138,6 +142,7 @@ export async function loadHuman(char, renderer) {
     if (ex.skinned) {
       const g = src.geometry;
       if (LAYER[matName]) g.setAttribute('aLayer', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(1), 1));
+      if (HAIRY.has(matName)) hairTangents(g);   // strand frame for the anisotropic hair shading (vertex tangents, never screen derivatives)
       const m = mats[matName] ||= humanMaterial(matName, renderer);
       if (g.attributes.color && !m.vertexColors) m.vertexColors = true;   // baked vertex tint (Vertex Influence in the .mat)
       const sm = new THREE.SkinnedMesh(g, m); sm.name = node.name;
