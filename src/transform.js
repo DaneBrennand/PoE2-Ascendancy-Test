@@ -97,7 +97,7 @@ export class Ascension {
     if (typeof m.userData.trLayerHint === 'number') return m.userData.trLayerHint;
     const n = (m.name || '').toLowerCase();
     if (/hair|beard|brow|lash|scalp/.test(n)) return TR_LAYER.hair;
-    if (/skin|body|head|face|flesh|hand|arm|leg|torso/.test(n) && !/cloth|armou?r|sandal|boot|belt|strap|leather|metal|plate/.test(n)) return TR_LAYER.skin;
+    if (/skin|eye|body|head|face|flesh|hand|arm|leg|torso/.test(n) && !/cloth|armou?r|sandal|boot|belt|strap|leather|metal|plate/.test(n)) return TR_LAYER.skin;
     return TR_LAYER.cloth;
   }
   mask(m, layer) { applyTrMask(m, layer); const tw = SSS_DIFFUSE.get(m); if (tw) applyTrMask(tw, layer); }
@@ -140,6 +140,7 @@ export class Ascension {
   eyePos(i, out) {
     const E = this.char.humanEyes;
     if (!this.burst && E) {
+      if (typeof E.world === 'function') return out.copy(E.world()[i]);   // human.js: { bone, local, world() }
       const e = typeof E === 'function' ? E(i) : E[i];
       if (e && e.isVector3) return out.copy(e);
       if (e && e.bone && e.local) return out.copy(e.local).applyMatrix4(e.bone.matrixWorld);
@@ -190,7 +191,7 @@ export class Ascension {
       for (let i = 0; i < nF + nE + nS + nA; i++) {
         const s = band[(Math.random() * band.length) | 0]; this.worldOf(s, w); this.outward(w, o);
         if (i < nF) gp.emit(w, o.clone().multiplyScalar(0.15).add(new THREE.Vector3(0, 0.3 + Math.random() * 0.3, 0)), 0.32 + Math.random() * 0.25, 12, 0.0028 + Math.random() * 0.0022);     // flipbook flame licks
-        else if (i < nF + nE) gp.emit(w, o.clone().multiplyScalar(0.15 + Math.random() * 0.25).add(new THREE.Vector3((Math.random() - 0.5) * 0.2, 0.25 + Math.random() * 0.45, (Math.random() - 0.5) * 0.2)), 0.8 + Math.random() * 1.0, 17, 0.004 + Math.random() * 0.004);   // embers: soft glowing motes drifting up (no streaks)
+        else if (i < nF + nE) gp.emit(w, o.clone().multiplyScalar(0.15 + Math.random() * 0.25).add(new THREE.Vector3((Math.random() - 0.5) * 0.2, 0.25 + Math.random() * 0.45, (Math.random() - 0.5) * 0.2)), 0.5 + Math.random() * 0.6, 17, 0.004 + Math.random() * 0.004);   // embers: soft glowing motes drifting up (no streaks)
         else if (i < nF + nE + nS) gp.emit(w, o.clone().multiplyScalar(0.2).add(new THREE.Vector3(0, 0.45 + Math.random() * 0.3, 0)), 1.4 + Math.random() * 1.2, 10, 0.03 + Math.random() * 0.03);   // smoke
         else gp.emit(w, o.clone().multiplyScalar(0.3).add(new THREE.Vector3((Math.random() - 0.5) * 0.3, 0.3 + Math.random() * 0.4, (Math.random() - 0.5) * 0.3)), 1.5 + Math.random() * 1.0, 20, 0.012 + Math.random() * 0.012);   // ash (smouldering)
       }
@@ -232,6 +233,7 @@ export class Ascension {
     this.burst = true; this.lastF[2] = -9;
     this.setHuman(false);
     for (const o of this.humanMeshes) o.visible = true;   // the burning human layers stay until their fronts finish
+    if (this.char.humanSet) this.char.humanSet.visible = true;   // (human.js shows / hides the whole set as a group)
     this.eyeBurst = 1.1;
     this.fx.addShake(0.5); this.fx.hitstop = Math.max(this.fx.hitstop || 0, 0.05); this.input.rumble(1, 0.8, 420);
     TR.uTrWet.value = 1;
@@ -264,6 +266,7 @@ export class Ascension {
     if (!this.burst) { this.doBurst(); }
     TR.uTrFront.value.set(-1, -1, -1, 9); TR.uTrHeat.value = 0; TR.uTrCrack.value = 0;
     for (const o of this.humanMeshes) o.visible = false;
+    if (this.char.humanSet) { this.char.humanSet.visible = false; for (const o of this.humanMeshes) o.visible = true; }   // group hidden; meshes ready for setHuman(true)
     this.player.human = false; this.burst = false;
   }
   lights(dt, fire, flash) {
