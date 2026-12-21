@@ -76,6 +76,14 @@ function humanMaterial(name, r) {
       break;
     default: m = pbr(name, r);
   }
+  // roughness floor: hair cards / stubble / skin never go mirror-sharp (thin cards at grazing angles otherwise throw
+  // single-pixel specular fireflies that bloom into flickering white slashes around the head)
+  const RMIN = { HumanHair: 0.42, HumanBrows: 0.5, HumanScalp: 0.55, HumanSkin: 0.32, HumanTunic: 0.25, HumanBoots: 0.3, HumanGloves: 0.3 }[name];
+  if (RMIN) {
+    const prev0 = m.onBeforeCompile;
+    m.onBeforeCompile = (sh, r) => { if (prev0) prev0(sh, r);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = max(roughnessFactor, ' + RMIN.toFixed(2) + ');'); };
+  }
   if (m.alphaTest > 0) {   // cut-outs keep their coverage at distance: alpha scaled up with the mip level (mip averaging
     // otherwise thins hair cards / frayed hems until they vanish), then alpha-to-coverage gives the soft edge
     const prev = m.onBeforeCompile;
@@ -89,6 +97,10 @@ function humanMaterial(name, r) {
         #include <alphatest_fragment>`); };
   }
   if (LAYER[name]) m.defines = Object.assign({}, m.defines, { DEPTH_LAYER: LAYER[name].toFixed(3) });
+  // per-material program key: the injected code differs per material (roughness floor, eye parallax ...), so two
+  // materials must never share a program just because their onBeforeCompile closures stringify the same
+  const baseKey = m.customProgramCacheKey !== THREE.Material.prototype.customProgramCacheKey ? m.customProgramCacheKey.bind(m) : null;
+  m.customProgramCacheKey = () => (baseKey ? baseKey() : '') + '_human_' + name;
   m.userData.human = true;
   return m;
 }
