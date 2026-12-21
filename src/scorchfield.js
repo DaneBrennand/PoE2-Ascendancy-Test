@@ -34,6 +34,8 @@ const GLSL = /* glsl */`
   float scN3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(mix(scH3(i), scH3(i + vec3(1,0,0)), f.x), mix(scH3(i + vec3(0,1,0)), scH3(i + vec3(1,1,0)), f.x), f.y),
                mix(mix(scH3(i + vec3(0,0,1)), scH3(i + vec3(1,0,1)), f.x), mix(scH3(i + vec3(0,1,1)), scH3(i + vec3(1,1,1)), f.x), f.y), f.z); }
+  float scH1(float n){ return fract(sin(mod(n, 289.0)) * 43758.5453); }
+  float scN1(float x){ float i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(scH1(i), scH1(i + 1.0), f); }
   float scF3(vec3 p){ return scN3(p) * 0.5 + scN3(p * 2.03 + 3.1) * 0.3 + scN3(p * 4.1 + 7.7) * 0.2; }
   // cracks: ridged 3D noise (thin connected lines where the noise crosses zero) - cheap, no cell search
   float scCrack(vec3 x){ float n = scN3(x) * 0.65 + scN3(x * 2.3 + 7.1) * 0.35; return abs(n - 0.5) * 2.0; }
@@ -64,8 +66,8 @@ const GLSL = /* glsl */`
       vec2 rel = w.xz - O.xz; float along = dot(rel, D.xy); float lat = dot(rel, vec2(-D.y, D.x));
       float hgt = w.y - O.w;
       if (along < -2.5 || along > D.z + 1.5 || abs(lat) > P.y * 5.5 || hgt < -0.7 || hgt > P.z) continue;   // cheap reject: nowhere near this slab
-      float endN = (scF3(w * 1.3) - 0.5) * 0.9;
       if (P.w > 1.5) {
+        float endN = (scF3(w * 1.3) - 0.5) * 0.9;
         // FREEZE LINE: a thin, intensely cold cyan seam where the ghost blade passed; rime spreading out from it in
         // feathery frost-fern veins (ridged noise), ice crystals glinting in the rime; the cold glow lingers longer
         float inA = smoothstep(-0.2, 1.6, along + endN) * (1.0 - smoothstep(D.z - 1.2, D.z + 0.2, along - endN));
@@ -97,53 +99,55 @@ const GLSL = /* glsl */`
       // in the deepest cracks; ragged edges feathered into the floor with soot thrown out sideways. The heat cools
       // yellow-orange -> deep red -> dark (deep cracks hold it longest); the char stays.
       // the furrow starts at the impact with a ragged, burst-open end and runs to the blade's advancing front
+      // a handful of shared noises (few call sites: keeps the compiled shader small and the link fast)
+      float n1 = scN3(w * 1.4), n2 = scN3(w * 4.7), n3 = scN3(w * 2.3 + 3.7), n4 = scN3(w * 9.0 + 1.3);
+      float endN = (n1 - 0.5) * 1.1 + (n2 - 0.5) * 0.3;
       float inA = smoothstep(-0.9, 0.5, along + endN * 1.4) * (1.0 - smoothstep(D.z - 1.2, D.z + 0.2, along - endN));
       float inH = smoothstep(-0.6, -0.1, hgt) * (1.0 - smoothstep(P.z * 0.8, P.z, hgt));
       if (inA * inH <= 0.0) continue;
       float age = uScTime - (P.x + max(along, 0.0) / max(D.w, 0.1));
       if (age < 0.0) continue;
       float keep = 1.0 - smoothstep(46.0, 58.0, age);
-      float Wb = P.y;
+      float Wb = P.y; float sd = O.x * 0.37 + O.z * 0.29;
       float lc = lat - scMeander(along, O.xyz) * Wb;
       // the furrow's width swells and pinches along its length (two octaves along the cut + a little local noise)
-      float wv = scN3(vec3(along * 0.13, 5.0, O.x * 0.37)) * 0.6 + scN3(vec3(along * 0.41, 9.0, O.z * 0.29)) * 0.4;
-      float W = Wb * (0.45 + 1.15 * wv) * (0.85 + 0.3 * scN3(w * 0.9)) * (0.25 + 0.75 * inA);
+      float wv = scN1(along * 0.13 + sd) * 0.6 + scN1(along * 0.41 + sd * 1.7 + 9.0) * 0.4;
+      float W = Wb * (0.45 + 1.15 * wv) * (0.85 + 0.3 * n1) * (0.25 + 0.75 * inA);
       float iW = 1.0 / max(W, 0.05);
       // ragged boundary: large and small noise plus the char plates, so the edge breaks along fractures
-      float rag = (scN3(w * 1.4) - 0.5) * 0.8 + (scN3(w * 4.7) - 0.5) * 0.32 + (cm.a - 0.5) * 0.22 + (cm.g - 0.5) * 0.14;
+      float rag = (n1 - 0.5) * 0.8 + (n2 - 0.5) * 0.32 + (cm.a - 0.5) * 0.22 + (cm.g - 0.5) * 0.14;
       float u = abs(lc) * iW + rag;
       float core = 1.0 - smoothstep(0.42, 0.92, u);
       float feather = 1.0 - smoothstep(0.7, 1.55, u + (cm.b - 0.5) * 0.4);
       // soot thrown out sideways: streaks across the cut (stretched along the lateral axis), broken into specks
-      float streak = scN3(vec3(along * 3.1, lc * 0.45, 1.3)) * 0.6 + scN3(vec3(along * 7.3, lc * 1.2, 4.1)) * 0.4;
-      float spray = (1.0 - smoothstep(0.85, 1.9 + 0.6 * wv, u)) * smoothstep(0.52, 0.78, streak + (cm.g - 0.5) * 0.55 + (scN3(w * 11.0) - 0.5) * 0.25);
+      float streak = scN3(vec3(along * 4.1, lc * 0.6, 1.3));
+      float spray = (1.0 - smoothstep(0.85, 1.9 + 0.6 * wv, u)) * smoothstep(0.52, 0.78, streak + (cm.g - 0.5) * 0.55 + (n4 - 0.5) * 0.3);
       float ch = max(max(core, feather * 0.82), spray * 0.55);
-      float ashA = smoothstep(0.3, 0.8, u) * feather * smoothstep(0.56, 0.74, cm.g + (scN3(w * 6.3) - 0.5) * 0.35);   // gritty specks, never a smooth haze   // pale ash grit on the outer char
+      float ashA = smoothstep(0.3, 0.8, u) * feather * smoothstep(0.56, 0.74, cm.g + (n4 - 0.5) * 0.35);   // gritty specks, never a smooth haze
       // ---- crack network (never a straight line):
-      float cen = 1.0 - smoothstep(0.0, 0.85, abs(lc) * iW + (scN3(w * 1.9) - 0.5) * 0.35);   // centrality
+      float cen = 1.0 - smoothstep(0.0, 0.85, abs(lc) * iW + (n3 - 0.5) * 0.35);   // centrality
       // main rift: jagged on top of the meander, width pinches and swells, broken into segments
-      float rj = lc + (scN3(w * 2.3) - 0.5) * 0.26 * Wb + (scN3(w * 8.0) - 0.5) * 0.07 + (scN3(w * 23.0) - 0.5) * 0.022;
-      float rw = (0.008 + 0.04 * scN3(vec3(along * 0.9, 2.0, 7.0))) * (0.3 + 1.4 * scN3(w * 5.3 + 1.0));
-      float seg = smoothstep(0.4, 0.56, scN3(vec3(along * 0.62, 3.0, O.x)) * 0.6 + scN3(w * 3.1) * 0.4);
+      float rj = lc + (n3 - 0.5) * 0.26 * Wb + (n2 - 0.5) * 0.07 + (n4 - 0.5) * 0.03;
+      float rw = (0.008 + 0.04 * scN1(along * 0.9 + sd * 2.1)) * (0.3 + 1.4 * n2);
+      float seg = smoothstep(0.4, 0.56, scN1(along * 0.62 + sd * 3.3 + 3.0) * 0.6 + n3 * 0.4);
       float rift = (1.0 - smoothstep(rw * 0.3, rw, abs(rj))) * seg;
       // a second rift that forks off, wanders and rejoins
-      float fo = (scN3(vec3(along * 0.33, 11.0, O.z)) - 0.5) * 1.6 * W;
-      float rj2 = lc - fo + (scN3(w * 3.7 + 5.0) - 0.5) * 0.16 * Wb + (scN3(w * 12.0) - 0.5) * 0.05;
-      float fork = (1.0 - smoothstep(rw * 0.2, rw * 0.7, abs(rj2))) * smoothstep(0.48, 0.62, scN3(vec3(along * 0.3, 13.0, 1.0))) * smoothstep(0.3, 0.5, scN3(w * 2.6 + 9.0));
-      // branching fracture network radiating from the rift: domain-warped ridged noise at two scales (thin connected
-      // lines), gated by noise so it breaks into separate branches, plus the char texture's own fractures
-      vec3 wq = w + vec3(scN3(w * 1.7 + 4.0), 0.0, scN3(w * 1.7 + 8.0)) * 0.35;
-      float rid = (1.0 - smoothstep(0.0, 0.07, scCrack(wq * vec3(2.4, 2.0, 2.4)))) * smoothstep(0.36, 0.58, scN3(w * 1.2 + 2.0));
-      float rid2 = (1.0 - smoothstep(0.0, 0.05, scCrack(wq * vec3(5.6, 4.0, 5.6) + 3.0))) * smoothstep(0.42, 0.62, scN3(w * 2.1 + 6.0));
+      float fo = (scN1(along * 0.33 + sd * 1.3 + 11.0) - 0.5) * 1.6 * W;
+      float rj2 = lc - fo + (n1 - 0.5) * 0.16 * Wb + (n4 - 0.5) * 0.05;
+      float fork = (1.0 - smoothstep(rw * 0.2, rw * 0.7, abs(rj2))) * smoothstep(0.48, 0.62, scN1(along * 0.3 + sd + 13.0)) * smoothstep(0.3, 0.5, n2);
+      // branching fracture network radiating from the rift: domain-warped ridged noise (thin connected lines), gated
+      // by noise so it breaks into separate branches, plus the char texture's own fractures at two scales
+      vec3 wq = w + vec3(n1, 0.0, n3) * 0.35;
+      float rid = (1.0 - smoothstep(0.0, 0.07, scCrack(wq * vec3(2.4, 2.0, 2.4)))) * smoothstep(0.36, 0.58, n3 * 0.6 + n1 * 0.4);
       float net = smoothstep(0.3, 0.75, max(cm.r, cm2.r * 0.85));
-      float branch = max(max(rid, rid2 * 0.75), net * 0.7) * smoothstep(0.0, 0.7, cen);
+      float branch = max(rid, net * 0.8) * smoothstep(0.0, 0.7, cen);
       float cracks = clamp(max(max(rift, fork * 0.85), branch * 0.85), 0.0, 1.0);
       float depth = clamp(max(rift, fork * 0.8) * (0.55 + 0.45 * cen) + branch * (0.45 + 0.5 * cen), 0.0, 1.0);
       // ---- heat: the furrow floor flashes dull red and blackens within a second; the cracks hold it much longer, the
       // deepest (central rift) longest: yellow-orange -> red-orange (~5 s) -> deep red (~12 s) -> dark (~20 s)
       float tau = 1.2 + 5.5 * depth * depth + 2.0 * rift;
-      float Tc = depth * 1.18 * exp(-age / tau) * (0.88 + 0.12 * sin(uScTime * 2.6 + scN3(w * 4.0) * 18.0));   // breathing glow
-      float Ts = core * exp(-age / 0.3) * (0.3 + 0.2 * cm.b) * smoothstep(0.25, 0.65, scN3(w * 2.2));
+      float Tc = depth * 1.18 * exp(-age / tau) * (0.88 + 0.12 * sin(uScTime * 2.6 + n2 * 18.0));   // breathing glow
+      float Ts = core * exp(-age / 0.3) * (0.3 + 0.2 * cm.b) * smoothstep(0.3, 0.65, n3);
       // embers: sparse jittered points sitting in the deeper cracks, each flickering and dying on its own schedule
       vec3 ec = w * 9.0; vec3 ci = floor(ec); float eh = scH3(ci + 0.37);
       vec3 jit = vec3(scH3(ci + 1.7), scH3(ci + 5.3), scH3(ci + 9.1)) - 0.5;
