@@ -26,7 +26,6 @@ const FREE_GAITS = [[0, 'idle'], [1.6, 'walk_f'], [3.1, 'jog_f'], [4.5, 'run'], 
 const STRAFE_GAITS = [[0, 'idle'], [1.6, 'walk'], [3.1, 'jog']];
 const DIRS = ['f', 'l', 'bl', 'b', 'br', 'r'];
 
-const HIPYAW_SIGN = (typeof location !== 'undefined' && /[?&]hyneg/.test(location.search)) ? -1 : 1;
 const _hv0 = new THREE.Vector3(0, -0.085, 0), _fdA = new THREE.Vector3(), _fdB = new THREE.Vector3(), _fdC = new THREE.Vector3(), _fqY = new THREE.Quaternion();
 export class Player {
   constructor({ char, lib, world, input, fx, weapons, scene, hud }) {
@@ -303,9 +302,17 @@ export class Player {
       } else { F.jSwing = true; F.lock = false; F.step = null; F.rstep = null; F.phase = null; F.jH0 = A.y - gy; }
       F.dir0 = new THREE.Vector3(T.x - A.x, 0, T.z - A.z); if (F.dir0.lengthSq() < 1e-6) this.facingVec(F.dir0); F.dir0.normalize();
     }
+    this.jTorso0 = this.torsoYaw();   // the upper body keeps this heading (relative to the facing) through the jump
     this.action.launch = run ? null : (d ? d.clone().multiplyScalar(Math.max(sp, 2.6 * Math.min(1, mag / 0.55))) : new THREE.Vector3());
     this.input.rumble(0.2, 0.2, 60);
     return true;
+  }
+  // shoulder line heading relative to the facing (rad)
+  torsoYaw() {
+    const L = this._shL || (this._shL = this.J('L_shoulder_jntBnd')), R = this._shR || (this._shR = this.J('R_shoulder_jntBnd'));
+    if (!L || !R) return 0;
+    const v = worldPos(L, _fdA).sub(worldPos(R, _fdB)); const yw = Math.atan2(v.x, v.z) - this.yaw;
+    return Math.atan2(Math.sin(yw), Math.cos(yw));
   }
   jumpSteer(a, dt, moveDir, mag) {
     const J = a.mv.jump;
@@ -1010,7 +1017,6 @@ export class Player {
         if (!this._upperMask) { this._upperMask = new Float32Array(this.nj); for (let j = 0; j < this.nj; j++) this._upperMask[j] = 1 - this.lowerMask[j]; }
         blendPose(P.act, P.act, I, 1 - a.mv.upperCalm, this._upperMask);
         // the clip's hips are turned (bow stance): counter-twist the spine so the idle torso faces forward
-        if (a.mv.hipYawFix && a.clip.hipYaw) { const hy = a.clip.curveAt(a.clip.hipYaw, Math.min(a.t, a.clip.dur)); this.yawHips(P.act, 0, hy * a.mv.hipYawFix * HIPYAW_SIGN); }
       }
       let lowerW;
       if (a.moving) { lowerW = 1; this.legW = 1; }   // running attack: legs are pure locomotion
@@ -1262,6 +1268,14 @@ export class Player {
     // lean: tilt the pelvis about the hip joint (it stays put over the feet) and the spine on top; the legs are then
     // solved back to the un-leaned foot targets, so planted feet stay exactly where they are
     rotateBoneWorld(b.hip, qHipLean); rotateBoneWorld(b.spine1, qSpLean); rotateBoneWorld(b.spine2, qSpLean);
+    // jump: the clip's pelvis turns (JumpShot's bow stance ~45 deg) - the legs follow it, but the upper body keeps the heading
+    // it had when the jump was pressed (no torso swing to one side while the legs go to the other); eased in / out with the move
+    { const jm = !!(a && (a.mv.jump || (a.mv.landing && a.mv.upperCalm !== undefined)));
+      this.jTwW = damp(this.jTwW ?? 0, jm ? 1 : 0, jm ? 10 : 5, dt);
+      if (this.jTwW > 0.002 && this.jTorso0 !== undefined) {
+        let d = this.jTorso0 - this.torsoYaw(); d = Math.atan2(Math.sin(d), Math.cos(d));
+        const q = _fqY.setFromAxisAngle(UP, d * 0.5 * this.jTwW); rotateBoneWorld(b.spine1, q); rotateBoneWorld(b.spine2, q);
+      } }
     const qHipLeanInv = qHipLean.clone().invert();
     // pelvis drop: only for genuinely lower ground (stairs/ramps), plus a very small allowance for a planted foot
     // left behind - soft IK absorbs the rest, so the character never walks in a squat
@@ -1561,6 +1575,9 @@ export class Player {
       }
     } else {
       // animation lifts the foot: release smoothly
+      if (la && la.mv.jump && !la.air && F.w > 0 && (F.animH ?? 1) < 0.16) {   // jump crouch: the foot lifts straight off its spot first, then travels in the air
+        F.lock = false; F.pos.y = desired.y; F.quat.slerp(ankleQ, 1 - Math.exp(-dt * 10)); return;
+      }
       F.lock = false; F.w = Math.max(0, F.w - dt * 10);
       F.pos.lerp(desired, 1 - Math.exp(-dt * 25)); F.quat.slerp(ankleQ, 1 - Math.exp(-dt * 25));
     }
