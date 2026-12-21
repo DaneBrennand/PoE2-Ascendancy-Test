@@ -103,8 +103,10 @@ const HG_GLSL = /* glsl */`
           float crack = max(smoothstep(0.3, 0.8, cm.r), plateGap * 0.8);
           float molten = crack * (0.35 + 0.65 * n2) * exp(-age / (0.5 + 0.9 * cm.r));
           // gold fissures: jagged radial lightning across the char (angular ridged noise, broken into runs)
-          float fa = ang * 1.6 + (n1 - 0.5) * 1.3 + seed;
-          float fis = (1.0 - smoothstep(0.0, 0.035, abs(hgN(vec2(fa * 2.0, d * 0.5 + seed)) - 0.5))) * smoothstep(0.45, 0.7, hgN(vec2(fa * 1.3 + 5.0, d * 0.9))) * smoothstep(0.08, 0.3, rr) * (1.0 - smoothstep(0.75, 0.95, rw));
+          // gold fissures: the char texture's own branching fracture network (forks feeding forks, thinning to hairlines),
+          // lit in broken regions by two layered noises and bridged by the plate gaps - never a drawn squiggle
+          float fzone = smoothstep(0.42, 0.68, hgF(q * (1.6 / R) + seed * 3.0) * 0.7 + n2 * 0.3);
+          float fis = max(smoothstep(0.32, 0.85, cm.r), plateGap * 0.55 * smoothstep(0.5, 0.8, n2)) * fzone * smoothstep(0.05, 0.25, rr) * (1.0 - smoothstep(0.8, 0.98, rw));
           float fisT = exp(-age / 0.9) * (0.75 + 0.25 * sin(uHgTime * 37.0 + d * 3.0));
           // burning rim: streaky gold fire band, then lingering gold slash segments scored into the rim
           float rimN = hgN(vec2(ang * 18.0 + seed, d * 1.5 - uHgTime * 2.0));
@@ -115,10 +117,10 @@ const HG_GLSL = /* glsl */`
           float rayN = hgN(vec2(ang * 30.0 + seed * 5.0, 0.5)) * 0.65 + hgN(vec2(ang * 83.0 + seed, 2.5)) * 0.35;
           float reach = min(0.35 + 1.0 * rayN + age * 3.0, 1.45);
           float rays = pow(rayN, 3.0) * (1.0 - smoothstep(reach - 0.35, reach, rr)) * smoothstep(0.0, 0.1, rr);
-          float flash = (rays * 1.7 * (1.0 - smoothstep(1.1, 1.5, rr)) + exp(-rr * rr / 0.05) * 1.1 + exp(-rr * rr / 0.25) * 0.25) * exp(-age / 0.09) * (1.0 - smoothstep(0.3, 0.45, age));
+          float flash = (rays * 1.3 * (1.0 - smoothstep(1.1, 1.5, rr)) + exp(-rr * rr / 0.03) * 0.6 + exp(-rr * rr / 0.25) * 0.12) * exp(-age / 0.09) * (1.0 - smoothstep(0.3, 0.45, age));
           vec3 e = hgHot(T * 1.1) * molten * inside * 1.2
                  + hgHot(0.55 + 0.4 * exp(-age / 0.6)) * ember * inside * smoothstep(0.0, 0.08, age) * 0.9
-                 + vec3(3.0, 2.3, 1.2) * fis * fisT
+                 + hgHot(0.45 + 0.75 * fisT) * fis * (0.06 + fisT) * 1.1
                  + hgHot(0.55 + 0.4 * exp(-age / 0.4)) * rimF * exp(-age / 0.45) * 0.9
                  + vec3(2.4, 1.6, 0.6) * sl * smoothstep(0.6, 1.5, age) * exp(-age / 2.0) * fade
                  + vec3(3.2, 2.7, 1.9) * flash;
@@ -367,17 +369,17 @@ export class SpearTrail {
           // not a surface: a sheaf of thin streak filaments along the arc (ridged noise across the ribbon), each breaking
           // into runs with gaps, a hot white core thread near the outer edge, gold -> amber falloff, a ragged trailing edge
           float wy = y + (n(vec2(a * 5.0, y * 3.0 + 7.0)) - 0.5) * 0.18;
-          float f1 = 1.0 - abs(n(vec2(a * 1.6, wy * 34.0)) * 2.0 - 1.0), f2 = 1.0 - abs(n(vec2(a * 2.4 + 3.0, wy * 71.0)) * 2.0 - 1.0);
+          float f1 = 1.0 - abs(n(vec2(a * 4.0, wy * 34.0)) * 2.0 - 1.0), f2 = 1.0 - abs(n(vec2(a * 6.5 + 3.0, wy * 71.0)) * 2.0 - 1.0);
           float fil = pow(f1, 6.0) + pow(f2, 9.0) * 0.8;                                          // thin bright threads
-          float runs = smoothstep(0.25, 0.55, n(vec2(a * 7.0 - wy * 2.0, wy * 9.0 + 1.0)));           // threads break into runs
+          float runs = smoothstep(0.42, 0.72, n(vec2(a * 7.0 - wy * 2.0, wy * 9.0 + 1.0)));           // threads break into runs
           float tailN = n(vec2(wy * 23.0, 4.0));
           float alive = 1.0 - smoothstep(0.25 + 0.55 * tailN, 0.35 + 0.6 * tailN, a);               // ragged trailing edge, per thread
           float edge = smoothstep(0.05, 0.35, y) * smoothstep(0.0, 0.04, a);
           float core = exp(-pow((y - 0.88 - (n(vec2(a * 4.0, 2.0)) - 0.5) * 0.06) / 0.025, 2.0)) * (1.0 - smoothstep(0.0, 0.45, a));   // the white-hot core thread
-          float haze = exp(-pow((y - 0.75) / 0.3, 2.0)) * (1.0 - a) * 0.16;
+          float haze = exp(-pow((y - 0.75) / 0.3, 2.0)) * (1.0 - a) * 0.06;
           vec3 c = mix(vec3(3.0, 2.3, 1.3), vec3(2.2, 1.0, 0.22), smoothstep(0.0, 0.3, a)); c = mix(c, vec3(1.0, 0.22, 0.04), smoothstep(0.35, 0.85, a));
-          float k = vA * edge * alive * (fil * runs * (1.0 + 1.2 * y) + haze) * (0.8 + 0.8 * vH);
-          vec3 col = c * k + vec3(3.2, 2.9, 2.4) * core * vA * (0.5 + 0.7 * vH);
+          float k = vA * edge * alive * (fil * runs * (0.5 + 0.6 * y) + haze) * (0.6 + 0.4 * vH);
+          vec3 col = c * k + vec3(2.6, 2.2, 1.6) * core * vA * 0.35 * runs;
           float soot = vH * vA * smoothstep(0.7, 0.85, n(vec2(a * 11.0 + 2.0, wy * 17.0))) * smoothstep(0.2, 0.5, a) * (1.0 - smoothstep(0.7, 0.95, a)) * edge * 0.6;   // dark flecks peel off a heavy cut
           gl_FragColor = vec4(col * (1.0 - soot), soot); }` });
     this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.userData.noVelocity = true; this.mesh.renderOrder = 6; scene.add(this.mesh);
@@ -386,7 +388,7 @@ export class SpearTrail {
   push(base, tip, t, on, heavy = 0) {
     this.on += ((on ? 1 : 0) - this.on) * 0.35;
     this.heavy += ((on ? heavy : this.heavy) - this.heavy) * 0.5;
-    const ext = 0.12 + (window.__trailExt ?? 1.5) * this.heavy;   // a heavy cut throws the crescent ~1.5 spear-lengths past the tip
+    const ext = 0.12 + (window.__trailExt ?? 0.9) * this.heavy;   // a heavy cut throws the crescent ~1.5 spear-lengths past the tip
     const b0 = base.clone().lerp(tip, -0.25 * this.heavy);   // and starts nearer his hands: a wide band
     const p = tip.clone().addScaledVector(tip.clone().sub(base), ext);
     this.hist.unshift({ b: b0, p, t, e: this.on, hv: this.heavy }); if (this.hist.length > this.N) this.hist.pop();
