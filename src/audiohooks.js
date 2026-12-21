@@ -27,7 +27,7 @@ export function installAudioHooks(audio, g) {
   const once = (k, gap) => { const t = performance.now() / 1000; if (H.last[k] && t - H.last[k] < gap) return false; H.last[k] = t; return true; };
   const ppos = () => P.pos.clone().setY(P.pos.y + 1.0);
   const wrap = (obj, fn, after, before) => { if (!obj) return; const o = obj[fn]; if (typeof o !== 'function' || o.__sfx) return; const w = obj[fn] = function (...a) { if (before) before.apply(this, a); const r = o.apply(this, a); if (after) try { after.call(this, r, ...a); } catch (e) { console.warn('sfx', fn, e); } return r; }; w.__sfx = true; };
-  const human = () => P.form === 'human' || (g.transform && g.transform.human) || false;   // the upcoming base form: plain steel, no magic layers
+  const human = () => P.human === true || P.form === 'human' || (g.transform && g.transform.human) || false;   // the upcoming base form: plain steel, no magic layers
 
   // ---------------------------------------------------------------- effect calls
   wrap(fx, 'swapJoin', (r, pl, to) => A.play(to === 'dual' ? 'swap_rip' : 'swap_snap', { follow: ppos }));
@@ -85,7 +85,7 @@ export function installAudioHooks(audio, g) {
   // ---------------------------------------------------------------- per frame
   function lungeCheck() {   // Lunging Strike frost lance ignition (also checked from its hit, which can land the same frame)
     const L = g.getLunge && g.getLunge();
-    if (L) { if (L.act && L.act !== H.lungeAct) { A.play('ice_lance', { follow: ppos }); A.play('wave_launch', { follow: ppos, gain: 0.5, rate: 1.25 }); } H.lungeAct = L.act; }
+    if (L) { if (L.act && L.act !== H.lungeAct) { A.play('ice_lance', { follow: ppos }); A.play('wave_launch', { follow: ppos, gain: 0.5, rate: 0.9 }); } H.lungeAct = L.act; }
   }
   const swingName = (a) => {
     const mv = a.mv, S = P.stance;
@@ -110,11 +110,9 @@ export function installAudioHooks(audio, g) {
     else if (/^(stop|stop_run|pivot)$/.test(k)) A.play('foot_scuff', { pos: P.pos.clone(), gain: k === 'pivot' ? 0.6 : 0.8 });
     else if (/transform|ascend/i.test(k) && !(g.transform && g.transform.ownsAudio)) transformSequence(a.mv && a.mv.dur ? Math.min(6, Math.max(2.5, a.mv.dur)) : 4.2);
     else if (/buff/i.test(k)) { if (!human()) A.play(P.berserk ? 'buff_flame' : 'buff_frost', { follow: ppos }); else A.play('stance', { follow: ppos }); }
-    else if (/jump/i.test(k) && !/land/i.test(k)) { if (once('jump', 0.3)) A.play('jump', { pos: P.pos.clone() }); }
-    else if (/jump.*land|land/i.test(k)) { if (once('land', 0.25)) A.play('land_heavy', { pos: P.pos.clone() }); }
   }
   function lateHooks() {   // systems from other branches: wrapped as soon as they exist
-    if (typeof P.jump === 'function' && !P.jump.__sfx) wrap(P, 'jump', (r) => { if (r !== false && once('jump', 0.3)) A.play('jump', { pos: P.pos.clone() }); });
+    if (typeof P.tryJump !== 'function' && typeof P.jump === 'function' && !P.jump.__sfx) wrap(P, 'jump', (r) => { if (r !== false && once('jump', 0.3)) A.play('jump', { pos: P.pos.clone() }); });
     const T = g.transform || (window.GAME && window.GAME.transform);
     if (T && !g.transform) g.transform = T;
     const L = g.getLunge && g.getLunge();   // Lunging Strike: the frost detonation where the lance first strikes (foe or surface)
@@ -140,6 +138,8 @@ export function installAudioHooks(audio, g) {
         if (P.berserk) A.play('sw_fire', { follow: ppos });
       });
     }
+    // jump: take-off on the frame the body leaves the ground, touchdown when it lands (player.jumpAir edges)
+    if (typeof P.tryJump === 'function') { const ja = !!P.jumpAir; if (ja && !H.ja) { if (once('jump', 0.3)) A.play('jump', { pos: P.pos.clone() }); } else if (!ja && H.ja) { if (once('land', 0.25)) A.play('land_heavy', { pos: P.pos.clone() }); H.air = 0; } H.ja = ja; }
     // airborne time (jumps / drops) - landings get the heavier sound
     if (P.grounded === false) H.air += dt; else if (H.air > 0) { const t = H.air; H.air = 0; if (t > 0.2 && once('land', 0.25)) A.play(t > 0.35 ? 'land_heavy' : 'land', { pos: P.pos.clone() }); }
     // World Splitter: the hold - a growing hum while the blade drinks power
@@ -210,7 +210,7 @@ export function installAudioHooks(audio, g) {
     if (I && !photo.on) {
       if (I.pressed('camMode')) A.play('ui_tick', { rate: 0.85 });
       if (I.pressed('warp') && !combat.dead) A.play('ui_warp');
-      if (I.pressed('slow') || I.pressed('mblur')) A.play('ui_tick', { rate: 1.15 });
+      if (I.pressed('slow') || I.pressed('mblur')) A.play('ui_tick', { rate: 0.95 });
     }
   }
 

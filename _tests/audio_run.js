@@ -23,7 +23,7 @@ export default async function (T) {
   const click = async (b, hold = 0.1) => { I.mouseBtn.add(b); I.mlatch.add(b); await sleep(hold); I.mouseBtn.delete(b); };
   // ---- terrace: ambience, walk, sprint, stop, roll, backstep
   await sleep(3); M('walk'); key('KeyW'); await sleep(2.5); M('sprint'); key('ShiftLeft'); await sleep(2.2); key('ShiftLeft', false); key('KeyW', false); M('stop'); await sleep(1.2);
-  M('roll'); key('KeyW'); await tap('Space'); await sleep(0.2); key('KeyW', false); await sleep(1.0); M('backstep'); await tap('Space'); await sleep(1.2);
+  M('roll'); key('KeyW'); await tap('Space'); await sleep(0.2); key('KeyW', false); await sleep(1.0); M('backstep'); await tap('Space'); await sleep(1.2); M('jump'); await tap('KeyX'); await sleep(1.8);
   // ---- the dummies: twin blades, greatsword
   const d = G.world.dummies.find((x) => !x.isBoss);
   P.pos.set(d.pos.x, d.pos.y - 1.25, d.pos.z + 2.0); P.vel.set(0, 0, 0); P.yaw = Math.PI; await sleep(0.6); M('lock'); await tap('Tab'); await sleep(0.5);
@@ -39,6 +39,7 @@ export default async function (T) {
   await sleep(1.0); await cap('b_splitter'); await sleep(3.4);
   // ---- Lunging Strike (twin blades, bone form)
   M('swap_dual'); await tap('KeyF'); await sleep(1.3); M('lunge'); key('KeyE'); await click(2); await sleep(0.3); key('KeyE', false); await sleep(0.6); await cap('c_lunge'); await sleep(2.0);
+  M('buff'); await tap('KeyR'); await sleep(2.0); for (let i = 0; i < 2; i++) { M('buff_light'); await click(0); await sleep(0.55); } await sleep(0.8);
   // ---- Berserk: transform + flaming swings
   G.bz.meter = 1; G.bz.ready = true; M('berserk'); await tap('KeyV'); await sleep(3.5); await cap('d_berserk');
   for (let i = 0; i < 3; i++) { M('bz_light'); await click(0); await sleep(0.55); }

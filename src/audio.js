@@ -7,14 +7,14 @@
 const DEF = { bus: 'sfx', gain: 1, rv: 0.04, gv: 0.12, max: 6, rev: 0.22, ref: 6, pos: true };
 export const SFX = {
   // player locomotion
-  foot_walk: { gain: 0.42, max: 4, rev: 0.12, rv: 0.06, gv: 0.2 }, foot_run: { gain: 0.5, max: 4, rev: 0.12, rv: 0.06, gv: 0.2 },
+  foot_walk: { gain: 0.32, max: 4, rev: 0.12, rv: 0.06, gv: 0.2 }, foot_run: { gain: 0.4, max: 4, rev: 0.12, rv: 0.06, gv: 0.2 },
   foot_scuff: { gain: 0.35, max: 2 }, land: { gain: 0.8, max: 2 }, roll: { gain: 0.75, max: 2 }, backstep: { gain: 0.65, max: 2 }, sidestep: { gain: 0.65, max: 2 },
   // blades
-  sw_dual: { gain: 0.8, max: 6, rv: 0.06 }, sw_dual_heavy: { gain: 0.9, max: 4 }, sw_gs: { gain: 0.95, max: 4 }, sw_gs_heavy: { gain: 1.0, max: 3, rev: 0.3 },
+  sw_dual: { gain: 1.0, max: 6, rv: 0.08, down: true }, sw_dual_heavy: { gain: 1.1, max: 4, rv: 0.07, down: true }, sw_gs: { gain: 1.15, max: 4, rv: 0.07, down: true }, sw_gs_heavy: { gain: 1.2, max: 3, rev: 0.3, rv: 0.06, down: true },
   sw_fire: { gain: 0.55, max: 4 }, bz_dash: { gain: 0.9, max: 2 }, r_dash: { gain: 0.95, max: 2 },
   swap_rip: { gain: 0.8, max: 2 }, swap_snap: { gain: 0.8, max: 2 }, stance: { gain: 0.5, max: 2 },
   // impacts
-  hit_flesh: { gain: 0.9, max: 5, rv: 0.08 }, hit_armor: { gain: 0.85, max: 5, rv: 0.06, rev: 0.3 }, hit_heavy: { gain: 1.0, max: 3, rev: 0.32 },
+  hit_flesh: { gain: 1.0, max: 5, rv: 0.08, down: true }, hit_armor: { gain: 1.0, max: 5, rv: 0.06, rev: 0.3, down: true }, hit_heavy: { gain: 1.1, max: 3, rev: 0.32, down: true },
   wave_launch: { gain: 0.75, max: 5 }, wave_hit: { gain: 0.8, max: 4 }, cx_explode: { gain: 1.0, max: 3, rev: 0.35, bus: 'big' },
   scorch: { gain: 0.45, max: 3 }, frost: { gain: 0.4, max: 3 }, blood: { gain: 0.35, max: 4, rv: 0.1 },
   // big arts
@@ -29,7 +29,7 @@ export const SFX = {
   ghost_loop: { gain: 0.16, max: 1, rv: 0, gv: 0, rev: 0.15 }, flame_wall: { gain: 0.6, max: 1, rv: 0, gv: 0, ref: 8 },
   // the Arbiter
   boss_step: { gain: 0.75, max: 3, ref: 9, rv: 0.05 }, boss_step_run: { gain: 0.85, max: 3, ref: 9, rv: 0.05 }, wing_flap: { gain: 0.8, max: 3, ref: 10 },
-  boss_swing: { gain: 0.95, max: 3, ref: 10 }, boss_thrust: { gain: 0.95, max: 3, ref: 10 }, boss_slam: { gain: 1.0, max: 2, ref: 12, rev: 0.4, bus: 'big' }, boss_dive: { gain: 0.95, max: 1, ref: 12 },
+  boss_swing: { gain: 1.1, max: 3, ref: 10, down: true }, boss_thrust: { gain: 1.05, max: 3, ref: 10, down: true }, boss_slam: { gain: 1.0, max: 2, ref: 12, rev: 0.4, bus: 'big' }, boss_dive: { gain: 0.95, max: 1, ref: 12 },
   spear_throw: { gain: 0.95, max: 2, ref: 12 }, holy_strike: { gain: 0.9, max: 6, ref: 12, rev: 0.4 }, holy_detonate: { gain: 1.0, max: 2, ref: 14, rev: 0.45, bus: 'big' },
   sigil: { gain: 0.55, max: 6, ref: 8 }, boss_cast: { gain: 0.8, max: 2, ref: 12, rev: 0.35 },
   ire_gather: { gain: 0.9, max: 1, ref: 12, rev: 0.4, rv: 0 }, ire_fire: { gain: 1.0, max: 1, ref: 14, rev: 0.4, bus: 'big', rv: 0 }, ire_loop: { gain: 0.75, max: 1, ref: 10, rv: 0, gv: 0, rev: 0.3 }, ire_end: { gain: 0.8, max: 1, ref: 12, rv: 0 },
@@ -45,7 +45,8 @@ export const SFX = {
   brazier: { bus: 'amb', gain: 0.32, max: 8, ref: 3, rv: 0, gv: 0, rev: 0.15 },
   // v3: current systems
   blade_clang_stone: { gain: 0.85, max: 4, rv: 0.07, rev: 0.3 }, blade_scrape: { gain: 0.7, max: 4, rv: 0.08, rev: 0.22 },   // blade striking / grinding on stone (contact.js; played only if the bank has them)
-  hit_dummy: { gain: 0.9, max: 5, rv: 0.08 }, hit_bone: { gain: 0.85, max: 3, rv: 0.06 }, jump: { gain: 0.75, max: 2 }, land_heavy: { gain: 0.9, max: 2 },
+  dummy_hit: { gain: 1.0, max: 5, rv: 0.08, down: true },
+  hit_dummy: { gain: 1.0, max: 5, rv: 0.08, down: true }, hit_bone: { gain: 0.95, max: 3, rv: 0.06, down: true }, jump: { gain: 0.75, max: 2 }, land_heavy: { gain: 0.9, max: 2 },
   buff_frost: { gain: 0.9, max: 1, rev: 0.3 }, buff_flame: { gain: 0.9, max: 1, rev: 0.3 }, buff_frost_loop: { gain: 0.3, max: 1, rv: 0, gv: 0 }, buff_flame_loop: { gain: 0.3, max: 1, rv: 0, gv: 0 },
   rift_loop: { gain: 0.85, max: 2, ref: 9, rv: 0, gv: 0, rev: 0.3 }, rift_break: { gain: 0.9, max: 3, ref: 9, rev: 0.35 }, debris: { gain: 0.7, max: 4, ref: 9, rev: 0.3 }, crater: { gain: 0.55, max: 4, rev: 0.3 },
   lance_loop: { gain: 0.7, max: 1, ref: 8, rv: 0, gv: 0, rev: 0.3 }, lance_explode: { gain: 1.0, max: 2, ref: 10, rev: 0.4, bus: 'big' }, body_fall: { gain: 0.8, max: 4, rv: 0.06 },
@@ -170,7 +171,7 @@ export class AudioEngine {
     if (!opts.loop && same.length >= S.max) same[0].stop(0.03);
     if (this.voices.length >= MAX_VOICES) { const o = this.voices.find((v) => !v.loop); if (o) o.stop(0.03); }
     const src = ctx.createBufferSource(); src.buffer = list[vi]; src.loop = !!opts.loop;
-    const rate = (opts.rate ?? 1) * (1 + (Math.random() * 2 - 1) * (S.rv || 0)); src.playbackRate.value = rate;
+    const rate = (opts.rate ?? 1) * (S.down ? 1 - Math.random() * (S.rv || 0) : 1 + (Math.random() * 2 - 1) * (S.rv || 0)); src.playbackRate.value = rate;   // weapons / hits only ever vary downward (heavier, never thinner)
     const g = ctx.createGain(); const gain = (opts.gain ?? 1) * S.gain * (1 + (Math.random() * 2 - 1) * (S.gv || 0));
     const t0 = ctx.currentTime + (opts.delay || 0);
     if (opts.fadeIn) { g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(gain, t0 + opts.fadeIn); } else g.gain.value = gain;
