@@ -61,9 +61,23 @@ export default async function (T) {
     await log(tag, 'frames', rec.length, 'jumps>2deg/frame', big, 'clip samples', nf, 'samples >1cm', JSON.stringify(over1), 'worst', JSON.stringify(worst));
     await log(tag + '_REC', rec.join(' '));
   };
+  const cfg = W.sheathCfg, reinit = () => { W.initHumanStow(G.lib, C.meta); W.humanStance(P.stance, 0); W.resetSheaths(); };
+  key('KeyF'); await sleep(0.1); key('KeyF', false); await sleep(1.8);
+  // hip mount: as tight to the body as the rest pose allows (rest sway ~0 = no constant contact push, clothing contact <= 1 cm)
+  const base = cfg.hipPos.slice(); let pick = null;
+  for (const dx of [-0.02, -0.01, 0, 0.012, 0.025]) {
+    cfg.hipPos = [base[0] + dx, base[1], base[2]]; reinit(); for (let i = 0; i < 40; i++) await frame();
+    const c = clipCheck(); W.debugCaps = []; for (let i = 0; i < 4; i++) await frame();
+    const sw = Object.values(W.sheath).slice(0, 2).map((S) => S.th.length() * 57.3);
+    await log('hip x', cfg.hipPos[0].toFixed(3), 'rest sway', sw.map((x) => x.toFixed(1)).join('/'), 'contacts', W.debugCaps.slice(0, 12).join(' '), 'clip', JSON.stringify({ R1: c.R1, L1: c.L1 }));
+    W.debugCaps = null;
+    if (!pick && Math.max(...sw) < 1.5 && Math.max(c.R1.depth, c.L1.depth) <= 1.5) pick = cfg.hipPos.slice();
+  }
+  cfg.hipPos = pick || [base[0] + 0.025, base[1], base[2]]; reinit(); await log('hip pick', JSON.stringify(cfg.hipPos));
+  await idle('gs', 6); await seq('gs', ['R1', 'L1']);
+  key('KeyF'); await sleep(0.1); key('KeyF', false); await sleep(1.8);
   await idle('dual', 10); await seq('dual', ['GS0', 'R1', 'L1']);
   key('KeyF'); await sleep(0.1); key('KeyF', false); await sleep(1.8);
-  await idle('gs', 5); await seq('gs', ['R1', 'L1']);
   await log('rest clip gs', JSON.stringify(clipCheck()));
   await log('perf sprint', await (async () => { key('KeyW'); key('ShiftLeft'); const r = await perf(2); key('KeyW', false); key('ShiftLeft', false); return r; })());
   await log('programs (play)', progs0, '->', G.renderer.info.programs.length);

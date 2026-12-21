@@ -45,13 +45,15 @@ export class Weapons {
     // scabbards: hang point (pivot) / centre of mass along the scabbard axis (m, weapon space +y toward the tip), draw
     // length (tip to throat), sway spring (Hz, damping ratio), drive gains (linear / angular acceleration), angle limits
     // (rad: free sway, hard limit with body contact), collision sample points [x, y, z, swordOnly] + radius
+    const HS = 0.8;   // human one-handers + their scabbards at 80 % (user 10:35; human.js scales the meshes about their origin)
     const swordPts = [[0, -0.12, 0, 1], [0, 0.02, 0, 1], [0, 0.2, 0], [0.05, 0.22, 0], [-0.05, 0.22, 0], [0, 0.28, 0], [0, 0.36, 0], [0, 0.52, 0], [0, 0.68, 0], [0, 0.84, 0], [0, 1.0, 0], [0.06, 0.3, 0], [-0.06, 0.3, 0]];
+    for (const p of swordPts) { p[0] *= HS; p[1] *= HS; }
     this.sheathCfg = {
-      hipPos: [0.265, 0.06, 0.125], hipDir: [0.06, -0.84, -0.53], falchionRoll: Math.PI,
+      hipPos: [0.261, 0.106, 0.164], hipDir: [0.06, -0.76, -0.65],   // (user 10:32: slid up its axis so the buckle sits at the top of the thigh, a little more diagonal) falchionRoll: Math.PI,
       backOff: [0, 0, -0.02], backRoll: 0.8,   // Montante mount: socket-space offset, roll about the blade axis (rad)
       hipRoll: Math.PI,   // (user 10:18: the hip scabbards read upside down) turned 180 deg about the blade axis, sword re-seated with it
-      R1: { pivot: 0.13, com: 0.45, out: 0.91, freq: 1.5, zeta: 0.42, ka: 0.45, kal: 0.25, twist: 0.3, max: 0.21, lim: [0.21, 0.02, 0.17, 0.07], hardMax: 0.45, rad: 0.03, samples: swordPts },
-      L1: { pivot: 0.13, com: 0.45, out: 0.925, freq: 1.5, zeta: 0.42, ka: 0.45, kal: 0.25, twist: 0.3, max: 0.21, lim: [0.21, 0.02, 0.17, 0.07], hardMax: 0.45, rad: 0.03, samples: swordPts },
+      R1: { pivot: 0.13 * HS, com: 0.45 * HS, out: 0.91 * HS, freq: 1.5, zeta: 0.42, ka: 0.45, kal: 0.25, twist: 0.3, max: 0.21, lim: [0.21, 0.02, 0.17, 0.07], hardMax: 0.45, rad: 0.03, samples: swordPts },
+      L1: { pivot: 0.13 * HS, com: 0.45 * HS, out: 0.925 * HS, freq: 1.5, zeta: 0.42, ka: 0.45, kal: 0.25, twist: 0.3, max: 0.21, lim: [0.21, 0.02, 0.17, 0.07], hardMax: 0.45, rad: 0.03, samples: swordPts },
       GS0: { pivot: 0.25, com: 0.45, out: 0.32, freq: 2.0, zeta: 0.45, ka: 0.22, kal: 0.14, twist: 0.2, max: 0.07, lim: [0.07, 0.01, 0.06, 0.04], hardMax: 0.25, rad: 0.025,
         samples: [[0, -0.3, 0, 1], [0, -0.1, 0, 1], [0.15, 0.16, 0, 1], [-0.15, 0.16, 0, 1], [0, 0.16, 0], [0, 0.3, 0], [0, 0.44, 0], [0, 0.65, 0, 1], [0, 0.9, 0, 1], [0, 1.15, 0, 1], [0, 1.4, 0, 1]] },
     };
@@ -224,7 +226,7 @@ export class Weapons {
         out.add(u[4].crossVectors(r, d).divideScalar(rl2)); n++;
       }
     }
-    if (n) { out.divideScalar(Math.max(1, n * 0.5)).applyQuaternion(iq); if (out.length() > 0.2) out.setLength(0.2); if (this.debugCaps) this.debugCaps.push(k); }
+    if (n) { out.divideScalar(Math.max(1, n * 0.5)).applyQuaternion(iq); if (out.length() > 0.2) out.setLength(0.2); if (this.debugCaps) this.debugCaps.push(k + ':' + n); }
     return n;
   }
   _ax(th) { const a = this._axv || (this._axv = new THREE.Vector3()); const L = th.length(); return L > 1e-9 ? a.copy(th).divideScalar(L) : a.set(1, 0, 0); }
@@ -375,7 +377,7 @@ export class Weapons {
       out.push({ key, pts, width: key === 'gs' ? 1 : 0.7 });
     };
     // human: Commander Sword / Falchion tips at 1.04 m, Montante 1.42 m, Worldcutter core 1.90 m / full 3.09 m
-    if (this.stance === 'dual') { const L = this.human ? 1.04 : this.baseTier >= 1 ? 1.42 : 1.16; add(this.handR, 0.12, L, 'r'); add(this.handL, 0.12, L, 'l'); }
+    if (this.stance === 'dual') { const L = this.human ? 1.04 * 0.8 : this.baseTier >= 1 ? 1.42 : 1.16, L0 = this.human ? 0.1 : 0.12; add(this.handR, L0, L, 'r'); add(this.handL, L0, L, 'l'); }   // (human one-handers at 80 %)
     else { const len = gsLen ?? this.gsLen(this.tier); add(this.handR, 0.15, len, 'gs'); }
     return out;
   }
