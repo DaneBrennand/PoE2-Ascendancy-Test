@@ -40,9 +40,9 @@ export const TR_GLSL = /* glsl */`
   }`;
 
 // ---- shading of the burning / tearing / revealed surfaces (MeshStandard / MeshPhysical chunk injection)
-const FRAG_CUT = `float trE = trEdge(); if (trE < 0.0) discard;`;
+const FRAG_CUT = `float trE = trEdge(); if (trE < 0.0) discard;
+  float trEmb = 0.0, trWetK = 0.0, trCrackK = 0.0, trBump = 0.0;`;
 const FRAG_ALBEDO = /* glsl */`
-  float trEmb = 0.0, trWetK = 0.0, trCrackK = 0.0, trBump = 0.0;
   if (trE < 8.0 || (uTrLayer > 1.5 && uTrLayer < 2.5 && uTrHeat > 0.001) || (uTrLayer > 2.5 && uTrWet > 0.001)) {
     vec3 tp = vTrP;
     float grain = trN(tp * 61.0) * 0.6 + trN(tp * 143.0) * 0.4;   // fibre / pore scale break-up of the bands
@@ -144,8 +144,11 @@ export function applyTrMask(m, layer) {
     inject(sh, layerU);
     sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + VERT_DISP);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + FRAG_CUT)
-      .replace('#include <map_fragment>', '#include <map_fragment>\n' + FRAG_ALBEDO)
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + FRAG_CUT);
+    // (a material may have replaced <map_fragment> with its own albedo code - e.g. the human eyes: then after <alphamap_fragment>)
+    sh.fragmentShader = sh.fragmentShader.includes('#include <map_fragment>') ? sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n' + FRAG_ALBEDO)
+      : sh.fragmentShader.replace('#include <alphamap_fragment>', '#include <alphamap_fragment>\n' + FRAG_ALBEDO);
+    sh.fragmentShader = sh.fragmentShader
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + FRAG_ROUGH)
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + FRAG_METAL)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + FRAG_NORMAL)
