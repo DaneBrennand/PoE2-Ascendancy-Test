@@ -531,3 +531,4 @@ UI
 - ❌ (10:25) Scabbard rotation limits so it can't bend into the body, plus collision with the legs and anything that bumps it during all movement. (branch scabbard2)
 - ❌ (10:32) Basic sword swing sounds are too special/deep/semi-magical: make them crisp, sharp sword slash/slice sounds with a slight weighty oomph behind. (branch swings)
 - ❌ (10:32) Hip scabbards sit a little too low: slide them up along their axis (user markup) so the buckle lines up with the upper leg. (branch scabbard2)
+- ❌ (10:33) Human-form weapon swap needs sounds: basic gear shuffling (plus sheathe/draw slides). (branch swings)
