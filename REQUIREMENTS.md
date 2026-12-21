@@ -505,3 +505,4 @@ UI
 - ❌ (08:56) Jump upper body is too rigid: add slight shoulder lean/twist matching leg momentum, arms lower slightly with the force of the jump, more elasticity overall in the upper body. (branch jumpfix)
 - ❌ (09:11) Hip-stowed scabbards/swords point outward to the sides; they should lie flat against the hips, angled downward. (branch scabbard)
 - ❌ (09:21) Replace the jump with the Shankgonne front-flip jump (D:\4.0\art\Models\CharactersFour\Animations\Uniques\Shankgonne): sword_sword version for twin swords, two-handed version for the greatsword, full body. (branch jumpflip)
+- ✅ (09:21) User: hair shading looks good, done for now. Hair physics continues. (branch hair / hair2)
