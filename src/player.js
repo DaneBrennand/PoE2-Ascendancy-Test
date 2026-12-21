@@ -13,6 +13,7 @@ function morphPose(out, A, B, c) {
   }
 }
 import { MOVES, SKILLS, STANCE_MOVES, EVADE_MOVES } from './moves.js';
+import { BUFF_DURATION } from './bladebuff.js';
 import { solveTwoBone, rotateBoneWorld, setBoneWorldQuat, worldPos, damp, dampAngle, angleDiff, Spring } from './ik.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -29,6 +30,7 @@ const _fdA = new THREE.Vector3(), _fdB = new THREE.Vector3(), _fdC = new THREE.V
 export class Player {
   constructor({ char, lib, world, input, fx, weapons, scene, hud }) {
     Object.assign(this, { char, lib, world, input, fx, weapons, scene, hud });
+    this.human = false;   // human base form (vanilla physical attacks, no Berserk); false = ascended (bone / Berserk)
     this.group = new THREE.Group(); this.group.add(char.root); scene.add(this.group);
     const names = char.meta.joints; this.J = (n) => char.bones[names.indexOf(n)];
     this.bones = char.bones; this.nj = lib.nj;
@@ -267,9 +269,106 @@ export class Player {
     return this.launch(k, slot, moveDir);
   }
 
+  // ------------------------------------------------------------------ jump (A / X key)
+  // Standing / walking: the standing leap (crouch, spring, tuck, land). From a run (> 3 m/s): the running take-off
+  // (one-foot plant) and the run's momentum carries through the arc. The flight is real physics (gravity, momentum, a
+  // little air control); the clip's flight frames are played by vertical phase and its own body lift is swapped for the
+  // physics height, so the feet leave and meet the ground exactly when the body does - on the floor, a step or a ledge.
+  tryJump(moveDir, mag) {
+    if (this.jumpAir || !this.grounded) return false;
+    const sp = Math.hypot(this.vel.x, this.vel.z), run = sp > 3.0;
+    const key = this.stance + (run ? '/jump_run' : '/jump'), mv = MOVES[key];
+    const d = this.inputDir(moveDir);
+    const dir = run ? this.vel.clone().setY(0).normalize() : (d || this.facingVec());
+    if (!this.startAction(key, { dir, faceDir: !this.lock && (run || !!d), t0: mv.t0, blendIn: mv.blendIn })) return false;
+    // launch speed (horizontal): the run's own speed, or a hop toward the stick from a stand / walk
+    this.action.launch = run ? null : (d ? d.clone().multiplyScalar(Math.max(sp, 2.6 * Math.min(1, mag / 0.55))) : new THREE.Vector3());
+    this.input.rumble(0.2, 0.2, 60);
+    return true;
+  }
+  jumpSteer(a, dt, moveDir, mag) {
+    const J = a.mv.jump;
+    if (!a.air) {   // crouch: a run keeps its pace into the take-off, a standing jump settles
+      if (!J.run) this.vel.multiplyScalar(Math.exp(-dt * 7));
+      this.yawRate = damp(this.yawRate, 0, 8, dt); return;
+    }
+    // air control: a gentle pull toward the stick (momentum dominates), speed capped at the launch speed
+    if (mag > 0.05) {
+      const cap = a.vcap, tv = this.tmpv[3].copy(moveDir).setY(0).normalize().multiplyScalar(cap * Math.min(1, mag / 0.55));
+      const dv = tv.sub(this.vel).setY(0), mx = 4.5 * dt; if (dv.length() > mx) dv.setLength(mx);
+      this.vel.add(dv);
+      const s = Math.hypot(this.vel.x, this.vel.z); if (s > cap) this.vel.multiplyScalar(cap / s);
+    }
+    const prev = this.yaw, sp = Math.hypot(this.vel.x, this.vel.z);
+    if (this.lock) this.yaw = dampAngle(this.yaw, Math.atan2(this.lock.pos.x - this.pos.x, this.lock.pos.z - this.pos.z), 4, dt);
+    else if (sp > 0.8) this.yaw = dampAngle(this.yaw, Math.atan2(this.vel.x, this.vel.z), 3, dt);
+    this.yawRate = damp(this.yawRate, angleDiff(prev, this.yaw) / Math.max(dt, 1e-4), 12, dt);
+  }
+  updateJump(a, dt, rate) {
+    const J = a.mv.jump, clip = a.clip;
+    if (!a.air) {
+      a.t += dt * rate;
+      if (a.t >= J.to) {   // take-off: the feet leave the ground on the authored frame
+        a.t = J.to; a.air = true; this.jumpAir = true; this.grounded = false; this.vy = J.v0; this.jumpG = J.g; a.airT = 0;
+        if (a.launch) { this.vel.x = a.launch.x; this.vel.z = a.launch.z; }
+        a.vcap = Math.max(2.6, Math.hypot(this.vel.x, this.vel.z)); this.jumpTop = this.pos.y;
+        this.events.push({ type: 'jump' });
+      }
+    } else {
+      a.airT += dt;
+      // flight frames by vertical phase: rising half -> apex -> falling half; past the take-off level (dropping off a
+      // ledge) it holds the reach-down just before touchdown until the ground is actually there
+      const u = Math.min(1, Math.max(0, (J.v0 - this.vy) / (2 * J.v0)));
+      a.t = J.to + (J.td - 1 / 30 - J.to) * u;
+    }
+    this.jumpArc = clip.sole ? clip.curveAt(clip.sole, Math.min(a.t, clip.dur)) : 0;   // the authored body lift (replaced by physics)
+  }
+  jumpFall(dt) {
+    this.vy -= (this.jumpG || 20) * dt; this.pos.y += this.vy * dt; this.jumpTop = Math.max(this.jumpTop ?? this.pos.y, this.pos.y);
+    const g = this.world.groundAt(this.pos.x, this.pos.z, this.pos.y + 0.3, this.ground);
+    if (this.vy <= 0 && this.pos.y <= g.y) { this.pos.y = g.y; this.jumpLand(); }
+  }
+  jumpVisual(dt) {
+    const a = this.action;
+    if (!(a && a.mv.jump) && this.jumpArc > 0) { this.jumpArc = damp(this.jumpArc, 0, 12, dt); if (this.jumpArc < 1e-3) this.jumpArc = 0; }   // interrupted mid-air
+    // the character root (and so the camera, which follows it) rides the physics arc exactly; the clip's own authored lift
+    // is taken out of the pelvis instead (applyProcedural: hipLift)
+    if (this.arcHold > 0) {   // just landed: the lift still in the pose fades out exactly with the landing crossfade
+      const w = this.xf.w, k = w * w * (3 - 2 * w); this.hipLift = this.arcHold * k; if (w <= 0) this.arcHold = 0;
+    } else this.hipLift = this.jumpArc || 0;
+    this.visualY = this.pos.y;
+  }
+  jumpLand() {
+    const a = this.action; const sp = Math.hypot(this.vel.x, this.vel.z);
+    this.jumpAir = false; this.grounded = true; this.vy = 0;
+    this.arcHold = this.jumpArc || 0; this.jumpArc = 0;
+    this.planterW = 1;   // touchdown: the feet plant on the landing frame (the planter weight must not ramp in under a moving body)
+    const drop = Math.max(0, (this.jumpTop ?? this.pos.y) - this.pos.y);
+    this.fx.landDust(this.pos, 0.6);
+    this.input.rumble(Math.min(1, 0.3 + drop * 0.25), 0.5, 110);
+    this.events.push({ type: 'land', drop });
+    if (a && a.mv.jump) {
+      const moving = sp > 3.0 && this.input.move.mag > 0.3;   // a running landing goes straight back into the gait; anything slower lands planted and the legs soak up the drift
+      if (!moving) { this.vel.x = 0; this.vel.z = 0; }   // planted landing: the legs absorb what little drift there was (no skid under planted feet)
+      const key = this.stance + (moving ? '/jump_land_run' : '/jump_land'), mv = MOVES[key];
+      this.startAction(key, { dir: this.facingVec(), t0: mv.t0, blendIn: mv.blendIn });
+      if (moving && this.action) { this._phaseSync = true; this.legW = 1; }   // legs straight back into the gait (phase-matched to the landing stance) - never planted under a body still moving at run speed
+    }
+  }
+  // ------------------------------------------------------------------ blade coat (X / R key): see bladebuff.js
+  tryBuff() { const k = this.stance + '/buff'; return this.startAction(k, { blendIn: MOVES[k] ? MOVES[k].blendIn : 0.15 }); }
+  // main.js calls these on the 'jump' (pad A / key X) and 'buff' (pad X / key R) presses. Same gating as the other
+  // actions: allowed from free movement or once the current move's dodge (jump) / attack (buff) cancel window is open.
+  canCancelNow(what) { const a = this.action; return !a || (a.mv.cancel && a.t >= (a.mv.cancel[what] ?? 1e9) && !a.charge && !a.mv.loop); }
+  jump() { if (!this.canCancelNow('dodge') || this.jumpAir || (this.action && this.action.mv.jump)) return false; return this.tryJump(this._cam ? this.moveWorld(this._cam) : new THREE.Vector3(), this._cam ? this.input.move.mag : 0); }
+  buff() { if (this.human || !this.canCancelNow('attack') || this.jumpAir) return false; return this.tryBuff(); }   // human base form: no magic (vanilla attacks)
+  get buffActive() { return !!(this.bladeBuff && this.bladeBuff.active); }
+  get buffT() { return this.bladeBuff ? this.bladeBuff.t : 0; }
+  get buffMax() { return BUFF_DURATION; }
+
   // ------------------------------------------------------------------ main update
   update(dt, cam) {
-    this.time += dt;
+    this.time += dt; this._cam = cam;
     const inp = this.input;
     const moveDir = this.moveWorld(cam); const mag = Math.min(1, moveDir.length());
     this.modifier = inp.down('skill');
@@ -338,7 +437,7 @@ export class Player {
     let maxSpeed = 0;
     if (mobile) {
       const walkCap = mag < 0.55 ? 1.6 : 4.5;
-      maxSpeed = act ? (act.mv.slowWalk || (act.mv.legs ? 1.5 : 1.6)) : (wantSprint ? 6.6 : walkCap);
+      maxSpeed = act ? (act.mv.landing && act.mv.legs ? (wantSprint ? 6.6 : walkCap) : act.mv.slowWalk || (act.mv.legs ? 1.5 : 1.6)) : (wantSprint ? 6.6 : walkCap);   // landing on the run: back into the gait at speed
       if (this.lock && !wantSprint && !act) maxSpeed = Math.min(maxSpeed, 3.1);
     }
     const sprintingNow = !act && wantSprint;
@@ -359,7 +458,8 @@ export class Player {
       }
     }
     const a2 = this.action && !this.action.mv.upperOnly && !this.action.moving ? this.action : null;
-    if (!a2 || (a2.mv.lower && !(a2.mv.chop && a2.charge && a2.charge.released)) || a2.mv.legs) {
+    if (a2 && a2.mv.jump) this.jumpSteer(a2, dt, moveDir, mag);
+    else if (!a2 || (a2.mv.lower && !(a2.mv.chop && a2.charge && a2.charge.released)) || a2.mv.legs) {
       const accel = targetVel.lengthSq() > curSpeed * curSpeed ? (this.sprinting ? 7 : 11) : (curSpeed < 2.2 ? 4.2 : 9);   // ease out of walks: the stride settles instead of stopping dead
       // heading and speed have separate budgets: steering through a curve keeps your speed (no slow-motion circles);
       // only near-reversals (handled by the pivot) fall back to braking through the vector difference
@@ -389,10 +489,10 @@ export class Player {
       this.yawRate = damp(this.yawRate, angleDiff(prevYaw, this.yaw) / Math.max(dt, 1e-4), 12, dt);
     } else {
       // momentum carries into the action and bleeds off over ~0.3s instead of stopping dead (no stutter out of a run)
-      const early = a2 && a2.el < 0.35 && !a2.mv.roll && !a2.mv.backstep;
-      this.vel.multiplyScalar(Math.exp(-dt * (early ? 3.2 : 9))); this.yawRate = damp(this.yawRate, 0, 8, dt);
+      const early = a2 && a2.el < 0.35 && !a2.mv.roll && !a2.mv.backstep && !a2.mv.landing;
+      this.vel.multiplyScalar(Math.exp(-dt * (a2 && a2.mv.landing ? 14 : early ? 3.2 : 9)));   // a planted landing soaks up the momentum at once (no skid) this.yawRate = damp(this.yawRate, 0, 8, dt);
     }
-    this.moveBy(this.vel.x * dt, this.vel.z * dt);
+    this.moveBy(this.vel.x * dt, this.vel.z * dt, this.jumpAir ? 0.25 : 0.48);   // airborne: only low lips are cleared (walls stop you; you land on what you clear)
     this.speed = Math.hypot(this.vel.x, this.vel.z);
     // velocity the legs should express: player velocity + any root-motion burst from the current action
     const trv = this.travelFrame || this.tmpv[4].set(0, 0, 0);
@@ -410,18 +510,23 @@ export class Player {
     this.updateEffectsAfterPose();
   }
 
-  moveBy(dx, dz) {
-    const [x, z] = this.world.collideCircle(this.pos.x + dx, this.pos.z + dz, 0.34, this.pos.y, this.pos.y + 1.8, 0.48);
+  moveBy(dx, dz, stepH = 0.48) {
+    const [x, z] = this.world.collideCircle(this.pos.x + dx, this.pos.z + dz, 0.34, this.pos.y, this.pos.y + 1.8, stepH);
     this.pos.x = x; this.pos.z = z;
   }
   updateGround(dt) {
-    const g = this.world.groundAt(this.pos.x, this.pos.z, this.pos.y + 0.5, this.ground);
-    if (g.y >= this.pos.y - 0.55 && this.vy <= 0.01) { // grounded (step down up to 55cm)
-      this.pos.y = g.y; this.vy = 0; this.grounded = true;
-    } else {
-      this.grounded = false; this.vy -= 22 * dt; this.pos.y += this.vy * dt;
-      if (this.pos.y < g.y) { this.pos.y = g.y; this.vy = 0; this.grounded = true; this.fx.landDust(this.pos, 0.6); }
+    if (this.jumpAir) this.jumpFall(dt);
+    else {
+      const g = this.world.groundAt(this.pos.x, this.pos.z, this.pos.y + 0.5, this.ground);
+      if (g.y >= this.pos.y - 0.55 && this.vy <= 0.01) { // grounded (step down up to 55cm)
+        this.pos.y = g.y; this.vy = 0; this.grounded = true;
+      } else {
+        this.grounded = false; this.vy -= 22 * dt; this.pos.y += this.vy * dt;
+        if (this.pos.y < g.y) { this.pos.y = g.y; this.vy = 0; this.grounded = true; this.fx.landDust(this.pos, 0.6); }
+      }
     }
+    // jump: the root follows the physics exactly, minus the lift still in the pose (see updateJump / jumpLand)
+    if (this.jumpAir || this.arcHold > 0 || this.jumpArc > 0) { this.jumpVisual(dt); return; }
     // visual smoothing for steps (fast up, slightly slower down)
     const k = this.pos.y > this.visualY ? 16 : 11;
     this.visualY = damp(this.visualY, this.pos.y, k, dt);
@@ -468,8 +573,10 @@ export class Player {
       for (let i = 0; i < C.tierT.length; i++) if (a.t >= C.tierT[i] && a.charge.tier < i + 1) {
         const tier = i + 1; a.charge.tier = tier; this.weapons.setTier(tier); this.fx.tierUp(this, tier); inp.rumble(0.4 + tier * 0.25, 0.6, 160); this.events.push({ type: 'tier', tier });
       }
-      this.weapons.chargeGlow(a.charge.time);
-      this.fx.post.dark = Math.max(this.fx.post.dark || 0, Math.min(1, a.charge.time / C.max) * 0.55);   // the world dims and hardens as the power builds
+      if (!this.human) {   // (human form: no glow pulse, no darkening world - a plain, heavy wind-up)
+        this.weapons.chargeGlow(a.charge.time);
+        this.fx.post.dark = Math.max(this.fx.post.dark || 0, Math.min(1, a.charge.time / C.max) * 0.55);   // the world dims and hardens as the power builds
+      }
       if (a.t >= C.loop[1]) a.t = C.loop[0] + ((a.t - C.loop[1]) % (C.loop[1] - C.loop[0]));
       if ((!held && a.el > 0.15) || a.charge.time > C.max) {
         a.charge.released = true; this.events.push({ type: 'release', tier: a.charge.tier });
@@ -484,7 +591,7 @@ export class Player {
           rate = 0; a.t = mv.charge.holdAt; a.charge.time += dt;
           const tier = a.charge.time >= mv.charge.tiers[1] ? 2 : a.charge.time >= mv.charge.tiers[0] ? 1 : 0;
           if (tier > a.charge.tier) { a.charge.tier = tier; this.weapons.setTier(tier); this.fx.tierUp(this, tier); inp.rumble(0.4 + tier * 0.25, 0.6, 160); this.events.push({ type: 'tier', tier }); }
-          this.weapons.chargeGlow(a.charge.time);
+          if (!this.human) this.weapons.chargeGlow(a.charge.time);
         } else { a.charge.released = true; this.events.push({ type: 'release', tier: a.charge.tier }); }
       } else if (!held && a.el > 0.12) a.charge.releasedEarly = true;
       if (a.charge.releasedEarly && a.t >= mv.charge.holdAt) a.charge.released = true;
@@ -505,6 +612,8 @@ export class Player {
       }
       a.t += dt; return;
     }
+    if (mv.jump) { this.updateJump(a, dt, rate); return; }
+    if (mv.buffAt !== undefined && !a.buffDone && a.t >= mv.buffAt) { a.buffDone = true; if (this.bladeBuff) this.bladeBuff.start(this); }
     a.t += dt * rate;
     // ---- press-per-swing segments
     if (mv.segments) {
@@ -587,6 +696,7 @@ export class Player {
     a.swing = null;
     if (hits) for (let i = 0; i < hits.length; i++) { const h = hits[i]; if (a.t >= h[0] - 0.02 && a.t <= h[1] + 0.03) { a.swing = this.swingMask(a, i); break; } }
     if (hits) hits.forEach((h, i) => { if (a.t >= h[0] && a.t <= h[1] + 0.02) this.checkHits(a, i); });
+    if (a.trail && this.bladeBuff && this.bladeBuff.active) this.bladeBuff.markGround(this, this.world);   // coated blade touching the ground: a small frost / burn mark there
     // World Splitter: the impact fires on the frame the blade actually meets the ground (measured from the posed blade
     // against the floor, not a fixed clip time), at the point it touches, aimed along the blade's own line
     if (mv.splitter && !a.impactDone && a.charge && a.charge.released && a.t >= mv.impactAt - 0.25) {
@@ -608,11 +718,16 @@ export class Player {
         const fwd = tip.clone().sub(pts[0]).setY(0); const fl = fwd.length();
         if (fl > 0.25) fwd.divideScalar(fl); if (fl <= 0.25 || fwd.dot(face) < 0.77) fwd.copy(face);
         this.fx.bladeImpact(this, contact, tier, true);
+        if (this.human) {   // vanilla: the ground splits - a physical crater + a fissure torn along the floor (rubble, dust), no energy
+          this.fx.van.impact(contact.clone().setY(contact.y + 0.2), 0.6 + tier * 0.4, this, tier);
+          a.splitFissure = this.fx.van.fissure(this, contact, fwd, tier, 1.2 + tier * 0.6);
+        } else {
         this.fx.cx.release(contact.clone().setY(contact.y + 0.2), 0.6 + tier * 0.4, this);
         const sc = 1.3 + tier * 0.55;
         const full = tier >= 2;   // full charge: the rend - travels to the horizon, grinding through everything
         a.splitWave = this.fx.cx.wave(this, { scale: full ? sc * 1.25 : sc, power: 1.2 + tier * 0.6, speed: full ? 24 : 18, range: full ? 160 : 10 + tier * 5, dir: fwd, along: new THREE.Vector3(0, 1, 0),
           origin: contact.clone().setY(contact.y + (full ? sc * 1.25 : sc) * 0.9), groundRun: true, rend: full });
+        }
         this.weapons.collapseTiers(0.05);
         this.events.push({ type: 'impact', tier }); this.input.rumble(1, 1, 220 + 120 * tier);
       }
@@ -626,6 +741,7 @@ export class Player {
         if (dp > 0 && dq <= 0) { this.fx.cx.extendCut(a.splitWave, p.clone().lerp(q, dp / (dp - dq))); break; }
       }
     }
+    if (mv.wave && !a.waveDone && a.t >= mv.wave && this.human) { a.waveDone = true; if (this.stance === 'dual') { this.fx.van.gust(this, 0, 1.0); this.fx.van.gust(this, 1, 1.0); } else this.fx.van.gust(this, 0, 1.3); this.input.rumble(0.5, 0.4, 120); }   // vanilla: the air of the swing, no projectile
     if (mv.wave && !a.waveDone && a.t >= mv.wave) { a.waveDone = true; if (this.stance === 'dual') { this.fx.waveSlash(this, 1.0, { power: 1.2, blade: 0 }); this.fx.waveSlash(this, 1.0, { power: 1.2, blade: 1 }); } else this.fx.waveSlash(this, 1.35, { power: 1.2 }); this.input.rumble(0.7, 0.6, 160); }
     if (mv.transformAt !== undefined && !a.trDone && a.t >= mv.transformAt) { a.trDone = true; if (this.fx.cx.endSwirl) this.fx.cx.endSwirl(); if (this.onTransform) this.onTransform(); }
     this.morphEarly = !!(mv.transformAt !== undefined && mv.clip !== 'calm' && a.t >= mv.transformAt - 0.16);   // greatsword morphs as the arm rises, landing on the flash
@@ -635,7 +751,7 @@ export class Player {
       this.fx.cx.gather(c, 3.2, 0.25 + prog * 0.9, this._dt || 0.016);
       this.fx.cx.gatherSwirl(c, prog, this._dt || 0.016);   // red + dark streams spiralling in from across the arena
     }
-    if (mv.charge && a.charge && !a.charge.released && a.t > 0.6) {   // World Splitter charge draws power into the blade
+    if (mv.charge && a.charge && !a.charge.released && a.t > 0.6 && !this.human) {   // World Splitter charge draws power into the blade
       this.fx.cx.gatherToBlades(this.weapons, 0.6 + a.charge.tier * 0.5, this._dt || 0.016);   // energy streams onto the blades
     }
     if (mv.waves) {   // [time, scale, power] - energy waves released on specific swings
@@ -644,6 +760,7 @@ export class Player {
         if (a.wavesDone.has(i) || a.t < t) return;
         if (mv.segments && mv.segments.findIndex((e) => t < e) > a.seg) return;   // that swing wasn't pressed
         a.wavesDone.add(i);
+        if (this.human) { if (this.stance === 'dual' && bi === undefined) { this.fx.van.gust(this, 0, sc); this.fx.van.gust(this, 1, sc); } else this.fx.van.gust(this, bi || 0, sc * (this.stance === 'gs' ? 1.25 : 1)); this.input.rumble(0.45, 0.35, 110); return; }   // vanilla: no energy wave
         if (this.stance === 'dual' && bi === undefined) { this.fx.waveSlash(this, sc, { power: pw, blade: 0 }); this.fx.waveSlash(this, sc, { power: pw, blade: 1 }); }   // twin blades: one wave per blade
         else this.fx.waveSlash(this, sc * (this.stance === 'gs' ? 1.25 * (1 + 0.3 * this.weapons.tier) : 1), { power: pw * (1 + 0.25 * (this.stance === 'gs' ? this.weapons.tier : 0)), blade: bi || 0 }); this.input.rumble(0.6, 0.5, 140);
       });
@@ -658,7 +775,7 @@ export class Player {
       });
     }
     // Berserk: every swing releases its own wave slice, from the blade that is actually swinging
-    if (this.berserk && !mv.waves && !mv.wave && !mv.splitter && !mv.chop && mv.hits) {
+    if (this.berserk && !this.human && !mv.waves && !mv.wave && !mv.splitter && !mv.chop && mv.hits) {
       a.bzWaves = a.bzWaves || new Set();
       mv.hits.forEach((h, i) => {
         const t = h[0] + (h[1] - h[0]) * 0.45;
@@ -700,7 +817,8 @@ export class Player {
           const hp = new THREE.Vector3(d.pos.x, THREE.MathUtils.clamp(p1.clone().lerp(p0, 0.35).y, 0.5, 2.0), d.pos.z).addScaledVector(new THREE.Vector3(-push.x, 0, -push.y), d.radius * 0.8);
           this.fx.hitSpark(hp, dmg, this, swing, d);
           this.events.push({ type: 'hit', dmg }); const tierK = a.mv.splitter && a.charge ? [1, 1.8, 3.5][Math.min(2, a.charge.tier | 0)] : 1;   // World Splitter scales hard with charge: full charge is the biggest hit in the kit
-          this.world.hitTarget(d, dmg * 45 * tierK * (this.berserk ? 1.8 : 1), hp, 'melee', this);
+          const base = dmg * 45 * tierK * (this.berserk ? 1.8 : 1);
+          this.world.hitTarget(d, base + (this.bladeBuff ? this.bladeBuff.onHit(hp, base) : 0), hp, 'melee', this);   // blade coat: +20% elemental
           this.input.rumble(0.35 + 0.15 * dmg, 0.5, 90);
           break;
         }
@@ -833,6 +951,13 @@ export class Player {
         const k = smooth(0, 0.12, a.el) * (1 - smooth(end - 0.55, end - 0.1, a.t));
         this.yawHips(P.act, a.sideYaw * k, -a.sideYaw * k * 0.95);
       }
+      if (a.mv.upperCalm !== undefined) {
+        // legs-driven move (jump): hips + legs from the clip, the upper body keeps the stance's weapon-ready idle with only
+        // a little of the clip's own arm / torso motion (upperCalm = how much of it shows)
+        const I = P.calm || (P.calm = new Pose(P.act.n)); this.clip('idle').sample(this.idleT, I);
+        if (!this._upperMask) { this._upperMask = new Float32Array(this.nj); for (let j = 0; j < this.nj; j++) this._upperMask[j] = 1 - this.lowerMask[j]; }
+        blendPose(P.act, P.act, I, 1 - a.mv.upperCalm, this._upperMask);
+      }
       let lowerW;
       if (a.moving) { lowerW = 1; this.legW = 1; }   // running attack: legs are pure locomotion
       else if (a.mv.legs) {
@@ -915,6 +1040,10 @@ export class Player {
     // pelvis + upper body lean into the turn. Expressed in the root's parent frame, so the lean axes are unchanged.
     const qLean = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, 0, bank, 'YXZ'));
     b.root.quaternion.identity();
+    b.root.updateMatrixWorld(true);
+    if ((this.hipLift || 0) > 1e-4 && (this.jumpAir || this.arcHold > 0 || this.jumpArc > 0)) {   // jump: remove the authored leap height from the pelvis (world down)
+      const hw = b.hip.getWorldPosition(this.tmpv[3]); hw.y -= this.hipLift; b.hip.parent.worldToLocal(hw); b.hip.position.copy(hw); b.hip.updateMatrixWorld(true);
+    }
     const qPar = b.root.parent ? b.root.parent.getWorldQuaternion(new THREE.Quaternion()) : new THREE.Quaternion();
     const qLeanW = qPar.clone().multiply(qLean).multiply(qPar.clone().invert());   // world-space lean
     const I = new THREE.Quaternion();
@@ -933,6 +1062,7 @@ export class Player {
     if (!a || a.mv.lower || a.mv.legs) pwT = 1;
     else if (a.mv.ik === 'plant') pwT = 1;
     else if (a.mv.plantAt !== undefined && a.t >= a.mv.plantAt) pwT = 1;   // landed out of the roll: feet stay put while rising
+    else if (a.mv.ik === 'jump') pwT = a.air ? 0 : 1;   // planted through the crouch, released at take-off
     else if (a.mv.ik === 'ground' || a.mv.ik === 'air' || a.mv.roll || a.mv.backstep) pwT = 0;
     else pwT = 1;
     // (coming to rest: the walking plant stays in charge until the stride has actually settled into the idle crossfade,
@@ -944,7 +1074,7 @@ export class Player {
     const stopPlant = !!(a && a.mv.stop);
     this.planterMode = locoMoving || stopPlant || ((this.planterMode === 'loco') && (this.feet.L.rstep || this.feet.R.rstep) && pwT > 0) ? 'loco' : 'stand';   // a re-placing step in flight always finishes
     if (!this.debug.planter) pwT = 0;
-    this.planterW = damp(this.planterW, pwT, pwT > this.planterW ? 8 : 16, dt);
+    this.planterW = damp(this.planterW, pwT, pwT > this.planterW ? 8 : (this.jumpAir ? 40 : 16), dt);
     const contactClip = a && !a.mv.upperOnly && !a.moving && !(a.mv.lower && this.speed > 0.3) && !(a.mv.legs && this.legW > 0.5) ? a.clip : null;
     const ct = a ? Math.min(a.t, a.clip.dur) : 0;
     // movement dir in world for stride warp
@@ -1006,20 +1136,23 @@ export class Player {
         if (D > h0) narrowRaise = Math.min(narrowRaise, Math.sqrt(D * D - h1 * h1) - Math.sqrt(D * D - h0 * h0));
       }
       // ground under foot
-      const animH = ank.y - this.visualY; // animated height above character ground
-      const g = this.world.groundAt(ank.x, ank.z, this.pos.y + 0.55);
+      const g = this.world.groundAt(ank.x, ank.z, this.jumpAir ? ank.y + 0.1 : this.pos.y + 0.55);
+      // animated height above character ground (airborne: the foot's true height over whatever is under it, so the leg
+      // solve only engages as the foot comes down onto that surface - a step, a ledge or the floor far below)
+      const animH = this.jumpAir ? ank.y - g.y : ank.y - this.visualY;
       // smooth ground height per foot: a step edge under the foot must never snap it up or down in one frame. A swinging
       // foot looks a little ahead (where it will land) so it starts rising before it reaches a higher step instead of
       // clipping into it; then the height eases in (faster up than down). Planted feet are held by the planter anyway.
       let gy = g.y;
       if ((F.contact ?? 1) < 0.6) { const ga = this.world.groundAt(ank.x + this.vel.x * 0.14, ank.z + this.vel.z * 0.14, this.pos.y + 0.55); if (ga.y > gy) gy = ga.y; }
-      if (F.gy === undefined || Math.abs(F.gy - gy) > 0.9) F.gy = gy; else F.gy = damp(F.gy, gy, gy > F.gy ? 20 : 11, dt);
+      if (F.gy === undefined || Math.abs(F.gy - gy) > 0.9 || this.jumpAir) F.gy = gy; else F.gy = damp(F.gy, gy, gy > F.gy ? 20 : 11, dt);
       const tgt = ank.clone(); tgt.y = Math.max(F.gy, g.y - 0.01) + Math.max(animH, 0.07);   // eased, but never below the surface actually under the foot (and the ankle never lower than a flat foot's: no heel sunk into the floor, e.g. the sprint-stop skid)
       F.normal = F.normal || new THREE.Vector3(); F.normal.set(g.nx, g.ny, g.nz);
       // contact
       let contact = 0;
       const toeA0 = worldPos(leg.toe, new THREE.Vector3()), toeH0 = toeA0.y - this.world.groundAt(toeA0.x, toeA0.z, this.pos.y + 0.55).y;
       if (stopPlant) contact = (animH < 0.11 || toeH0 < 0.045) ? 1 : 0;   // geometric contact (see above)
+      else if (contactClip && a.mv.jump && !a.air) contact = Math.max(contactClip.contactAt(side, ct), (toeH0 < 0.04 || animH < 0.11) ? 1 : 0);   // crouch to take-off: a foot on the ground stays planted until it leaves
       else if (contactClip) contact = contactClip.contactAt(side, ct);
       else if ((a && a.mv.legs ? this.locoSpeed : this.speed) < 0.3) contact = 1;
       else { let c = 0, w = 0; for (const [clip, ww] of this.locoClips) { c += (clip.loop && clip.contact ? (clip === this.clip('idle') ? 1 : clip.contact[side][Math.floor(((this.phase + clip.phaseOffset) % 1 + 1) % 1 * clip.frames) % clip.frames]) : 1) * ww; w += ww; } contact = w ? c / w : 1; }
@@ -1060,7 +1193,7 @@ export class Player {
     this.hipDrop = damp(this.hipDrop, dropT, 12, dt);
     if (this.hipDrop < -0.001) { b.hip.position.y += this.hipDrop; b.hip.updateMatrixWorld(true); }
     if (narrowRaise !== Infinity && narrowRaise > 0.001 && this.hipDrop > -0.02) { b.hip.position.y += Math.min(0.08, narrowRaise); b.hip.updateMatrixWorld(true); }
-    if (a && a.mv.dip) { const u = Math.min(1, a.t / a.mv.end); b.hip.position.y -= a.mv.dip * Math.sin(Math.PI * u); b.hip.updateMatrixWorld(true); }   // side dash: crouched (same convention as hipDrop)
+    if (a && a.mv.dip) { const t0 = a.mv.t0 || 0, u = Math.min(1, Math.max(0, (a.t - t0) / (a.mv.end - t0))); b.hip.position.y -= a.mv.dip * Math.sin(Math.PI * u); b.hip.updateMatrixWorld(true); }   // side dash: crouched (same convention as hipDrop)
     // solve legs
     for (const side of ['L', 'R']) {
       const leg = b[side];
@@ -1303,8 +1436,8 @@ export class Player {
       F.w = Math.min(1, F.w + dt * 12);
       const err = F.pos.distanceTo(desired);
       const yawErr = 2 * Math.acos(Math.min(1, Math.abs(F.quat.dot(ankleQ))));
-      const trav = this.action && this.action.travelling;
-      if ((err > (trav ? 0.16 : ((this.idleNarrowW ?? 0) > 0.5 ? 0.035 : 0.2)) || yawErr > 0.75 || Math.abs(F.pos.y - desired.y) > 0.12) && !other.step) {
+      const trav = this.action && this.action.travelling, jumpCrouch = this.action && this.action.mv.jump && !this.action.air;
+      if (!jumpCrouch && (err > (trav ? 0.16 : ((this.idleNarrowW ?? 0) > 0.5 ? 0.035 : 0.2)) || yawErr > 0.75 || Math.abs(F.pos.y - desired.y) > 0.12) && !other.step) {
         F.step = { from: F.pos.clone(), to: desired.clone(), t: 0, dur: trav ? Math.min(0.2, 0.12 + err * 0.15) : Math.min(0.28, 0.16 + err * 0.25), h: Math.min(0.12, 0.04 + err * 0.2), q0: F.quat.clone() };
       }
     } else {

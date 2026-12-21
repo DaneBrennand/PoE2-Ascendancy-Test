@@ -38,7 +38,7 @@ void main(){ gl_FragColor = texture2D(map, vUv, -0.45) * uA; }`;
 const OVR_FRAG = `uniform sampler2D map; varying vec2 vUv; void main(){ gl_FragColor = texture2D(map, vUv); }`;
 // skill icon: cross-fade on change, optional meter (Berserk build-up: unlit part ashen, a liquid red level line),
 // window rim light when the slot is held, red light-up (Berserk ready / active)
-const ICON_FRAG = `uniform sampler2D map; uniform sampler2D map0; uniform float uMix, uLit, uFill, uRed, uTime, uDim; uniform vec3 uLitCol;
+const ICON_FRAG = `uniform sampler2D map; uniform sampler2D map0; uniform float uMix, uLit, uFill, uRed, uTime, uDim; uniform vec3 uLitCol, uFillCol;
 varying vec2 vUv;
 void main(){
   vec2 uv = vUv;
@@ -49,7 +49,7 @@ void main(){
     float g = dot(c, vec3(0.3, 0.59, 0.11));
     c = mix(vec3(g) * vec3(0.30, 0.27, 0.27), c * 0.92, below);
     float line = exp(-abs(uv.y - lvl) * 110.0) * step(0.001, uFill);
-    c += vec3(1.0, 0.18, 0.08) * line * 0.9;
+    c += uFillCol * line * 0.9;
   }
   c *= uDim;
   vec2 e = min(uv, 1.0 - uv); float ed = min(e.x, e.y);
@@ -258,7 +258,7 @@ export class PlayerHUD {
     // icons cover their window and tuck 2 units under the front rim on every side (no seams)
     const blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); blank.needsUpdate = true;
     this.slots = SLOT_ID.map((id, i) => {
-      const u = { map: { value: blank }, map0: { value: blank }, uMix: { value: 1 }, uLit: { value: 0 }, uFill: { value: -1 }, uRed: { value: 0 }, uTime: { value: 0 }, uDim: { value: 1 }, uLitCol: { value: new THREE.Color(0.75, 0.93, 1.0) } };
+      const u = { map: { value: blank }, map0: { value: blank }, uMix: { value: 1 }, uLit: { value: 0 }, uFill: { value: -1 }, uRed: { value: 0 }, uTime: { value: 0 }, uDim: { value: 1 }, uLitCol: { value: new THREE.Color(0.75, 0.93, 1.0) }, uFillCol: { value: new THREE.Color(1.0, 0.18, 0.08) } };
       const m = F.quad(SLOT_X[i] - 2, SLOT_Y - 2, SLOT_W + 4, SLOT_H + 4, F.mat(ICON_FRAG, u));
       m.visible = false;
       return { id, i, mesh: m, u, icon: null, cx: SLOT_X[i] + SLOT_W / 2 };
@@ -327,6 +327,8 @@ export class PlayerHUD {
     S.dr.u.uLit.value = ease(S.dr.u.uLit, st.debugOn ? 0.8 : 0, 12);   // debug panel open
     S.dd.u.uLit.value = ease(S.dd.u.uLit, st.iso ? 0.5 : 0, 12);        // isometric camera active
     S.a.u.uLit.value = ease(S.a.u.uLit, st.jumping ? 1 : 0, 18); S.x.u.uLit.value = ease(S.x.u.uLit, st.buffed ? 0.8 : 0, 12);
+    // [moves] Blade Buff timer: the X slot drains with the coat's remaining time (frost cyan / Berserk red level line)
+    S.x.u.uFill.value = st.buffFrac > 0 ? st.buffFrac : -1; S.x.u.uFillCol.value.setRGB(...(st.bz ? [1.0, 0.18, 0.08] : [0.45, 0.95, 1.0]));
     // Berserk: the slot fills with the meter (ashen above the level), lights up red when ready (a breathing pulse and
     // the whole frame's gold trim glowing red), burns strongly while active (the level drains with the timer)
     const B = S.du.u;

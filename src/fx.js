@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { Corruption } from './corruption.js';
 import { THEME, GHOST_GLSL, themeColor, ghostK } from './theme.js';
+import { Vanilla, VANILLA } from './vanilla.js';
 
 // ---------------------------------------------------------------- swipe trail
 const TRAIL_VS = /* glsl */`
@@ -49,7 +50,7 @@ const TRAIL_SHAPE = /* glsl */`
             * (1.0 - smoothstep(0.0, 0.85, age)) * smoothstep(0.0, 0.06, age) * swE * swE * endE;
     return vec3(body, e, n);
   }`;
-const TRAIL_FS = TRAIL_SHAPE + 'uniform float uThemeRed, uReady;' + GHOST_GLSL + /* glsl */`
+const TRAIL_FS = TRAIL_SHAPE + 'uniform float uThemeRed, uReady, uHuman;' + GHOST_GLSL + /* glsl */`
   // liquid-smeared slash (painted VFX style): streak noise stretched along the arc, white-hot inner band, hot red and
   // crimson body, black streaks cutting through, eroding into broken frayed streaks toward the tail and hilt
   void main(){
@@ -63,6 +64,20 @@ const TRAIL_FS = TRAIL_SHAPE + 'uniform float uThemeRed, uReady;' + GHOST_GLSL +
     // erosion: threshold rises with age and toward the hilt -> broken, frayed strokes at the tail and inner edge
     float thr = smoothstep(0.15, 1.0, age) * 0.75 + (1.0 - smoothstep(0.25, 0.7, u)) * 0.45;
     float body = s.x * smoothstep(thr, thr + 0.18, st * 0.7 + st2 * 0.45);
+    if (uHuman > 0.5) {
+      // HUMAN (vanilla) form: a plain physical slash - no element, no glow. A pale steel-white cutting edge and a thin
+      // dusty beige wake behind it, painted with normal coverage (stays far below the bloom threshold)
+      float I = min(uIntensity, 1.0);
+      vec3 dustC = mix(vec3(0.20, 0.18, 0.15), vec3(0.34, 0.31, 0.26), smoothstep(0.2, 0.8, st));     // beige dust toward the hilt / tail
+      vec3 steelC = vec3(0.56, 0.56, 0.54);                                                            // pale steel along the arc
+      vec3 cB = mix(dustC, steelC, smoothstep(0.55, 0.95, u) * (1.0 - smoothstep(0.1, 0.55, age))) * (0.92 + 0.12 * stri);
+      float aB = body * (0.22 + 0.3 * smoothstep(0.6, 0.95, u)) * (1.0 - 0.5 * smoothstep(0.2, 0.8, age)) * I;
+      float g = s.y; float aE = clamp(g * g * 0.75, 0.0, 1.0) * I;                                      // thin white edge
+      vec3 cE = vec3(0.78, 0.77, 0.74);
+      float aT = clamp(aB + aE * (1.0 - aB), 0.0, 0.85);
+      gl_FragColor = vec4(cB * aB * (1.0 - aE) + cE * aE, aT);   // premultiplied
+      return;
+    }
     // palette: black demonic smoke and deep arterial red, with a flash of hotter red that burns out quickly.
     // No broad white/orange: the only white is the thin gleam on the cutting edge.
     float flash = (1.0 - smoothstep(0.0, 0.3, age));                                  // brief red flash right behind the blade
@@ -153,7 +168,7 @@ class SwipeTrail {
     g.setIndex(idx); this.geo = g;
     this.mat = new THREE.ShaderMaterial({ vertexShader: TRAIL_VS, fragmentShader: holy ? TRAIL_HOLY_FS : TRAIL_FS, transparent: true, depthWrite: false, side: THREE.DoubleSide,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-      uniforms: { uThemeRed: THEME.uThemeRed, uReady: THEME.uReady, uCore: { value: new THREE.Color(0.72, 0.004, 0.02) }, uEdge: { value: new THREE.Color(0.14, 0.0, 0.006) }, uTime: { value: 0 }, uIntensity: { value: 1 } } });
+      uniforms: { uThemeRed: THEME.uThemeRed, uReady: THEME.uReady, uHuman: VANILLA.uHuman, uCore: { value: new THREE.Color(0.72, 0.004, 0.02) }, uEdge: { value: new THREE.Color(0.14, 0.0, 0.006) }, uTime: { value: 0 }, uIntensity: { value: 1 } } });
     this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; scene.add(this.mesh);
     this.distMat = new THREE.ShaderMaterial({ vertexShader: TRAIL_VS, fragmentShader: TRAIL_DIST_FS, transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending, uniforms: Object.assign({}, this.mat.uniforms, DIST_DEPTH) });
@@ -278,6 +293,7 @@ export class FX {
     this.post = { pulse: 0, ca: 0, slow: 0 };   // post-fx energy cues (decay in main)
     this.cx = new Corruption(scene, camera, this);
     this.gp = null;   // GPU particles (set by main once the renderer exists)
+    this.van = new Vanilla(scene, this);   // human (vanilla) form: plain physical attack effects
     this.tipLight = new THREE.PointLight(0xff1a0a, 0, 4, 2); scene.add(this.tipLight);   // flashes on the extreme tracers
     // crescent for wave slashes: local +X = travel direction (convex edge), local Y = along the blade
     { const seg = 40, A = 1.15; const pos = [], uv = [], idx = [];
@@ -317,6 +333,7 @@ export class FX {
   // teleport dash: the body's surface sheds a dense streak of fine filaments laid along the path travelled this
   // frame (so the streak is continuous however far you moved), left hanging in the air behind you
   dashStreak(player, dir, dt, shake = true) {
+    if (player.human) { this.van.dashDust(player, dir, dt); if (shake) this.addShake(0.05); return; }   // vanilla: dust kicked up off the floor, no body streak
     if (!this.gp || !this.surf || !this.surf.length) return;
     const moved = player._streakPrev ? player.pos.distanceTo(player._streakPrev) : 0; player._streakPrev = player.pos.clone();
     const v = new THREE.Vector3(), back = dir.clone().setY(0).normalize();
@@ -332,6 +349,7 @@ export class FX {
   }
   update(dt, player, weapons) {
     this.time += dt;
+    const human = !!player.human; VANILLA.uHuman.value = human ? 1 : 0;   // human (vanilla) form: physical slash palette
     // blade trails
     const blades = weapons.bladeSamples(7);
     const active = player.action && player.action.trail;
@@ -352,8 +370,9 @@ export class FX {
       const spK = Math.min(1, Math.max(0, (tipSp[bi] - 2.0) / 6.0));   // strength also follows blade speed
       tr.env = tr.env ?? 0; tr.env += ((tr.on ? spK : 0) - tr.env) * Math.min(1, dt * (tr.on ? 14 : 4.5)); if (!tr.on && tr.env < 0.03) tr.env = 0;
       tr.mat.uniforms.uIntensity.value = b.key === 'gs' ? 0.8 + weapons.tier * 0.35 : 0.65;
-      tr.push(b.pts, tr.env, dt);
-      if (tr.on) {   // blood droplets flung off the blade, glowing red, falling
+      tr.push(b.pts, tr.env, dt); tr.distMesh.visible = !human;   // (no heat shimmer on a plain physical slash)
+      if (tr.on && human) { tr.prevTip = b.pts[b.pts.length - 1].clone(); tr.prevPts = null; }   // vanilla: the trail alone - no element shed off the blade, no blade light
+      else if (tr.on) {   // blood droplets flung off the blade, glowing red, falling
         const tip = b.pts[b.pts.length - 1], prev = tr.prevTip || tip.clone();
         const v = tip.clone().sub(prev).divideScalar(Math.max(dt, 1e-3)); tr.prevTip = tip.clone();
         const sp = v.length();
@@ -383,12 +402,13 @@ export class FX {
             this.gp.emit(p, v.clone().multiplyScalar(0.03).add(new THREE.Vector3((Math.random() - 0.5) * 0.4, Math.random() * 0.3, (Math.random() - 0.5) * 0.4)), 0.6 + Math.random() * 0.6, 10, 0.012 + Math.random() * 0.01); }
         }
         if (!player.berserk && sp > 4 && this.gp) {   // bone form: the swing tears spirit out of the air - shadow smoke and ectoplasm wisps left on the arc
+          const fireK = player.buffActive ? 1 : 0;   // ghostfire wisps / embers on the arc only while the blade buff is active
           for (let i = 0; i < 18; i++) { const k = Math.random(), j = Math.min(b.pts.length - 2, Math.floor(k * (b.pts.length - 1))); const p = b.pts[j].clone().lerp(b.pts[j + 1], Math.random());
             this.gp.emit(p, v.clone().multiplyScalar(0.025).add(new THREE.Vector3((Math.random() - 0.5) * 0.3, Math.random() * 0.25, (Math.random() - 0.5) * 0.3)), 0.7 + Math.random() * 0.6, 10, 0.01 + Math.random() * 0.008); }
-          for (let i = 0; i < 14; i++) { const k = 0.3 + Math.random() * 0.7, j = Math.min(b.pts.length - 2, Math.floor(k * (b.pts.length - 1))); const p = b.pts[j].clone().lerp(b.pts[j + 1], Math.random());
+          for (let i = 0; i < Math.round(14 * fireK); i++) { const k = 0.3 + Math.random() * 0.7, j = Math.min(b.pts.length - 2, Math.floor(k * (b.pts.length - 1))); const p = b.pts[j].clone().lerp(b.pts[j + 1], Math.random());
             this.gp.emit(p, v.clone().multiplyScalar(0.05).add(new THREE.Vector3((Math.random() - 0.5) * 0.25, 0.1 + Math.random() * 0.3, (Math.random() - 0.5) * 0.25)), 0.6 + Math.random() * 0.6, 13, 0.0015 + Math.random() * 0.0015); }
           const ready = THEME.uReady.value;   // Berserk unlocked: red embers threaded into the swing
-          if (ready > 0.05) for (let i = 0; i < Math.round(12 * ready); i++) { const k = 0.5 + Math.random() * 0.5, j = Math.min(b.pts.length - 2, Math.floor(k * (b.pts.length - 1))); const p = b.pts[j].clone().lerp(b.pts[j + 1], Math.random());
+          if (ready > 0.05) for (let i = 0; i < Math.round(12 * ready * fireK); i++) { const k = 0.5 + Math.random() * 0.5, j = Math.min(b.pts.length - 2, Math.floor(k * (b.pts.length - 1))); const p = b.pts[j].clone().lerp(b.pts[j + 1], Math.random());
             this.gp.emit(p, v.clone().multiplyScalar(0.06).add(new THREE.Vector3((Math.random() - 0.5) * 0.2, Math.random() * 0.2, (Math.random() - 0.5) * 0.2)), 0.3 + Math.random() * 0.35, 14, 0.0012 + Math.random() * 0.001); }
         }
         if (sp > 5) { themeColor(0xff1a0a, this.tipLight.color); this.tipLight.position.copy(tip); this.tipLight.intensity = Math.max(this.tipLight.intensity, Math.min(5, (sp - 5) * 0.45)); }
@@ -415,6 +435,7 @@ export class FX {
       this.cx.bolts.add(p, p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.6, Math.random() * 0.5, (Math.random() - 0.5) * 0.6)), { jitter: 0.7, life: 0.06, width: 0.02, branch: 0.3 });
     }
     this.cx.update(dt, player.world);
+    this.van.update(dt, player.world);
     this.parts.update(dt);
     // rings
     for (const w of this.waves) {
@@ -453,7 +474,8 @@ export class FX {
     }
   }
   hitSpark(pos, dmg, player, dir = null, target = null) {
-    this.cx.hit(pos, dir || new THREE.Vector3(0, -1, 0), Math.min(2, 0.6 + dmg * 0.3), target);
+    if (player && player.human) { if (target) this.van.hit(pos, dir || new THREE.Vector3(0, -1, 0), Math.min(2, 0.6 + dmg * 0.3), target); }   // vanilla: dust + grit, no energy
+    else this.cx.hit(pos, dir || new THREE.Vector3(0, -1, 0), Math.min(2, 0.6 + dmg * 0.3), target);
     this.hitstop = Math.max(this.hitstop, 0.045 + dmg * 0.012);
     this.addShake(0.15 + dmg * 0.08);
   }
@@ -488,6 +510,7 @@ export class FX {
   // airborne wave slash: a crescent of energy released along the blade's swing, flying forward
   waveSlash(player, scale = 1, opts = {}) { return this.cx.wave(player, { scale, ...opts }); }
   tierUp(player, tier) {
+    if (player.human) { this.addShake(0.12 + tier * 0.1); return; }   // vanilla: the charge is felt, not lit
     const w = player.weapons.bladeSamples(5)[0]; const p = w.pts[4];
     this.burst(p, 40 + tier * 30, 3, new THREE.Color(3, 0.8, 0.25), 0.7, 0.06, -0.1, 1, 0.5);
     this.flashLight(p, 0xff6a2a, 10 + tier * 8, 6, 0.35); this.addShake(0.2 + tier * 0.15);
@@ -496,6 +519,7 @@ export class FX {
   // the tear / join instant of a weapon swap: a lens flash and a burst of energy at the point between the hands
   // (the greatsword's grip) - sparks of crackle flying outward along the blade line, a bright light, a little punch
   swapJoin(player, to) {
+    if (player.human) { this.addShake(to === 'gs' ? 0.12 : 0.09); return; }   // vanilla: a plain weapon change, no flare
     // flare where the blades ARE: the middle of the greatsword it forms into, or the middle of each blade torn out
     player.group.updateMatrixWorld(true);
     const blades = player.weapons.bladeSamples(7);
@@ -512,6 +536,7 @@ export class FX {
     this.addShake(to === 'gs' ? 0.18 : 0.13);   // (no hitstop: a swap must never hitch)
   }
   swapFlash(player, to) {
+    if (player.human) { this.addShake(to === 'gs' ? 0.12 : 0.09); return; }
     player.group.updateMatrixWorld(true);
     const p = new THREE.Vector3().setFromMatrixPosition(player.weapons.handR.matrixWorld);
     this.flashLight(p, 0xff7a3a, 14, 5, 0.3);

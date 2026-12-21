@@ -1,6 +1,7 @@
 // smoke: spawn view at native res, frame timing, camera orbit with per-step brightness (lighting pops), a short walk
 export default async function (T) {
   const { G, sleep, cap, lum, perf, log, key } = T;
+  await log('loadT', JSON.stringify(window.__loadT || {}));
   await log('canvas', G.renderer.domElement.width + 'x' + G.renderer.domElement.height, 'dpr', devicePixelRatio, 'pr', G.renderer.getPixelRatio(), 'window', innerWidth + 'x' + innerHeight);
   await sleep(1.5); await cap('00_spawn');
   await log('perf idle', await perf(3));
