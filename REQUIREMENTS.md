@@ -527,3 +527,5 @@ UI
 - ❌ (10:17) Hair doesn't burn during the transformation; it snaps out after bone form has arrived. It must burn away with the head early on. (branch transform5)
 - ❌ (10:18) Scabbard physics is glitchy: snapping/stuttering angles while moving and angle-snapping constantly at idle. Must be smooth and still at rest. (branch scabbard2)
 - ❌ (10:18) Scabbards are upside down: rotate 180° (opening at the belt, tip down), swords re-seated to match. (branch scabbard2)
+- ❌ (10:22) Scabbards attached firmly at one pivot, swinging/bouncing with movement via physics with real weight - nothing spazzy. (branch scabbard2)
+- ❌ (10:25) Scabbard rotation limits so it can't bend into the body, plus collision with the legs and anything that bumps it during all movement. (branch scabbard2)
