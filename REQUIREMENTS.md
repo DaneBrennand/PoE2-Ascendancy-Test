@@ -336,3 +336,4 @@ UI
 - ❌ (in progress, branch vanilla) Human form = vanilla moveset: same attacks, plain physical white/beige slashes and impacts, fractures without glow, no magic/elemental properties.
 - ❌ (in progress, branch transform) Transformation input (human form, D-up/V): devastating animation; clothes and hair burn away, skin melts and explodes in blood revealing the bone form; eyes burst ghostly cyan with lens flares; gore and blood splashing onto the ground. The bone/Berserk gameplay becomes the 'Ascendancy' after it.
 - ❌ (23:27, in progress, branch audio) Sound: merge the CC0 sound pass (real recordings) into the current build, rehook to all current systems (boss, HUD, jump, buff, beam, transformation), mute/volume toggle; user judges in game.
+- ❌ (23:32) Jump: minimal arm/upper body movement (legs drive it), higher jump, camera follows the jump vertically. (branch moves)
