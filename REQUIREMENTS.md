@@ -375,3 +375,4 @@ UI
   - Blade flames: tasteful, subtle, blended; ONLY while the blade buff is active; spawn along the blade core respecting its shape; caustic/perlin motion that drags and dissipates into particles. (branch bladefire)
   - Human base: every material/texture working as the source material graphs define; skin SSS; eyes correct. (branch human)
   - Sound: punchy, dark fantasy, impactful, morose, slick; no high-fantasy/whimsical/musical sounds. (branch audio)
+- ❌ (00:17) Jump correction: feet together in the air (two-footed jump), not idle shape; find appropriate jump clips in the animation folders that blend cleanly into locomotion - feet lift, leave the ground and plant logically. (branch moves)
