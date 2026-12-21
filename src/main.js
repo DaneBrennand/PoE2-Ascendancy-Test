@@ -415,9 +415,11 @@ function updateZone(dt, snap = false) {
 }
 function teleport(p, yaw) {
   // hard cut (under the black veil / at load): the camera's follow state jumps with the player - no drift across the map
-  const dp = new THREE.Vector3().subVectors(p, player.pos); rig.pivot.add(dp); rig.anchor.add(dp); rig.lockAim.add(dp); rig.bigK = 0;
+  // (rig.lockAim is an OFFSET from the pivot, not a world point: it used to get the teleport delta added - at load that
+  // was the whole spawn position, so the camera swung ~140 degrees and pitched down while it decayed. snap() zeroes it)
   player.pos.copy(p); player.vel.set(0, 0, 0); player.yaw = yaw; player.action = null; player.lock = null;
-  player.group.position.copy(p); skirt.inited = false; rig.yaw = yaw + Math.PI; rig.pitch = 0.2;
+  player.group.position.copy(p); skirt.inited = false; rig.snap(player, yaw + Math.PI, 0.2);
+  rig.update(0, player, input, fx);   // place the camera itself at the rest pose now (dt 0: no smoothing step)
   if (mblur.reset) mblur.reset();
 }
 const ARENA_SPAWN = ARENA_C.clone().add(new THREE.Vector3(0, 0, ARENA_R - 4)), HUB_SPAWN = MAP.spawn.clone();
@@ -501,7 +503,7 @@ let last = performance.now(), fps = 60, berserk = false;
 const lockScreen = new THREE.Vector3();
 function frame(now) {
   requestAnimationFrame(frame);
-  const rawFt = (now - last) / 1000;
+  const rawFt = (now - last) / 1000; frame.count++; frame.raw = rawFt;
   { // dynamic resolution: watch the smoothed frame time; step the render scale down when frames run long, back up with headroom
     _ftAvg = _ftAvg * 0.95 + Math.min(0.1, Math.max(0, rawFt)) * 0.05; _drsT += Math.max(0, rawFt);
     if (_drsT > 2.0 && params.has('drs') && !document.getElementById('loading')) {
@@ -641,6 +643,9 @@ function frame(now) {
   if (debugView.active) debugView.render(); else composer.render();
   if (window.__afterRender) window.__afterRender();   // autotest frame capture (inert otherwise)   // F4: material-ID / mesh-ID / normals / lighting / wireframe
 }
+// autotest mode (testing on the user's own GPU via tools/testsrv.py): inert unless ?autotest= is in the URL. Started
+// before the warm-up so a test's optional boot() hook can watch the curtain lift (the test body still waits for the load)
+if (params.get('autotest')) import('./autotest.js').then((m) => m.runAutotest(params.get('autotest'), params.get('run') || params.get('autotest')));
 // warm-up behind the loading screen: every hidden mesh (berserk helmet/gorget/visor, skirt), the fluid fire and blast
 // simulations, particles, blood and every post pass are compiled/allocated now, so toggling Berserk never hitches
 mark('pre-boss'); await bossReady; mark('boss'); if (boss) sfx.attachBoss(boss);   // the boss is part of the load: nothing streams in (or compiles) after the curtain lifts
@@ -666,6 +671,7 @@ mark('pre-boss'); await bossReady; mark('boss'); if (boss) sfx.attachBoss(boss);
   } catch (e) { renderer.compile(scene, camera); renderer.compile(fxScene, camera); renderer.compile(DISTORT_SCENE, camera); }
   renderer.setRenderTarget(null); mark('compiled');
   for (let i = 0; i < 3; i++) { blood.renderReflection([fx.gp.points]); composer.render(); }
+  if (window.__bootHook) window.__bootHook('warm');   // autotest: the last warm-up frame (inert otherwise)
   mark('rendered');
   for (const [o, fc, keep] of shown) { if (!keep) o.visible = false; o.frustumCulled = fc; }
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));   // let the GPU finish linking before the reveal
@@ -673,12 +679,18 @@ mark('pre-boss'); await bossReady; mark('boss'); if (boss) sfx.attachBoss(boss);
   window.__bakeFeet = () => JSON.stringify(player.bakeFeet());
   mark('feet');
   for (const v of [fire, blast]) { v.alive = false; v.k = 0; v.shock = 0; v.fade = 99; }   // warm-up done: volumes back to sleep
+  mblur.reset();   // the warm-up renders left their camera as motion blur's 'previous frame': the first real frame starts clean
 }
 await audioReady; mark('audio');   // decoding overlapped the whole load (never blocks the shader warm-up)
+// The game loop starts UNDER the curtain: the canvas still holds the last warm-up frame (every hidden mesh and effect
+// forced visible, from the default camera - a white screen), and the first real frames are the slow ones (driver
+// uploads / first use of every render target). Only once real frames are on screen and running at speed does the
+// loading screen fade, so the fade always reveals a settled, correctly exposed view from the spawn camera.
+frame.count = 0; frame.raw = 1;
+requestAnimationFrame(frame);
+{ const t0 = performance.now();
+  while (performance.now() - t0 < 2500 && !(frame.count >= 8 && frame.raw < 0.034)) await new Promise((r) => requestAnimationFrame(r)); }
 mark('done'); console.log('load timings', JSON.stringify(window.__loadT)); loading.classList.add('done');
 setTimeout(() => loading.remove(), 1200);
 
-requestAnimationFrame(frame);
 
-// autotest mode (testing on the user's own GPU via tools/testsrv.py): inert unless ?autotest= is in the URL
-if (params.get('autotest')) import('./autotest.js').then((m) => m.runAutotest(params.get('autotest'), params.get('run') || params.get('autotest')));

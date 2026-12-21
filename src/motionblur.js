@@ -83,8 +83,8 @@ export class MotionBlurPass extends Pass {
     // ---- combine: object velocity where dynamic, depth-weighted camera velocity elsewhere; output in pixels + view distance
     this.combQuad = new FullScreenQuad(new THREE.ShaderMaterial({ vertexShader: QUAD_VS,
       uniforms: { tVel: { value: null }, tDepth: { value: null }, uInvVP: { value: new THREE.Matrix4() }, uPrevVP: { value: new THREE.Matrix4() },
-        uCamPos: { value: new THREE.Vector3() }, uRes: { value: new THREE.Vector2() }, uScale: { value: 1 }, uCamScale: { value: 1 }, uMaxPx: { value: 48 } },
-      fragmentShader: `uniform sampler2D tVel, tDepth; uniform mat4 uInvVP, uPrevVP; uniform vec3 uCamPos; uniform vec2 uRes; uniform float uScale, uCamScale, uMaxPx; varying vec2 vUv;
+        uCamPos: { value: new THREE.Vector3() }, uRes: { value: new THREE.Vector2() }, uScale: { value: 1 }, uCamScale: { value: 1 }, uShutter: { value: 1 }, uMaxPx: { value: 48 } },
+      fragmentShader: `uniform sampler2D tVel, tDepth; uniform mat4 uInvVP, uPrevVP; uniform vec3 uCamPos; uniform vec2 uRes; uniform float uScale, uCamScale, uShutter, uMaxPx; varying vec2 vUv;
         void main(){
           vec4 vo = texture2D(tVel, vUv);
           float d = texture2D(tDepth, vUv).r;
@@ -97,7 +97,10 @@ export class MotionBlurPass extends Pass {
           if (vo.z > 0.5) {
             vPix = vo.xy * uRes * uScale;                                // true screen-space motion of animated objects
           } else {
-            vec2 cp = vCam * uRes;
+            // camera motion in pixels per 1/60 s: the gate must judge the camera's SPEED, not this frame's step - gated on the
+            // raw per-frame displacement, every long frame (a hitch, a GC pause) opened it and that one frame smeared the whole
+            // floor sideways (the "world textures spazzing / limestone randomly flickering" report), then the next frame snapped sharp
+            vec2 cp = vCam * uRes * uShutter;
             float w = smoothstep(4.0, 30.0, dist);                       // near = sharp, far scenery = full camera blur
             float gate = smoothstep(2.0, 7.0, length(cp));               // ignore slow, steady camera motion
             vPix = cp * w * gate * uCamScale;
@@ -165,7 +168,7 @@ export class MotionBlurPass extends Pass {
     this.camera.updateMatrixWorld();
     this.curVP.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
     if (this.first) this.prevVP.copy(this.curVP);
-    this.scale = Math.min(2, (1 / 60) / Math.max(dt, 1e-4));   // shutter normalised to 60 fps
+    this.scale = Math.min(3, (1 / 60) / Math.max(dt, 1e-4));   // shutter normalised to 60 fps (up to 180 fps displays)
   }
   render(renderer, writeBuffer, readBuffer) {
     const scene = this.scene;
@@ -209,7 +212,7 @@ export class MotionBlurPass extends Pass {
     cu.tVel.value = this.velRT.texture; cu.tDepth.value = this.velRT.depthTexture;
     this.invCurVP.copy(this.curVP).invert(); cu.uInvVP.value.copy(this.invCurVP); cu.uPrevVP.value.copy(this.prevVP);
     cu.uCamPos.value.setFromMatrixPosition(this.camera.matrixWorld);
-    cu.uScale.value = this.strength * this.scale; cu.uCamScale.value = this.cameraStrength * this.scale;
+    cu.uScale.value = this.strength * this.scale; cu.uShutter.value = this.scale; cu.uCamScale.value = this.cameraStrength;
     renderer.setRenderTarget(this.velC); this.combQuad.render(renderer);
     // ---- 3. tile max + neighbour max
     this.tileQuad.material.uniforms.tVel.value = this.velC.texture; renderer.setRenderTarget(this.tileRT); this.tileQuad.render(renderer);

@@ -10,6 +10,9 @@ export async function runAutotest(name, run) {
   const ce = console.error.bind(console);
   console.error = (...a) => { ce(...a); log('CONSOLE ERROR', String(a[0]).slice(0, 3000)); };
   const t0 = performance.now();
+  // a test module may export boot(T): it runs right away (during the load), e.g. to record the curtain lifting
+  let mod = null; try { mod = await import(`../_tests/${name}.js?v=${Date.now()}`); } catch (e) { await log('TEST FAIL import', String(e && e.stack || e)); await post('/done', 'done'); return; }
+  if (mod.boot) { try { mod.boot({ THREE, sleep, log, run, post }); } catch (e) { log('BOOT FAIL', String(e && e.stack || e)); } }
   while (!(window.GAME && document.getElementById('loading') == null)) await sleep(0.1);
   await log('loaded in', ((performance.now() - t0) / 1000).toFixed(2), 's');
   const G = window.GAME;
@@ -28,7 +31,7 @@ export async function runAutotest(name, run) {
     ts.sort((a, b) => a - b); return { frames: ts.length, avgMs: +(ts.reduce((a, b) => a + b, 0) / ts.length).toFixed(2), p95Ms: +ts[Math.floor(ts.length * 0.95)].toFixed(2), maxMs: +ts[ts.length - 1].toFixed(2) }; };
   const key = (code, down = true) => { const I = G.input; if (down) { I.keys.add(code); I.latch.add(code); } else I.keys.delete(code); };
   const T = { G, THREE, sleep, frame, cap, lum, perf, log, key, run };
-  try { const mod = await import(`../_tests/${name}.js?v=${Date.now()}`); await mod.default(T); await log('TEST END ok'); }
+  try { await mod.default(T); await log('TEST END ok'); }
   catch (e) { await log('TEST FAIL', String(e && e.stack || e)); }
   await post('/done', 'done');
 }
