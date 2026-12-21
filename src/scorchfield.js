@@ -214,8 +214,8 @@ const GLSL = /* glsl */`
         // shattered heart of the impact, where the crushed ground glows through
         float hairT = 1.0 - smoothstep(0.0, 0.04, crk);
         float shat = 1.0 - smoothstep(0.06, 0.42, fq + (n1 - 0.5) * 0.34 + (n2 - 0.5) * 0.2 + (n4 - 0.5) * 0.1 + (cm.a - 0.5) * 0.16);   // ragged, lobed edge
-        float nearF = (1.0 - smoothstep(0.02, 0.13, fdm)) * smoothstep(0.38, 0.56, n4 * 0.55 + n2 * 0.45);
-        float hair = hairT * max(nearF * 0.8, shat) * (1.0 - smoothstep(0.85, 1.15, fq));
+        float nearF = (1.0 - smoothstep(0.01, 0.07, fdm)) * smoothstep(0.38, 0.56, n4 * 0.55 + n2 * 0.45);
+        float hair = hairT * max(nearF * 0.4, shat) * (1.0 - smoothstep(0.85, 1.15, fq));
         // the shattered heart: a dense ring of short radial microfractures (uneven spacing / lengths, broken)
         float a2 = ang2 * 3.7 + (n2 - 0.5) * 0.9 + (n4 - 0.5) * 0.35;   // ~23 sectors round
         float ci2 = floor(a2), hq = scH1(ci2 + sd * 5.0);
