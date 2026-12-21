@@ -38,7 +38,9 @@ const GLSL = /* glsl */`
     return mix(mix(mix(scH3(i), scH3(i + vec3(1,0,0)), f.x), mix(scH3(i + vec3(0,1,0)), scH3(i + vec3(1,1,0)), f.x), f.y),
                mix(mix(scH3(i + vec3(0,0,1)), scH3(i + vec3(1,0,1)), f.x), mix(scH3(i + vec3(0,1,1)), scH3(i + vec3(1,1,1)), f.x), f.y), f.z); }
   const mat3 SC_ROT = mat3(0.7337, -0.4472, 0.5117, 0.5962, 0.7801, -0.1897, -0.3143, 0.4377, 0.8425);   // orthonormal, no axis aligned
-  float scH1(float n){ return fract(sin(mod(n, 289.0)) * 43758.5453); }
+  // (integer hash: stable across GPU shader variants - see limestone.js lh1)
+  float scH1v(vec2 p){ uvec2 q = uvec2(ivec2(floor(p * 64.0 + 0.5))); uint h = (q.x * 0x9E3779B1u) ^ ((q.y + 0x7F4A7C15u) * 0x85EBCA77u); h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; h *= 0x297A2D39u; h ^= h >> 15; return float(h >> 8) * (1.0 / 16777216.0); }
+  float scH1(float n){ return scH1v(vec2(n, 17.0)); }
   float scN1(float x){ float i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(scH1(i), scH1(i + 1.0), f); }
   // cracks: ridged 3D noise (thin connected lines where the noise crosses zero) - cheap, no cell search
   float scCrack(vec3 x){ float n = scN3(x) * 0.65 + scN3(x * 2.3 + 7.1) * 0.35; return abs(n - 0.5) * 2.0; }

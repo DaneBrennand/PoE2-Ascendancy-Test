@@ -16,7 +16,8 @@ export const HOLYG = {
 const HG_GLSL = /* glsl */`
   uniform sampler2D tHgChar, tHgCharN;
   uniform int uHgN; uniform float uHgTime; uniform vec4 uHgA[${NS}]; uniform vec4 uHgB[${NS}];
-  float hgH(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+  // (integer hash: stable across GPU shader variants - see limestone.js lh1)
+  float hgH(vec2 p){ uvec2 q = uvec2(ivec2(floor(p * 64.0 + 0.5))); uint h = (q.x * 0x9E3779B1u) ^ ((q.y + 0x7F4A7C15u) * 0x85EBCA77u); h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; h *= 0x297A2D39u; h ^= h >> 15; return float(h >> 8) * (1.0 / 16777216.0); }
   float hgN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hgH(i), hgH(i + vec2(1,0)), f.x), mix(hgH(i + vec2(0,1)), hgH(i + vec2(1,1)), f.x), f.y); }
   float hgLine(float d, float wdt, float px){ return 1.0 - smoothstep(wdt, wdt + px * 1.5, abs(d)); }   // crisp anti-aliased line
   float hgGlow(float d, float r){ return exp(-abs(d) / r); }

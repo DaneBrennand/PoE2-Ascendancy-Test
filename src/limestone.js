@@ -25,7 +25,11 @@ export const LIME_GLSL = /* glsl */`
   uniform vec4 uLimeSeam;          // x: course height (0 = no courses), y: head-joint length (0 = none), z: bed origin y, w: joint width (m)
   uniform vec4 uLimeTop;           // horizontal faces: x,y block size (0 = no joints), z: normal strength, w: macro strength
   uniform float uLimeRough;        // roughness offset
-  float lh1(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  // integer hash (exact on every GPU / compiled variant): the classic fract(sin(x) * 43758) hash is NOT - at world-scale
+  // arguments its result depends on the driver's sin() precision, which differs between the shader variants D3D drivers
+  // build for different pipeline states, so the stone's per-block texture offsets / noise lattice could switch from one
+  // frame to the next (the floor texture 'jumping'). Inputs are quantised to 1/64 (lattice points and cell ids are exact).
+  float lh1(vec2 p){ uvec2 q = uvec2(ivec2(floor(p * 64.0 + 0.5))); uint h = (q.x * 0x9E3779B1u) ^ ((q.y + 0x7F4A7C15u) * 0x85EBCA77u); h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; h *= 0x297A2D39u; h ^= h >> 15; return float(h >> 8) * (1.0 / 16777216.0); }
   float ln2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(lh1(i), lh1(i + vec2(1.0, 0.0)), f.x), mix(lh1(i + vec2(0.0, 1.0)), lh1(i + vec2(1.0, 1.0)), f.x), f.y); }
   // ashlar: p = (along, up) in metres, S = (block length, course height). Returns joint profile (0 centre .. 1 in the
