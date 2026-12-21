@@ -12,7 +12,7 @@
 // Plugs into the human agent's contract: char.setHuman(bool), char.humanMats, char.humanEyes. Until that exists the
 // game starts in the bone form as before; ?trproxy builds a stand-in "human" layer from the current meshes (testing).
 import * as THREE from 'three';
-import { TR, TR_LAYER, applyTrMask, trFieldJS } from './trmask.js';
+import { TR, TR_LAYER, applyTrMask, trFieldJS, trBriefKJS } from './trmask.js';
 import { cutoutVariant, SSS_DIFFUSE } from './character.js';
 import { BloodDrops } from './berserk.js';
 import { ELEMENT } from './theme.js';
@@ -73,15 +73,10 @@ export class Ascension {
     for (const o of this.humanMeshes) {
       const L = o.material.userData.trLayer; if (!(L in this.samples)) continue;
       const pos = o.geometry.attributes.position, n = pos.count, want = Math.min(n, L === 2 ? 900 : 700);
-      for (let k = 0; k < want; k++) { const i = Math.floor(Math.random() * n); v.fromBufferAttribute(pos, i); this.samples[L].push({ o, i, f: trFieldJS(v) }); }
+      for (let k = 0; k < want; k++) { const i = Math.floor(Math.random() * n); v.fromBufferAttribute(pos, i); this.samples[L].push({ o, i, f: trFieldJS(v), bk: L === 0 ? trBriefKJS(v) : 0 }); }
     }
     for (const L of [0, 1, 2]) { const s = this.samples[L]; if (!s.length) { this.range[L] = [0, 1]; continue; }
       let a = 1e9, b = -1e9; for (const x of s) { a = Math.min(a, x.f); b = Math.max(b, x.f); } this.range[L] = [a - 0.01, b + 0.01]; s.sort((p, q) => p.f - q.f); }
-    // the outfit over the pelvis must outlast the bone reveal there: its front is capped below the lowest field value of
-    // any outfit point near the pelvis until the burst, then never passes the bone front (minus a margin)
-    { let m = 9; const c = new THREE.Vector3(0, 0.93, 0.02);
-      for (const s of this.samples[0]) { v.fromBufferAttribute(s.o.geometry.attributes.position, s.i); if (v.distanceTo(c) < 0.32 && s.f < m) m = s.f; }
-      this.pelvisF = m < 9 ? m - 0.02 : 9; }
     // ---- gore: droplets (the shared wet blood material) and a few torn wet bits, both splash into the blood field
     // (a little less mirror-like than the Berserk drips: dozens of tiny highlights under the burst light read as glitter)
     // wet blood, not glass: an opaque arterial red with a soft wet sheen (clear-coated spheres read as bubbles with rim glints)
@@ -192,15 +187,15 @@ export class Ascension {
     // bone shows only where the skin has just gone; once the skin is gone the front keeps sweeping out (anything of the
     // bone body beyond the human's extent - horns, plate rims - is revealed the same way, never popped in)
     F.w = t >= TL.BURST ? this.front(2, ps) - 0.012 + Math.max(0, t - TL.BURST - TL.tear) * 1.5 : -1;
-    if (F.x > -0.5) F.x = Math.min(F.x, Math.max(this.pelvisF, F.w > -0.5 ? F.w - 0.03 : -1));   // the groin stays covered until the bone there is revealed
-    if (F.x > -0.5 && pc >= 1 && F.w >= 8) F.x = 9;
+    // the outfit burns on smoothly everywhere; only the briefs region (trBriefK) is held, until the bone plates there appear
+    TR.uTrBrief.value = F.w > -0.5 ? F.w - 0.03 : -1;
     TR.uTrHeat.value = ss(TL.heat[0], TL.heat[1], t); TR.uTrCrack.value = ss(TL.crack[0], TL.crack[1], t); TR.uTrGlow.value = 1;
     // ---- burning front: flames, embers, ash, smoke shed exactly where the outfit / hair is burning (CPU twin of the mask)
     const w = new THREE.Vector3(), o = new THREE.Vector3();
     ELEMENT.force = true;   // real fire: hellfire ramp (orange-white cores, deep red bodies, smoke)
     for (const L of [0, 1]) {
       const th = L === 0 ? F.x : F.y; if (th < -0.5) continue;
-      const band = this.samples[L].filter((s) => s.f >= th && s.f < th + 0.06);   // samples on the glowing rim
+      const tb = TR.uTrBrief.value, band = this.samples[L].filter((s) => { const t2 = s.bk > 0 ? th + (Math.min(th, tb) - th) * s.bk : th; return s.f >= t2 && s.f < t2 + 0.06; });   // samples on the glowing rim
       if (!band.length) continue;
       const k = L === 1 ? 0.7 : 1, nF = this.rate('fl' + L, 150 * k, dt), nE = this.rate('em' + L, 70 * k, dt), nS = this.rate('sm' + L, 26 * k, dt), nA = this.rate('as' + L, 30 * k, dt);
       for (let i = 0; i < nF + nE + nS + nA; i++) {
@@ -294,7 +289,7 @@ export class Ascension {
     this.active = false;
     if (this.audio && this.audio.loop) this.audio.loop('trSizzle', 'transform_sizzle', 0, {});
     if (!this.burst) { this.doBurst(); }
-    TR.uTrFront.value.set(-1, -1, -1, 9); TR.uTrHeat.value = 0; TR.uTrCrack.value = 0;
+    TR.uTrFront.value.set(-1, -1, -1, 9); TR.uTrBrief.value = 9; TR.uTrHeat.value = 0; TR.uTrCrack.value = 0;
     for (const o of this.humanMeshes) o.visible = false;
     if (this.char.humanSet) { this.char.humanSet.visible = false; for (const o of this.humanMeshes) o.visible = true; }   // group hidden; meshes ready for setHuman(true)
     this.player.human = false; this.burst = false;
