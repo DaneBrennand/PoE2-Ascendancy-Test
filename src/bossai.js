@@ -326,13 +326,16 @@ export class Arbiter {
   }
   // dark smoke puffs rolling out along the floor (soft dark field particles)
   smoke(c, n, r0, speed, life = 1.6) {
+    // rock dust driven out along the floor by the shockwave: thin, velocity-stretched, noise-eroded grey wisps hugging the
+    // ground (particle kind 4), short-lived - never puffs
+    n = Math.round(n * 1.6);
     for (let i = 0; i < n; i++) {
-      const a = Math.random() * 6.28, r = r0 * (0.5 + Math.random() * 0.7), v = speed * (0.4 + Math.random() * 0.8);
-      const p = new THREE.Vector3(c.x + Math.cos(a) * r, c.y + 0.12 + Math.random() * 0.4, c.z + Math.sin(a) * r);
-      const dark = Math.random() < 0.25;   // mostly pale rock dust (reads on the dark floor), some dark soot
-      this.gp.emit(p, new THREE.Vector3(Math.cos(a) * v, 0.25 + Math.random() * 0.5, Math.sin(a) * v), life * (0.7 + Math.random() * 0.6) * (dark ? 1 : 1.3), dark ? 10 : 4, dark ? 0.03 + Math.random() * 0.035 : 0.14 + Math.random() * 0.12);
+      const a = Math.random() * 6.28, r = r0 * (0.4 + Math.random() * 0.8), v = speed * (0.6 + Math.random() * 0.9);
+      const p = new THREE.Vector3(c.x + Math.cos(a) * r, c.y + 0.04 + Math.random() * 0.18, c.z + Math.sin(a) * r);
+      this.gp.emit(p, new THREE.Vector3(Math.cos(a) * v, 0.05 + Math.random() * 0.25, Math.sin(a) * v), life * (0.4 + Math.random() * 0.35), 4, 0.035 + Math.random() * 0.045);
     }
   }
+
   // the grand slam: a blinding white-gold flash, then a scorched crater (HolyGround type 4: char, embers, molten cracks,
   // gold fissures, a burning rim; it cools to grey plates that break away), rock debris, fire on the rim, smoke
   craterFx(c, R) {
@@ -346,7 +349,7 @@ export class Arbiter {
     for (let i = 0; i < 260; i++) { const a = Math.random() * 6.28, v = 2 + Math.random() * 8; this.gp.emit(c.clone().setY(gy + 0.2), new THREE.Vector3(Math.cos(a) * v, 1 + Math.random() * 5, Math.sin(a) * v), 0.6 + Math.random() * 1.2, Math.random() < 0.5 ? 17 : 18, 0.003 + Math.random() * 0.004); }
     this.rims = (this.rims || []).filter((q) => this.t - q.t0 < 3); this.rims.push({ c: c.clone(), R, t0: this.t, acc: 0 });   // the rim catches fire (flipbook flames, dying out - see updateRims)
     for (let i = 0; i < 260; i++) { const a = Math.random() * 6.28, v = 6 + Math.random() * 12; this.gp.emit(c.clone().setY(gy + 0.08), new THREE.Vector3(Math.cos(a) * v, 0.3 + Math.random() * 1.2, Math.sin(a) * v), 0.25 + Math.random() * 0.35, 18, 0.003 + Math.random() * 0.002); }   // sparks racing out along the floor with the flash rays
-    this.smoke(c, 50, R * 0.9, 1.8, 2.2);
+    this.smoke(c, 80, R * 0.85, 4.5, 2.0);
     this.debris.burst(c, 46, { speed: 4, up: 5, size: 0.16, ring: R * 0.85, groundY: gy, heat: 0.9, life: 5 });
     this.debris.burst(c, 28, { speed: 7, up: 8, size: 0.13, ring: 0.4, groundY: gy, heat: 1, life: 5 });
     // ~2.2 s later the cooled plates break away: fragments lift and scatter, a puff of dust off the rim
@@ -360,7 +363,7 @@ export class Arbiter {
       const age = this.t - q.t0; const rate = 420 * Math.exp(-age / 0.55) + 30 * Math.max(0, 1 - age / 2.5);
       q.acc += rate * dt; let n = Math.min(40, Math.floor(q.acc)); q.acc -= n;
       for (; n > 0; n--) {
-        const a = age > 0.8 ? (Math.floor(Math.random() * 9) + q.t0 * 7) * 0.698 + (Math.random() - 0.5) * 0.25 : Math.random() * 6.28;   // later: a few surviving patches
+        const np = age > 0.8 ? 5 : 9, k = Math.floor(Math.random() * np), a = (k + 0.35 * Math.sin(k * 7.3 + q.t0)) * (6.283 / np) + q.t0 * 3.1 + (Math.random() - 0.5) * (0.12 + 0.2 * Math.abs(Math.sin(k * 3.7)));   // irregular burning patches with gaps (never a ring)
         const r = q.R * (0.88 + Math.random() * 0.12), p = new THREE.Vector3(q.c.x + Math.cos(a) * r, q.c.y + 0.04, q.c.z + Math.sin(a) * r);
         const big = Math.exp(-age / 0.8);
         if (Math.random() < 0.75) this.gp.emit(p, new THREE.Vector3(Math.cos(a) * 0.6, 1.0 + Math.random() * 1.6, Math.sin(a) * 0.6), 0.35 + Math.random() * 0.45, 16, (0.016 + Math.random() * 0.02) * (0.45 + 0.55 * big));
@@ -380,9 +383,7 @@ export class Arbiter {
     }
     // take-off: dark smoke blasts out along the floor, rock chips thrown up
     if (at(4.22)) {
-      // pale rock dust rolling out radially along the floor, billowing and lingering
-      for (let i = 0; i < 150; i++) { const an = Math.random() * 6.28, r = 0.6 + Math.random() * 0.9, v = 3 + Math.random() * 4.5; this.gp.emit(new THREE.Vector3(this.pos.x + Math.cos(an) * r, gy + 0.1 + Math.random() * 0.35, this.pos.z + Math.sin(an) * r), new THREE.Vector3(Math.cos(an) * v, 0.2 + Math.random() * 0.6, Math.sin(an) * v), 2.4 + Math.random() * 1.4, 4, 0.18 + Math.random() * 0.14); }
-      this.smoke(this.pos, 20, 0.9, 4, 1.6);
+      this.smoke(this.pos, 150, 0.8, 7, 2.6);   // the shockwave drives the dust out along the floor
       this.debris.burst(this.pos, 30, { speed: 5, up: 6, size: 0.1, ring: 0.8, groundY: gy, heat: 0.15, life: 4 });
       this.gp.flowBurst(this.pos.clone().setY(gy + 0.15), 600, 6, 0.5, { ring: true, radius: 0.5, size: 0.002, kind: 19, per: 30 });
       this.fx.addShake(0.22);
@@ -603,8 +604,8 @@ export class Arbiter {
     if (on && heavy > 0.25 && this.trail.prevTip) {   // sparks and embers peel off the edge of a heavy cut
       const v = p1.clone().sub(this.trail.prevTip).divideScalar(Math.max(dt, 1e-3)); if (v.length() > 16) v.setLength(16);
       const ax = p1.clone().sub(p0);
-      for (let i = 0, n = Math.floor(dt * 260 * heavy + Math.random()); i < n; i++) {
-        const p = p1.clone().addScaledVector(ax, Math.random() * 0.25 * heavy - 0.1);
+      for (let i = 0, n = Math.floor(dt * 420 * heavy + Math.random()); i < n; i++) {
+        const p = p0.clone().lerp(p1, 0.55 + Math.random() * 0.45).addScaledVector(ax, Math.random() * 0.6 * heavy);   // anywhere along the burning band
         this.gp.emit(p, v.clone().multiplyScalar(0.3 + Math.random() * 0.4).add(new THREE.Vector3((Math.random() - 0.5) * 2.5, Math.random() * 2, (Math.random() - 0.5) * 2.5)), 0.2 + Math.random() * 0.35, Math.random() < 0.6 ? 18 : 22, 0.0025 + Math.random() * 0.002);
       }
     }

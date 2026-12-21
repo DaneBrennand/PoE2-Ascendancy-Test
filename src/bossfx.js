@@ -106,11 +106,11 @@ const HG_GLSL = /* glsl */`
           // gold fissures: the char texture's own branching fracture network (forks feeding forks, thinning to hairlines),
           // lit in broken regions by two layered noises and bridged by the plate gaps - never a drawn squiggle
           float fzone = smoothstep(0.42, 0.68, hgF(q * (1.6 / R) + seed * 3.0) * 0.7 + n2 * 0.3);
-          float fis = max(smoothstep(0.32, 0.85, cm.r), plateGap * 0.55 * smoothstep(0.5, 0.8, n2)) * fzone * smoothstep(0.05, 0.25, rr) * (1.0 - smoothstep(0.8, 0.98, rw));
+          float fis = smoothstep(0.38, 0.9, cm.r) * fzone * smoothstep(0.05, 0.25, rr) * (1.0 - smoothstep(0.8, 0.98, rw));
           float fisT = exp(-age / 0.9) * (0.75 + 0.25 * sin(uHgTime * 37.0 + d * 3.0));
           // burning rim: streaky gold fire band, then lingering gold slash segments scored into the rim
           float rimN = hgN(vec2(ang * 18.0 + seed, d * 1.5 - uHgTime * 2.0));
-          float rimF = exp(-pow((rw - 0.95) / 0.04, 2.0)) * (0.15 + 1.1 * rimN) * smoothstep(0.3, 0.6, hgN(vec2(ang * 6.0 + seed * 2.0, 4.0)) + rimN * 0.3);   // broken into burning runs
+          float rimF = exp(-pow((rw - 0.95) / 0.04, 2.0)) * (0.15 + 1.1 * rimN) * smoothstep(0.55, 0.8, hgN(vec2(ang * 5.0 + seed * 2.0, 4.0)) * 0.75 + hgN(vec2(ang * 17.0 + seed, 9.0)) * 0.25 + rimN * 0.15);   // irregular burning patches with dark gaps
           float sl = (1.0 - smoothstep(0.004, 0.016, abs(rw - 0.9 - (hgN(vec2(ang * 5.0, seed)) - 0.5) * 0.08))) * smoothstep(0.68, 0.85, hgN(vec2(ang * 7.0 + seed * 3.0, 1.0)));   // sparse short gold slash lines, never a ring
           // the flash: a blinding core and spiky rays shooting out along the floor (two angular octaves, sharpened), racing
           // outward and gone in ~0.25 s
@@ -120,7 +120,7 @@ const HG_GLSL = /* glsl */`
           float flash = (rays * 1.3 * (1.0 - smoothstep(1.1, 1.5, rr)) + exp(-rr * rr / 0.03) * 0.6 + exp(-rr * rr / 0.25) * 0.12) * exp(-age / 0.09) * (1.0 - smoothstep(0.3, 0.45, age));
           vec3 e = hgHot(T * 1.1) * molten * inside * 1.2
                  + hgHot(0.55 + 0.4 * exp(-age / 0.6)) * ember * inside * smoothstep(0.0, 0.08, age) * 0.9
-                 + hgHot(0.45 + 0.75 * fisT) * fis * (0.06 + fisT) * 1.1
+                 + hgHot(0.3 + 0.75 * fisT) * fis * (0.04 + fisT) * 1.0
                  + hgHot(0.55 + 0.4 * exp(-age / 0.4)) * rimF * exp(-age / 0.45) * 0.9
                  + vec3(2.4, 1.6, 0.6) * sl * smoothstep(0.6, 1.5, age) * exp(-age / 2.0) * fade
                  + vec3(3.2, 2.7, 1.9) * flash;
@@ -366,21 +366,20 @@ export class SpearTrail {
         float h(vec2 p){ return fract(sin(dot(p, vec2(12.9, 78.2))) * 43758.5); }
         float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1,0)), f.x), mix(h(i + vec2(0,1)), h(i + vec2(1,1)), f.x), f.y); }
         void main(){ float a = vUv.x; float y = vUv.y;   // a: 0 newest -> 1 oldest, y: 0 inner edge -> 1 outer edge
-          // not a surface: a sheaf of thin streak filaments along the arc (ridged noise across the ribbon), each breaking
-          // into runs with gaps, a hot white core thread near the outer edge, gold -> amber falloff, a ragged trailing edge
-          float wy = y + (n(vec2(a * 5.0, y * 3.0 + 7.0)) - 0.5) * 0.18;
-          float f1 = 1.0 - abs(n(vec2(a * 4.0, wy * 34.0)) * 2.0 - 1.0), f2 = 1.0 - abs(n(vec2(a * 6.5 + 3.0, wy * 71.0)) * 2.0 - 1.0);
-          float fil = pow(f1, 6.0) + pow(f2, 9.0) * 0.8;                                          // thin bright threads
-          float runs = smoothstep(0.42, 0.72, n(vec2(a * 7.0 - wy * 2.0, wy * 9.0 + 1.0)));           // threads break into runs
-          float tailN = n(vec2(wy * 23.0, 4.0));
-          float alive = 1.0 - smoothstep(0.25 + 0.55 * tailN, 0.35 + 0.6 * tailN, a);               // ragged trailing edge, per thread
-          float edge = smoothstep(0.05, 0.35, y) * smoothstep(0.0, 0.04, a);
-          float core = exp(-pow((y - 0.88 - (n(vec2(a * 4.0, 2.0)) - 0.5) * 0.06) / 0.025, 2.0)) * (1.0 - smoothstep(0.0, 0.45, a));   // the white-hot core thread
-          float haze = exp(-pow((y - 0.75) / 0.3, 2.0)) * (1.0 - a) * 0.06;
-          vec3 c = mix(vec3(3.0, 2.3, 1.3), vec3(2.2, 1.0, 0.22), smoothstep(0.0, 0.3, a)); c = mix(c, vec3(1.0, 0.22, 0.04), smoothstep(0.35, 0.85, a));
-          float k = vA * edge * alive * (fil * runs * (0.5 + 0.6 * y) + haze) * (0.6 + 0.4 * vH);
-          vec3 col = c * k + vec3(2.6, 2.2, 1.6) * core * vA * 0.35 * runs;
-          float soot = vH * vA * smoothstep(0.7, 0.85, n(vec2(a * 11.0 + 2.0, wy * 17.0))) * smoothstep(0.2, 0.5, a) * (1.0 - smoothstep(0.7, 0.95, a)) * edge * 0.6;   // dark flecks peel off a heavy cut
+          // a broken, sparky arc - never a surface: many thin anisotropic streaks (noise stretched along the arc, scrolling
+          // with the swing), gated into runs, a hot white leading edge cooling to gold and amber, a ragged eroded tail
+          float wy = y + (n(vec2(a * 3.0, y * 2.0 + 7.0)) - 0.5) * 0.1;
+          float s1 = n(vec2(a * 2.5 - uT * 6.0, wy * 95.0)), s2 = n(vec2(a * 4.0 - uT * 9.0 + 5.0, wy * 170.0));
+          float streak = pow(s1, 5.0) * 1.6 + pow(s2, 7.0) * 1.1;
+          float gate = smoothstep(0.5, 0.78, n(vec2(a * 6.0 - uT * 3.0, wy * 12.0 + 3.0))) * smoothstep(0.3, 0.6, n(vec2(a * 2.0 + 9.0, wy * 4.0)));
+          float tailN = n(vec2(wy * 40.0, 2.0));
+          float alive = 1.0 - smoothstep(0.15 + 0.6 * tailN, 0.25 + 0.65 * tailN, a);                 // each streak dies at its own age
+          float edge = smoothstep(0.0, 0.35, y) * smoothstep(0.0, 0.03, a);
+          float lead = exp(-a * 12.0);
+          vec3 c = mix(vec3(3.2, 2.8, 2.1), vec3(2.4, 1.15, 0.25), smoothstep(0.02, 0.3, a)); c = mix(c, vec3(1.1, 0.25, 0.04), smoothstep(0.35, 0.9, a));
+          float k = vA * edge * alive * (streak * gate * (0.4 + 0.9 * y) + lead * 0.3 * (0.4 + 0.6 * s1)) * (0.6 + 0.5 * vH);
+          vec3 col = c * k;
+          float soot = vH * vA * smoothstep(0.72, 0.86, n(vec2(a * 11.0 + 2.0, wy * 30.0))) * smoothstep(0.2, 0.5, a) * (1.0 - smoothstep(0.7, 0.95, a)) * edge * 0.5;   // dark flecks peel off a heavy cut
           gl_FragColor = vec4(col * (1.0 - soot), soot); }` });
     this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.userData.noVelocity = true; this.mesh.renderOrder = 6; scene.add(this.mesh);
   }
@@ -388,11 +387,11 @@ export class SpearTrail {
   push(base, tip, t, on, heavy = 0) {
     this.on += ((on ? 1 : 0) - this.on) * 0.35;
     this.heavy += ((on ? heavy : this.heavy) - this.heavy) * 0.5;
-    const ext = 0.12 + (window.__trailExt ?? 0.9) * this.heavy;   // a heavy cut throws the crescent ~1.5 spear-lengths past the tip
-    const b0 = base.clone().lerp(tip, -0.25 * this.heavy);   // and starts nearer his hands: a wide band
+    const ext = 0.12 + 0.6 * this.heavy;
+    const b0 = base.clone().lerp(tip, 0.3 * this.heavy);   // a band over the outer part of the sweep
     const p = tip.clone().addScaledVector(tip.clone().sub(base), ext);
     this.hist.unshift({ b: b0, p, t, e: this.on, hv: this.heavy }); if (this.hist.length > this.N) this.hist.pop();
-    const H = this.hist, S = window.__trailSub ?? this.SUB, M = this.M;
+    const H = this.hist, S = this.SUB, M = this.M;
     const cr = (a, b, c, d, u, out) => {   // Catmull-Rom
       const u2 = u * u, u3 = u2 * u;
       return out.set(
@@ -408,7 +407,7 @@ export class SpearTrail {
       for (let k = 0; k < (i + 1 < H.length ? S : 1) && n < M; k++) {
         const u = k / S;
         const tt = h.t + (h1.t - h.t) * u, hv = h.hv + (h1.hv - h.hv) * u, e = h.e + (h1.e - h.e) * u;
-        const life = 0.26 + 0.3 * hv; const age = t - tt; if (age > life) { stop = true; break; }
+        const life = 0.12 + 0.07 * hv; /* short: a full spin never closes into a ring */ const age = t - tt; if (age > life) { stop = true; break; }
         cr(h0.b, h.b, h1.b, h2.b, u, vb); cr(h0.p, h.p, h1.p, h2.p, u, vp);
         const a = age / life, f = (1 - a) * e;
         this.pos.set([vb.x, vb.y, vb.z, vp.x, vp.y, vp.z], n * 6); this.uv.set([a, 0, a, 1], n * 4); this.al.set([f, f], n * 2); this.hv.set([hv, hv], n * 2); n++;
