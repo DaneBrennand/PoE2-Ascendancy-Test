@@ -1,9 +1,9 @@
 // THE ARBITER OF DIVINITY - the fight.
 // Phase I (the Arbiter): spear thrusts and sweeps, the Swooping Dash (takes wing and dives on you), Spear of Heaven (soars
-// high, hurls the spear: holy lightning detonation), Holy Lightning (a storm of telegraphed strikes), Divine Ire (a
-// channelled beam that sweeps after you), Righteous Fire (an aura of white-gold flame).
+// high, hurls the spear: holy lightning detonation), Divine Ire (a
+// channelled beam that sweeps after you).
 // At 55% health: Soul Release - the sanctum is corrupted, he ascends (wrath): faster, longer combos, blinks through
-// lightning, a permanent burning aura, bigger storms, double Divine Ire sweeps.
+// lightning, double Divine Ire sweeps. (Holy Lightning storms and the Righteous Fire aura were removed at the user's request.)
 // Poise: damage builds stagger; small flinches out of neutral, a full posture break knocks him down (bonus damage).
 import * as THREE from 'three';
 import { HOLY } from './boss.js';
@@ -34,9 +34,7 @@ const ATTACKS = {
   swoop:    { clip: 'swooping_dash_01', ph: [P1, P2], range: [5.5, 40], cd: 10, w: 3, track: [[0, 2.45]], swoop: true,
               hits: [[2.6, 2.84, 260, { body: 1.7, heavy: true }], [3.92, 4.06, 220, { slam: 3.0, heavy: true }]], recover: 1.1 },
   heaven:   { clip: 'spear_throw_01', ph: [P1, P2], range: [6, 40], cd: 16, w: 2, track: [[0, 3.7]], ev: { 3.84: 'release' }, air: [1.1, 4.9], recover: 0.9 },
-  lightning:{ clip: 'spellcast_01', ph: [P1, P2], range: [3.5, 40], cd: 12, w: 2.2, track: [[0, 1.3]], ev: { 1.38: 'storm', 1.95: 'storm2' }, recover: 0.6 },
   ire:      { ire: true, ph: [P1, P2], range: [4, 40], cd: 22, w: 1.6 },
-  fire:     { clip: 'orbit_totem_01', ph: [P1, P2], range: [0, 9], cd: 30, w: 1.4, ev: { 1.1: 'ignite' }, recover: 0.5, cond: (b) => !b.fireOn },
   // ascended
   aThrust:  { clip: 'ascended_attack_01', ph: [P2], range: [0, 4.2], cd: 2.2, w: 3, track: [[0, 0.65]], moves: [[0.45, 0.78, 2.2], [1.45, 1.62, 1.0]], auto: true, dmg: 175, recover: 0.55, sfx: 'spear' },
   // the grand combo is the user's mock-up video beat for beat (ct = clip time): crackling wind-up, burning blade, a great
@@ -46,7 +44,6 @@ const ATTACKS = {
   aSweep:   { clip: 'ascended_attack_02', ph: [P2], range: [0, 4.2], cd: 2.8, w: 2.5, track: [[0, 0.7], [1.0, 1.25], [2.3, 2.7]], moves: [[0.6, 0.88, 1.6], [1.15, 1.4, 1.2], [2.6, 2.88, 1.6]], auto: true, dmg: 185, recover: 0.6, sfx: 'spear' },
   aCombo:   { clip: 'ascended_spear_combo_01', ph: [P2], range: [0, 5], cd: 9, w: 2.2, track: [[0, 1.1], [2.0, 2.3], [3.1, 3.45], [4.8, 5.2]], moves: [[1.05, 1.35, 1.8], [2.2, 2.45, 1.4], [3.3, 3.55, 1.6], [5.0, 5.3, 1.8]], auto: true, dmg: 150, recover: 1.0, sfx: 'spear' },
   aHeaven:  { clip: 'ascended_spear_throw_01', ph: [P2], range: [6, 40], cd: 13, w: 1.8, track: [[0, 99]], ev: { auto: 'release' }, recover: 0.7 },
-  aStorm:   { clip: 'ascended_spellcast_01', ph: [P2], range: [3, 40], cd: 10, w: 2.2, track: [[0, 1.2]], ev: { 1.2: 'storm', 1.8: 'storm2', 2.4: 'storm' }, recover: 0.5 },
   blink:    { clip: 'storm_blink_start_01', ph: [P2], range: [7, 40], cd: 8, w: 1.5, blink: true, recover: 0.2 },
 };
 
@@ -132,10 +129,10 @@ export class Arbiter {
     for (const k in this.cd) this.cd[k] -= dt;
     this.recentHits = Math.max(0, this.recentHits - dt * 0.6);
     if (this.state === 'dead') { this.updateDeath(dt); this.place(); this.model.update(dt); this.place(); this.updateTrail(dt); return; }
-    if (this.combat.dead) { if (this.state !== 'idleWin') { this.state = 'idleWin'; this.act = null; this.model.play(this.idleClip(), { fade: 0.4 }); } this.place(); this.model.update(dt); this.place(); this.ambient(dt); this.updateFire(dt); this.updateTrail(dt); return; }
+    if (this.combat.dead) { if (this.state !== 'idleWin') { this.state = 'idleWin'; this.act = null; this.model.play(this.idleClip(), { fade: 0.4 }); } this.place(); this.model.update(dt); this.place(); this.ambient(dt); this.updateTrail(dt); return; }
     if (this.act) this.updateAct(dt); else this.think(dt);
     this.place(); this.model.update(dt * (this.act && this.act.rate || 1)); this.place();
-    this.updateProjectiles(dt); this.updateStorm(dt); this.updateIre(dt); this.updateFire(dt);
+    this.updateProjectiles(dt); this.updateIre(dt);
     this.updateTrail(dt); this.ambient(dt);
   }
   idleClip() { return this.phase === P2 && this.model.clips.ascended_idle_01 ? 'ascended_idle_01' : 'idle_01'; }
@@ -152,7 +149,7 @@ export class Arbiter {
     // his glow light sits in FRONT of him and above (was inside the chest: inner faces at ~0 distance gave crunchy
     // artifacts), so it falls down across his front
     this.light.position.copy(this.target.pos); this.light.position.x += Math.sin(this.yaw) * 1.2; this.light.position.z += Math.cos(this.yaw) * 1.2; this.light.position.y += 1.5;
-    this.light.intensity = 2.5 + 4 * this.wrath + (this.fireOn ? 4 : 0);
+    this.light.intensity = 2.5 + 4 * this.wrath;
   }
   // ------------------------------------------------------------------ intro
   intro() {
@@ -222,7 +219,6 @@ export class Arbiter {
       if (dist < a.range[0] || dist > a.range[1]) continue;
       if (a.cond && !a.cond(this)) continue;
       let w = a.w;
-      if (k === 'fire' && this.phase === P2) w *= 3;
       if (this.recentHits > 2.5 && (k === 'blink' || k === 'swoop')) w *= 2;   // being pressured: break away
       opts.push([k, w]);
     }
@@ -422,8 +418,6 @@ export class Arbiter {
   }
   event(ev) {
     if (ev === 'release') this.throwSpear();
-    else if (ev === 'storm' || ev === 'storm2') this.lightningStorm(ev === 'storm2');
-    else if (ev === 'ignite') this.ignite();
   }
   throwSpear() {
     const p0 = V(), p1 = V(); this.spearSeg(p0, p1);
@@ -458,24 +452,6 @@ export class Arbiter {
     this.fx.flashLight(c.clone().setY(c.y + 1.5), 0xffe6c0, big ? 12 : 7, R * 3, 0.3);
     this.fx.addShake(big ? 0.4 : 0.22); this.fx.post.flash = Math.max(this.fx.post.flash || 0, big ? 0.06 : 0.03);
     const P = this.ppos; if (Math.hypot(P.x - c.x, P.z - c.z) < R && P.y < c.y + 2) this.combat.playerHit(dmg * BOSS_DMG, c, { heavy: big, knock: 1.5 });
-  }
-  // Holy Lightning: telegraphed strikes chasing you (predicted), then a final ring
-  lightningStorm(second) {
-    const n = (this.phase === P2 ? 7 : 5) - (second ? 2 : 0);
-    for (let i = 0; i < n; i++) this.storm.push({ at: this.t + 0.25 + i * (this.phase === P2 ? 0.28 : 0.38), placed: false, lead: 0.55 + i * 0.05 });
-  }
-  updateStorm(dt) {
-    for (const s of this.storm) {
-      if (!s.placed && this.t >= s.at) {
-        s.placed = true; s.pos = this.ppos.clone().add(this.player.vel.clone().setY(0).multiplyScalar(s.lead)); s.pos.y = 0;
-        s.charge = this.phase === P2 ? 0.75 : 0.9; s.hitAt = this.t + s.charge; this.ground.telegraph(s.pos, 1.9, s.charge, 1.1);
-      }
-      if (s.placed && !s.done && this.t >= s.hitAt) {
-        s.done = true; this.detonate(s.pos, 2.0, 190, false);
-        if (this.phase === P2 && Math.random() < 0.6) { const prev = this.storm.find((o) => o.done && o !== s && o.pos.distanceTo(s.pos) < 9); if (prev) this.bolts.strike(prev.pos.clone().setY(0.6), s.pos.clone().setY(0.6), { life: 0.3, width: 0.08, forks: 3 }); }
-      }
-    }
-    this.storm = this.storm.filter((s) => !s.done || this.t - s.hitAt < 0.1);
   }
   // Divine Ire: gather (start clip), a searing beam that sweeps after you (loop), then dissipate (end clip, cut short)
   startIre() {
@@ -522,34 +498,6 @@ export class Arbiter {
       if (S.hitT <= 0 && segSeg(from, to, q0, q1) < 0.75 + 0.35) { S.hitT = 0.28; this.combat.playerHit(58 * BOSS_DMG, from, { grace: 0.0, knock: 0.2, tick: true }); }
     }
   }
-  // Righteous Fire: an aura of white-gold flame around him; the ground under him burns
-  ignite() {
-    this.fireOn = true; this.fireT = this.phase === P2 ? 1e9 : 18; this.fireTick = 0;
-    this.ground.fireDisc(this.pos, 3.1, this.fireT > 1e8 ? 1e8 : this.fireT, 1.0);
-    this.gp.flowBurst(this.target.pos.clone(), 1200, 5, 0.8, { ring: true, radius: 0.6, size: 0.0024, kind: 19, per: 30 });
-    this.fx.flashLight(this.target.pos.clone(), 0xffd090, 20, 9, 0.45); this.fx.addShake(0.25);
-  }
-  updateFire(dt) {
-    if (!this.fireOn) { HOLY.uBurn.value = Math.max(0, HOLY.uBurn.value - dt); return; }
-    this.fireT -= dt; HOLY.uBurn.value = Math.min(1, HOLY.uBurn.value + dt);
-    this.ground.moveFire(this.pos);
-    // flames licking up around him: ring at his feet, tongues off the wings and spear
-    // one continuous aura: fewer, larger overlapping flipbook tongues, densest and tallest close to him, thinning and
-    // shrinking toward the edge, gathered into slowly turning clumps (never a uniform scatter of little flames)
-    const n = Math.floor(dt * 130 + Math.random()); const tt = this.t || 0;
-    for (let i = 0; i < n; i++) {
-      let a = Math.random() * 6.28; for (let k = 0; k < 3 && 0.55 + 0.45 * Math.sin(a * 3 + tt * 0.9) * Math.sin(a * 2 - tt * 0.6 + 1.3) < Math.random(); k++) a = Math.random() * 6.28;
-      const u = Math.pow(Math.random(), 2.0), r = 0.3 + u * 2.4, edge = 1 - u;   // density falls off outward
-      const sz = (0.06 + Math.random() * 0.045) * (0.55 + 0.65 * edge);              // tall near him, low at the rim
-      this.gp.emit(new THREE.Vector3(this.pos.x + Math.cos(a) * r, this.pos.y + 0.03, this.pos.z + Math.sin(a) * r), new THREE.Vector3(Math.cos(a) * 0.25, 0.5 + Math.random() * 0.6, Math.sin(a) * 0.25), 0.6 + Math.random() * 0.45, 16, sz);
-    }
-    if (Math.random() < dt * 12) { const a = Math.random() * 6.28, r = 0.9 + Math.random() * 1.9; this.gp.emit(new THREE.Vector3(this.pos.x + Math.cos(a) * r, this.pos.y + 0.25, this.pos.z + Math.sin(a) * r), new THREE.Vector3((Math.random() - 0.5) * 0.6, 1.4 + Math.random() * 1.2, (Math.random() - 0.5) * 0.6), 0.9 + Math.random() * 0.8, 22, 0.004 + Math.random() * 0.002); }   // a few embers
-    if (Math.random() < dt * 30) { const p0 = V(), p1 = V(); this.spearSeg(p0, p1); this.gp.emit(p0.lerp(p1, Math.random()), new THREE.Vector3(0, 1.2, 0), 0.4, 16, 0.02); }
-    if (Math.random() < dt * 8) this.gp.emit(this.target.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2, 0.5, (Math.random() - 0.5) * 2)), new THREE.Vector3(0, 1.5, 0), 2.5, 20, 0.02);
-    this.fireTick -= dt;
-    if (this.fireTick <= 0 && this.dist() < 3.0 && this.player.pos.y < 1.5) { this.fireTick = 0.5; this.combat.playerHit(38 * BOSS_DMG, this.pos, { grace: 0, knock: 0, tick: true }); }
-    if (this.fireT <= 0) { this.fireOn = false; this.ground.fire = -1; }
-  }
   // Storm Blink (ascended): he becomes lightning and strikes down behind you
   startBlink() {
     this.state = 'attack';
@@ -566,7 +514,7 @@ export class Arbiter {
   }
   finishPhase() {
     this.phase = P2; this.state = 'neutral'; this.stateT = 0; this.staggerMax = 640;
-    this.model.play(this.idleClip(), { fade: 0.4 }); this.ignite();
+    this.model.play(this.idleClip(), { fade: 0.4 });
   }
   ascendFx() {
     this.fx.post.flash = 0.12; this.fx.addShake(0.6); this.fx.hitstop = Math.max(this.fx.hitstop, 0.12);
