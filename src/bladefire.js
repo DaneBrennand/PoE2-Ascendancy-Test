@@ -1,7 +1,7 @@
-// Blade fire: the fire that burns on the swords (Berserk = blood-red hellfire, bone form = cyan ghostfire, and the Blade
-// Buff coat in either element). Built to read like a simulated volume bound to the steel, not loose sprites:
-//  - Every particle is born in its blade's LOCAL space (hand-attachment bone frame, blade along +Y), spread along the
-//    whole edge at a density per metre of blade. It stays bound to the blade for its whole (short) life.
+// Blade fire: the fire that burns on the swords while the Blade Buff is on (Berserk = blood-red flame, bone form = cyan
+// ghostfire / frost). Only bladebuff.js drives it (fx.bladeFire.set); the forms' own ambient fire is off. Built to read like a simulated volume bound to the steel, not loose sprites:
+//  - Every particle is born in its blade's LOCAL space (hand-attachment bone frame, blade along +Y), inside the weapon
+//    mesh's own silhouette (profile() samples the blade geometry), denser on the core line, at a density per metre. It stays bound to the blade for its whole (short) life.
 //  - Trailing: a particle is drawn where its birth point on the blade WAS a moment ago (the "lag"), and that lag grows
 //    with its age. The CPU keeps a short history of each hand's matrix and uploads it as TAPS matrices (0 .. MAXLAG s
 //    ago); the vertex shader interpolates them. So a swing leaves the flames smeared along the real motion arc behind
@@ -19,7 +19,7 @@
 //      intensity 0..1 (sources are combined; the form's own ambient fire is source 'form').
 import * as THREE from 'three';
 
-const TAPS = 8, MAXLAG = 0.06, NB = 8192, NL = 4096;
+const TAPS = 8, MAXLAG = 0.045, NB = 8192, NL = 4096;
 const RED_EL = new Set(['flame', 'fire', 'red', 'berserk', 'hellfire']);
 
 const SHARED_VS = /* glsl */`
@@ -68,7 +68,7 @@ const BODY_VS = SHARED_VS + /* glsl */`
     vec3 v = c + vec3(d * position.y * (half_ + w) + pp * position.x * w, 0.0);
     gl_Position = projectionMatrix * vec4(v, 1.0);
     vQ = vec2(position.x, position.y * (half_ + w) / w); vSeg = half_ / w;
-    float sp = length(tr) / 0.03; vFade = smoothstep(0.1, 0.5, -c.z) / (1.0 + sp * 0.12); vSoft = max(0.04, w * 0.8);   // thins out where it is swept fast: a faint drag, not a fan
+    float sp = length(tr) / 0.03; vFade = smoothstep(0.1, 0.5, -c.z) / (1.0 + sp * 0.2); vSoft = max(0.04, w * 0.8);   // thins out where it is swept fast: a faint drag, not a fan
   }`;
 const BODY_FS = /* glsl */`#include <packing>
   uniform sampler2D tDepth; uniform vec2 uScreen; uniform float uNear, uFar, uI, uTime;
@@ -123,7 +123,7 @@ const LICK_VS = SHARED_VS + /* glsl */`
     float flip = h1(seed * 3.7) > 0.5 ? 1.0 : 0.0;
     vUv = vec2(mix(position.x * 0.5 + 0.5, 0.5 - position.x * 0.5, flip), position.y);
     vFrame = floor(h1(seed * 11.9) * 64.0) + s * (24.0 + 12.0 * h1(seed * 2.3));
-    vSoft = max(0.03, Wd * 0.5); vFade = smoothstep(0.08, 0.45, -cp.z) / (1.0 + sp * 0.15);
+    vSoft = max(0.03, Wd * 0.5); vFade = smoothstep(0.08, 0.45, -cp.z) / (1.0 + sp * 0.22);
   }`;
 const LICK_FS = /* glsl */`#include <packing>
   uniform sampler2D tFlame, tDepth; uniform vec2 uScreen; uniform float uNear, uFar, uI, uTime;
