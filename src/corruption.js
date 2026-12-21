@@ -230,6 +230,7 @@ export class Corruption {
     const w = { red: THEME_RED(), groundRun, rend, inside: false, lastMark: null, slot, t: 0, life: range / speed, s: 1.35 * scale, vel: fwd.clone().multiplyScalar(speed), fwd, al, power, hit: new Set(), player };
     w.alive = new Array(12).fill(1); w.vis = new Array(12).fill(1); w.lastBlast = -9;
     slot.m.material.uniforms.uAlive.value = w.vis; slot.glow.material.uniforms.uAlive.value = w.vis;
+    w.p0 = m.position.clone().addScaledVector(fwd, -0.5);   // the blade's impact point (where the rend's scar starts)
     slot.w = w; this.waves.push(w);
     slot.el.value = w.red ? 1 : 0;   // the blade keeps the element it was launched in
     if (!quiet) { this.fx.flashLight(m.position, 0xff3a18, 10 * power, 6, 0.18); this.fx.addShake(0.08 * power); }
@@ -265,8 +266,8 @@ export class Corruption {
     const m = w.slot.m, gp = this.fx.gp;
     // the swept slab is burned into the surfaces it passes (scorchfield.js): register it once, then advance its front
     const g = world.groundAt(m.position.x, m.position.z, m.position.y + 0.5).y;
-    if (this.scorchField && w.scSlot === undefined) {
-      w.scOrigin = m.position.clone().setY(g); w.scSlot = this.scorchField.add(w.scOrigin, g, w.fwd, w.vel.length(), 0.32 + sc * 0.1, (m.position.y - g) + sc * 1.05, !(w.player && w.player.berserk));
+    if (this.scorchField && w.scSlot === undefined) {   // anchored at the impact point (not wherever the blade is on its first update: at low frame rates that is metres ahead)
+      const p0 = w.p0 || m.position; w.scOrigin = p0.clone().setY(world.groundAt(p0.x, p0.z, m.position.y + 0.5).y); w.scSlot = this.scorchField.add(w.scOrigin, w.scOrigin.y, w.fwd, w.vel.length(), 0.32 + sc * 0.1, (m.position.y - g) + sc * 1.05, !(w.player && w.player.berserk));
     }
     // where the blade actually cuts the ground: the crescent's arc meets the floor ahead of its centre
     const sy = Math.max(-1, Math.min(1, (g - m.position.y) / Math.max(sc, 1e-3))); const cutAhead = sc * Math.sqrt(1 - sy * sy);

@@ -347,7 +347,7 @@ const spirit = new Spirit(scene, char, fx, weapons, bz);   // bone form: ghostfi
 player.onSwing = () => bz.addSwing(); hud.bz = bz;
 bz.onReady = () => { player.input.rumble(0.8, 0.5, 260); };   // no banner: the eyes, embers and red tracers say it
 const ghosts = new Afterimages(char, scene);
-const scorch = new ScorchField(); fx.cx.scorchField = scorch; loadCharTextures();
+const scorch = new ScorchField(); fx.cx.scorchField = scorch; loadCharTextures(); scorch.gp = fx.gp; scorch.world = world; scorch.cam = camera;   // rising embers / smoke off a fresh burn
 for (const m of [world.matFloor, world.matBlock, world.matAccent, world.matDark]) applyScorchToMaterial(m);   // body surface samples (used by the dash streak)
 // ---- the Sanctum of the Arbiter (boss arena), combat (health / stamina / death), the boss
 const arena = new Arena(scene, world, fx.gp); applyScorchToMaterial(arena.floorMat);
