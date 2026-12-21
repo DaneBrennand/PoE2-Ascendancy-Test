@@ -319,7 +319,7 @@ export class Corruption {
     if (!W.length) return;
     const cam = this.camera.position, T = this.time;
     const nz = (x, y) => Math.sin(x * 1.7 + y * 1.3) * 0.5 + Math.sin(x * 0.63 - y * 2.1 + 1.7) * 0.3 + Math.sin(x * 3.9 + y * 3.3 + 4.1) * 0.2;
-    let budget = 420;   // particles per frame for the whole wall
+    let budget = 200;   // flame sprites per frame for the whole wall (flipbook flames: fewer, each a whole tongue)
     const lit = [];
     for (let i = W.length - 1; i >= 0; i--) {
       const q = W[i]; const age = T - q.t;
@@ -338,7 +338,7 @@ export class Corruption {
       if (q.red) {
         // BERSERK - a WALL OF FIRE: dense roots hugging the cut, tall licking tongues (clumped by moving noise) that rise
         // 1.5-3 m, burning hot white-red at the base through blood red to black smoke at the crests, embers spat upward
-        q.acc += dt * 150 * env * (0.35 + clump) * near;
+        q.acc += dt * 95 * env * (0.35 + clump) * near;
         let n = Math.floor(q.acc); q.acc -= n; n = Math.min(n, budget); budget -= n;
         for (let k = 0; k < n; k++) {
           const s = (Math.random() - 0.5) * 0.5, a = (Math.random() - 0.5) * 0.34, root = Math.random() < 0.35;

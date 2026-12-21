@@ -193,7 +193,12 @@ export class Arena {
     // righteous fire in the braziers + drifting motes of light
     const gp = this.gp; if (!gp) return;
     for (const b of this.braziers) {
-      if (Math.random() < dt * 60) gp.emit(b.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.5, 0.05, (Math.random() - 0.5) * 0.5)), new THREE.Vector3(0, 0.6, 0), 0.6 + Math.random() * 0.5, 16, 0.02 + Math.random() * 0.02);
+      // flipbook flame tongues filling the bowl (denser and taller at the centre), plus a few rising embers
+      for (let k = 0, n = Math.floor(dt * 70 + Math.random()); k < n; k++) {
+        const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * 0.27, c = 1 - r / 0.27;
+        gp.emit(b.clone().add(new THREE.Vector3(Math.cos(a) * r, 0.02, Math.sin(a) * r)), new THREE.Vector3(-Math.cos(a) * r * 0.4, 0.3 + 0.3 * c, -Math.sin(a) * r * 0.4), 0.55 + Math.random() * 0.45, 16, (0.022 + Math.random() * 0.014) * (0.75 + 0.35 * c));
+      }
+      if (Math.random() < dt * 5) gp.emit(b.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.3, 0.15, (Math.random() - 0.5) * 0.3)), new THREE.Vector3((Math.random() - 0.5) * 0.5, 1.0 + Math.random() * 0.8, (Math.random() - 0.5) * 0.5), 0.8 + Math.random() * 0.8, 22, 0.0035 + Math.random() * 0.002);
       if (Math.random() < dt * 4) gp.emit(b.clone().setY(b.y + 0.5), new THREE.Vector3((Math.random() - 0.5) * 0.4, 1.2, (Math.random() - 0.5) * 0.4), 2 + Math.random() * 2, 17, 0.006 + Math.random() * 0.004);
     }
     // soft dust hanging in the beam: tiny, slow, drifting on the air - it only reads where the light catches it
