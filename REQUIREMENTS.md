@@ -533,3 +533,4 @@ UI
 - ❌ (10:32) Basic sword swing sounds are too special/deep/semi-magical: make them crisp, sharp sword slash/slice sounds with a slight weighty oomph behind. (branch swings)
 - ❌ (10:32) Hip scabbards sit a little too low: slide them up along their axis (user markup) so the buckle lines up with the upper leg. (branch scabbard2)
 - ❌ (10:33) Human-form weapon swap needs sounds: basic gear shuffling (plus sheathe/draw slides). (branch swings)
+- ❌ (10:35) Human one-handed swords (Commander + Falchion) and their scabbards scaled to ~80% from their origins, kept matched (blade still seats). (branch scabbard2)
