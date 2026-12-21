@@ -241,8 +241,8 @@ export class BladeFire {
   record() {
     for (let h = 0; h < 2; h++) {
       const H = this.hist[h], m = this.hands[h].matrixWorld;
-      const last = H[H.length - 1];
-      if (last && this._v.setFromMatrixPosition(last.m).distanceTo(this._w.setFromMatrixPosition(m)) > 3.0) H.length = 0;   // teleported: no smear across the map
+      let last = H[H.length - 1];
+      if (last && this._v.setFromMatrixPosition(last.m).distanceTo(this._w.setFromMatrixPosition(m)) > 3.0) { H.length = 0; last = null; }   // teleported: no smear across the map
       if (last && last.t >= this.time - 1e-6) last.m.copy(m); else H.push({ t: this.time, m: m.clone() });
       while (H.length > 2 && H[1].t < this.time - MAXLAG - 0.04) H.shift();
     }
@@ -253,6 +253,7 @@ export class BladeFire {
     const e = this._m.elements;
     for (let h = 0; h < 2; h++) {
       const H = this.hist[h];
+      if (!H.length) continue;
       for (let j = 0; j < TAPS; j++) {
         const t = this.time - (j * MAXLAG) / (TAPS - 1), M = this.mats[h * TAPS + j];
         let i = H.length - 1; while (i > 0 && H[i - 1].t > t) i--;

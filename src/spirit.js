@@ -16,7 +16,7 @@ const GLOW_FS = `uniform vec3 uCol; uniform float uI, uPow; varying vec3 vN; var
 
 export class Spirit {
   constructor(scene, char, fx, weapons, bz) {
-    this.fx = fx; this.weapons = weapons; this.bz = bz; this.t = 0; this.acc = {};
+    this.fx = fx; this.weapons = weapons; this.bz = bz; this.t = 0; this.acc = {}; this.char = char;
     // skull socket centres (bind pose) -> head-bone local space
     const helm = char.root.getObjectByName('Helmet');
     const hm = helm && (helm.isSkinnedMesh ? helm : helm.children.find((c) => c.isSkinnedMesh));
@@ -45,7 +45,7 @@ export class Spirit {
   update(dt, player) {
     this.t += dt;
     const bz = this.bz, gp = this.fx.gp;
-    const bone = player.human ? 0 : Math.max(0, 1 - bz.k * 1.6);   // human form: no ghostfire / wisps / mist
+    const bone = player.human ? 0 : Math.max(0, 1 - bz.k * 1.6) * (1 - (this.char.humanK || 0));   // human form: no ghostfire / wisps / mist (humanK lets a transformation fade it in)
     this.head.updateWorldMatrix(true, false);
     const ready = bz.readyK * bone;
     // ---- eyes
@@ -55,26 +55,31 @@ export class Spirit {
       bz.boneEyes[i].copy(e.p);
       for (const m of [e.outer, e.inner]) { m.position.copy(e.p); m.visible = bone > 0.01; }
       e.outer.material.uniforms.uI.value = 2.6 * bone * flick;
-      e.inner.material.uniforms.uI.value = 9.0 * bone * flick;   // HDR: blooms like a real light source
+      e.inner.material.uniforms.uI.value = 5.5 * bone * flick;   // HDR: blooms like a real light source, but stays cyan (9.0 clipped to a white-hot point, visible past the skull from behind)
       // ready: the cores run hotter (the red flare itself comes from the lens pass, Berserk.eyeData)
       e.inner.material.uniforms.uCol.value.setRGB(0.25 + 1.4 * ready, 1.5 - 0.5 * ready, 2.3 - 0.9 * ready);
-      const v = e.prev ? e.p.clone().sub(e.prev).divideScalar(Math.max(dt, 1e-3)) : new THREE.Vector3(); e.prev = e.p.clone();
-      // wisps leave through the socket opening (not the skull): born at the rim, pushed out along the face before they rise
-      const out = player.facingVec(new THREE.Vector3()), rim = e.p.clone().addScaledVector(out, 0.04);
+      // head velocity (for the trailing lag), clamped: a pose snap or a tiny hitstop dt must never fling wisps/embers
+      // into long streaks across the screen
+      const v = e.prev && dt > 1e-4 ? e.p.clone().sub(e.prev).divideScalar(dt) : new THREE.Vector3(); e.prev = e.p.clone();
+      if (v.length() > 3) v.setLength(3);
+      // wisps leave through the socket opening (not the skull): born at the rim, eased out along the face, then rise.
+      // Each is born across the socket at a random sub-frame offset with a loose, mostly rising velocity, so they gather
+      // into a soft rising veil; a tight fast forward jet strung them out into bright dotted streaks off the head.
+      const out = player.facingVec(new THREE.Vector3()), rim = e.p.clone().addScaledVector(out, 0.03);
+      const born = (vv, r) => rim.clone().add(new THREE.Vector3((Math.random() - 0.5) * r, (Math.random() - 0.5) * r * 0.7, (Math.random() - 0.5) * r)).addScaledVector(vv, Math.random() * dt);
+      const wispV = (lag) => v.clone().multiplyScalar(-lag).addScaledVector(out, 0.05 + Math.random() * 0.1).add(new THREE.Vector3((Math.random() - 0.5) * 0.16, 0.08 + Math.random() * 0.14, (Math.random() - 0.5) * 0.16));
       if (gp && bone > 0.05) {
         // spirit wisps pouring from the sockets, left behind as the head moves (they lag the motion: ghostly trails)
         // Berserk ready: the same wisps pour from the sockets in blood red, mixed into (and partly replacing) the cyan
-        for (let k = this.rate('rw' + i, 14 * ready, dt); k > 0; k--) {
-          const vv = v.clone().multiplyScalar(-0.15).addScaledVector(out, 0.22 + Math.random() * 0.12).add(new THREE.Vector3((Math.random() - 0.5) * 0.08, 0.1 + Math.random() * 0.16, (Math.random() - 0.5) * 0.08));
-          gp.emit(rim.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.008, (Math.random() - 0.5) * 0.006, (Math.random() - 0.5) * 0.008)), vv, 0.5 + Math.random() * 0.6, 15, 0.0013 + Math.random() * 0.0013);
+        for (let k = this.rate('rw' + i, 16 * ready, dt); k > 0; k--) {
+          const vv = wispV(0.15); gp.emit(born(vv, 0.02), vv, 0.6 + Math.random() * 0.6, 15.25, 0.0012 + Math.random() * 0.0012);
         }
-        for (let k = this.rate('ew' + i, 12 * bone * (1 - 0.55 * ready), dt); k > 0; k--) {
-          const vv = v.clone().multiplyScalar(-0.15).addScaledVector(out, 0.22 + Math.random() * 0.12).add(new THREE.Vector3((Math.random() - 0.5) * 0.08, 0.1 + Math.random() * 0.16, (Math.random() - 0.5) * 0.08));
-          gp.emit(rim.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.008, (Math.random() - 0.5) * 0.006, (Math.random() - 0.5) * 0.008)), vv, 0.5 + Math.random() * 0.6, 13, 0.0012 + Math.random() * 0.0012);
+        for (let k = this.rate('ew' + i, 15 * bone * (1 - 0.55 * ready), dt); k > 0; k--) {
+          const vv = wispV(0.15); gp.emit(born(vv, 0.02), vv, 0.6 + Math.random() * 0.6, 13.25, 0.0011 + Math.random() * 0.0011);
         }
-        for (let k = this.rate('er' + i, 16 * ready, dt); k > 0; k--) {   // Berserk ready: red embers bleed into the ghostfire
-          const vv = v.clone().multiplyScalar(-0.1).addScaledVector(out, 0.25 + Math.random() * 0.15).add(new THREE.Vector3((Math.random() - 0.5) * 0.14, 0.15 + Math.random() * 0.3, (Math.random() - 0.5) * 0.14));
-          gp.emit(rim.clone(), vv, 0.35 + Math.random() * 0.4, 14, 0.0011 + Math.random() * 0.001);
+        for (let k = this.rate('er' + i, 5 * ready, dt); k > 0; k--) {   // Berserk ready: a few smouldering red embers (14.25: deep red, never white-hot) rise from the sockets
+          const vv = v.clone().multiplyScalar(-0.1).addScaledVector(out, 0.06 + Math.random() * 0.08).add(new THREE.Vector3((Math.random() - 0.5) * 0.12, 0.12 + Math.random() * 0.16, (Math.random() - 0.5) * 0.12));
+          gp.emit(born(vv, 0.015), vv, 0.35 + Math.random() * 0.4, 14.25, 0.0009 + Math.random() * 0.0007);
         }
       }
     });
@@ -103,7 +108,7 @@ export class Spirit {
       }
       for (let k = this.rate('br' + b.key, 10 * ready * bladeFireK, dt); k > 0; k--) {
         const p = b.pts[2 + Math.floor(Math.random() * 5)].clone();
-        gp.emit(p, new THREE.Vector3((Math.random() - 0.5) * 0.2, 0.3 + Math.random() * 0.4, (Math.random() - 0.5) * 0.2), 0.3 + Math.random() * 0.3, 14, 0.001 + Math.random() * 0.001);
+        gp.emit(p, new THREE.Vector3((Math.random() - 0.5) * 0.2, 0.3 + Math.random() * 0.4, (Math.random() - 0.5) * 0.2), 0.3 + Math.random() * 0.3, 14.25, 0.001 + Math.random() * 0.001);   // 14.25: smouldering red, never white-hot
       }
     }
     if (lp) this.bladeLight.position.copy(lp);

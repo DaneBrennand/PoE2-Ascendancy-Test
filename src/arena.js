@@ -69,6 +69,7 @@ export class Arena {
     const stone = limeMat('column', { tint: [0.56, 0.54, 0.52], seam: { course: 1.6, len: 0, y0: 0, jw: 0.01 } });   // limestone (drums every 1.6 m)
     const stone2 = limeMat('column', { tint: [0.56, 0.54, 0.52], seam: { course: 0, len: 0, jw: 0.01 } });     // (no joints: curved / rotated work)
     const dark = limeMat('dark', { tint: [0.34, 0.325, 0.31] });                                                 // weathered darker limestone
+    this.stoneMats = [stone, stone2, dark];   // (main.js gives them the surface-damage layer: blade scuffs on pillars / walls)
     const gold = new THREE.MeshStandardMaterial({ color: 0xd9b26a, metalness: 1, roughness: 0.24, envMapIntensity: 1 });   // polished gold, lit only by real light
     this.gold = gold;
     // outer terraces (the sanctum is a raised disc in a sea of darkness)
@@ -90,9 +91,9 @@ export class Arena {
       const a = i / 48 * Math.PI * 2;
       if (i >= 11 && i <= 13) continue;   // the south gate: the causeway from the temple's great doors arrives here
       const x = C.x + Math.cos(a) * (ARENA_R + 3.5), z = C.z + Math.sin(a) * (ARENA_R + 3.5);
-      this.world.addCollider({ x, z, w: 3.3, d: 0.6, h: 2.5, yaw: -a + Math.PI / 2 });   // (breaches stay open to the eye, not to the feet)
-      if (i % 12 === 5 || i % 12 === 6) continue;   // breaches
-      const h = 0.95 - (i % 7 === 3 ? 0.5 : 0);
+      const bc = this.world.addCollider({ x, z, w: 3.3, d: 0.6, h: 2.5, yaw: -a + Math.PI / 2 });   // (breaches stay open to the eye, not to the feet)
+      if (i % 12 === 5 || i % 12 === 6) { bc.noContact = true; continue; }   // breaches (nothing there for a blade to strike)
+      const h = 0.95 - (i % 7 === 3 ? 0.5 : 0); bc.vTop = C.y + h + 0.12;   // the blade meets the wall it can see
       const m = new THREE.Mesh(new THREE.BoxGeometry(3.25, h, 0.55), stone2); m.position.set(x, C.y + h / 2, z); m.rotation.y = -a + Math.PI / 2; m.castShadow = m.receiveShadow = true; G.add(m);
       const cap = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.12, 0.7), gold); cap.position.set(x, C.y + h + 0.06, z); cap.rotation.y = m.rotation.y; G.add(cap);
     }
@@ -101,7 +102,7 @@ export class Arena {
       const x = C.x + sx * 4.4, z = C.z + Math.sqrt((ARENA_R + 3.5) ** 2 - 4.4 * 4.4);
       const m = new THREE.Mesh(new THREE.BoxGeometry(1.6, 2.2, 1.0), stone2); m.position.set(x, C.y + 1.1, z); m.castShadow = m.receiveShadow = true; G.add(m);
       const cap = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.14, 1.15), gold); cap.position.set(x, C.y + 2.27, z); G.add(cap);
-      this.world.addCollider({ x, z, w: 1.6, d: 1.0, h: 2.5 });
+      this.world.addCollider({ x, z, w: 1.6, d: 1.0, h: 2.5 }).vTop = C.y + 2.34;
     }
     // pillars: fluted limestone shafts with gold capitals, some shattered mid-height
     const shaft = new THREE.CylinderGeometry(0.85, 0.95, 1, 48, 24, false);
@@ -118,7 +119,9 @@ export class Arena {
         for (let k = 0; k < 3; k++) { const d = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 1.4 + k * 0.4, 32), stone2); d.rotation.set(Math.PI / 2, a + k, 0, 'YXZ');   // lying flat on the floor (along a line), not propped up at one end
           d.position.set(x + Math.cos(a + 1.2 + k) * (1.8 + k), C.y + 0.85, z + Math.sin(a + 1.2 + k) * (1.8 + k)); d.castShadow = d.receiveShadow = true; G.add(d); }
       }
-      this.world.addCollider({ x, z, w: 2.0, d: 2.0, h: 1.6 + H });
+      const pc = this.world.addCollider({ x, z, w: 2.0, d: 2.0, h: 1.6 + H });
+      pc.cyl = { y0: C.y - 3, y1: C.y + 0.8 + H, r: 0.92 }; pc.vTop = C.y + 0.8 + H + (broken ? 0 : 0.9);   // blade contact: the round shaft (the base is wider: see cylBase)
+      pc.cylBase = { y1: C.y + 0.8, r: 1.3 };
       this.pillars.push({ x, z, H, broken });
     }
     // arches behind (north): three gates on square piers. Each arch springs from its piers' tops: the springline is
