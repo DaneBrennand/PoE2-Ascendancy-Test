@@ -740,7 +740,7 @@ export class Player {
       const bottomed = prev && moved && a.t >= mv.impactAt - 0.04 && tipDy > prev.dy + 0.01;   // a blade that never reaches the floor: rising again
       if (touched || bottomed || a.t >= mv.impactAt + 0.12) {
         a.impactDone = true; a.charge.done = true;
-        const tier = a.charge.tier; a.splitLen = [1.42, 2.05, 2.7][Math.min(2, this.weapons.tier | 0)];
+        const tier = a.charge.tier; a.splitLen = this.weapons.gsLen(this.weapons.tier);
         // the touch point: where the tip crossed the floor between the last frame and this one
         const contact = prev && prev.dy > 0 && tipDy < prev.dy ? prev.tip.clone().lerp(tip, Math.min(1, prev.dy / Math.max(prev.dy - tipDy, 1e-4))) : tip.clone();
         contact.y = this.world.groundAt(contact.x, contact.z, contact.y + 0.5).y;

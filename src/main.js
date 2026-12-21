@@ -11,6 +11,7 @@ import { LungeBeam } from './lunge.js';
 import { DebugViews, DEBUG_VIEW_MODES } from './debugview.js';
 import { VolumetricLightPass } from './volumetric.js';
 import { loadCharacter, SSS, cutoutFor } from './character.js';
+import { loadHuman } from './human.js';
 import { PhotoMode } from './photomode.js';
 import { Combat } from './combat.js';
 import { Arena, ARENA_C, ARENA_R } from './arena.js';
@@ -121,6 +122,7 @@ const sscsPass = new ContactShadowPass(scene, camera, { sun, spot: focus }); ssc
 sscsPass.setSize(innerWidth * _pr, innerHeight * _pr); composer.addPass(sscsPass);   // screen-space contact shadows (feeds the material lighting)
 composer.addPass(new RenderPass(scene, camera));
 const sssPass = new SSSPass(scene, camera); composer.addPass(sssPass);   // screen-space subsurface scattering (world-space profile)
+const _skinDist = new THREE.Vector3(0.0032, 0.0013, 0.0008), _skinTint = new THREE.Color(1.0, 0.36, 0.22);   // human skin scatter profile (m) + transmitted tint
 const gtao = new GTAOPass(scene, camera, innerWidth, innerHeight);
 gtao.updateGtaoMaterial({ radius: 0.45, distanceExponent: 1.4, thickness: 1.2, scale: 1.0, samples: 16, distanceFallOff: 1.0 });
 gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
@@ -347,7 +349,7 @@ addEventListener('resize', () => {
 // ---------------------------------------------------------------- game
 setStatus('Loading');
 const audio = new AudioEngine(); const audioReady = audio.load().catch((e) => console.warn('audio load failed', e));   // decoded alongside the rest of the load
-const char = await loadCharacter(renderer); mark('character');
+const char = await loadCharacter(renderer); await loadHuman(char, renderer); mark('character');   // BeastShell (the Ascendancy) + the human base form on the same skeleton
 setStatus('Loading');
 const lib = await loadAnimLib(); mark('anims');
 const feetBaked = fetch('assets/foot_tables.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);   // baked foot-matching tables
@@ -365,6 +367,7 @@ const player = new Player({ char, lib, world, input, fx, weapons, scene, hud });
 const photo = new PhotoMode({ camera, dom: renderer.domElement, player, char, weapons, input });
 const skirt = new Skirt(char, world);
 const rig = new CameraRig(camera, world);
+player.human = true; char.setHuman(true);   // the game starts in the human base form; the Ascendancy (transformation) reveals the BeastShell
 player.pos.copy(MAP.spawn); player.yaw = Math.PI;   // Temple Grounds spawn, facing the temple and its great staircase
 // hide alt helmet set (Berserk) for now
 for (const n of ['BerserkHelmet', 'BerserkGorget', 'BerserkVisor']) { const o = char.root.getObjectByName(n); if (o) o.visible = false; }
@@ -496,8 +499,9 @@ const debugView = new DebugViews(renderer, scene, camera);
 player.pos.set(0, 0, 0); teleport(HUB_SPAWN, Math.PI); updateZone(0, true);   // start in the temple (facing the great staircase): test rules, temple light
 const sfx = installAudioHooks(audio, { player, fx, combat, bz, world, hud, photo, arena, MAP, getLunge: () => lunge, getZone: () => zone, getBoss: () => boss });   // sound: observes the systems, no gameplay changes
 window.GAME = { bladeFire, hud, spirit, MAP, updateZone, get zone() { return zone; }, debugView, sscsPass, SSCS, photo, combat, arena, applyZone, startWarp, sssPass, fire, blood, bz, mblur, player, skirt, world, weapons, fx, rig, lib, char, renderer, scene, camera, input, composer, gradePass, blast, audio, sfx, bladeBuff };
-if (params.has('human')) player.human = true;   // dev hook: ?human / GAME.setHumanFx(bool) - vanilla physical attacks (the human agent owns the real default)
 window.GAME.setHumanFx = (v) => { player.human = !!v; };
+char.onHuman = (on) => window.GAME.setHumanFx(on);   // one switch: char.setHuman drives the meshes, weapons and the vanilla FX gate
+if (params.has('bone')) char.setHuman(false);   // dev hook: ?bone starts in the BeastShell (Ascendancy) form; the game starts human
 
 let slow = 1; let paused = false;
 const debugInfo = () => {
@@ -613,6 +617,10 @@ function frame(now) {
     sssPass.distance.set(0.028 + (0.036 - 0.028) * r, 0.026 + (0.0085 - 0.026) * r, 0.022 + (0.0045 - 0.022) * r);
     SSS.uSssDist.value.copy(sssPass.distance);
     SSS.uSssTint.value.setRGB(0.9 + 0.1 * r, 1.0 - 0.75 * r, 0.96 - 0.86 * r);   // bone: cool white-jade light; Berserk: blood red
+    // human skin (Burley-like mean free paths: red ~3x green ~5x blue, a few mm - soft, warm terminators, red ears when
+    // backlit, never waxy); char.humanK blends from the BeastShell profile (1 = human)
+    const hk = char.humanK || 0;
+    if (hk > 0) { sssPass.distance.lerp(_skinDist, hk); SSS.uSssDist.value.copy(sssPass.distance); SSS.uSssTint.value.lerp(_skinTint, hk); }
     SSS.uNBias.value.set(sun.shadow.normalBias, focus.shadow.normalBias);
     SSS.uSunRange.value = sun.shadow.camera.far - sun.shadow.camera.near; SSS.uSpotNF.value.set(focus.shadow.camera.near, focus.shadow.camera.far);
   } SSS.uSunColor.value.copy(sun.color).multiplyScalar(sun.intensity);
