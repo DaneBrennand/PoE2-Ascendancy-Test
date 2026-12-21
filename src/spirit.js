@@ -36,7 +36,7 @@ export class Spirit {
       return { outer, inner, p: new THREE.Vector3(), prev: null };
     });
     this.eyeLight = new THREE.PointLight(0x3cf2ff, 0, 1.0, 2); scene.add(this.eyeLight);
-    this.bladeLight = new THREE.PointLight(0x3cf2ff, 0, 3.0, 2); scene.add(this.bladeLight);
+    this.bladeLight = new THREE.PointLight(0x3cf2ff, 0, 1.6, 2); scene.add(this.bladeLight);
     bz.boneEyes = [new THREE.Vector3(), new THREE.Vector3()];
   }
   // fractional-rate emission without per-frame jitter in the count
@@ -89,10 +89,11 @@ export class Spirit {
     for (const b of blades) {
       if (!gp || bone < 0.05) break;
       lp = b.pts[3];
-      for (let k = this.rate('bf' + b.key, 14 * bone, dt); k > 0; k--) {
+      // thin flipbook ghostfire licks along the edge (small: a few cm tall, never a torch)
+      for (let k = this.rate('bf' + b.key, 30 * bone, dt); k > 0; k--) {
         const u = 0.25 + Math.random() * 0.75, f = u * (b.pts.length - 1), i0 = Math.min(b.pts.length - 2, Math.floor(f));
         const p = b.pts[i0].clone().lerp(b.pts[i0 + 1], f - i0);
-        gp.emit(p, new THREE.Vector3((Math.random() - 0.5) * 0.2, 0.25 + Math.random() * 0.45, (Math.random() - 0.5) * 0.2), 0.35 + Math.random() * 0.35, 12, 0.0012 + Math.random() * 0.0012);
+        gp.emit(p, new THREE.Vector3((Math.random() - 0.5) * 0.12, 0.12 + Math.random() * 0.25, (Math.random() - 0.5) * 0.12), 0.3 + Math.random() * 0.25, 12, 0.0007 + Math.random() * 0.0006);
       }
       for (let k = this.rate('bw' + b.key, 4 * bone, dt); k > 0; k--) {
         const p = b.pts[2 + Math.floor(Math.random() * 5)].clone();
@@ -108,7 +109,7 @@ export class Spirit {
       }
     }
     if (lp) this.bladeLight.position.copy(lp);
-    this.bladeLight.intensity = lp ? 1.6 * bone * (0.85 + 0.15 * Math.sin(this.t * 17.0)) : 0;
+    this.bladeLight.intensity = lp ? 0.6 * bone * (0.85 + 0.15 * Math.sin(this.t * 17.0)) : 0;
     // ---- body: cold shadow mist pooling off the bones toward the ground
     if (gp && bone > 0.05) {
       for (let k = this.rate('mist', 6 * bone, dt); k > 0; k--) {

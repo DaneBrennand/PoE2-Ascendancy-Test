@@ -1,22 +1,39 @@
 // Greybox arena: analytic collision primitives (oriented boxes, ramps, stairs) shared by the character
 // controller, foot IK and the skirt cloth, plus their rendered meshes.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { ARENA_C, ARENA_R } from './arena.js';
+import { limeMat } from './limestone.js';
+// Layout of the unified map (metres). The sanctum floor is y = 0 (the boss fight's ground); the Temple Grounds
+// terrace is MAP.F below it. Everything is placed so the whole route connects physically (walked, never warped).
+const X0 = ARENA_C.x;
+export const MAP = {
+  F: -6.4,                                   // terrace (test area) floor height
+  X0,                                        // the temple's axis (x)
+  doorZ: -18.6,                              // the great doors' threshold (inner face of the façade): the rules switch here
+  wallT: 2.4, wallTop: 16, courtY: -1.4,     // enclosure walls; the sunken court inside
+  doorHalfW: 4, doorH: 12,
+  inner: { x0: X0 - 40, x1: X0 + 40, z0: ARENA_C.z - 46, z1: -18.6 },   // inside faces of the enclosure walls
+  plaza: { x0: X0 - 68, x1: X0 + 68, z0: -44, z1: 74 },                 // the terrace (inside the parapets)
+  stylo: { hw: 23, z0: -16.2, z1: -8.2 },                               // portico floor (y = 0)
+  landing: { hw: 9, z0: ARENA_C.z + 34 },                               // inner landing behind the doors (y = 0)
+  bridgeHalfW: 30 * Math.sin(3 * 2 * Math.PI / 128),                    // = a vertex of the sanctum disc's 128-gon
+  stair: { n: 39, rise: 0.16, tread: 0.42, hw: 12, zFoot: -8.2 + 39 * 0.42 },
+  test: { x: X0 - 50, z: 36 },
+  dummies: [[X0 + 24, 33], [X0 + 27, 35.5], [X0 + 22, 37], [X0 + 25.5, 40]],
+  spawn: new THREE.Vector3(X0, -6.4, 46),
+};
+// the temple interior (where the real rules apply): inside the enclosure, north of the door threshold
+MAP.inTemple = (p, hyst = 0) => p.x > MAP.inner.x0 && p.x < MAP.inner.x1 && p.z > MAP.inner.z0 && p.z < MAP.doorZ + hyst;
 const DUMMY_STAIN = new THREE.Color(0.05, 0.003, 0.003);
 
-function gridTexture(base = '#8a8a8e', line = '#6c6c72', major = '#56565c', size = 512) {
-  const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d');
-  g.fillStyle = base; g.fillRect(0, 0, size, size);
-  // subtle noise
-  const id = g.getImageData(0, 0, size, size);
-  for (let i = 0; i < id.data.length; i += 4) { const n = (Math.random() - 0.5) * 10; id.data[i] += n; id.data[i + 1] += n; id.data[i + 2] += n; }
-  g.putImageData(id, 0, 0);
-  g.strokeStyle = line; g.lineWidth = 2;
-  for (let i = 0; i <= 4; i++) { const p = i * size / 4; g.beginPath(); g.moveTo(p, 0); g.lineTo(p, size); g.stroke(); g.beginPath(); g.moveTo(0, p); g.lineTo(size, p); g.stroke(); }
-  g.strokeStyle = major; g.lineWidth = 5; g.strokeRect(0, 0, size, size);
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-  return t;
+// fluted column shaft (unit height, centred): shallow concave flutes, 20 of them
+function flutedShaft(r0, r1, h) {
+  const g = new THREE.CylinderGeometry(r1, r0, h, 80, 1, false);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), r = Math.hypot(x, z); if (r < 0.3) continue; const a = Math.atan2(z, x); const k = 1 - 0.045 * Math.pow(Math.abs(Math.sin(a * 10)), 0.7); p.setX(i, x * k); p.setZ(i, z * k); }
+  g.computeVertexNormals(); return g;
 }
-
 // A solid: oriented box with optional sloped top (ramp along local +z)
 class Solid {
   constructor({ x, z, y = 0, w, d, h, yaw = 0, rise = 0, kind = 'box' }) {
@@ -34,20 +51,21 @@ class Solid {
 
 export class World {
   constructor(scene) {
-    this.scene = scene; this.solids = []; this.meshes = []; this.dummies = []; this.hitListeners = [];
+    this.scene = scene; this.floorY = MAP.F; this._batch = new Map(); this.solids = []; this.meshes = []; this.dummies = []; this.hitListeners = [];
     this.group = new THREE.Group(); scene.add(this.group);
-    this.matFloor = new THREE.MeshStandardMaterial({ map: gridTexture('#5e5c5e', '#4c4a4e', '#3e3c40'), roughness: 0.88, metalness: 0 });
-    this.matFloor.map.repeat.set(30, 30);
-    this.matBlock = new THREE.MeshStandardMaterial({ map: gridTexture('#747478', '#606066', '#505056', 256), roughness: 0.82 });
-    this.matAccent = new THREE.MeshStandardMaterial({ map: gridTexture('#6c6e74', '#5a5c62', '#4a4c52', 256), roughness: 0.75 });
-    this.matDark = new THREE.MeshStandardMaterial({ map: gridTexture('#6a6a72', '#56565e', '#46464e', 256), roughness: 0.85 });
+    // natural limestone everywhere (src/limestone.js): one shared program, variants are uniforms
+    this.matFloor = limeMat('floor'); this.matWall = limeMat('wall'); this.matStep = limeMat('step'); this.matCol = limeMat('column');
+    this.matDark = limeMat('dark'); this.matGround = limeMat('ground');
+    this.matStep17 = limeMat('step', { seam: { course: -0.17, len: 1.9, y0: -6.4, jw: 0.01 } });   // the test flight's 17 cm risers
+    this.matBlock = this.matWall;   // (old name)
+    this.limeMats = [this.matFloor, this.matWall, this.matStep, this.matCol, this.matDark, this.matGround, this.matStep17];
     this.build();
   }
   // collision only (the visible geometry is built elsewhere, e.g. the arena)
   addCollider(o) { const s = new Solid(o); this.solids.push(s); return s; }
-  addSolid(o, mat = this.matBlock) {
-    const s = new Solid(o); this.solids.push(s);
-    // mesh
+  addSolid(o, mat = this.matBlock, opts = {}) {
+    const s = new Solid(o); if (!opts.meshOnly) this.solids.push(s);
+    // mesh (batched per material, merged in flush())
     let geo;
     if (!s.rise) {
       geo = new THREE.BoxGeometry(s.w, s.h, s.d); geo.translate(0, s.h / 2, 0);
@@ -69,82 +87,205 @@ export class World {
       geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
     }
-    if (!s.rise) { // world-scaled UVs for boxes
-      const uvA = geo.attributes.uv, pA = geo.attributes.position, nA = geo.attributes.normal;
-      for (let i = 0; i < uvA.count; i++) {
-        const px = pA.getX(i), py = pA.getY(i), pz = pA.getZ(i);
-        const nx = Math.abs(nA.getX(i)), ny = Math.abs(nA.getY(i));
-        if (ny > 0.5) uvA.setXY(i, px / 2, pz / 2); else if (nx > 0.5) uvA.setXY(i, pz / 2, py / 2); else uvA.setXY(i, px / 2, py / 2);
-      }
-    }
-    const m = new THREE.Mesh(geo, mat); m.position.set(s.x, s.y + (s.rise ? 0.002 : 0), s.z); m.rotation.y = s.yaw;
-    m.castShadow = true; m.receiveShadow = true; this.group.add(m); this.meshes.push(m);
+    if (!s.rise) World.worldUV(geo);   // 2 m tiles over each block's faces
+    this.addMesh(geo, mat, new THREE.Vector3(s.x, s.y + (s.rise ? 0.002 : 0), s.z), s.yaw); geo.dispose();
     return s;
   }
-  stairs(x, z, yaw, steps, stepH, stepD, width, mat) {
+  stairs(x, z, yaw, steps, stepH, stepD, width, mat, y0 = this.floorY) {
+    // full-height blocks from the floor (no undersides to see, no gap between a step and the next riser)
     const c = Math.cos(yaw), s = Math.sin(yaw);
     for (let i = 0; i < steps; i++) {
       const lz = -steps * stepD / 2 + (i + 0.5) * stepD;
-      this.addSolid({ x: x + lz * s, z: z + lz * c, w: width, d: stepD, h: stepH * (i + 1), yaw }, mat);
+      this.addSolid({ x: x + lz * s, z: z + lz * c, y: y0, w: width, d: stepD, h: stepH * (i + 1), yaw }, mat);
     }
   }
+  // static meshes are batched per material and merged into one draw call each (flush() at the end of build)
+  addMesh(geo, mat, pos, yaw = 0, scale = null) {
+    const m = new THREE.Matrix4().compose(pos, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), scale || new THREE.Vector3(1, 1, 1));
+    let g = geo.clone(); g.applyMatrix4(m); if (g.index) { const n = g.toNonIndexed(); g.dispose(); g = n; }   // (extruded pieces are non-indexed)
+    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+    (this._batch.get(mat) || this._batch.set(mat, []).get(mat)).push(g);
+  }
+  flush() {
+    for (const [mat, list] of this._batch) {
+      const geo = mergeGeometries(list, false); for (const g of list) g.dispose();
+      const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix();
+      this.group.add(m); this.meshes.push(m);
+    }
+    this._batch.clear();
+  }
+  // world-scaled UVs on a box-like geometry (2 m texture tiles in world space, so merged pieces line up)
+  static worldUV(geo, ofs = new THREE.Vector3()) {
+    const uvA = geo.attributes.uv, pA = geo.attributes.position, nA = geo.attributes.normal;
+    for (let i = 0; i < uvA.count; i++) {
+      const px = pA.getX(i) + ofs.x, py = pA.getY(i) + ofs.y, pz = pA.getZ(i) + ofs.z;
+      const nx = Math.abs(nA.getX(i)), ny = Math.abs(nA.getY(i));
+      if (ny > 0.5) uvA.setXY(i, px / 2, pz / 2); else if (nx > 0.5) uvA.setXY(i, pz / 2, py / 2); else uvA.setXY(i, px / 2, py / 2);
+    }
+    return geo;
+  }
+  // ------------------------------------------------------------------ the unified map
+  // An open moonlit terrace (the Temple Grounds: test rules) and, on its north side, the Grand Temple: a walled,
+  // roofless sanctuary on a podium, reached by ONE monumental staircase (39 steps + the stylobate riser = 6.4 m) up
+  // to a columned portico and a pair of great doors standing open. Inside, a short bridge/landing crosses the sunken
+  // court onto the Sanctum of the Arbiter (arena.js). Crossing the door threshold switches the rules (main.js).
+  // Z-fighting rule: no two faces of the same orientation ever overlap on the same plane. Pieces that meet either
+  // abut edge-to-edge (one owns the corner) or interpenetrate so that the hidden face lies INSIDE the other volume;
+  // insets are real steps (>= 16 cm), never millimetre offsets.
   build() {
-    // ground
-    const g = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), this.matFloor); g.rotation.x = -Math.PI / 2; g.receiveShadow = true;
-    this.group.add(g); this.meshes.push(g);
-    const A = this.matAccent, D = this.matDark;
-    // --- stairs course (north)
-    this.stairs(-6, 10, 0, 6, 0.15, 0.4, 3.0, A);            // gentle 15cm steps
-    this.addSolid({ x: -6, z: 13.6, w: 3, d: 2.8, h: 0.9 }, A); // landing
-    this.stairs(-6, 17.0, 0, 5, 0.25, 0.4, 3.0, A);          // steep 25cm steps (from landing up)
-    for (const s of this.solids.slice(-5)) { s.h += 0.9; s.top += 0.9; }
-    this.rebuildLast(5);
-    this.addSolid({ x: -6, z: 20.6, w: 6, d: 4, h: 2.15 }, A);  // top platform
-    this.stairs(-1.5, 20.6, -Math.PI / 2, 8, 0.27, 0.45, 2.4, D); // side descent, steep
-    // --- ramps (east)
-    this.addSolid({ x: 8, z: 6, w: 4, d: 8, h: 0.02, rise: 1.4, yaw: 0 }, this.matBlock);      // ~10 deg
-    this.addSolid({ x: 8, z: 12, w: 4, d: 4, h: 1.42 }, this.matBlock);
-    this.addSolid({ x: 13, z: 12, w: 4, d: 6, h: 0.02, rise: 1.40, yaw: -Math.PI / 2 }, D);    // ~13 deg side
-    this.addSolid({ x: 2.5, z: 12, w: 3, d: 7, h: 0.02, rise: 1.40, yaw: Math.PI / 2 }, A);    // other side
-    this.addSolid({ x: 14, z: 2, w: 3, d: 4.5, h: 0.02, rise: 2.0, yaw: Math.PI }, this.matBlock); // 24 deg steep
-    this.addSolid({ x: 14, z: -2.6, w: 3, d: 1.5, h: 2.02 }, this.matBlock);
-    // --- uneven stepping stones (west)
-    const rnd = (a, b, s) => a + (b - a) * (Math.sin(s * 12.9898) * 43758.5453 % 1 + 1) % 1;
-    for (let i = 0; i < 16; i++) {
-      const x = -14 + (i % 4) * 1.6 + rnd(-0.3, 0.3, i), z = -2 + Math.floor(i / 4) * 1.6 + rnd(-0.3, 0.3, i + 50);
-      this.addSolid({ x, z, w: rnd(0.9, 1.4, i + 7), d: rnd(0.9, 1.4, i + 9), h: rnd(0.05, 0.45, i + 3), yaw: rnd(-0.6, 0.6, i + 11) }, i % 2 ? D : this.matBlock);
+    const F = this.floorY, X0 = MAP.X0, W = this.matWall, ST = this.matStep, CO = this.matCol, DK = this.matDark;
+    const box = (x0, x1, z0, z1, y0, y1, mat, collide = true) => {   // axis-aligned block from extents
+      const o = { x: (x0 + x1) / 2, z: (z0 + z1) / 2, y: y0, w: x1 - x0, d: z1 - z0, h: y1 - y0 };
+      if (!mat) return this.addCollider(o);
+      return collide ? this.addSolid(o, mat) : this.addSolid(o, mat, { meshOnly: true });
+    };
+    const plane = (x0, x1, z0, z1, y, mat) => {
+      const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0, 1, 1); g.rotateX(-Math.PI / 2); g.translate((x0 + x1) / 2, y, (z0 + z1) / 2);
+      const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.matrixAutoUpdate = false; this.group.add(m); this.meshes.push(m); return m;
+    };
+    const P = MAP.plaza, I = MAP.inner, T = MAP.wallT, WT = MAP.wallTop, WB = F - 6;
+    // --- ground: the terrace paving, and the natural ground 6 m below it (seen over the parapets, lost in the fog)
+    plane(P.x0 - 0.6, P.x1 + 0.6, P.z0 - 0.6, P.z1 + 0.6, F, this.matFloor);          // edges tucked into the retaining walls
+    plane(X0 - 400, X0 + 400, -400, 400, WB, this.matGround);
+    // retaining walls + parapets around the terrace (west / east own the corners; north runs between them and the temple)
+    box(P.x0 - 1.2, P.x0, P.z0 - 1.2, P.z1 + 1.2, WB, F + 1.1, W); box(P.x1, P.x1 + 1.2, P.z0 - 1.2, P.z1 + 1.2, WB, F + 1.1, W);
+    box(P.x0, P.x1, P.z1, P.z1 + 1.2, WB, F + 1.1, W);
+    box(P.x0, I.x0 - T, P.z0 - 1.2, P.z0, WB, F + 1.1, W); box(I.x1 + T, P.x1, P.z0 - 1.2, P.z0, WB, F + 1.1, W);
+    // --- the Grand Temple: enclosure walls (down to the natural ground, so the rear stands on its own foundations)
+    const DX = MAP.doorHalfW, DH = MAP.doorH;
+    box(I.x0 - T, I.x0, I.z0 - T, I.z1 + T, WB, WT, W); box(I.x1, I.x1 + T, I.z0 - T, I.z1 + T, WB, WT, W);   // west / east (own the corners)
+    box(I.x0, I.x1, I.z0 - T, I.z0, WB, WT, W);                                                                   // north
+    box(I.x0, X0 - DX, I.z1, I.z1 + T, WB, WT, W); box(X0 + DX, I.x1, I.z1, I.z1 + T, WB, WT, W);                 // south, either side of the doorway
+    box(X0 - DX, X0 + DX, I.z1, I.z1 + T, DH, WT, W, false);                                                       // lintel
+    // exterior pilasters (embedded 0.3 m in the wall; their tops stop 0.6 m under the wall top - no shared top plane)
+    const pil = (x, z, nx, nz) => {   // (nx, nz): outward normal of the face
+      const a = 0.8, out = 0.7, inn = 0.3;
+      if (nx) box(nx > 0 ? x - inn : x - out, nx > 0 ? x + out : x + inn, z - a, z + a, WB, WT - 0.6, W);
+      else box(x - a, x + a, nz > 0 ? z - inn : z - out, nz > 0 ? z + out : z + inn, WB, WT - 0.6, W);
+    };
+    for (let z = I.z0 + 4; z < I.z1 - 2; z += 9.5) { pil(I.x0 - T, z, -1, 0); pil(I.x1 + T, z, 1, 0); }
+    for (let x = I.x0 + 5; x < I.x1 - 3; x += 9.5) pil(x, I.z0 - T, 0, -1);
+    for (const x of [I.x0 + 4, I.x0 + 13.5, I.x1 - 4, I.x1 - 13.5]) pil(x, I.z1 + T, 0, 1);   // façade, outside the portico
+    // the sunken court inside the enclosure (the sanctum's terraces step down to it - arena.js)
+    plane(I.x0 - 0.3, I.x1 + 0.3, I.z0 - 0.3, I.z1 + 0.3, MAP.courtY, W);
+    this.addCollider({ x: X0, z: (I.z0 + I.z1) / 2, y: WB, w: I.x1 - I.x0, d: I.z1 - I.z0, h: MAP.courtY - WB });
+    // --- the platform at the sanctum level: stylobate (portico floor) + door threshold + inner landing + bridge onto
+    // the sanctum disc - ONE extruded polygon, so there are no internal faces and no overlapping tops. Its north end
+    // follows the sanctum floor disc's own polygon (same 128-gon vertices), so the two meet edge to edge.
+    const S = MAP.stylo, L = MAP.landing, BH = MAP.bridgeHalfW, AR = ARENA_R + 6, NSEG = 128;
+    {
+      const pts = [[X0 - S.hw, S.z1], [X0 + S.hw, S.z1], [X0 + S.hw, S.z0], [X0 + DX, S.z0], [X0 + DX, I.z1], [X0 + L.hw, I.z1], [X0 + L.hw, L.z0], [X0 + BH, L.z0]];
+      const kB = Math.round(Math.asin(BH / AR) / (2 * Math.PI / NSEG));
+      for (let k = kB; k >= -kB; k--) { const a = k * 2 * Math.PI / NSEG; pts.push([ARENA_C.x + AR * Math.sin(a), ARENA_C.z + AR * Math.cos(a)]); }
+      pts.push([X0 - BH, L.z0], [X0 - L.hw, L.z0], [X0 - L.hw, I.z1], [X0 - DX, I.z1], [X0 - DX, S.z0], [X0 - S.hw, S.z0]);
+      const sh = new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z)));
+      const g = new THREE.ExtrudeGeometry(sh, { depth: 0 - F, bevelEnabled: false, steps: 1, curveSegments: 1 });
+      g.rotateX(-Math.PI / 2); g.translate(0, F, 0);
+      this.addMesh(g, W, new THREE.Vector3()); g.dispose();
+      box(X0 - S.hw, X0 + S.hw, S.z0, S.z1, F, 0, null);                 // (colliders only: the mesh above is the visual)
+      box(X0 - DX, X0 + DX, I.z1, S.z0, F, 0, null);
+      box(X0 - L.hw, X0 + L.hw, L.z0, I.z1, F, 0, null);
+      box(X0 - BH, X0 + BH, ARENA_C.z + AR - 0.4, L.z0, F, 0, null);
     }
-    // tilted slabs
-    this.addSolid({ x: -9, z: -9, w: 3, d: 3, h: 0.02, rise: 0.5, yaw: 0.7 }, D);
-    this.addSolid({ x: -5, z: -10, w: 3, d: 3, h: 0.02, rise: 0.7, yaw: -2.2 }, this.matBlock);
-    // low curbs / kerbs to step over
-    this.addSolid({ x: 3, z: -6, w: 6, d: 0.35, h: 0.18 }, A);
-    this.addSolid({ x: 3, z: -8, w: 6, d: 0.35, h: 0.28 }, A);
-    this.addSolid({ x: 3, z: -10, w: 6, d: 0.6, h: 0.38 }, A);
-    // pillars & walls
-    for (const [x, z] of [[-11, 8], [-11, 14], [11, -9], [17, 8], [0, 26], [-16, -12]]) this.addSolid({ x, z, w: 1.2, d: 1.2, h: 5.5 }, D);
-    this.addSolid({ x: 0, z: -18, w: 26, d: 1, h: 3.5 }, D);
-    this.addSolid({ x: -20, z: 2, w: 1, d: 26, h: 3.5 }, D);
-    this.addSolid({ x: 22, z: 4, w: 1, d: 30, h: 2.0 }, D);
-    // arena circle (low ring) for combat practice
-    for (let i = 0; i < 20; i++) {
-      const a = i / 20 * Math.PI * 2; const r = 7.5;
-      if (i % 5 === 0) continue;
-      this.addSolid({ x: Math.cos(a) * r + 2, z: Math.sin(a) * r - 32 + 20, w: 1.0, d: 2.2, h: 0.4, yaw: -a }, this.matBlock);
+    // parapets: along the bridge (from the sanctum's gate posts) and round the landing's open edges
+    const gpZ = ARENA_C.z + Math.sqrt((ARENA_R + 3.5) ** 2 - 4.4 * 4.4);
+    for (const sx of [-1, 1]) {
+      const xi = X0 + sx * 3.6, xo = X0 + sx * (BH + 0.25);
+      box(Math.min(xi, xo), Math.max(xi, xo), gpZ, L.z0 + 0.55, 0, 1.0, DK);                       // bridge rail (overhangs the edge 25 cm)
+      const xa = X0 + sx * (BH + 0.25), xb = X0 + sx * (L.hw - 0.55);
+      box(Math.min(xa, xb), Math.max(xa, xb), L.z0 - 0.25, L.z0 + 0.55, 0, 1.0, DK);               // landing north rail
+      const xc = X0 + sx * (L.hw - 0.55), xd = X0 + sx * (L.hw + 0.25);
+      box(Math.min(xc, xd), Math.max(xc, xd), L.z0 - 0.25, I.z1 + 0.2, 0, 1.0, DK);               // landing side rail (owns the corner, runs into the wall)
     }
-    // training dummies (inert lock-on / hit targets)
-    for (const [x, z] of [[2, -12], [5, -13.5], [-1, -14.5], [2, -15.5]]) this.addDummy(x, z);
-  }
-  rebuildLast(n) {
-    // re-mesh the last n solids after manual height edits
-    const sl = this.solids.slice(-n);
-    for (let i = 0; i < n; i++) {
-      const m = this.meshes.pop(); this.group.remove(m); m.geometry.dispose(); this.solids.pop();
+    // the great doors: two 4 x 12 m leaves standing open INTO the temple, splayed a little past square
+    for (const sx of [-1, 1]) {
+      const sp = 0.14, len = 2 * DX / 2, th = 0.4;
+      const yaw = -sx * sp;   // local +z runs north along the leaf
+      const hx = X0 + sx * (DX - th / 2), hz = I.z1;
+      const cx = hx + sx * Math.sin(sp) * len / 2, cz = hz - Math.cos(sp) * len / 2;
+      this.addSolid({ x: cx, z: cz, y: 0, w: th, d: len, h: DH - 0.05, yaw }, DK);
     }
-    for (const s of sl) this.addSolid({ x: s.x, z: s.z, y: s.y, w: s.w, d: s.d, h: s.h, yaw: s.yaw, rise: s.rise }, this.matAccent);
+    // --- the portico: eight columns on the stylobate, entablature / porch roof, pediment
+    const colX = [5.4, 10.6, 15.8, 21.0], colZ = (S.z0 + S.z1) / 2 + 1.0, CH = 13.0;
+    const shaft = flutedShaft(0.95, 0.85, 1);
+    for (const ox of colX) for (const sx of [-1, 1]) {
+      const x = X0 + sx * ox;
+      box(x - 1.2, x + 1.2, colZ - 1.2, colZ + 1.2, 0, 0.45, DK, false);
+      this.addMesh(shaft, CO, new THREE.Vector3(x, 0.45 + (CH - 0.45) / 2, colZ), 0, new THREE.Vector3(1, CH - 0.45, 1));
+      box(x - 1.25, x + 1.25, colZ - 1.25, colZ + 1.25, CH, CH + 0.6, DK, false);
+      this.addCollider({ x, z: colZ, y: 0, w: 2.4, d: 2.4, h: CH + 0.6 });
+    }
+    const eT = CH + 0.6, eB = eT + 1.6;
+    box(X0 - S.hw - 0.4, X0 + S.hw + 0.4, I.z1 + T - 0.4, S.z1 - 1.4, eT, eB, W, false);            // entablature + porch roof (0.4 m into the wall)
+    {
+      const hw = S.hw + 0.4, ph = 4.2, sh = new THREE.Shape([new THREE.Vector2(-hw, 0), new THREE.Vector2(hw, 0), new THREE.Vector2(0, ph)]);
+      const d = (S.z1 - 1.4 - 0.35) - (I.z1 + T - 0.4);
+      const g = new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: false, curveSegments: 1 });
+      this.addMesh(g, W, new THREE.Vector3(X0, eB, I.z1 + T - 0.4)); g.dispose();               // tympanum recessed 35 cm behind the entablature face
+    }
+    // --- the grand staircase: one flight, 24 m wide, 39 steps of 16 cm x 42 cm + the stylobate riser. Each step is a
+    // full-height block from the terrace (no undersides, no gaps); tops are all at different heights
+    const G = MAP.stair;
+    for (let i = 0; i < G.n; i++) box(X0 - G.hw, X0 + G.hw, G.zFoot - (i + 1) * G.tread, G.zFoot - i * G.tread, F, F + (i + 1) * G.rise, ST);
+    // cheek walls: sloped copings parallel to the nosing line, 0.8 m above it; they overlap the stair's ends by 20 cm
+    // and run 40 cm into the stylobate (hidden faces inside volumes, never coplanar)
+    {
+      const slope = G.rise / G.tread, z1 = G.zFoot + 0.6, z0 = S.z1 - 0.4, d = z1 - z0;
+      const hLow = G.rise + 0.8 - slope * 0.6;   // top runs 0.8 m above the nosing line
+      for (const sx of [-1, 1]) this.addSolid({ x: X0 + sx * (G.hw + 1.1), z: (z0 + z1) / 2, y: F, w: 2.6, d, h: hLow, rise: slope * d, yaw: Math.PI }, W);
+    }
+    // --- the Temple Grounds (test area): a processional avenue of columns (some fallen), test pieces in the west,
+    // open ground and training dummies in the east, a couple of ruined walls for scale
+    const avShaft = flutedShaft(0.8, 0.72, 1);
+    for (const sx of [-1, 1]) for (let i = 0; i < 6; i++) {
+      const x = X0 + sx * 15, z = 16 + i * 9, broken = (sx < 0 && i === 2) || (sx > 0 && i === 4), H = broken ? 3.1 + (i % 2) * 1.4 : 9.5;
+      box(x - 1.05, x + 1.05, z - 1.05, z + 1.05, F, F + 0.5, DK, false);
+      this.addMesh(avShaft, CO, new THREE.Vector3(x, F + 0.5 + H / 2, z), 0, new THREE.Vector3(1, H, 1));
+      if (!broken) box(x - 1.1, x + 1.1, z - 1.1, z + 1.1, F + 0.5 + H, F + 1.1 + H, DK, false);
+      this.addCollider({ x, z, y: F, w: 2.1, d: 2.1, h: broken ? 0.5 + H : 1.1 + H });
+      if (broken) {   // the fallen drums: lying on the paving (their curved sides touch it only along a line)
+        for (let k = 0; k < 2; k++) {
+          const a = 0.6 + k * 1.9 + sx, len = 1.45, dx = x + sx * (2.6 + k * 1.6), dz = z + (k ? 1.8 : -1.4);
+          const m4 = new THREE.Matrix4().makeRotationY(a).multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2));
+          const g = new THREE.CylinderGeometry(0.76, 0.76, len, 40); g.applyMatrix4(m4);
+          this.addMesh(g, CO, new THREE.Vector3(dx, F + 0.76, dz)); g.dispose();
+          this.addCollider({ x: dx, z: dz, y: F, w: 1.5, d: len, h: 1.52, yaw: a });
+        }
+      }
+    }
+    // west: foot-IK test pieces (all stand on the paving; every top at its own height)
+    {
+      const ox = MAP.test.x, oz = MAP.test.z;
+      // a straight flight of 14 risers x 17 cm / 38 cm treads onto a dais
+      const SR = 0.17, STd = 0.38, SN = 14;
+      for (let i = 0; i < SN; i++) box(ox - 3.5, ox + 3.5, oz - (i + 1) * STd, oz - i * STd, F, F + (i + 1) * SR, this.matStep17);
+      box(ox - 5, ox + 5, oz - SN * STd - 7, oz - SN * STd, F, F + (SN + 1) * SR, W);
+      // slopes: ~11 deg up onto a block, ~20 deg up onto a second block
+      this.addSolid({ x: ox - 10, z: oz - 3.5, y: F, w: 3.5, d: 7, h: 0.02, rise: 1.4, yaw: Math.PI }, ST);
+      box(ox - 11.75, ox - 8.25, oz - 10.5, oz - 7, F, F + 1.42, W);
+      this.addSolid({ x: ox + 10, z: oz - 3, y: F, w: 4, d: 6, h: 0.02, rise: 2.18, yaw: Math.PI }, ST);
+      box(ox + 8, ox + 12, oz - 10, oz - 6, F, F + 2.2, W);
+      // kerbs to step over / onto
+      box(ox - 3, ox + 3, oz + 4.0, oz + 4.35, F, F + 0.18, ST); box(ox - 3, ox + 3, oz + 6.0, oz + 6.35, F, F + 0.28, ST); box(ox - 3, ox + 3, oz + 8.0, oz + 8.6, F, F + 0.38, ST);
+    }
+    // ruined walls (scale) - stepped broken tops, each block its own height
+    const ruin = (x, z, along, n, h0) => {
+      for (let k = 0; k < n; k++) {
+        const h = h0 - k * 0.55 - (k % 2) * 0.3;
+        if (along === 'x') box(x + k * 1.7, x + (k + 1) * 1.7, z - 0.45, z + 0.45, F, F + h, W);
+        else box(x - 0.45, x + 0.45, z + k * 1.7, z + (k + 1) * 1.7, F, F + h, W);
+      }
+    };
+    ruin(X0 + 34, 56, 'x', 4, 3.4); ruin(X0 + 34 - 0.45 - 0.0, 56.45, 'z', 3, 3.0);
+    ruin(X0 - 52, 62, 'x', 5, 3.8);
+    for (const [x, z, a, s] of [[X0 + 38, 52, 0.4, 1.0], [X0 + 30, 61, 1.2, 0.8], [X0 - 46, 58, 2.0, 0.9]])
+      this.addSolid({ x, z, y: F, w: 1.6 * s, d: 0.9 * s, h: 0.8 * s, yaw: a }, W);
+    this.flush();
+    // training dummies (inert lock-on / hit targets) in the open east of the avenue
+    for (const [x, z] of MAP.dummies) this.addDummy(x, z);
   }
   addDummy(x, z) {
-    const grp = new THREE.Group(); grp.position.set(x, 0, z);
+    const y = this.floorY; const grp = new THREE.Group(); grp.position.set(x, y, z);
     const mat = new THREE.MeshStandardMaterial({ color: 0x8a6a4a, roughness: 0.7 });
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 1.0, 10), this.matDark); post.position.y = 0.5;
     const pivot = new THREE.Group(); pivot.position.y = 0.95; grp.add(pivot);
@@ -154,8 +295,8 @@ export class World {
     pivot.add(body, head, arm);
     for (const m of [post, body, head, arm]) { m.castShadow = true; m.receiveShadow = true; }
     grp.add(post); this.scene.add(grp);
-    this.solids.push(new Solid({ x, z, w: 0.22, d: 0.22, h: 1.0 }));
-    const d = { group: grp, pivot, pos: new THREE.Vector3(x, 1.25, z), radius: 0.38, wob: new THREE.Vector2(), wobV: new THREE.Vector2(), flash: 0, mat, hitCooldown: 0 };
+    this.solids.push(new Solid({ x, z, y, w: 0.22, d: 0.22, h: 1.0 }));
+    const d = { group: grp, pivot, pos: new THREE.Vector3(x, y + 1.25, z), radius: 0.38, wob: new THREE.Vector2(), wobV: new THREE.Vector2(), flash: 0, mat, hitCooldown: 0 };
     this.dummies.push(d);
     return d;
   }
@@ -183,7 +324,7 @@ export class World {
   }
   // highest walkable surface under (x,z) not higher than maxY (+step tolerance). Returns {y, nx, ny, nz}
   groundAt(x, z, maxY = 1e9, out = { y: 0, nx: 0, ny: 1, nz: 0, solid: null }) {
-    out.y = 0; out.nx = 0; out.ny = 1; out.nz = 0; out.solid = null;
+    out.y = this.floorY; out.nx = 0; out.ny = 1; out.nz = 0; out.solid = null;   // the open floor (temple level) under everything
     for (const s of this.solids) {
       if (x < s.bounds[0] || x > s.bounds[1] || z < s.bounds[2] || z > s.bounds[3]) continue;
       const [lx, lz] = s.local(x, z);
@@ -239,7 +380,7 @@ export class World {
   }
   collidePoint(p, r) {
     let contact = false;
-    if (p.y < r) { p.y = r; contact = true; }
+    if (p.y < this.floorY + r) { p.y = this.floorY + r; contact = true; }
     for (const s of this.solids) {
       if (p.x < s.bounds[0] - r || p.x > s.bounds[1] + r || p.z < s.bounds[2] - r || p.z > s.bounds[3] + r) continue;
       if (p.y > s.top + r || p.y < s.y - r) continue;

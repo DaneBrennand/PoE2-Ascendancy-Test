@@ -230,6 +230,7 @@ export class Corruption {
     const w = { red: THEME_RED(), groundRun, rend, inside: false, lastMark: null, slot, t: 0, life: range / speed, s: 1.35 * scale, vel: fwd.clone().multiplyScalar(speed), fwd, al, power, hit: new Set(), player };
     w.alive = new Array(12).fill(1); w.vis = new Array(12).fill(1); w.lastBlast = -9;
     slot.m.material.uniforms.uAlive.value = w.vis; slot.glow.material.uniforms.uAlive.value = w.vis;
+    w.p0 = m.position.clone().addScaledVector(fwd, -0.5);   // the blade's impact point (where the rend's scar starts)
     slot.w = w; this.waves.push(w);
     slot.el.value = w.red ? 1 : 0;   // the blade keeps the element it was launched in
     if (!quiet) { this.fx.flashLight(m.position, 0xff3a18, 10 * power, 6, 0.18); this.fx.addShake(0.08 * power); }
@@ -265,8 +266,8 @@ export class Corruption {
     const m = w.slot.m, gp = this.fx.gp;
     // the swept slab is burned into the surfaces it passes (scorchfield.js): register it once, then advance its front
     const g = world.groundAt(m.position.x, m.position.z, m.position.y + 0.5).y;
-    if (this.scorchField && w.scSlot === undefined) {
-      w.scOrigin = m.position.clone().setY(g); w.scSlot = this.scorchField.add(w.scOrigin, g, w.fwd, w.vel.length(), 0.32 + sc * 0.1, (m.position.y - g) + sc * 1.05, !(w.player && w.player.berserk));
+    if (this.scorchField && w.scSlot === undefined) {   // anchored at the impact point (not wherever the blade is on its first update: at low frame rates that is metres ahead)
+      const p0 = w.p0 || m.position; w.scOrigin = p0.clone().setY(world.groundAt(p0.x, p0.z, m.position.y + 0.5).y); w.scSlot = this.scorchField.add(w.scOrigin, w.scOrigin.y, w.fwd, w.vel.length(), 0.32 + sc * 0.1, (m.position.y - g) + sc * 1.05, !(w.player && w.player.berserk));
     }
     // where the blade actually cuts the ground: the crescent's arc meets the floor ahead of its centre
     const sy = Math.max(-1, Math.min(1, (g - m.position.y) / Math.max(sc, 1e-3))); const cutAhead = sc * Math.sqrt(1 - sy * sy);
@@ -318,7 +319,7 @@ export class Corruption {
     if (!W.length) return;
     const cam = this.camera.position, T = this.time;
     const nz = (x, y) => Math.sin(x * 1.7 + y * 1.3) * 0.5 + Math.sin(x * 0.63 - y * 2.1 + 1.7) * 0.3 + Math.sin(x * 3.9 + y * 3.3 + 4.1) * 0.2;
-    let budget = 420;   // particles per frame for the whole wall
+    let budget = 200;   // flame sprites per frame for the whole wall (flipbook flames: fewer, each a whole tongue)
     const lit = [];
     for (let i = W.length - 1; i >= 0; i--) {
       const q = W[i]; const age = T - q.t;
@@ -337,7 +338,7 @@ export class Corruption {
       if (q.red) {
         // BERSERK - a WALL OF FIRE: dense roots hugging the cut, tall licking tongues (clumped by moving noise) that rise
         // 1.5-3 m, burning hot white-red at the base through blood red to black smoke at the crests, embers spat upward
-        q.acc += dt * 150 * env * (0.35 + clump) * near;
+        q.acc += dt * 95 * env * (0.35 + clump) * near;
         let n = Math.floor(q.acc); q.acc -= n; n = Math.min(n, budget); budget -= n;
         for (let k = 0; k < n; k++) {
           const s = (Math.random() - 0.5) * 0.5, a = (Math.random() - 0.5) * 0.34, root = Math.random() < 0.35;

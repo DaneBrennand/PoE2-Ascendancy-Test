@@ -40,7 +40,7 @@ export class HUD {
   promptsHTML(dev, stance, berserk) {
     const P = (a, n, i) => `<span class="p">${glyph(dev, a)}${n}${i ? ` <i>${i}</i>` : ''}</span>`;
     const sep = '';
-    return [P('arena', this.inArena ? 'Leave Sanctum' : 'Sanctum'), P('light', 'Strike'), P('heavy', 'Dashing Thrust'), P('guard', 'Ready Stance', 'hold'), P('skill', 'Arts', 'hold'),
+    return [P('arena', this.inArena ? 'Warp to Temple' : 'Warp to Sanctum', 'debug'), P('light', 'Strike'), P('heavy', 'Dashing Thrust'), P('guard', 'Ready Stance', 'hold'), P('skill', 'Arts', 'hold'),
       P('dodge', berserk ? 'Dash' : 'Roll', 'hold: sprint'), P('swap', 'Weapon Swap'), P('berserk', berserk ? 'Calm' : 'Berserk'), P('help', 'Controls')].join(sep);
   }
   keymapHTML(dev, stance) {
