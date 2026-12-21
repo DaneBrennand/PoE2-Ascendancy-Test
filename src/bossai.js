@@ -319,7 +319,7 @@ export class Arbiter {
     if ((o.spd || 0) > 45 || o.heavy) {
       // a heavy cut: the burning blade throws a fan of embers and gold crackle off its edge; low cuts chip the floor
       const v = p1.clone().sub(this.trail.prevTip || p1).multiplyScalar(30); if (v.length() > 18) v.setLength(18);
-      for (let i = 0; i < 70; i++) this.gp.emit(p0.clone().lerp(p1, 0.5 + Math.random() * 0.7), v.clone().multiplyScalar(0.25 + Math.random() * 0.4).add(new THREE.Vector3((Math.random() - 0.5) * 3, Math.random() * 2.5, (Math.random() - 0.5) * 3)), 0.35 + Math.random() * 0.6, Math.random() < 0.5 ? 17 : 19, 0.003 + Math.random() * 0.003);
+      for (let i = 0; i < 40; i++) this.gp.emit(p0.clone().lerp(p1, 0.5 + Math.random() * 0.7), v.clone().multiplyScalar(0.1 + Math.random() * 0.25).add(new THREE.Vector3((Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 1.2)), 0.25 + Math.random() * 0.3, 19, 0.004 + Math.random() * 0.004);   // a flare of light on the cut (stays on it)
       for (let i = 0; i < 3; i++) this.bolts.strike(p1.clone(), p1.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2.4, (Math.random() - 0.3) * 1.4, (Math.random() - 0.5) * 2.4)), { life: 0.16, width: 0.03, forks: 1, restrikes: 1, jitter: 0.3, gold: 1, depth: 4 });
       if (p1.y < this.pos.y + 0.9) { this.debris.burst(p1.clone(), 8, { speed: 3, up: 3, size: 0.06, groundY: this.pos.y, heat: 0.5, life: 3 }); this.smoke(p1.clone().setY(this.pos.y), 14, 0.6, 1.5); }
     }
@@ -610,7 +610,21 @@ export class Arbiter {
       const vt = p1.clone().sub(this.trail.prevTip).divideScalar(dt); if (vt.length() > 22) vt.setLength(22);
       const ax = p1.clone().sub(p0), out = V(), q = V(), v = V();
       const reach = 1 + 0.9 * heavy, k = heavy * (gs ? 0.6 : 1);
-      for (let i = 0, n = Math.min(600, Math.floor(dt * 9000 * k + Math.random())); i < n; i++) {
+      if (!gs) {
+        // the crescent: one continuous luminous band that STAYS on the swept arc - soft field particles left in place
+        // (tiny outward drift), dense and longer-lived so the blurred field fills in; a few short crisp filaments aligned
+        // with the swing; ~5% sparks flung along it. Nothing rises.
+        const tan = vt.clone(); const sp = tan.length(); if (sp > 1e-3) tan.divideScalar(sp);
+        for (let i = 0, n = Math.min(700, Math.floor(dt * 11000 * k + Math.random())); i < n; i++) {
+          const f = 0.4 + Math.random() * (reach - 0.4);
+          q.copy(p0).addScaledVector(ax, f).addScaledVector(tan, -Math.random() * sp * dt);   // fill the gap swept since the last frame
+          out.set(q.x - this.pos.x, 0, q.z - this.pos.z).normalize();
+          const r = Math.random();
+          if (r < 0.85) this.gp.emit(q.clone(), out.clone().multiplyScalar(0.15 + Math.random() * 0.35).addScaledVector(tan, sp * 0.02), 0.25 + Math.random() * 0.2, 19, 0.009 + Math.random() * 0.008);
+          else if (r < 0.95) this.gp.emit(q.clone(), tan.clone().multiplyScalar(sp * (0.12 + 0.1 * Math.random())), 0.12 + Math.random() * 0.1, 18, 0.003 + Math.random() * 0.002);   // short filament along the arc
+          else this.gp.emit(q.clone(), tan.clone().multiplyScalar(sp * (0.5 + 0.4 * Math.random())).addScaledVector(out, 1 + Math.random() * 2), 0.1 + Math.random() * 0.12, 18, 0.0025);   // a few sparks, flung along the swing
+        }
+      } else      for (let i = 0, n = Math.min(600, Math.floor(dt * 9000 * k + Math.random())); i < n; i++) {
         const f = 0.4 + Math.random() * (reach - 0.4);                       // along the spear and beyond its point
         q.copy(p0).addScaledVector(ax, f); if (gs) q.y = Math.min(q.y, this.pos.y + 0.15 + Math.random() * 0.4);
         out.set(q.x - this.pos.x, 0, q.z - this.pos.z).normalize();
