@@ -41,8 +41,8 @@ export const SFX = {
   ui_lock: { bus: 'ui', pos: false, rev: 0, gain: 0.6, rv: 0.02 }, ui_unlock: { bus: 'ui', pos: false, rev: 0, gain: 0.5, rv: 0.02 }, ui_click: { bus: 'ui', pos: false, rev: 0, gain: 0.5 },
   ui_died: { bus: 'ui', pos: false, rev: 0.15, gain: 0.9, rv: 0, gv: 0 }, ui_felled: { bus: 'ui', pos: false, rev: 0.2, gain: 0.85, rv: 0, gv: 0 },
   // ambience
-  amb_terrace: { bus: 'amb', pos: false, rev: 0, gain: 0.5, rv: 0, gv: 0 }, amb_sanctum: { bus: 'amb', pos: false, rev: 0, gain: 0.6, rv: 0, gv: 0 }, amb_wrath: { bus: 'amb', pos: false, rev: 0, gain: 0.55, rv: 0, gv: 0 },
-  brazier: { bus: 'amb', gain: 0.5, max: 8, ref: 3, rv: 0, gv: 0, rev: 0.15 },
+  amb_terrace: { bus: 'amb', pos: false, rev: 0, gain: 0.2, rv: 0, gv: 0 }, amb_sanctum: { bus: 'amb', pos: false, rev: 0, gain: 0.38, rv: 0, gv: 0 }, amb_wrath: { bus: 'amb', pos: false, rev: 0, gain: 0.55, rv: 0, gv: 0 },
+  brazier: { bus: 'amb', gain: 0.32, max: 8, ref: 3, rv: 0, gv: 0, rev: 0.15 },
   // v3: current systems
   hit_dummy: { gain: 0.9, max: 5, rv: 0.08 }, hit_bone: { gain: 0.85, max: 3, rv: 0.06 }, jump: { gain: 0.75, max: 2 }, land_heavy: { gain: 0.9, max: 2 },
   buff_frost: { gain: 0.9, max: 1, rev: 0.3 }, buff_flame: { gain: 0.9, max: 1, rev: 0.3 }, buff_frost_loop: { gain: 0.3, max: 1, rv: 0, gv: 0 }, buff_flame_loop: { gain: 0.3, max: 1, rv: 0, gv: 0 },

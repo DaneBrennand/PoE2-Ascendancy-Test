@@ -60,7 +60,7 @@ export function installAudioHooks(audio, g) {
       else { A.play('hit_dummy', { pos: p }); if (heavy) A.play('hit_heavy', { pos: p, gain: 0.7 }); }   // padded leather dummies on wooden posts
       if (heavy && once('hduck', 0.2)) A.duckFor(0.2, 0.05, 0.3);
     } else if (kind === 'wave') { if (once('wh' + world.dummies.indexOf(d), 0.05)) A.play('wave_hit', { pos: p }); }
-    else if (kind === 'beam') { lungeCheck(); if (once('lx', 0.1)) { A.play('lance_explode', { pos: p }); A.play('ice_impact', { pos: p, delay: 0.03 }); A.duckFor(0.2, 0.08, 0.4); } }
+    else if (kind === 'beam') { lungeCheck(); if (once('lxh', 0.1)) A.play('ice_impact', { pos: p, delay: 0.02 }); }   // + the lance's own detonation (below)
     else if (kind === 'impact' || kind === 'slash' || kind === 'nova') { if (once('imp', 0.05)) A.play(d.isBoss ? 'hit_armor' : 'hit_dummy', { pos: p, gain: 0.8 }); }
   });
   // the player is struck
@@ -117,6 +117,8 @@ export function installAudioHooks(audio, g) {
     if (typeof P.jump === 'function' && !P.jump.__sfx) wrap(P, 'jump', (r) => { if (r !== false && once('jump', 0.3)) A.play('jump', { pos: P.pos.clone() }); });
     const T = g.transform || (window.GAME && window.GAME.transform);
     if (T && !g.transform) g.transform = T;
+    const L = g.getLunge && g.getLunge();   // Lunging Strike: the frost detonation where the lance first strikes (foe or surface)
+    if (L && typeof L.detonate === 'function' && !L.detonate.__sfx) wrap(L, 'detonate', (r, pl, p) => { if (p && once('lx', 0.2)) { A.play('lance_explode', { pos: p.clone() }); A.duckFor(0.2, 0.08, 0.4); } });
     if (T && typeof T.start === 'function' && !T.start.__sfx && !T.ownsAudio) wrap(T, 'start', () => { if (once('tf', 1)) transformSequence(T.duration || 4.2); });
   }
   function updatePlayer(dt) {
@@ -167,7 +169,7 @@ export function installAudioHooks(audio, g) {
       else if (!st.on && c > 0.62) {
         st.on = true;
         const sp = Math.hypot(P.vel.x, P.vel.z);
-        if (!rolling && P.grounded !== false && (sp > 0.35 || (a2 && a2.travelling))) {
+        if (!rolling && P.grounded !== false && (sp > 0.35 || (a2 && a2.travelling)) && once('foot', 0.11)) {   // (both feet touching in one frame = one step)
           const run = sp > 4.0; A.play(run ? 'foot_run' : 'foot_walk', { pos: (F.pos.lengthSq() > 0 ? F.pos : P.pos).clone(), gain: Math.min(1.1, 0.55 + sp * 0.09) });
         }
       }
