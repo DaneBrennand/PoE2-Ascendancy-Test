@@ -232,6 +232,7 @@ export function addDissolve(material) {
 export async function loadCharacter(renderer) {
   const gltf = await new GLTFLoader().loadAsync('assets/beastshell.glb');
   const meta = await (await fetch('assets/skeleton.json')).json();
+  meta.plates = await (await fetch('assets/plates.json')).json();   // hip/pelvis plate rig + leg armour volumes (tools/build_plates.py)
   const root = gltf.scene;
   const mats = {};
   const getMat = (n) => (mats[n] ||= makeMaterial(n, renderer));
