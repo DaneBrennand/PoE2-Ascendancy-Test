@@ -19,7 +19,7 @@
 //      intensity 0..1 (sources are combined; the form's own ambient fire is source 'form').
 import * as THREE from 'three';
 
-const TAPS = 8, MAXLAG = 0.11, NB = 8192, NL = 4096;
+const TAPS = 8, MAXLAG = 0.06, NB = 8192, NL = 4096;
 const RED_EL = new Set(['flame', 'fire', 'red', 'berserk', 'hellfire']);
 
 const SHARED_VS = /* glsl */`
@@ -61,14 +61,14 @@ const BODY_VS = SHARED_VS + /* glsl */`
     if (!fireState(P, tr, age, s, seed, red, smoke)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
     vAge = age; vSeed = seed; vRed = red; vSmoke = smoke;
     float w = aB.y * (0.7 + 0.8 * age) * (smoke > 0.5 ? 1.0 + age * 1.2 : 1.0);
-    vec3 hv = (viewMatrix * vec4(P, 1.0)).xyz, tv = (viewMatrix * vec4(P + tr * 0.6, 1.0)).xyz;   // smear over ~18 ms of motion
+    vec3 hv = (viewMatrix * vec4(P, 1.0)).xyz, tv = (viewMatrix * vec4(P + tr * 0.12, 1.0)).xyz;   // barely stretched: density makes the continuity, never sticks
     vec2 ax = tv.xy - hv.xy; float L = length(ax); vec2 d = L > 1e-4 ? ax / L : vec2(0.0, 1.0); vec2 pp = vec2(-d.y, d.x);
     float half_ = 0.5 * L;
     vec3 c = mix(hv, tv, 0.5);
     vec3 v = c + vec3(d * position.y * (half_ + w) + pp * position.x * w, 0.0);
     gl_Position = projectionMatrix * vec4(v, 1.0);
     vQ = vec2(position.x, position.y * (half_ + w) / w); vSeg = half_ / w;
-    vFade = smoothstep(0.1, 0.5, -c.z); vSoft = max(0.04, w * 0.8);
+    float sp = length(tr) / 0.03; vFade = smoothstep(0.1, 0.5, -c.z) / (1.0 + sp * 0.12); vSoft = max(0.04, w * 0.8);   // thins out where it is swept fast: a faint drag, not a fan
   }`;
 const BODY_FS = /* glsl */`#include <packing>
   uniform sampler2D tDepth; uniform vec2 uScreen; uniform float uNear, uFar, uI, uTime;
@@ -123,7 +123,7 @@ const LICK_VS = SHARED_VS + /* glsl */`
     float flip = h1(seed * 3.7) > 0.5 ? 1.0 : 0.0;
     vUv = vec2(mix(position.x * 0.5 + 0.5, 0.5 - position.x * 0.5, flip), position.y);
     vFrame = floor(h1(seed * 11.9) * 64.0) + s * (24.0 + 12.0 * h1(seed * 2.3));
-    vSoft = max(0.03, Wd * 0.5); vFade = smoothstep(0.08, 0.45, -cp.z);
+    vSoft = max(0.03, Wd * 0.5); vFade = smoothstep(0.08, 0.45, -cp.z) / (1.0 + sp * 0.15);
   }`;
 const LICK_FS = /* glsl */`#include <packing>
   uniform sampler2D tFlame, tDepth; uniform vec2 uScreen; uniform float uNear, uFar, uI, uTime;
@@ -186,11 +186,11 @@ export class BladeFire {
     this.hist = [[], []];                          // per hand: { t, m } newest last
     this.acc = {};
     this.ambient = { bone: 0, berserk: 0 };   // the forms' own fire on the blades: off (user: blade fire only while the Blade Buff is on)
-    this.rates = { body: 2200, lick: 70, smoke: 260 };   // smoke = the wisps that drag off and dissipate   // particles / s / metre of blade at intensity 1
+    this.rates = { body: 3200, lick: 70, smoke: 200 };   // smoke = the wisps that drag off and dissipate   // particles / s / metre of blade at intensity 1
     this.mats = Array.from({ length: 2 * TAPS }, () => new THREE.Matrix4());
-    const common = { uM: { value: this.mats }, uTime: { value: 0 }, uLag: { value: 0.35 }, uBuoy: { value: 2.2 }, uTurb: { value: 0.035 } };
+    const common = { uM: { value: this.mats }, uTime: { value: 0 }, uLag: { value: 0.28 }, uBuoy: { value: 1.5 }, uTurb: { value: 0.035 } };
     const G = gp.mat.uniforms, F = gp.flameMat.uniforms;
-    this.body = mkLayer(NB, BODY_VS, BODY_FS, { ...common, tDepth: G.tDepth, uScreen: G.uScreen, uNear: G.uNear, uFar: G.uFar, uI: { value: 0.55 } }, 'field');
+    this.body = mkLayer(NB, BODY_VS, BODY_FS, { ...common, tDepth: G.tDepth, uScreen: G.uScreen, uNear: G.uNear, uFar: G.uFar, uI: { value: 0.32 } }, 'field');
     this.licks = mkLayer(NL, LICK_VS, LICK_FS, { ...common, tFlame: F.tFlame, tDepth: F.tDepth, uScreen: F.uScreen, uNear: F.uNear, uFar: F.uFar, uI: { value: 0.6 } }, 'flame');
     this.common = common;
     this.body.mesh.renderOrder = 6; this.licks.mesh.renderOrder = 7;
@@ -321,8 +321,8 @@ export class BladeFire {
         const birth = t0 - Math.random() * dt;   // spread over the frame: along the arc between last frame's blade and this one
         const flags = sp.h + (r ? 2 : 0) + (isS ? 4 : 0);
         if (isL) { const q = inside(0.5); this.write(this.licks, P.x, P.y, P.z, birth, 0.16 + Math.random() * 0.14, (0.035 + Math.random() * 0.05) * (0.6 + 0.5 * K) * (0.6 + 6 * q.w), Math.random(), flags, rnd(0.06), 0.08 + Math.random() * 0.1, rnd(0.06)); }
-        else if (isS) { const q = inside(0.8); this.write(this.body, P.x, P.y, P.z, birth, 0.3 + Math.random() * 0.3, (0.006 + Math.random() * 0.01) * (0.7 + 8 * q.w), Math.random(), flags, rnd(0.1), 0.12 + Math.random() * 0.18, rnd(0.1)); }
-        else { const q = inside(0.75); this.write(this.body, P.x, P.y, P.z, birth, 0.1 + Math.random() * 0.14, (0.005 + Math.random() * 0.009) * (0.8 + 10 * q.w) * (0.7 + 0.5 * q.c), Math.random(), flags, rnd(0.08), 0.05 + Math.random() * 0.12, rnd(0.08)); }
+        else if (isS) { const q = inside(0.8); this.write(this.body, P.x, P.y, P.z, birth, 0.3 + Math.random() * 0.3, (0.012 + Math.random() * 0.014) * (0.7 + 8 * q.w), Math.random(), flags, rnd(0.1), 0.12 + Math.random() * 0.18, rnd(0.1)); }
+        else { const q = inside(0.75); this.write(this.body, P.x, P.y, P.z, birth, 0.1 + Math.random() * 0.14, (0.01 + Math.random() * 0.012) * (0.8 + 10 * q.w) * (0.7 + 0.5 * q.c), Math.random(), flags, rnd(0.08), 0.05 + Math.random() * 0.12, rnd(0.08)); }
       }
     }
   }

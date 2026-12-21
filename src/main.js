@@ -219,7 +219,7 @@ const particlePass = new (class extends Pass { constructor(){ super(); this.need
     TRAIL_DEPTH.tTDepth.value = gtao.depthTexture; TRAIL_DEPTH.uTScreen.value.set(W, H); TRAIL_DEPTH.uTNear.value = camera.near; TRAIL_DEPTH.uTFar.value = camera.far;
     const cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha();
     const FL = fx.gp.flames, fm = fx.gp.flameMat.uniforms; FL.visible = false;
-    const BF = fx.bladeFire; if (BF) { BF.prepare(); BF.body.mesh.visible = true; BF.licks.mesh.visible = false; }   // blade fire: soft body in the field, sharp licks in the flame pass
+    const BF = fx.bladeFire && fx.bladeFire.enabled !== false ? fx.bladeFire : null; if (fx.bladeFire && !BF) { fx.bladeFire.body.mesh.visible = fx.bladeFire.licks.mesh.visible = false; } if (BF) { BF.prepare(); BF.body.mesh.visible = true; BF.licks.mesh.visible = false; }   // blade fire: soft body in the field, sharp licks in the flame pass
     r.setClearColor(0x000000, 0); r.setRenderTarget(pAcc); r.clear(true, false, false); m.uSharp.value = 0; r.render(fxScene, camera);
     if (BF) BF.body.mesh.visible = false;
     // crisp pass at full resolution: motion-stretched streaks stay sharp lines instead of diffusing into haze
