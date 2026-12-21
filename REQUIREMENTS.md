@@ -523,3 +523,5 @@ UI
 - ❌ (10:13) Scabbards float too far off the body: they must look attached to the hips (on the belt, against the thigh), with sheathed swords still seated in them. (branch scabbard2)
 - ❌ (10:15) Bone swords still pop in as black models with an effect over them; they must reveal via geometry/alpha masking exactly like the bone armour. (branch transform5)
 - ❌ (10:16) Weapon transitions must lag the body: the body transitions out/in first, then the swords burn away / burn in slightly later. (branch transform5)
+- ❌ (10:16) Weapons currently start burning first, which is wrong: they must burn after the body (the hands burn first). (branch transform5)
+- ❌ (10:17) Hair doesn't burn during the transformation; it snaps out after bone form has arrived. It must burn away with the head early on. (branch transform5)
