@@ -4,9 +4,9 @@
 import { PlayerHUD, BossHUD } from './hudframe.js';
 
 const GLYPH = {
-  xbox: { arena: 'D→', light: 'RB', heavy: 'RT', dodge: 'B', swap: 'Y', lock: 'R3', skill: 'LT', guard: 'LB', s1: 'A', s2: 'X', s3: 'B', s4: 'Y', move: 'LS', look: 'RS', help: '☰', debug: 'D←', cam: '⧉', berserk: 'D↑' },
-  ps: { arena: 'D→', light: 'R1', heavy: 'R2', dodge: '○', swap: '△', lock: 'R3', skill: 'L2', guard: 'L1', s1: '✕', s2: '□', s3: '○', s4: '△', move: 'L', look: 'R', help: 'OPT', debug: 'D←', cam: 'SHR', berserk: 'D↑' },
-  kbm: { arena: 'B', light: 'LMB', heavy: 'RMB', dodge: 'SPACE', swap: 'F', lock: 'TAB', skill: 'E', guard: 'Q', s1: '1', s2: '2', s3: '3', s4: '4', move: 'WASD', look: 'MOUSE', help: 'H', debug: '`', cam: 'C', berserk: 'V', sprint: 'SHIFT', walk: 'CTRL' },
+  xbox: { arena: 'D←', light: 'RB', heavy: 'RT', dodge: 'B', swap: 'Y', lock: 'R3', skill: 'LT', guard: 'LB', jump: 'A', buff: 'X', move: 'LS', look: 'RS', help: '☰', debug: 'D→', cam: 'D↓', berserk: 'D↑', slow: '⧉' },
+  ps: { arena: 'D←', light: 'R1', heavy: 'R2', dodge: '○', swap: '△', lock: 'R3', skill: 'L2', guard: 'L1', jump: '✕', buff: '□', move: 'L', look: 'R', help: 'OPT', debug: 'D→', cam: 'D↓', berserk: 'D↑', slow: 'CREATE' },
+  kbm: { arena: 'B', light: 'LMB', heavy: 'RMB', dodge: 'SPACE', swap: 'F', lock: 'TAB', skill: 'E', guard: 'Q', jump: 'X', buff: 'R', move: 'WASD', look: 'MOUSE', help: 'H', debug: 'F2', cam: 'C', berserk: 'V', sprint: 'SHIFT', walk: 'CTRL', slow: 'P', mblur: 'M', photo: 'ESC', dview: 'F4' },
 };
 const FACE_COL = { xbox: { A: '#5fae3e', B: '#c8392b', X: '#2f6fd1', Y: '#d8a72a' }, ps: { '✕': '#7d9ad8', '□': '#d57ab4', '○': '#d6574a', '△': '#4fb39c' } };
 
@@ -42,11 +42,13 @@ export class HUD {
       ['light', 'Light Attack', 'chain for combos'], ['heavy', 'Dashing Thrust', 'press again: 2nd thrust'],
       ['guard', 'Ready Stance', 'hold · move & turn'], ['skill', 'Sword Arts', 'hold'],
       ['dodge', 'Roll / Backstep', 'hold: sprint'], ['swap', 'Weapon Swap', ''], ['lock', 'Lock On', ''],
+      ['jump', 'Jump', ''], ['buff', 'Blade Buff', 'frost / flame'],
     ];
     let h = rows.map(([a, n, s]) => `<div class="row">${glyph(dev, a)}<span class="n">${n}</span>${s ? `<span class="s">${s}</span>` : ''}</div>`).join('');
     if (dev === 'kbm') h += `<div class="row">${glyph(dev, 'sprint')}<span class="n">Sprint</span></div><div class="row">${glyph(dev, 'walk')}<span class="n">Walk</span><span class="s">Caps: toggle</span></div>`;
     h += `<div class="row">${glyph(dev, 'berserk')}<span class="n">Berserk</span><span class="s">tap: transform</span></div>`;
     h += `<div class="row dim">${glyph(dev, 'cam')}<span class="n">Camera: third-person / isometric</span></div>`;
+    h += `<div class="row dim">${glyph(dev, 'arena')}<span class="n">Warp: test area ⇄ Sanctum</span></div>`;
     h += `<div class="row dim">${glyph(dev, 'help')}<span class="n">Controls</span>${glyph(dev, 'debug')}<span class="n">Debug</span></div>`;
     return h;
   }
@@ -59,8 +61,15 @@ export class HUD {
         <p>${L('move')} Move (tilt for walk / run)</p><p>${L('look')} Camera</p>
         <p>${L('dodge')} tap: Roll (direction) / Backstep (neutral) · in Berserk: Dash attack (forward / back / strafe when locked on)</p><p>${L('dodge')} hold: Sprint ${d === 'kbm' ? '(or ' + L('sprint') + ')' : ''}</p>
         <p>${L('lock')} Lock on to training posts — strafing locomotion</p>
+        <p>${L('jump')} Jump</p>
         <h3>Stances</h3>
         <p>${L('swap')} Weapon Swap: twin blades ↔ greatsword. Works mid-movement and between combo hits.</p>
+        <p>${L('buff')} Blade Buff: coat the blade in frost (bone form) / flame (Berserk)</p>
+        <h3>Utility</h3>
+        <p>${L('cam')} Camera: third-person / isometric${d === 'kbm' ? ' (or ↓)' : ''}</p>
+        <p>${L('arena')} Warp: test area ⇄ Boss Sanctum${d === 'kbm' ? ' (or ←)' : ''}</p>
+        <p>${L('debug')} Debug panel${d === 'kbm' ? ' (or →, \`) · ' + L('dview') + ' debug views' : ''}</p>
+        <p>${L('slow')} Slow motion${d === 'kbm' ? ' · ' + L('mblur') + ' Motion blur · ' + L('photo') + ' Photo mode' : ''}</p>
       </div><div>
         <h3>Combat</h3>
         <p>${L('light')} Light chain (alternating swings)</p>
@@ -70,7 +79,7 @@ export class HUD {
         <p>Sprint → ${L('light')} Leaping strike · Sprint → ${L('heavy')} Engage</p>
         <h3>Arts — hold ${L('skill')}</h3>
         <p>${L('skill')} + ${L('light')} Execute · ${L('skill')} + ${L('heavy')} Lunging Strike (twin) / <b>World Splitter</b> (greatsword: hold to charge)</p>
-        <h3>Berserk — ${L('berserk')}</h3>
+        <h3>Berserk — ${L('berserk')}${d === 'kbm' ? ' (or ↑)' : ''}</h3>
         <p>Swing ten times in bone form to unlock it (the skull's eyes flare red). The beast burns for ten seconds, then recedes in a blood-red nova.</p>
         <h3>Ready Stance — hold ${L('guard')}</h3>
         <p>Move and turn while holding. ${L('light')} Readied Dash · ${L('heavy')} Unleash. Readied attacks return to the stance.</p>
@@ -102,6 +111,8 @@ export class HUD {
       mod: !!player.modifier, ready: !!(a && (a.mv.stanceHold || a.mv.toStance)),
       hp: C ? Math.max(0, C.hp / C.maxHp) : 1, hpGhost: C ? C.hpChip / C.maxHp : 1, stam: C ? Math.max(0, C.st) / C.maxSt : 1,
       low: !!(C && C.hp < C.maxHp * 0.25 && !C.dead), pr: this.pr,
+      inArena: !!this.inArena, debugOn: this.showDebug, iso: !!(this.rig && this.rig.mode === 'iso'),
+      jumping: !!(a && /jump/.test(a.key)), buffed: !!(player.buffActive || (a && /buff/.test(a.key))),
     };
     this.frame.update(dt, st);
     const B = C && C.boss;

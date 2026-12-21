@@ -1,13 +1,23 @@
 # Builds assets/ui/hud/ from the user's HUD source PNGs (frame layers, skill icons, input glyphs).
 # usage: python3 tools/build_hud.py <src dir with layers/, inputs/, *.png icons>
+#        python3 tools/build_hud.py --icons <dir with the utility-slot PNGs from SkillIcons/4K>   (EXTRA icons only)
 # - frame / boss layers: webp q95 (alpha 100), aligned 1:1 with the source (2356x424 / 1332x230)
 # - hud_glow.webp: Berserk light-up masks from the frame art (R = gold trim emission, G = trim bloom, B = outer halo)
 # - inputs/blank_*.webp: the glyph plates with the lettering replaced by matching leather (keycaps, PS buttons, L2/R2)
 import sys, os, numpy as np, cv2
 from PIL import Image
-SRC = sys.argv[1]; ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); OUT = os.path.join(ROOT, 'assets/ui/hud')
+ICONS_ONLY = sys.argv[1] == '--icons'; SRC = sys.argv[-1]; ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); OUT = os.path.join(ROOT, 'assets/ui/hud')
 os.makedirs(OUT + '/icons', exist_ok=True); os.makedirs(OUT + '/inputs', exist_ok=True)
 def webp(im, path, lossless=False): im.save(path, 'webp', lossless=True, method=6) if lossless else im.save(path, 'webp', quality=95, alpha_quality=100, method=6)
+# utility / new-action slot icons (SkillIcons/4K, 86 px like the Duelist set; bone form = sand/frost, Berserk = blood/flame)
+EXTRA = {'townportal': 'warp_sanctum', 'RecallSigil': 'warp_hub', 'SorceressEyeofWinter': 'debug', 'HinekorasSightUnique': 'camera',
+         'MonkVaultingImpact': 'jump', 'iconleapslam': 'jump_bz', 'IceStrike': 'buff_frost', 'SmithOfKitavaImbueWeaponSkillIcon': 'buff_flame'}
+def extra_icons():   # flattened on black (some sources carry alpha), resized to the Duelist icons' 86 px if needed
+    for n, o in EXTRA.items():
+        im = Image.open(f'{SRC}/{n}.png').convert('RGBA'); bg = Image.new('RGBA', im.size, (0, 0, 0, 255)); bg.alpha_composite(im)
+        im = bg.convert('RGB'); im = im if im.size == (86, 86) else im.resize((86, 86), Image.LANCZOS)
+        webp(im, f'{OUT}/icons/{o}.webp', lossless=True)
+if ICONS_ONLY: extra_icons(); print('ok'); sys.exit(0)
 for n, o in [('HUD_Back', 'back'), ('HUD_Front', 'front'), ('HUD_Bars', 'bars'), ('HUD_BOSS_Back', 'boss_back'), ('HUD_BOSS_Bar', 'boss_bar'), ('HUD_BOSS_Front', 'boss_front')]:
     webp(Image.open(f'{SRC}/layers/{n}.png').convert('RGBA'), f'{OUT}/{o}.webp')
 # Berserk glow masks
@@ -48,4 +58,5 @@ def blank(src, erode, name):
     a[:, :, :3] = a[:, :, :3] * (1 - inner[:, :, None]) + fill * inner[:, :, None]
     webp(Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)), f'{OUT}/inputs/{name}.webp', lossless=True)
 blank('Button4', 11, 'blank_round'); blank('BackButtonLeft1', 8, 'blank_key'); blank('TriggerLeft', 9, 'blank_trig_l'); blank('TriggerRight', 9, 'blank_trig_r')
+extra_icons() if os.path.exists(f'{SRC}/{next(iter(EXTRA))}.png') else None
 print('ok')
