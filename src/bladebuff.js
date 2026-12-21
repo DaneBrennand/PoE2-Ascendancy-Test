@@ -85,7 +85,7 @@ export class BladeBuff {
     const BF = this.fx.bladeFire;
     if (BF && typeof BF.set === 'function') {
       const el = this.frost > 0.5 ? 'frost' : 'flame', n = this.weapons.stance === 'dual' ? 2 : 1;
-      for (let h = 0; h < 2; h++) BF.set(h, el, h < n ? this.k : 0);
+      if (this.k > 0.005 || this._bfOn) { for (let h = 0; h < 2; h++) BF.set(h, el, h < n ? this.k : 0); this._bfOn = this.k > 0.005; }   // never touches it while no coat is on
       this.prev = null; return;
     }
     const gp = this.fx.gp;
