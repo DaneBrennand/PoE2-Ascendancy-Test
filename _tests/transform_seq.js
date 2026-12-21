@@ -28,6 +28,8 @@ export default async function (T) {
   await run('B', Math.PI * 0.8, 3.6, 0.32, 0.15);      // back 3/4, a little higher
   A.reset(); P.pos.x -= 10; P.group.position.copy(P.pos); await sleep(1.5);
   await run('F', 0.15, 1.15, -0.02, 0.2, 30, 0.2);     // face / eyes close-up
+  A.reset(); P.pos.x += 10; P.group.position.copy(P.pos); await sleep(1.5);
+  await run('Q', Math.PI, 4.75, 0.22, 0.15, 40, 0.15, false, true);   // gameplay camera (behind, default distance), V key
   for (let i = 0; i < 20; i++) { view(0.6, 3.0, 1.0); await frame(); }
   await cap('G_ground_top');
   P.pos.x += 5; P.group.position.copy(P.pos); for (let i = 0; i < 60; i++) { view(0.3, 2.4, 0.75); await frame(); } await cap('G_ground_B');
