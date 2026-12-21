@@ -147,7 +147,7 @@ for (const S of ['dual', 'gs']) {
   MOVES[S + '/jump'] = { clip: 'jump', t0: 0, warp: [[0, 1]], blendIn: 0.12, ik: 'jump', fullBody: true, jump: { to: 0.5 / 30, td: 29.5 / 30, v0: JV, g: JG, clipLegs: true } };
   MOVES[S + '/jump_run'] = { clip: 'jump', t0: 0, warp: [[0, 1]], blendIn: 0.1, ik: 'jump', fullBody: true, jump: { to: 0.5 / 30, td: 29.5 / 30, v0: JV, g: JG, run: true, clipLegs: true } };
   // landing in place: the clip's own touchdown, squat and stand-up (feet planted), sped up a little; cancellable once standing
-  MOVES[S + '/jump_land'] = { clip: 'jump', t0: 29 / 30, warp: [[0, 1.35]], blendIn: 0.06, blendOut: 0.3, end: 58 / 30, ik: 'plant', landing: true, fullBody: true, holdTo: 52 / 30,
+  MOVES[S + '/jump_land'] = { clip: 'jump', t0: 29 / 30, warp: [[0, 1.35]], blendIn: 0.06, blendOut: 0.3, end: 58 / 30, ik: 'plant', landing: true, fullBody: true, holdTo: 42 / 30,
     cancel: { attack: 40 / 30, dodge: 38 / 30, move: 44 / 30, swap: 48 / 30 } };
   // landing with momentum: legs hand straight back to the gait (phase-matched), the upper body rides the landing squat out
   MOVES[S + '/jump_land_run'] = { clip: 'jump', t0: 29 / 30, warp: [[0, 1.4]], blendIn: 0.06, blendOut: 0.3, end: 42 / 30, legs: true, turn: true, dip: 0.1, landing: true, fullBody: true,
