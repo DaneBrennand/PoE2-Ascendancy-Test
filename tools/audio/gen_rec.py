@@ -1183,6 +1183,24 @@ for _k, _v in {
 }.items(): SOUNDS[_k] = _v
 
 
+# ---- blade vs stone (contact.js): a gritty steel-on-stone clang (no ringing tail) and a grinding scrape
+SCRAPE = ['oculus__WEAPSwrd_SwordScrape_OS_01', 'oculus__WEAPSwrd_SwordScrape_OS_02', 'oculus__WEAPKnif_KnifeScrape_OS_01']
+METSURF = [k for k in ['oculus__METLImpt_MetalHitSurface_OS_%02d' % i for i in range(1, 6)] if _exists(k)]
+
+
+def blade_clang_stone():
+    m = lp(cut(take(pick(METSURF or PLATE)), 0.14), 6500); r = take('breaking-rock__rock_break_0'); g = take('different-steps-on-wood-stone-leaves-gravel-and-mud__gravel')
+    return fade(mix(0.45, (nrm(m), 0, 0), (nrm(r[:N(0.3)]), 0.0, -3), (nrm(hp(g, 800)[:N(0.25)]), 0.01, -8), (nrm(take(pick(KICK))), 0, -8)), 0.001, 0.12)
+
+
+def blade_scrape():
+    s = take(pick(SCRAPE)); s = lp(pitch(s, R(-5, -3)), 5500)[:N(0.75)]; g = hp(np.resize(take(pick(DEBRIS)), N(0.75)), 500)
+    return fade(mix(0.8, (nrm(s), 0, 0), (nrm(g), 0.0, -8), (nrm(take(pick(CRUNCH))[:N(0.4)]), 0.0, -10)), 0.01, 0.25)
+
+
+SOUNDS['blade_clang_stone'] = (blade_clang_stone, 5, -1.5); SOUNDS['blade_scrape'] = (blade_scrape, 4, -3)
+
+
 if __name__ == '__main__':
     import shutil
     man = {}
