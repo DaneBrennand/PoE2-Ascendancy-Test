@@ -445,11 +445,12 @@ export class Arbiter {
     this.fireT -= dt; HOLY.uBurn.value = Math.min(1, HOLY.uBurn.value + dt);
     this.ground.moveFire(this.pos);
     // flames licking up around him: ring at his feet, tongues off the wings and spear
-    const n = Math.floor(dt * 160 + Math.random());
+    const n = Math.floor(dt * 240 + Math.random());
     for (let i = 0; i < n; i++) {
       const a = Math.random() * 6.28, r = 0.9 + Math.random() * 1.9;
-      this.gp.emit(new THREE.Vector3(this.pos.x + Math.cos(a) * r, this.pos.y + 0.05, this.pos.z + Math.sin(a) * r), new THREE.Vector3(Math.cos(a) * 0.3, 1.0 + Math.random(), Math.sin(a) * 0.3), 0.55 + Math.random() * 0.4, 16, 0.026 + Math.random() * 0.02);
+      this.gp.emit(new THREE.Vector3(this.pos.x + Math.cos(a) * r, this.pos.y + 0.05, this.pos.z + Math.sin(a) * r), new THREE.Vector3(Math.cos(a) * 0.3, 1.0 + Math.random(), Math.sin(a) * 0.3), 0.55 + Math.random() * 0.4, 16, 0.042 + Math.random() * 0.028);   // flipbook tongues licking up around him
     }
+    if (Math.random() < dt * 12) { const a = Math.random() * 6.28, r = 0.9 + Math.random() * 1.9; this.gp.emit(new THREE.Vector3(this.pos.x + Math.cos(a) * r, this.pos.y + 0.25, this.pos.z + Math.sin(a) * r), new THREE.Vector3((Math.random() - 0.5) * 0.6, 1.4 + Math.random() * 1.2, (Math.random() - 0.5) * 0.6), 0.9 + Math.random() * 0.8, 22, 0.004 + Math.random() * 0.002); }   // a few embers
     if (Math.random() < dt * 30) { const p0 = V(), p1 = V(); this.spearSeg(p0, p1); this.gp.emit(p0.lerp(p1, Math.random()), new THREE.Vector3(0, 1.2, 0), 0.4, 16, 0.02); }
     if (Math.random() < dt * 8) this.gp.emit(this.target.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2, 0.5, (Math.random() - 0.5) * 2)), new THREE.Vector3(0, 1.5, 0), 2.5, 20, 0.02);
     this.fireTick -= dt;

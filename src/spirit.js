@@ -89,10 +89,11 @@ export class Spirit {
     for (const b of blades) {
       if (!gp || bone < 0.05) break;
       lp = b.pts[3];
-      for (let k = this.rate('bf' + b.key, 14 * bone, dt); k > 0; k--) {
+      // thin flipbook ghostfire licks along the edge (small: a few cm tall, never a torch)
+      for (let k = this.rate('bf' + b.key, 30 * bone, dt); k > 0; k--) {
         const u = 0.25 + Math.random() * 0.75, f = u * (b.pts.length - 1), i0 = Math.min(b.pts.length - 2, Math.floor(f));
         const p = b.pts[i0].clone().lerp(b.pts[i0 + 1], f - i0);
-        gp.emit(p, new THREE.Vector3((Math.random() - 0.5) * 0.2, 0.25 + Math.random() * 0.45, (Math.random() - 0.5) * 0.2), 0.35 + Math.random() * 0.35, 12, 0.0012 + Math.random() * 0.0012);
+        gp.emit(p, new THREE.Vector3((Math.random() - 0.5) * 0.12, 0.12 + Math.random() * 0.25, (Math.random() - 0.5) * 0.12), 0.3 + Math.random() * 0.25, 12, 0.0007 + Math.random() * 0.0006);
       }
       for (let k = this.rate('bw' + b.key, 4 * bone, dt); k > 0; k--) {
         const p = b.pts[2 + Math.floor(Math.random() * 5)].clone();

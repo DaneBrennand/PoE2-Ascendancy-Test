@@ -176,7 +176,7 @@ const fxScene = new THREE.Scene();
 // with a multi-scale blur and composited as one continuous luminous field - dense regions build into glowing mass,
 // thin regions dissipate into haze, and no individual particle ever reads as a stick or a dot
 const pOpt = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
-const pSharp = new THREE.WebGLRenderTarget(4, 4, pOpt), pAcc = new THREE.WebGLRenderTarget(4, 4, pOpt), pB1 = new THREE.WebGLRenderTarget(4, 4, pOpt), pB2 = new THREE.WebGLRenderTarget(4, 4, pOpt), pQ1 = new THREE.WebGLRenderTarget(4, 4, pOpt), pQ2 = new THREE.WebGLRenderTarget(4, 4, pOpt);
+const pSharp = new THREE.WebGLRenderTarget(4, 4, pOpt), pAcc = new THREE.WebGLRenderTarget(4, 4, pOpt), pB1 = new THREE.WebGLRenderTarget(4, 4, pOpt), pB2 = new THREE.WebGLRenderTarget(4, 4, pOpt), pQ1 = new THREE.WebGLRenderTarget(4, 4, pOpt), pQ2 = new THREE.WebGLRenderTarget(4, 4, pOpt), pFlame = new THREE.WebGLRenderTarget(4, 4, pOpt);   // pFlame: crisp full-res flipbook fire
 const blurMat = new THREE.ShaderMaterial({ uniforms: { tIn: { value: null }, uDir: { value: new THREE.Vector2() } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
   fragmentShader: `uniform sampler2D tIn; uniform vec2 uDir; varying vec2 vUv;
@@ -184,9 +184,9 @@ const blurMat = new THREE.ShaderMaterial({ uniforms: { tIn: { value: null }, uDi
       c += (texture2D(tIn, vUv + uDir * 1.3846153846) + texture2D(tIn, vUv - uDir * 1.3846153846)) * 0.3162162162;
       c += (texture2D(tIn, vUv + uDir * 3.2307692308) + texture2D(tIn, vUv - uDir * 3.2307692308)) * 0.0702702703;
       gl_FragColor = c; }` });
-const compMat = new THREE.ShaderMaterial({ uniforms: { tScene: { value: null }, tA: { value: null }, tB: { value: null }, tC: { value: null }, tS: { value: null } },
+const compMat = new THREE.ShaderMaterial({ uniforms: { tScene: { value: null }, tA: { value: null }, tB: { value: null }, tC: { value: null }, tS: { value: null }, tF: { value: null } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-  fragmentShader: `uniform sampler2D tScene, tA, tB, tC, tS; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tScene, tA, tB, tC, tS, tF; varying vec2 vUv;
     void main(){
       vec4 base = texture2D(tScene, vUv);
       // density field: a little of the raw accumulation for definition, mostly the diffused field for soft mass
@@ -196,18 +196,23 @@ const compMat = new THREE.ShaderMaterial({ uniforms: { tScene: { value: null }, 
       float cov = clamp(a.a * 0.45 + b.a * 0.6 + c.a * 0.2, 0.0, 0.95);   // premultiplied coverage: dark streaks darken the scene
       // soft-saturating response: thin haze stays faint, dense streams build to a hot glow without clipping
       vec3 g = f / (1.0 + dot(f, vec3(0.1)));
-      gl_FragColor = vec4(base.rgb * (1.0 - cov) + g, base.a); }` });
+      vec4 fl = texture2D(tF, vUv);   // flipbook fire: crisp, premultiplied (emission + a little smoke coverage), over the field
+      gl_FragColor = vec4((base.rgb * (1.0 - cov) + g) * (1.0 - clamp(fl.a, 0.0, 0.9)) + fl.rgb, base.a); }` });
 const pQuad = new FullScreenQuad(blurMat), cQuad = new FullScreenQuad(compMat);
 const particlePass = new (class extends Pass { constructor(){ super(); this.needsSwap = true; }
   render(r, w, rb) {
     const W = Math.max(4, rb.width >> 1), H = Math.max(4, rb.height >> 1);
-    if (pAcc.width !== W || pAcc.height !== H) { pAcc.setSize(W, H); pSharp.setSize(rb.width, rb.height); pB1.setSize(W >> 1, H >> 1); pB2.setSize(W >> 1, H >> 1); pQ1.setSize(W >> 2, H >> 2); pQ2.setSize(W >> 2, H >> 2); }
+    if (pAcc.width !== W || pAcc.height !== H) { pAcc.setSize(W, H); pSharp.setSize(rb.width, rb.height); pFlame.setSize(rb.width, rb.height); pB1.setSize(W >> 1, H >> 1); pB2.setSize(W >> 1, H >> 1); pQ1.setSize(W >> 2, H >> 2); pQ2.setSize(W >> 2, H >> 2); }
     const m = fx.gp.mat.uniforms; m.tDepth.value = gtao.depthTexture; m.uScreen.value.set(W, H); m.uNear.value = camera.near; m.uFar.value = camera.far;
     TRAIL_DEPTH.tTDepth.value = gtao.depthTexture; TRAIL_DEPTH.uTScreen.value.set(W, H); TRAIL_DEPTH.uTNear.value = camera.near; TRAIL_DEPTH.uTFar.value = camera.far;
     const cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha();
+    const FL = fx.gp.flames, fm = fx.gp.flameMat.uniforms; FL.visible = false;
     r.setClearColor(0x000000, 0); r.setRenderTarget(pAcc); r.clear(true, false, false); m.uSharp.value = 0; r.render(fxScene, camera);
     // crisp pass at full resolution: motion-stretched streaks stay sharp lines instead of diffusing into haze
     m.uScreen.value.set(rb.width, rb.height); r.setRenderTarget(pSharp); r.clear(true, false, false); m.uSharp.value = 1; r.render(fxScene, camera); m.uSharp.value = 0; m.uScreen.value.set(W, H);
+    // flipbook fire alone, crisp at full resolution
+    fm.tDepth.value = gtao.depthTexture; fm.uScreen.value.set(rb.width, rb.height); fm.uNear.value = camera.near; fm.uFar.value = camera.far;
+    FL.visible = true; fx.gp.points.visible = false; r.setRenderTarget(pFlame); r.clear(true, false, false); r.render(fxScene, camera); fx.gp.points.visible = true;
     r.setClearColor(cc, ca);
     const blur = (src, tmp, dst, px) => {
       pQuad.material = blurMat; blurMat.uniforms.tIn.value = src.texture; blurMat.uniforms.uDir.value.set(px / src.width, 0); r.setRenderTarget(tmp); pQuad.render(r);
@@ -215,7 +220,7 @@ const particlePass = new (class extends Pass { constructor(){ super(); this.need
     };
     blur(pAcc, pB2, pB1, 1.0);   // quarter res: soft body
     blur(pB1, pQ2, pQ1, 1.5);    // eighth res: wide luminous haze
-    compMat.uniforms.tScene.value = rb.texture; compMat.uniforms.tA.value = pAcc.texture; compMat.uniforms.tB.value = pB1.texture; compMat.uniforms.tC.value = pQ1.texture; compMat.uniforms.tS.value = pSharp.texture;
+    compMat.uniforms.tScene.value = rb.texture; compMat.uniforms.tA.value = pAcc.texture; compMat.uniforms.tB.value = pB1.texture; compMat.uniforms.tC.value = pQ1.texture; compMat.uniforms.tS.value = pSharp.texture; compMat.uniforms.tF.value = pFlame.texture;
     r.setRenderTarget(this.renderToScreen ? null : w); cQuad.render(r);
   } })();
 composer.addPass(particlePass);
@@ -330,7 +335,7 @@ const blood = new BloodField(renderer, scene, camera); blood.setSize(innerWidth 
 for (const m of [world.matFloor, world.matBlock, world.matAccent, world.matDark]) applyBloodToMaterial(m);
 const input = new Input(renderer.domElement);
 const fx = new FX(scene, camera);
-fx.gp = new GPUParticles(renderer, scene); scene.remove(fx.gp.points); fxScene.add(fx.gp.points); fx.fieldScene = fxScene;
+fx.gp = new GPUParticles(renderer, scene); scene.remove(fx.gp.points); fxScene.add(fx.gp.points, fx.gp.flames); fx.fieldScene = fxScene;
 const weapons = new Weapons(char, scene);
 const hud = new HUD(document.getElementById('hud'));
 const player = new Player({ char, lib, world, input, fx, weapons, scene, hud });
@@ -457,7 +462,7 @@ let _sscsScan = 0;
 function scanContactShadows() { scene.traverse((o) => { if (o.isMesh && o.material && !Array.isArray(o.material) && o.receiveShadow !== false) applyContactShadows(o.material); }); }
 const debugView = new DebugViews(renderer, scene, camera);
 player.pos.set(0, 0, 0); teleport(HUB_SPAWN, Math.PI); updateZone(0, true);   // start in the temple (facing the great staircase): test rules, temple light
-window.GAME = { MAP, updateZone, get zone() { return zone; }, get zoneK() { return zoneK; }, debugView, sscsPass, SSCS, photo, combat, arena, applyZone, startWarp, sssPass, fire, blood, bz, mblur, player, skirt, world, weapons, fx, rig, lib, char, renderer, scene, camera, input, composer, gradePass, blast };
+window.GAME = { spirit, MAP, updateZone, get zone() { return zone; }, get zoneK() { return zoneK; }, debugView, sscsPass, SSCS, photo, combat, arena, applyZone, startWarp, sssPass, fire, blood, bz, mblur, player, skirt, world, weapons, fx, rig, lib, char, renderer, scene, camera, input, composer, gradePass, blast };
 
 let slow = 1; let paused = false;
 const debugInfo = () => {
