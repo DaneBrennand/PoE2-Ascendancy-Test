@@ -1,0 +1,388 @@
+// The ornate HUD frames (art from the user's mockup, assets/ui/hud/): the PLAYER HUD at the bottom centre (12 skill
+// slots in 4 groups - LB LT | D-pad | A B X Y | RB RT - every one bound, with live input prompts, the green stamina bar on top and the
+// red HP bar along the bottom) and the BOSS HUD at the top centre (name + red HP bar). Each frame is ONE small WebGL
+// canvas of its own (back plate -> icons / liquid bars -> front plate -> Berserk light-up -> prompts), drawn at the
+// device pixel ratio from the full-resolution art (mipmapped, slightly sharpened LOD) so it stays crisp at 4K.
+// Bars are animated liquid (flowing domain-warped texture, caustics, scrolling shimmer, meniscus at the fill end and a
+// trailing ghost of recent loss that catches up). Berserk readiness is shown by the HUD lighting up red, never text.
+import * as THREE from 'three';
+
+const DIR = 'assets/ui/hud/';
+const GOLD = 'rgb(221,196,128)';
+// slots: LB Ready Stance · LT Sword Arts | D↑ Berserk · D→ debug panel · D↓ camera · D← warp | A Jump · B Roll · X Blade Buff ·
+// Y Weapon Swap | RB light · RT heavy
+// slot windows in frame units (2356 x 424 art): x of each 115 x 116 window
+const SLOT_X = [288, 430, 607, 749, 889, 1031, 1210, 1351, 1492, 1634, 1811, 1953];
+const SLOT_ID = ['lb', 'lt', 'du', 'dr', 'dd', 'dl', 'a', 'b', 'x', 'y', 'rb', 'rt'];
+const SLOT_Y = 135, SLOT_W = 115, SLOT_H = 116, PROMPT_Y = 283, PROMPT_K = 0.77;
+
+// ---------------------------------------------------------------- shaders
+const VERT = `varying vec2 vUv; varying vec2 vPos;
+void main(){ vUv = uv; vec4 wp = modelMatrix * vec4(position, 1.0); vPos = vec2(wp.x, -wp.y); gl_Position = projectionMatrix * viewMatrix * wp; }`;
+const NOISE = `
+vec3 _m289(vec3 x){ return x - floor(x * (1.0 / 289.0)) * 289.0; } vec2 _m289(vec2 x){ return x - floor(x * (1.0 / 289.0)) * 289.0; }
+vec3 _perm(vec3 x){ return _m289(((x * 34.0) + 1.0) * x); }
+float snoise(vec2 v){ const vec4 C = vec4(0.211324865405187, 0.366025403784439, -0.577350269189626, 0.024390243902439);
+  vec2 i = floor(v + dot(v, C.yy)); vec2 x0 = v - i + dot(i, C.xx); vec2 i1 = (x0.x > x0.y) ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
+  vec4 x12 = x0.xyxy + C.xxzz; x12.xy -= i1; i = _m289(i);
+  vec3 p = _perm(_perm(i.y + vec3(0.0, i1.y, 1.0)) + i.x + vec3(0.0, i1.x, 1.0));
+  vec3 m = max(0.5 - vec3(dot(x0, x0), dot(x12.xy, x12.xy), dot(x12.zw, x12.zw)), 0.0); m = m * m; m = m * m;
+  vec3 x = 2.0 * fract(p * C.www) - 1.0; vec3 h = abs(x) - 0.5; vec3 ox = floor(x + 0.5); vec3 a0 = x - ox;
+  m *= 1.79284291400159 - 0.85373472095314 * (a0 * a0 + h * h);
+  vec3 g; g.x = a0.x * x0.x + h.x * x0.y; g.yz = a0.yz * x12.xz + h.yz * x12.yw; return 130.0 * dot(m, g); }
+float fbm2(vec2 p){ return 0.5 + 0.5 * (0.65 * snoise(p) + 0.35 * snoise(p * 2.03 + 7.1)); }`;
+// a plain premultiplied image layer (LOD biased slightly sharp: the art is minified 0.35-0.85x)
+const IMG_FRAG = `uniform sampler2D map; uniform float uA; varying vec2 vUv;
+void main(){ gl_FragColor = texture2D(map, vUv, -0.45) * uA; }`;
+// 1:1 device-pixel overlay (the prompt layer, drawn by a 2D canvas at the exact canvas resolution)
+const OVR_FRAG = `uniform sampler2D map; varying vec2 vUv; void main(){ gl_FragColor = texture2D(map, vUv); }`;
+// skill icon: cross-fade on change, optional meter (Berserk build-up: unlit part ashen, a liquid red level line),
+// window rim light when the slot is held, red light-up (Berserk ready / active)
+const ICON_FRAG = `uniform sampler2D map; uniform sampler2D map0; uniform float uMix, uLit, uFill, uRed, uTime, uDim; uniform vec3 uLitCol;
+varying vec2 vUv;
+void main(){
+  vec2 uv = vUv;
+  vec3 c = mix(texture2D(map0, uv).rgb, texture2D(map, uv).rgb, uMix);
+  if (uFill >= 0.0) {
+    float lvl = uFill * 0.96 + 0.02 + 0.010 * sin(uv.x * 13.0 + uTime * 3.1) + 0.006 * sin(uv.x * 29.0 - uTime * 4.7);
+    float below = smoothstep(lvl + 0.012, lvl - 0.012, uv.y);
+    float g = dot(c, vec3(0.3, 0.59, 0.11));
+    c = mix(vec3(g) * vec3(0.30, 0.27, 0.27), c * 0.92, below);
+    float line = exp(-abs(uv.y - lvl) * 110.0) * step(0.001, uFill);
+    c += vec3(1.0, 0.18, 0.08) * line * 0.9;
+  }
+  c *= uDim;
+  vec2 e = min(uv, 1.0 - uv); float ed = min(e.x, e.y);
+  float rim = exp(-max(ed - 0.02, 0.0) * 26.0);
+  c += uLitCol * (rim * 0.75 + 0.07) * uLit;
+  c = c * (1.0 + uRed * 0.22) + vec3(1.0, 0.09, 0.04) * (rim * 1.25 + 0.05) * uRed;
+  gl_FragColor = vec4(c, 1.0);
+}`;
+// liquid bar
+const BAR_FRAG = NOISE + `
+uniform sampler2D map; uniform vec4 rect; uniform vec2 win; uniform vec2 texSize;
+uniform float fill, ghost, time, low, seed; uniform vec3 hiCol, ghostCol, glowCol;
+varying vec2 vPos;
+void main(){
+  float hgt = rect.w, v = clamp((vPos.y - rect.y) / hgt, 0.0, 1.0);
+  vec2 p = vPos / hgt + seed; float t = time;
+  // flowing liquid: the fill texture is carried by a slow domain warp
+  vec2 q = vec2(fbm2(p * vec2(0.32, 0.8) + vec2(-t * 0.21, t * 0.05)), fbm2(p * vec2(0.32, 0.8) + vec2(4.3 - t * 0.14, 1.7 - t * 0.06)));
+  vec2 tuv = (vPos + (q - 0.5) * vec2(hgt * 0.45, hgt * 0.16)) / texSize; tuv.y = 1.0 - tuv.y;
+  vec3 base = texture2D(map, tuv).rgb;
+  // the surface at the fill end wobbles (a meniscus, not a hard cut)
+  float x0 = win.x, span = win.y - win.x;
+  float wob = (snoise(vec2(v * 2.2, t * 1.5 + seed)) * 0.09 + sin(v * 5.5 + t * 4.6) * 0.035) * hgt;
+  float live = step(0.002, fill) * step(fill, 0.998);
+  float xe = x0 + fill * span + wob * live + (fill >= 0.998 ? hgt * 2.0 : 0.0);
+  float d = xe - vPos.x;
+  float inL = smoothstep(-0.7, 0.7, d) * step(0.0005, fill);
+  // caustics: two ridged noise layers drifting at different speeds through the warped field
+  // (broad, soft and patchy: thin ridges read as contour-line squiggles at 4K)
+  vec2 cp = p * vec2(0.3, 0.85) + q * 1.3;
+  float c1 = 1.0 - abs(snoise(cp + vec2(-t * 0.36, 0.0)));
+  float c2 = 1.0 - abs(snoise(cp * 1.6 + vec2(-t * 0.62, t * 0.15) + 3.1));
+  float patchK = smoothstep(0.35, 0.8, fbm2(p * vec2(0.18, 0.5) + vec2(-t * 0.12, 2.0)));
+  float caus = (pow(c1, 4.0) * 0.55 + pow(c2, 5.0) * 0.3) * (0.25 + 0.75 * patchK);
+  // tube shading: lit upper lip, a glassy sheen band, deep lower half
+  float shade = mix(1.12, 0.5, smoothstep(0.3, 1.0, v)) * (0.86 + 0.28 * q.x);
+  float sheen = smoothstep(0.46, 0.16, v) * smoothstep(0.02, 0.14, v) * (0.25 + 0.6 * fbm2(vec2(p.x * 0.22 - t * 0.28, seed)));
+  // scrolling shimmer: a slanted glint sweeping along the bar every few seconds, broken up by noise
+  float sx = vPos.x - (vPos.y - rect.y) * 1.4;
+  float period = span + hgt * 40.0;
+  float bc = x0 - hgt * 16.0 + mod(t * hgt * 9.0 + seed * 300.0, period);
+  float sw = exp(-pow((sx - bc) / (hgt * 1.4), 2.0)) * (0.55 + 0.45 * snoise(vec2(p.x * 0.6, t * 0.7)));
+  // tiny bright motes drifting in the liquid
+  vec2 mp = p * vec2(1.0, 1.0) * 2.2 + vec2(-t * 0.9, 0.0);
+  float mote = smoothstep(0.82, 0.98, snoise(mp * 1.7 + q * 2.0)) * 0.6;
+  vec3 col = base * shade;
+  col += hiCol * (caus * 0.5 + sheen * 0.85 + sw * 0.9 + mote * 0.5);
+  float men = exp(-max(d, 0.0) / (hgt * 0.2)) * live;
+  col += hiCol * men * (1.0 + 0.25 * sin(t * 6.0 + v * 8.0));
+  col *= 1.0 + low * (0.25 + 0.25 * sin(t * 6.5));
+  // ghost of recent loss: pale and translucent, flowing too
+  float xg = x0 + ghost * span;
+  float inG = (1.0 - inL) * smoothstep(-0.7, 0.7, xg - vPos.x) * step(fill + 0.0005, ghost);
+  vec3 gc = mix(base * 0.7, ghostCol, 0.5) * (0.8 + 0.4 * caus);
+  float ga = inG * 0.62;
+  // light spilling past the meniscus into the empty tube
+  float spill = exp(-max(-d, 0.0) / (hgt * 0.25)) * (1.0 - inL) * live;
+  vec3 pc = col * inL + gc * ga + glowCol * spill * 0.55;
+  float a = clamp(inL + ga + spill * 0.25, 0.0, 1.0);
+  gl_FragColor = vec4(pc, a);
+}`;
+// Berserk light-up of the frame: the gold trim glows red (R = trim, G = its bloom), a red halo around the silhouette (B)
+const RIM_FRAG = `uniform sampler2D map; uniform float uRim, uTime; varying vec2 vUv;
+void main(){ vec3 m = texture2D(map, vUv, -0.4).rgb;
+  float flick = 0.9 + 0.1 * sin(uTime * 2.3 + vUv.x * 9.0) * sin(uTime * 1.7 - vUv.x * 5.0);
+  vec3 c = (vec3(1.0, 0.16, 0.07) * m.r * 1.35 + vec3(0.9, 0.05, 0.03) * m.g * 0.55) * uRim * flick;
+  gl_FragColor = vec4(c, 0.0); }`;   // additive (premultiplied with alpha 0)
+const HALO_FRAG = `uniform sampler2D map; uniform float uHalo; varying vec2 vUv;
+void main(){ float h = texture2D(map, vUv).b; float a = h * h * uHalo * 0.6; gl_FragColor = vec4(vec3(0.55, 0.02, 0.02) * a, a); }`;
+
+const PREMUL = { transparent: true, depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+  blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor };
+
+// ---------------------------------------------------------------- a frame: one canvas, its own little ortho scene
+const _loader = new THREE.TextureLoader();
+const _tex = new Map();
+function tex(name, { mip = true } = {}) {
+  if (_tex.has(name)) return _tex.get(name);
+  const t = _loader.load(DIR + name); t.colorSpace = THREE.NoColorSpace; t.premultiplyAlpha = true;
+  t.generateMipmaps = mip; t.minFilter = mip ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter; t.magFilter = THREE.LinearFilter;
+  _tex.set(name, t); return t;
+}
+const _img = new Map();
+function img(name) {   // HTMLImage for the 2D prompt layer
+  if (_img.has(name)) return _img.get(name);
+  const i = new Image(); i.src = DIR + name; _img.set(name, i); return i;
+}
+
+class Frame {
+  constructor(el, W, H) {
+    this.W = W; this.H = H; this.el = el;
+    this.canvas = document.createElement('canvas'); el.appendChild(this.canvas);
+    this.r = new THREE.WebGLRenderer({ canvas: this.canvas, alpha: true, premultipliedAlpha: true, antialias: false, powerPreference: 'high-performance' });
+    this.r.setClearColor(0x000000, 0); this.r.outputColorSpace = THREE.LinearSRGBColorSpace; this.r.toneMapping = THREE.NoToneMapping;
+    this.scene = new THREE.Scene(); this.cam = new THREE.OrthographicCamera(0, W, 0, -H, -10, 10);
+    this.order = 0;
+    // overlay drawn by a 2D canvas at the exact device resolution (prompts, names)
+    this.c2 = document.createElement('canvas'); this.g2 = this.c2.getContext('2d');
+    this.ovr = new THREE.CanvasTexture(this.c2); this.ovr.colorSpace = THREE.NoColorSpace; this.ovr.premultiplyAlpha = true;
+    this.ovr.generateMipmaps = false; this.ovr.minFilter = THREE.LinearFilter; this.ovr.magFilter = THREE.LinearFilter;
+    this.pxW = 0; this.pxH = 0; this.dirty = true; this.needFit = true; this.lastPr = 0;
+    addEventListener('resize', () => { this.needFit = true; });
+  }
+  // compile every program now (behind the loading screen), hidden meshes included
+  warm() { const hid = []; this.scene.traverse((o) => { if (o.isMesh && !o.visible) { hid.push(o); o.visible = true; } }); this.r.compile(this.scene, this.cam); hid.forEach((o) => { o.visible = false; }); }
+  mat(frag, uniforms, extra = {}) { return new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: frag, uniforms, ...PREMUL, ...extra }); }
+  quad(x, y, w, h, mat) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat); m.position.set(x + w / 2, -(y + h / 2), 0);
+    m.renderOrder = this.order++; m.frustumCulled = false; this.scene.add(m); return m;
+  }
+  image(name, a = 1) { return this.quad(0, 0, this.W, this.H, this.mat(IMG_FRAG, { map: { value: tex(name) }, uA: { value: a } })); }
+  overlay() { return this.quad(0, 0, this.W, this.H, this.mat(OVR_FRAG, { map: { value: this.ovr } })); }
+  // size the canvas to its CSS box at the device pixel ratio (crisp at any DPI); returns true if it changed
+  fit(pr) {
+    if (!this.needFit && pr === this.lastPr) return false;
+    this.needFit = false; this.lastPr = pr;
+    const w = this.el.clientWidth, h = this.el.clientHeight; if (!w || !h) { this.needFit = true; return false; }
+    const pw = Math.round(w * pr), ph = Math.round(h * pr);
+    if (pw === this.pxW && ph === this.pxH) return false;
+    this.pxW = pw; this.pxH = ph; this.r.setPixelRatio(1); this.r.setSize(pw, ph, false);
+    this.canvas.style.width = '100%'; this.canvas.style.height = '100%';
+    this.c2.width = pw; this.c2.height = ph; this.ovr.dispose(); this.ovr.needsUpdate = true; this.dirty = true;
+    return true;
+  }
+  get k() { return this.pxW / this.W; }   // device px per frame unit
+  render() { this.r.render(this.scene, this.cam); }
+}
+
+// ---------------------------------------------------------------- input prompts (drawn into the 2D overlay)
+function roundRect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+// nine-slice a square plate image to any width (keycaps: Space)
+function plate9(g, im, cx, cy, w, h, src = 119, cut = 40) {
+  const x = cx - w / 2, y = cy - h / 2, s = h / src, c = cut * s, mw = Math.max(0, w - 2 * c);
+  g.drawImage(im, 0, 0, cut, src, x, y, c, h); g.drawImage(im, cut, 0, src - 2 * cut, src, x + c, y, mw, h); g.drawImage(im, src - cut, 0, cut, src, x + c + mw, y, c, h);
+}
+function textCaps(g, s, cx, cy, size, col = GOLD, spacing = 0.02) {
+  g.save(); g.font = `700 ${size}px 'Cormorant SC','Cormorant Garamond',serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  if ('letterSpacing' in g) g.letterSpacing = (size * spacing).toFixed(1) + 'px';
+  g.shadowColor = 'rgba(0,0,0,0.85)'; g.shadowBlur = size * 0.12; g.shadowOffsetY = size * 0.04;
+  g.fillStyle = col; g.fillText(s, cx, cy + size * 0.04); g.restore();
+}
+// mouse glyph (vector, in the plates' style: dark body, gold rim, the pressed button lit gold)
+function mouse(g, cx, cy, h, which) {
+  const w = h * 0.66, x = cx - w / 2, y = cy - h / 2, r = w * 0.5, lw = Math.max(1, h * 0.055);
+  g.save(); g.shadowColor = 'rgba(0,0,0,0.8)'; g.shadowBlur = h * 0.1; g.shadowOffsetY = h * 0.03;
+  roundRect(g, x, y, w, h, r); const bg = g.createLinearGradient(0, y, 0, y + h); bg.addColorStop(0, '#2c2a27'); bg.addColorStop(1, '#141312'); g.fillStyle = bg; g.fill(); g.restore();
+  g.save(); roundRect(g, x, y, w, h, r); g.clip();
+  const by = y + h * 0.42, gold = g.createLinearGradient(0, y, 0, by); gold.addColorStop(0, '#ffe7a6'); gold.addColorStop(1, '#d1a654');
+  g.fillStyle = gold; if (which === 'l') g.fillRect(x, y, w / 2, by - y); else if (which === 'r') g.fillRect(cx, y, w / 2, by - y);
+  g.restore();
+  g.save(); g.strokeStyle = '#bfae84'; g.lineWidth = lw;
+  roundRect(g, x + lw / 2, y + lw / 2, w - lw, h - lw, r - lw / 2); g.stroke();
+  g.lineWidth = lw * 0.8; g.beginPath(); g.moveTo(x + lw, by); g.lineTo(x + w - lw, by); g.moveTo(cx, y + lw); g.lineTo(cx, by); g.stroke();
+  roundRect(g, cx - w * 0.09, y + h * 0.15, w * 0.18, h * 0.17, w * 0.09); g.fillStyle = '#1b1a18'; g.fill(); g.stroke();
+  g.restore();
+}
+function psGlyph(g, kind, cx, cy, s) {   // PlayStation face symbols, drawn crisp
+  const C = { cross: '#8fa8e6', circle: '#e0645a', square: '#e08cc4', triangle: '#5cc4ac' }[kind];
+  g.save(); g.strokeStyle = C; g.lineWidth = s * 0.16; g.lineCap = 'round'; g.lineJoin = 'round'; g.shadowColor = C; g.shadowBlur = s * 0.25;
+  const r = s * 0.42; g.beginPath();
+  if (kind === 'cross') { g.moveTo(cx - r, cy - r); g.lineTo(cx + r, cy + r); g.moveTo(cx + r, cy - r); g.lineTo(cx - r, cy + r); }
+  else if (kind === 'circle') g.arc(cx, cy, r * 1.05, 0, Math.PI * 2);
+  else if (kind === 'square') g.rect(cx - r * 0.9, cy - r * 0.9, r * 1.8, r * 1.8);
+  else { g.moveTo(cx, cy - r * 1.1); g.lineTo(cx + r * 1.08, cy + r * 0.75); g.lineTo(cx - r * 1.08, cy + r * 0.75); g.closePath(); }
+  g.stroke(); g.restore();
+}
+// which glyph each slot shows, per device
+const PAD_XB = { lb: 'shoulderbuttonleft', lt: 'triggerleft', du: 'dpadup', dr: 'dpadright', dd: 'dpaddown', dl: 'dpadleft', a: 'button4', b: 'button3', x: 'button1', y: 'button2', rb: 'shoulderbuttonright', rt: 'triggerright' };
+const PS_FACE = { a: 'cross', b: 'circle', x: 'square', y: 'triangle' };
+const KBM = { lb: 'Q', lt: 'E', du: 'V', dr: 'F2', dd: 'C', dl: 'B', a: 'X', b: 'Space', x: 'R', y: 'F', rb: 'mouse:l', rt: 'mouse:r' };
+
+// ---------------------------------------------------------------- icons per slot (both forms, both weapon stances)
+function iconFor(id, st) {
+  const bz = st.bz, gs = st.stance === 'gs';
+  switch (id) {
+    case 'lb': return gs ? 'twohandparry' : 'parry';                    // Ready Stance (hold)
+    case 'lt': return 'swordstormrain';                                  // Sword Arts (hold: R-buttons become the arts)
+    case 'du': return 'bloodrage';                                       // Berserk
+    case 'dr': return 'debug';                                           // debug panel (toggle; lit while open)
+    case 'dd': return 'camera';                                          // camera: third-person / isometric
+    case 'dl': return st.inArena ? 'warp_hub' : 'warp_sanctum';          // warp: shows where it takes you (Sanctum portal / recall to the test area)
+    case 'a': return bz ? 'jump_bz' : 'jump';                            // Jump
+    case 'x': return bz ? 'buff_flame' : 'buff_frost';                   // Blade Buff: frost in bone form, flame in Berserk
+    case 'b': return bz ? 'bloodychannelleddash' : 'dash';               // Roll / Backstep (Berserk: dash attack)
+    case 'y': return bz ? 'coatedinblood' : 'coatedinsand';              // Weapon Swap
+    case 'rb':
+      if (st.mod) return bz ? 'perforate' : 'plungingblade';            // Execute
+      if (st.ready) return bz ? 'bloodlossslashreadied' : 'dashreadied'; // Readied Dash
+      return bz ? 'bloodlossslash' : gs ? 'swordcyclone' : 'slicingwinds';   // light chain
+    case 'rt':
+      if (st.mod) return gs ? (bz ? 'bigswordworldcutterblood' : 'bigswordworldcutterbase') : (bz ? 'shieldthrowchargemorphed' : 'shieldthrowcharge');   // World Splitter / Lunging Strike
+      if (st.ready) return bz ? 'readiedattackwaveblood' : 'readiedattackwave';   // Unleash
+      return 'engage';                                                   // Dashing Thrust
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- the player HUD
+export class PlayerHUD {
+  constructor(root) {
+    this.el = document.createElement('div'); this.el.id = 'phud'; root.appendChild(this.el);
+    const F = this.f = new Frame(this.el, 2356, 424);
+    const glow = tex('glow.webp');
+    this.halo = F.quad(0, 0, F.W, F.H, F.mat(HALO_FRAG, { map: { value: glow }, uHalo: { value: 0 } }));
+    F.image('back.webp');
+    // icons cover their window and tuck 2 units under the front rim on every side (no seams)
+    const blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); blank.needsUpdate = true;
+    this.slots = SLOT_ID.map((id, i) => {
+      const u = { map: { value: blank }, map0: { value: blank }, uMix: { value: 1 }, uLit: { value: 0 }, uFill: { value: -1 }, uRed: { value: 0 }, uTime: { value: 0 }, uDim: { value: 1 }, uLitCol: { value: new THREE.Color(0.75, 0.93, 1.0) } };
+      const m = F.quad(SLOT_X[i] - 2, SLOT_Y - 2, SLOT_W + 4, SLOT_H + 4, F.mat(ICON_FRAG, u));
+      m.visible = false;
+      return { id, i, mesh: m, u, icon: null, cx: SLOT_X[i] + SLOT_W / 2 };
+    });
+    const bars = tex('bars.webp');
+    const bar = (x, y, w, h, win, hi, gh, gl, seed) => F.quad(x, y, w, h, F.mat(BAR_FRAG + '', { map: { value: bars }, rect: { value: new THREE.Vector4(x, y, w, h) }, win: { value: new THREE.Vector2(...win) },
+      texSize: { value: new THREE.Vector2(F.W, F.H) }, fill: { value: 1 }, ghost: { value: 1 }, time: { value: 0 }, low: { value: 0 }, seed: { value: seed },
+      hiCol: { value: new THREE.Color(...hi) }, ghostCol: { value: new THREE.Color(...gh) }, glowCol: { value: new THREE.Color(...gl) } }));
+    this.stBar = bar(688, 63, 974, 29, [698, 1648], [0.62, 0.9, 0.36], [0.85, 0.95, 0.7], [0.45, 0.8, 0.2], 3.7);
+    this.hpBar = bar(256, 351, 1847, 30, [265, 2091], [1.0, 0.42, 0.36], [1.0, 0.82, 0.7], [1.0, 0.15, 0.08], 0.0);
+    F.image('front.webp');
+    this.rim = F.quad(0, 0, F.W, F.H, F.mat(RIM_FRAG, { map: { value: glow }, uRim: { value: 0 }, uTime: { value: 0 } }));
+    F.overlay(); F.warm();
+    // state
+    this.t = 0; this.dev = null; this.stGhost = 1; this.stGhostT = 0; this.redK = 0; this.readyFlash = 0; this.wasReady = false;
+    this.fontReady = false;
+    (document.fonts ? document.fonts.load("700 40px 'Cormorant SC'") : Promise.resolve()).then(() => { this.fontReady = true; F.dirty = true; });
+    for (const n of new Set([...Object.values(PAD_XB), 'shoulderleft', 'shoulderright', 'blank_round', 'blank_key', 'blank_trig_l', 'blank_trig_r'])) img('inputs/' + n + '.webp').addEventListener('load', () => { F.dirty = true; });
+    this.pr = 0;
+  }
+  setIcon(s, name) {
+    if (s.icon === name) return;
+    if (!name) { s.mesh.visible = false; s.icon = null; return; }
+    const t = tex('icons/' + name + '.webp');
+    s.u.map0.value = s.icon ? s.u.map.value : t; s.u.map.value = t; s.u.uMix.value = s.icon ? 0 : 1;
+    s.icon = name; s.mesh.visible = true; this.f.dirty = true;
+  }
+  drawPrompts() {
+    const F = this.f, g = F.g2, k = F.k, dev = this.dev;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, F.pxW, F.pxH); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+    const box = 119 * PROMPT_K * k;
+    for (const s of this.slots) {
+      if (!s.icon) continue;
+      const cx = s.cx * k, cy = PROMPT_Y * k, id = s.id;
+      const draw = (name, sc = 1, dx = 0) => { const im = img('inputs/' + name + '.webp'); if (im.complete && im.naturalWidth) g.drawImage(im, cx - box * sc / 2 + dx, cy - box * sc / 2, box * sc, box * sc); };
+      if (dev === 'kbm') {
+        const key = KBM[id]; if (!key) continue;
+        if (key.startsWith('mouse:')) { mouse(g, cx, cy + 3 * k, 64 * k, key.slice(6)); continue; }
+        const im = img('inputs/blank_key.webp'); const h = box * 0.98, wide = key.length > 2;
+        if (im.complete && im.naturalWidth) plate9(g, im, cx, cy, wide ? h * 1.75 : h, h);
+        if (this.fontReady) textCaps(g, wide ? key.toUpperCase() : key, cx, cy, (wide ? 21 : key.length > 1 ? 27 : 32) * k, GOLD, wide ? 0.08 : 0.02);
+      } else if (dev === 'ps') {
+        if (PS_FACE[id]) { draw('blank_round'); psGlyph(g, PS_FACE[id], cx, cy, 40 * k); }
+        else if (id === 'lb' || id === 'rb') draw(id === 'lb' ? 'shoulderleft' : 'shoulderright', 1.12);
+        else if (id === 'lt' || id === 'rt') { draw(id === 'lt' ? 'blank_trig_l' : 'blank_trig_r'); if (this.fontReady) textCaps(g, id === 'lt' ? 'L2' : 'R2', cx + (id === 'lt' ? 3 : -3) * k, cy - 2 * k, 33 * k); }
+        else draw(PAD_XB[id]);
+      } else draw(PAD_XB[id]);
+    }
+    F.ovr.needsUpdate = true;
+  }
+  update(dt, st) {
+    // st: { dev, stance, bz, bzReady, bzMeter, bzTimer, mod, ready, hp, hpGhost, stam, low, pr }
+    const F = this.f; this.t += dt;
+    if (F.fit(st.pr)) this.dev = null;
+    if (st.dev !== this.dev) { this.dev = st.dev; F.dirty = true; }
+    for (const s of this.slots) {
+      this.setIcon(s, iconFor(s.id, st));
+      const u = s.u; u.uTime.value = this.t; u.uMix.value = Math.min(1, u.uMix.value + dt / 0.14);
+      u.uLitCol.value.setRGB(...(st.bz ? [1.0, 0.25, 0.16] : [0.72, 0.93, 1.0]));
+    }
+    const S = Object.fromEntries(this.slots.map((s) => [s.id, s]));
+    const ease = (u, to, r) => u.value + (to - u.value) * Math.min(1, dt * r);
+    S.lt.u.uLit.value = ease(S.lt.u.uLit, st.mod ? 1 : 0, 18);
+    S.lb.u.uLit.value = ease(S.lb.u.uLit, st.ready ? 1 : 0, 18);
+    S.rb.u.uLit.value = ease(S.rb.u.uLit, st.mod || st.ready ? 0.45 : 0, 18); S.rt.u.uLit.value = S.rb.u.uLit.value;
+    S.dr.u.uLit.value = ease(S.dr.u.uLit, st.debugOn ? 0.8 : 0, 12);   // debug panel open
+    S.dd.u.uLit.value = ease(S.dd.u.uLit, st.iso ? 0.5 : 0, 12);        // isometric camera active
+    S.a.u.uLit.value = ease(S.a.u.uLit, st.jumping ? 1 : 0, 18); S.x.u.uLit.value = ease(S.x.u.uLit, st.buffed ? 0.8 : 0, 12);
+    // Berserk: the slot fills with the meter (ashen above the level), lights up red when ready (a breathing pulse and
+    // the whole frame's gold trim glowing red), burns strongly while active (the level drains with the timer)
+    const B = S.du.u;
+    if (st.bzReady && !this.wasReady) this.readyFlash = 1;
+    this.wasReady = st.bzReady; this.readyFlash = Math.max(0, this.readyFlash - dt * 1.1);
+    const pulse = 0.5 + 0.5 * Math.sin(this.t * 2.6);
+    const red = st.bz ? 0.95 + 0.05 * Math.sin(this.t * 7.0) : st.bzReady ? 0.45 + 0.4 * pulse : 0;
+    this.redK += (red - this.redK) * Math.min(1, dt * 8);
+    B.uFill.value = st.bz ? Math.max(0, st.bzTimer) : st.bzReady ? -1 : Math.min(1, st.bzMeter);
+    B.uRed.value = Math.min(1.4, this.redK + this.readyFlash * 0.8);
+    B.uDim.value = 1;
+    const rimTo = st.bz ? 0.9 : st.bzReady ? 0.22 + 0.3 * pulse : 0;
+    this.rim.material.uniforms.uRim.value += (rimTo + this.readyFlash * 0.9 - this.rim.material.uniforms.uRim.value) * Math.min(1, dt * 6);
+    this.rim.material.uniforms.uTime.value = this.t;
+    this.halo.material.uniforms.uHalo.value += ((st.bz ? 0.7 : st.bzReady ? 0.18 + 0.22 * pulse : 0) + this.readyFlash * 0.6 - this.halo.material.uniforms.uHalo.value) * Math.min(1, dt * 6);
+    // bars
+    const hp = this.hpBar.material.uniforms, sb = this.stBar.material.uniforms;
+    hp.fill.value = st.hp; hp.ghost.value = Math.max(st.hp, st.hpGhost); hp.time.value = this.t; hp.low.value += ((st.low ? 1 : 0) - hp.low.value) * Math.min(1, dt * 4);
+    if (st.stam < this.stGhost) { this.stGhostT += dt; if (this.stGhostT > 0.5) this.stGhost = Math.max(st.stam, this.stGhost - dt * 0.9); } else { this.stGhost = st.stam; this.stGhostT = 0; }
+    sb.fill.value = st.stam; sb.ghost.value = this.stGhost; sb.time.value = this.t;
+    if (F.dirty) { F.dirty = false; this.drawPrompts(); }
+    F.render();
+  }
+}
+
+// ---------------------------------------------------------------- the boss HUD (top centre)
+export class BossHUD {
+  constructor(root) {
+    this.el = document.createElement('div'); this.el.id = 'bhud'; root.appendChild(this.el);
+    const F = this.f = new Frame(this.el, 1332, 230);
+    F.image('boss_back.webp');
+    const bt = tex('boss_bar.webp');
+    this.bar = F.quad(75, 103, 1185, 28, F.mat(BAR_FRAG, { map: { value: bt }, rect: { value: new THREE.Vector4(75, 103, 1185, 28) }, win: { value: new THREE.Vector2(83, 1250) },
+      texSize: { value: new THREE.Vector2(F.W, F.H) }, fill: { value: 1 }, ghost: { value: 1 }, time: { value: 0 }, low: { value: 0 }, seed: { value: 9.1 },
+      hiCol: { value: new THREE.Color(1.0, 0.4, 0.33) }, ghostCol: { value: new THREE.Color(1.0, 0.85, 0.7) }, glowCol: { value: new THREE.Color(1.0, 0.15, 0.08) } }));
+    F.image('boss_front.webp');
+    F.overlay(); F.warm();
+    this.t = 0; this.name = ''; this.on = false; this.offT = 9; this.fontReady = false;
+    (document.fonts ? document.fonts.load("600 40px 'Cormorant SC'") : Promise.resolve()).then(() => { this.fontReady = true; F.dirty = true; });
+  }
+  drawName() {
+    const F = this.f, g = F.g2, k = F.k; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, F.pxW, F.pxH);
+    if (!this.fontReady || !this.name) return void (F.ovr.needsUpdate = true);
+    const size = 40 * k; g.save(); g.font = `600 ${size}px 'Cormorant SC','Cormorant Garamond',serif`; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+    if ('letterSpacing' in g) g.letterSpacing = (size * 0.14).toFixed(1) + 'px';
+    g.shadowColor = 'rgba(0,0,0,0.9)'; g.shadowBlur = size * 0.18; g.shadowOffsetY = size * 0.05; g.fillStyle = '#e7e0ea';
+    g.fillText(this.name, 92 * k, 86 * k); g.restore(); F.ovr.needsUpdate = true;
+  }
+  update(dt, b, pr) {   // b: { name, hp, ghost } or null
+    const on = !!b; if (on !== this.on) { this.on = on; this.el.classList.toggle('on', on); }
+    this.offT = on ? 0 : this.offT + dt; if (this.offT > 1.5) return;   // faded out (CSS 1.2 s): stop drawing
+    const F = this.f; this.t += dt;
+    F.fit(pr);
+    if (b && b.name !== this.name) { this.name = b.name; F.dirty = true; }
+    if (F.dirty) { F.dirty = false; this.drawName(); }
+    if (b) { const u = this.bar.material.uniforms; u.fill.value = b.hp; u.ghost.value = Math.max(b.hp, b.ghost); u.time.value = this.t; u.low.value = b.hp < 0.25 ? 0.5 : 0; }
+    F.render();
+  }
+}

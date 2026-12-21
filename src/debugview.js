@@ -57,6 +57,7 @@ export class DebugViews {
     if (this.mode === 'normals') m = cutout(new THREE.MeshNormalMaterial({ side }), src);
     else if (this.mode === 'lighting') m = cutout(new THREE.MeshStandardMaterial({ color: 0xd8d8d8, roughness: 0.75, metalness: 0, side }), src);
     else m = cutout(new THREE.MeshMatcapMaterial({ matcap: this.matcap, color: this.colorFor(o, src), side, wireframe: this.mode === 'wireframe' }), src);
+    if (src.defines && src.defines.DEPTH_LAYER) m.defines = Object.assign({}, m.defines, { DEPTH_LAYER: src.defines.DEPTH_LAYER });   // same armour depth layering as the shaded pass
     this.cache.set(key, m); return m;
   }
   render() {

@@ -89,6 +89,30 @@ const TRAIL_FS = TRAIL_SHAPE + 'uniform float uThemeRed, uReady;' + GHOST_GLSL +
 
     gl_FragColor = vec4(outc, cov);   // premultiplied
   }`;
+// the Arbiter's spear: the same slash (shape, strokes, erosion, gleam) in holy scorching fire - a white-hot cutting
+// edge, gold body, amber and deep orange toward the hilt and tail, a few dark soot streaks; never themed by the player
+const TRAIL_HOLY_FS = TRAIL_SHAPE + /* glsl */`
+  void main(){
+    vec3 s = slash(); float age = clamp(vAge, 0.0, 1.0); float u = vSpan;
+    float warp = fbm(vec2(u * 3.0, age * 2.0 + uTime * 0.6)) - 0.5;
+    float st = fbm(vec2(u * 9.0 + warp * 2.2, age * 1.4 - uTime * 0.35));
+    float st2 = fbm(vec2(u * 22.0 + warp * 4.0, age * 2.6 + 4.0));
+    float stri = smoothstep(0.35, 0.65, fbm(vec2(u * 38.0 + warp * 6.0, age * 1.1 + uTime * 0.2)));
+    float thr = smoothstep(0.15, 1.0, age) * 0.75 + (1.0 - smoothstep(0.25, 0.7, u)) * 0.45;
+    float body = s.x * smoothstep(thr, thr + 0.18, st * 0.7 + st2 * 0.45);
+    float flash = 1.0 - smoothstep(0.0, 0.3, age);
+    vec3 col = mix(vec3(0.55, 0.16, 0.02), vec3(1.9, 1.05, 0.25), smoothstep(0.3, 0.85, st + (u - 0.55) * 0.7));
+    col += vec3(1.6, 1.2, 0.6) * flash * smoothstep(0.55, 0.95, u) * smoothstep(0.4, 0.7, st);
+    col = mix(col, vec3(0.6, 0.1, 0.02), smoothstep(0.35, 0.9, age));                       // cools to amber/red as it ages
+    float soot = smoothstep(0.55, 0.72, st2) * smoothstep(0.15, 0.5, age) * 0.7;              // a few dark soot streaks
+    col = mix(col, vec3(0.02, 0.012, 0.008), soot);
+    col *= 0.6 + 0.6 * stri;
+    vec3 outc = col * body * uIntensity;
+    float g = s.y; float gc = g * g * g;
+    outc += vec3(3.0, 2.7, 2.2) * gc * 0.8 + vec3(2.2, 1.3, 0.35) * g * 0.6;
+    float cov = clamp(body * (0.4 + soot * 0.5) + g * 0.2, 0.0, 0.9);
+    gl_FragColor = vec4(outc, cov);
+  }`;
 // distortion: the same shape written as a height field; a post pass refracts the frame through its gradient
 const TRAIL_DIST_FS = '#include <packing>\n' + TRAIL_SHAPE + /* glsl */`
   uniform sampler2D tDepth; uniform vec2 uScreen; uniform float uNear, uFar;
@@ -108,7 +132,7 @@ export const TRAIL_DEPTH = { tTDepth: { value: null }, uTScreen: { value: new TH
 export const DIST_DEPTH = { tDepth: { value: null }, uScreen: { value: new THREE.Vector2(1, 1) }, uNear: { value: 0.05 }, uFar: { value: 600 } };
 
 class SwipeTrail {
-  constructor(scene, rows = 7, maxCols = 64) {
+  constructor(scene, rows = 7, maxCols = 64, { holy = false } = {}) {
     this.rows = rows; this.max = maxCols; this.hist = []; // [{pts:[Vector3], t}]
     this.sub = 4; // spline subdivisions between captured frames
     this.IN = 1; this.OUT = 2; this.RO = rows + this.IN + this.OUT;   // feather rows inside the hilt and beyond the tip
@@ -127,7 +151,7 @@ class SwipeTrail {
       const a = c * RO + r, b = a + 1, d = a + RO, e = d + 1; idx.push(a, d, b, b, d, e);
     }
     g.setIndex(idx); this.geo = g;
-    this.mat = new THREE.ShaderMaterial({ vertexShader: TRAIL_VS, fragmentShader: TRAIL_FS, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    this.mat = new THREE.ShaderMaterial({ vertexShader: TRAIL_VS, fragmentShader: holy ? TRAIL_HOLY_FS : TRAIL_FS, transparent: true, depthWrite: false, side: THREE.DoubleSide,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
       uniforms: { uThemeRed: THEME.uThemeRed, uReady: THEME.uReady, uCore: { value: new THREE.Color(0.72, 0.004, 0.02) }, uEdge: { value: new THREE.Color(0.14, 0.0, 0.006) }, uTime: { value: 0 }, uIntensity: { value: 1 } } });
     this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; scene.add(this.mesh);

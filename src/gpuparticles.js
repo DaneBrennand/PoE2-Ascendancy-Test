@@ -67,26 +67,29 @@ const COMMON = /* glsl */`
     float age = clamp(1.0 - P.w / max(A.x, 1e-3), 0.0, 1.0);
     // choose field parameters per kind, then evaluate the turbulence exactly once (keeps the compiled shader small)
     float sc = 1.3, ts = 0.9, amp = 2.5, drag = 2.0; vec3 off = vec3(0.0), extra = vec3(0.0);
-    if (kind > 20.5) { sc = 1.1; ts = 0.35; amp = 1.1 + age * 1.2; drag = 2.6; off = vec3(15.7); extra = vec3(0.0, -0.35, 0.0); }        // frost mote: slow, settling glitter
+    if (kind > 21.5) { sc = 2.2; ts = 1.0; amp = 2.6 + age * 2.0; drag = 1.3; off = vec3(17.3); extra = vec3(0.0, 2.2, 0.0); }                       // flame ember: light, rising, jittering
+    else if (kind > 20.5) { sc = 1.1; ts = 0.35; amp = 1.1 + age * 1.2; drag = 2.6; off = vec3(15.7); extra = vec3(0.0, -0.35, 0.0); }        // frost mote: slow, settling glitter
     else if (kind > 19.5) { sc = 1.5; ts = 0.5; amp = 2.2 + age * 2.0; drag = 2.0; off = vec3(11.0); extra = vec3(0.0, 1.2, 0.0); }                        // corrupted ash: slow, smouldering, rising
     else if (kind > 18.5) { sc = 3.0; ts = 0.6; amp = 2.4; drag = 4.5; off = vec3(4.4); }                                                    // divine filament: tight streamlines
-    else if (kind > 17.5) { sc = 2.8; ts = 1.2; amp = 8.0; drag = 3.4; off = vec3(6.1); }                                                    // holy lightning spark: jittering, fast-dying
+    else if (kind > 17.5) { sc = 2.8; ts = 1.2; amp = 3.5; drag = 1.6; off = vec3(6.1); extra = vec3(0.0, -7.0, 0.0); }   // holy spark: thrown, crackling, falls                                                    // holy lightning spark: jittering, fast-dying
     else if (kind > 16.5) { sc = 1.2; ts = 0.5; amp = 1.6 + age; drag = 1.4; off = vec3(8.8); extra = vec3(0.0, 1.4, 0.0); }                 // holy mote: drifts up like ash of light
-    else if (kind > 15.5) { sc = 1.6; ts = 1.2; amp = 3.2 + age * 4.0; drag = 2.4; off = vec3(12.3); extra = vec3(0.0, 5.2 * (0.4 + age), 0.0); }   // righteous fire
+    else if (kind > 15.5) { sc = 1.3; ts = 0.9; amp = 1.3 + age * 2.2; drag = 2.2; off = vec3(12.3); extra = vec3(0.0, 2.3 * (0.4 + age), 0.0); }   // righteous fire (flipbook flame: coherent sway, the sprite carries the licking)
     else if ((kind > 12.5 && kind < 13.5) || kind > 14.5) { sc = 1.05; ts = 0.45; amp = 2.0 + age * 2.4; drag = 1.5; off = vec3(7.7); extra = vec3(0.0, 0.7 + age * 0.6, 0.0); }   // ectoplasm / spirit wisp: slow, curling, lingering
+    else if (kind > 11.5 && kind < 12.5) { sc = 1.4; ts = 0.9; amp = 1.5 + age * 2.4; drag = 2.4; off = vec3(3.3); extra = vec3(0.0, 3.2 * (0.4 + age), 0.0); }   // flipbook flame (hellfire / ghostfire)
     else if (kind > 10.5) { sc = 1.7; ts = 1.1; amp = 3.0 + age * 4.0; drag = 2.6; off = vec3(3.3); extra = vec3(0.0, 4.5 * (0.4 + age), 0.0); }   // flame
     else if (kind > 9.5)  { sc = 1.6; ts = 0.4; amp = 1.6; drag = 2.2; off = vec3(9.0); extra = vec3(0.0, 0.2, 0.0); }                     // abyssal shadow
     else if (kind > 8.5)  { sc = 1.4; ts = 0.8; amp = 2.5; drag = 2.4; }                                                                    // drawn to blades
     else if (kind > 7.5)  { sc = 3.0; ts = 0.6; amp = 0.6; drag = 3.0; off = vec3(2.0); }                                                   // arc mote
     else if (kind > 6.5)  { sc = 2.6; ts = 0.9; amp = 7.0; drag = 3.0; off = vec3(5.3); }                                                   // crackle
     else if (kind > 5.5)  { sc = 3.2; ts = 0.5; amp = 3.6; drag = 5.5; off = vec3(1.7); }                                                   // flow filament
+    else if (kind > 3.5 && kind < 4.5) { sc = 0.9; ts = 0.4; amp = 1.0 + age * 1.4; drag = 2.6; off = vec3(21.1); extra = vec3(0.0, -0.4, 0.0); }   // dust: heavy, hugging the floor
     else if (kind > 2.5 && kind < 3.5) { v += vec3(0.0, -9.8, 0.0) * dt; v *= exp(-0.4 * dt); return v; }                                  // blood
     if (kind > 8.5 && kind < 9.5) {   // liquid inflow: damped spring toward the nearest blade point, turbulence strongest far out
       vec3 to = nearestOnBlades(P.xyz) - P.xyz; float d = length(to);
       v += to * (14.0 / (0.25 + d)) * dt; amp += d * 2.0; drag += 6.0 / (0.3 + d);
     }
     float kc = 0.0, ka = 0.0;
-    if (kind > 20.5 && kind < 21.5) { kc = 0.0; ka = 0.0; } else if (kind > 15.5) { kc = kind > 18.5 && kind < 19.5 ? 3.5 : 2.0; ka = 1.2; } else if (kind > 10.5) { kc = 2.6; ka = 1.4; } else if (kind > 9.5) { kc = 2.0; ka = 1.0; } else if (kind > 8.5) { kc = 6.0; ka = 3.0; }
+    if (kind > 20.5) { kc = 0.0; ka = 0.0; } else if (kind > 15.5 && kind < 16.5) { kc = 0.6; ka = 0.7; } else if (kind > 11.5 && kind < 12.5) { kc = 0.8; ka = 0.8; } else if (kind > 15.5) { kc = kind > 18.5 && kind < 19.5 ? 3.5 : 2.0; ka = 1.2; } else if (kind > 10.5) { kc = 2.6; ka = 1.4; } else if (kind > 9.5) { kc = 2.0; ka = 1.0; } else if (kind > 8.5) { kc = 6.0; ka = 3.0; }
     else if (kind > 7.5) { kc = 0.0; ka = 0.0; } else if (kind > 6.5) { kc = 4.0; ka = 2.2; } else if (kind > 5.5) { kc = 3.5; ka = 1.8; }
     if (kc + ka > 0.0) v += flock(P.xyz, v, kc, ka) * dt;
     v += curl(P.xyz * sc + off, uTime * ts) * amp * dt + extra * dt;
@@ -116,6 +119,7 @@ export class GPUParticles {
         vec4 V = texelFetch(tVel, c, 0); vec4 A = texelFetch(tAttr, c, 0);
         vec3 p = P.xyz + V.xyz * uDt;   // integrate with the velocity solved last pass (curl evaluated once per particle)
         if (A.y > 2.5 && A.y < 3.5 && p.y < uFloor + 0.02) p.y = uFloor + 0.02;
+        if (A.y > 17.5 && A.y < 18.5 && p.y < uFloor + 0.01) p.y = uFloor + 0.01;
         gl_FragColor = vec4(p, P.w - uDt); }` }));
     this.velQ = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: uni(), vertexShader: QUAD_VS, fragmentShader: COMMON + `
       void main(){ int k = spawnIndex(); ivec2 c = ivec2(gl_FragCoord.xy);
@@ -123,6 +127,7 @@ export class GPUParticles {
         vec4 P = texelFetch(tPos, c, 0); if (P.w <= 0.0) { gl_FragColor = vec4(0.0); return; }
         vec4 V = texelFetch(tVel, c, 0); vec4 A = texelFetch(tAttr, c, 0);
         vec3 v = newVel(P, V, A); if (A.y > 2.5 && A.y < 3.5 && P.y < uFloor + 0.03) v = vec3(0.0);
+        if (A.y > 17.5 && A.y < 18.5 && P.y < uFloor + 0.015 && v.y < 0.0) v = vec3(v.x * 0.55, -v.y * 0.35, v.z * 0.55);   // sparks bounce off the floor
         gl_FragColor = vec4(v, V.w); }` }));
     this.attrQ = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: uni(), vertexShader: QUAD_VS, fragmentShader: COMMON + `
       void main(){ int k = spawnIndex(); ivec2 c = ivec2(gl_FragCoord.xy);
@@ -175,6 +180,7 @@ export class GPUParticles {
           vec4 P = texture2D(tPos, aRef); vec4 V = texture2D(tVel, aRef); vec4 A = texture2D(tAttr, aRef);
           if (P.w <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
           float age = clamp(1.0 - P.w / max(A.x, 1e-3), 0.0, 1.0); float kind = A.y; float formRed = step(0.5, A.w); float seed = fract(A.w * 2.0);
+          if ((kind > 11.5 && kind < 12.5) || (kind > 13.5 && kind < 14.5) || (kind > 15.5 && kind < 16.5) || (kind > 17.5 && kind < 18.5) || kind > 21.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vCol = vec4(0.0); return; }   // flames + embers: FLAME_VS
           if ((kind > 7.5 && kind < 8.5) != (uSharp > 0.5)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vCol = vec4(0.0); return; }   // streak kind 8 renders in the crisp pass
           float fadeIn = smoothstep(0.0, 0.08, age), fadeOut = 1.0 - smoothstep(0.5, 1.0, age);
           float size = A.z; float stretch; vec3 c; float a;
@@ -187,14 +193,15 @@ export class GPUParticles {
             c = mix(vec3(1.9, 0.32, 0.1), vec3(1.0, 0.0, 0.02), smoothstep(0.0, 0.6, age)); a = 0.9 * fadeOut; stretch = 0.07;
           } else if (kind < 3.5) { // blood
             c = vec3(0.45, 0.0, 0.02) + vec3(0.4, 0.01, 0.02) * (1.0 - age); a = 0.85 * fadeOut; stretch = 0.05;
-          } else if (kind < 4.5) { c = vec3(0.0); a = 0.0; stretch = 0.1;
+          } else if (kind < 4.5) { // dust / rock smoke: pale warm grey, billowing out and thinning (reads on a dark floor)
+            c = vec3(0.24, 0.225, 0.21) * (1.0 - 0.3 * age); a = smoothstep(0.0, 0.08, age) * (1.0 - smoothstep(0.2, 1.0, age)) * 0.42; stretch = 0.3; size *= 1.0 + age * 1.2;   // velocity-stretched wisp, noise-eroded strand (never a puff) stretch = 0.02; size *= 0.8 + age * 1.6;
           } else if (kind < 5.5) { c = vec3(0.0); a = 0.0; stretch = 0.0;
           } else if (kind > 20.5) { // frost mote: ice-white glint cooling to glacial blue, twinkling
             float tw = 0.55 + 0.9 * fract(sin(seed * 63.1 + floor(age * 18.0 + seed * 5.0) * 7.3) * 4375.5);
             c = mix(vec3(2.7, 3.2, 3.3), vec3(0.25, 1.45, 1.6), smoothstep(0.0, 0.5, age)) * 0.24 * tw;   // bone-form cyan
             a = smoothstep(0.0, 0.1, age) * (1.0 - smoothstep(0.45, 1.0, age)); stretch = 0.02;
           } else if (kind > 19.5) { // corrupted ash: the holy fire's residue - dark umber-red smoke with a dying ember glint
-            c = mix(vec3(1.6, 0.42, 0.08), vec3(0.06, 0.012, 0.006), smoothstep(0.0, 0.3, age)) * 0.3; a = smoothstep(0.0, 0.12, age) * (1.0 - smoothstep(0.45, 1.0, age)); stretch = 0.02; size *= 0.9 + age * 2.6;
+            c = mix(fract(kind) > 0.1 ? vec3(1.6, 0.07, 0.05) : vec3(1.6, 0.42, 0.08), vec3(0.06, 0.012, 0.006), smoothstep(0.0, 0.3, age)) * 0.3;   // 20.25: a Berserk burn mark's smoke - its glint is the Berserk red a = smoothstep(0.0, 0.12, age) * (1.0 - smoothstep(0.45, 1.0, age)); stretch = 0.02; size *= 0.9 + age * 2.6;
           } else if (kind > 18.5) { // divine filament: white-gold thread of light (dense streams add up into searing beams)
             float flick = 0.75 + 0.5 * fract(sin(seed * 131.0) * 4375.5);
             c = mix(vec3(3.2, 2.8, 2.2), vec3(2.2, 1.25, 0.32), smoothstep(0.0, 0.4, age)) * flick * 0.24; c = mix(c, vec3(0.6, 0.12, 0.04), smoothstep(0.6, 1.0, age));
@@ -219,6 +226,7 @@ export class GPUParticles {
             c *= 0.42; a = smoothstep(0.0, 0.06, age) * (1.0 - smoothstep(0.62, 1.0, age)); stretch = 0.03; size *= 0.9 + age * 3.0;   // a real wall of fire: bright, full-bodied
           } else if (kind > 10.5) { // flame: white-hot core -> orange -> deep blood red, swelling as it burns out
             vec3 hot = vec3(5.0, 3.0, 1.4), orange = vec3(3.2, 0.75, 0.12), red = vec3(1.3, 0.04, 0.02), ember = vec3(0.25, 0.0, 0.01);
+            if (fract(kind) > 0.1) { hot = vec3(5.0, 1.1, 0.9); orange = vec3(3.0, 0.14, 0.1); }   // 11.25: a Berserk burn mark's ember - red-based, never orange
             c = mix(hot, orange, smoothstep(0.0, 0.18, age)); c = mix(c, red, smoothstep(0.18, 0.5, age)); c = mix(c, ember, smoothstep(0.5, 1.0, age));
             c *= 0.16; a = smoothstep(0.0, 0.06, age) * (1.0 - smoothstep(0.45, 1.0, age)); stretch = 0.03; size *= 0.7 + age * 2.6;
           } else if (kind > 9.5) { // abyssal shadow: near-black with a faint blood undertone; it darkens what's behind
@@ -239,10 +247,13 @@ export class GPUParticles {
             c = mix(c, vec3(0.35, 0.0, 0.015), smoothstep(0.55, 1.0, age));
             a = fadeIn * (1.0 - smoothstep(0.4, 1.0, age)); stretch = 0.02;
           }
-          vCol = ((kind > 5.5 && kind < 9.5) || (kind > 16.5 && kind < 19.5) || (kind > 20.5 && kind < 21.5)) ? vec4(c * a, a * 0.06) : (kind > 15.5 && kind < 16.5) || kind > 19.5 ? vec4(c * a, a * mix(0.18, 0.8, smoothstep(0.45, 0.8, age))) : kind > 11.5 ? vec4(c * a, a * mix(0.22, 0.85, smoothstep(0.45, 0.8, age))) : kind > 10.5 ? vec4(c * a, a * 0.1) : vec4(c * a, a);   // filaments are (almost) purely additive vKind = kind; vAgeK = age; vSeed = seed; vAge = age;
-          if ((kind < 2.5 || kind > 3.5) && kind < 13.5) vCol.rgb = ghostify(vCol.rgb, 1.0 - formRed);   // per-particle element (stamped at birth); kind 14/15 = always red   // bone form: ghostfire cyan (blood stays blood)
+          vCol = ((kind > 5.5 && kind < 9.5) || (kind > 16.5 && kind < 19.5) || (kind > 20.5 && kind < 21.5)) ? vec4(c * a, a * 0.06) : (kind > 15.5 && kind < 16.5) || kind > 19.5 ? vec4(c * a, a * mix(0.18, 0.8, smoothstep(0.45, 0.8, age))) : kind > 11.5 ? vec4(c * a, a * mix(0.22, 0.85, smoothstep(0.45, 0.8, age))) : kind > 10.5 ? vec4(c * a, a * 0.1) : vec4(c * a, a);   // filaments are (almost) purely additive
+          vKind = kind; vAgeK = age; vSeed = seed; vAge = age;
+          if ((kind < 2.5 || kind > 4.5) && kind < 13.5) vCol.rgb = ghostify(vCol.rgb, 1.0 - formRed);   // per-particle element (stamped at birth); kind 14/15 = always red   // bone form: ghostfire cyan (blood stays blood)
           float vl = length(V.xyz); vec3 vdir = vl > 0.05 ? V.xyz / vl : vec3(0.0, 1.0, 0.0);
-          bool round = (kind > 4.5 && kind < 5.5) || (kind > 15.5 && kind < 17.5) || kind > 19.5;   // smoke / holy flame / holy mote / ash: round soft sprites, never velocity sticks
+          bool smoky = (kind > 9.5 && kind < 10.5) || (kind > 19.5 && kind < 20.5);   // shadow smoke / ash: billowing noise-eroded puffs (Niagara-style smoke), not dots
+          if (smoky) { size *= 3.2; vCol *= 0.16; }
+          bool round = (kind > 4.5 && kind < 5.5) || (kind > 15.5 && kind < 17.5) || kind > 19.5 || smoky;   // smoke / holy flame / holy mote / ash: round soft sprites, never velocity sticks
           if (kind > 17.5 && kind < 18.5) stretch = min(stretch, 0.012);                             // holy sparks: short glinting trails
           vec3 p0 = P.xyz, p1 = round ? P.xyz - vdir * 1e-4 : P.xyz - vdir * max(vl * stretch, size * 3.0);
           vec4 c0 = projectionMatrix * modelViewMatrix * vec4(p0, 1.0), c1 = projectionMatrix * modelViewMatrix * vec4(p1, 1.0);
@@ -300,9 +311,20 @@ export class GPUParticles {
             gl_FragColor = vec4(vCol.rgb * (body * 0.75 + core * 0.9), vCol.a * body) * softFade();
             return;
           }
-          if ((vKind > 16.5 && vKind < 17.5) || vKind > 19.5) {   // holy mote / ash: a soft round glow
+          if ((vKind > 9.5 && vKind < 10.5) || (vKind > 19.5 && vKind < 20.5)) {
+            // smoke puff: domain-warped fbm body, slowly rotating, eaten from the thin parts as it dissipates
+            vec2 q = vec2(x, y * 2.0 - 1.0); float r = length(q); if (r > 1.0) discard;
+            float ang = vSeed * 6.28 + uTime * (0.2 + vSeed * 0.3) * (vSeed > 0.5 ? 1.0 : -1.0);
+            q = mat2(cos(ang), -sin(ang), sin(ang), cos(ang)) * q;
+            vec2 w = q * 1.5 + vec2(vSeed * 17.0, uTime * 0.2);
+            float sm = fbm(w + fbm(w * 0.8 + uTime * 0.12) * 1.4);
+            float body = smoothstep(1.0, 0.2, r + (sm - 0.5) * 0.9) * smoothstep(vAgeK * 0.8, vAgeK * 0.8 + 0.4, sm);
+            gl_FragColor = vCol * body * 1.4 * softFade();
+            return;
+          }
+          if ((vKind > 16.5 && vKind < 17.5) || vKind > 19.5) {   // holy mote / frost glint: a soft round glow
             vec2 q = vec2(x, y * 2.0 - 1.0); float r2 = dot(q, q);
-            float g = exp(-r2 * 5.0) + exp(-r2 * 40.0) * 0.8;
+            float g = exp(-r2 * 4.0) + exp(-r2 * 14.0) * 0.35;   // soft: the blurred field, not hard dots
             gl_FragColor = vec4(vCol.rgb * g, vCol.a * g) * softFade();
             return;
           }
@@ -318,6 +340,95 @@ export class GPUParticles {
           gl_FragColor = vCol * clamp(f, 0.0, 1.0) * softFade();
         }` });
     this.points = new THREE.Mesh(g, this.mat); this.points.frustumCulled = false; this.points.renderOrder = 6; this.points.userData.noVelocity = true; scene.add(this.points);
+    // ---- flames: flipbook fire (the way current engines author it). Every flame particle (kinds 12 hellfire/ghostfire
+    // and 16 holy fire) is an axial billboard (stands upright, turns to face the camera) drawing frames of an offline fluid-
+    // simulated fire flipbook (assets/tex/flame_flipbook.webp, tools/flame_flipbook.py: R = temperature, G = smoke density),
+    // with a random start frame, mirror and slight tilt per particle, growth over life, temperature erosion as it burns out
+    // and a blackbody colour ramp per element. Embers (kinds 14 / 22) are thin hot streaks. Drawn crisp at full resolution
+    // (never through the blurred haze field) with premultiplied blending: fire adds light, its smoke darkens a little.
+    const ftex = new THREE.TextureLoader().load('assets/tex/flame_flipbook.webp');
+    ftex.colorSpace = THREE.NoColorSpace; ftex.generateMipmaps = true; ftex.minFilter = THREE.LinearMipmapLinearFilter; ftex.magFilter = THREE.LinearFilter; ftex.anisotropy = 4;
+    this.flameMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide,
+      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+      uniforms: { tPos: this.mat.uniforms.tPos, tVel: this.mat.uniforms.tVel, tAttr: this.mat.uniforms.tAttr, tFlame: { value: ftex }, tDepth: { value: null }, uScreen: { value: new THREE.Vector2(1, 1) }, uNear: { value: 0.05 }, uFar: { value: 600 }, uFlameI: { value: 1 }, uViewH: { value: 900 } },
+      vertexShader: /* glsl */`uniform sampler2D tPos, tVel, tAttr; attribute vec2 aRef;
+        varying vec2 vUv; varying float vFrame, vAge, vSeed, vKind, vRed, vSoft, vFade, vEnergy; uniform float uViewH;
+        void main(){
+          vEnergy = 1.0;
+          vec4 P = texture2D(tPos, aRef); vec4 A = texture2D(tAttr, aRef); float kind = A.y;
+          bool flame = (kind > 11.5 && kind < 12.5) || (kind > 15.5 && kind < 16.5);
+          bool ember = (kind > 13.5 && kind < 14.5) || (kind > 17.5 && kind < 18.5) || kind > 21.5;
+          if (P.w <= 0.0 || !(flame || ember)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+          vec4 V = texture2D(tVel, aRef);
+          float age = clamp(1.0 - P.w / max(A.x, 1e-3), 0.0, 1.0); float seed = fract(A.w * 2.0);
+          vAge = age; vSeed = seed; vKind = kind; vRed = step(0.5, A.w);
+          vec3 up, right; float H, Wd, anchor, rot = 0.0;
+          vec3 view = normalize(P.xyz - cameraPosition);
+          vec3 camR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+          if (flame) {
+            // flame sprite: upright, leaning a little with its motion; grows as it burns
+            up = normalize(vec3(0.0, 1.0, 0.0) + V.xyz * 0.12);
+            H = A.z * (kind > 15.5 ? 16.0 : 40.0) * (0.75 + 0.55 * age); Wd = H * 0.5; anchor = 0.16;
+            rot = (fract(seed * 7.31) - 0.5) * 0.4;
+            vFrame = seed * 64.0 + (A.x - P.w) * 26.0;   // 26 fps flipbook from a random start frame
+          } else {
+            // ember: a short hot streak along its motion
+            float vl = length(V.xyz); up = vl > 0.05 ? V.xyz / vl : vec3(0.0, 1.0, 0.0);
+            Wd = A.z * 2.2; H = max(vl * (kind > 17.5 && kind < 18.5 ? 0.025 : 0.035), Wd * 3.0); anchor = 0.9; vFrame = 0.0;
+            float pxw = 2.0 / uViewH * max(1e-3, -(viewMatrix * vec4(P.xyz, 1.0)).z) / projectionMatrix[1][1];   // world size of one pixel here
+            vEnergy = clamp(Wd / max(Wd, pxw * 1.2), 0.2, 1.0); Wd = max(Wd, pxw * 1.2);   // never thinner than ~1 px (no shimmer), energy kept
+          }
+          vec3 r = cross(up, view); float rl = length(r);
+          vec3 rr = mix(camR, r / max(rl, 1e-4), smoothstep(0.08, 0.3, rl)); right = dot(rr, rr) > 1e-6 ? normalize(rr) : camR;   // never normalize a zero vector (NaN)
+          vec2 o = vec2(position.x * 0.5 * Wd, (position.y - anchor) * H);
+          o = vec2(o.x * cos(rot) - o.y * sin(rot), o.x * sin(rot) + o.y * cos(rot));
+          vec4 cp = viewMatrix * vec4(P.xyz + right * o.x + up * o.y, 1.0);
+          gl_Position = projectionMatrix * cp;
+          vUv = vec2(position.x * 0.5 + 0.5, position.y);
+          vSoft = max(0.03, Wd * 0.6);
+          vFade = smoothstep(0.08, 0.5, -cp.z);   // never a lens-filling blob
+        }`,
+      fragmentShader: /* glsl */`#include <packing>
+        uniform sampler2D tFlame, tDepth; uniform vec2 uScreen; uniform float uNear, uFar, uFlameI;
+        varying vec2 vUv; varying float vFrame, vAge, vSeed, vKind, vRed, vSoft, vFade, vEnergy;
+        ${GHOST_GLSL}
+        vec4 frameAt(float f, vec2 uv){ vec2 cell = vec2(mod(f, 8.0), floor(f / 8.0));
+          return texture2D(tFlame, vec2((cell.x + uv.x) / 8.0, 1.0 - (cell.y + 1.0 - uv.y) / 8.0)); }
+        // blackbody-style ramps (linear HDR), tuned to survive AgX: hot cores go white-gold, bodies stay saturated
+        vec3 holyRamp(float h){ vec3 c = mix(vec3(0.35, 0.07, 0.015), vec3(1.9, 0.7, 0.12), smoothstep(0.04, 0.3, h));
+          c = mix(c, vec3(3.0, 1.85, 0.6), smoothstep(0.28, 0.62, h)); return mix(c, vec3(3.6, 3.2, 2.5), smoothstep(0.62, 0.95, h)); }
+        vec3 hellRamp(float h){ vec3 c = mix(vec3(0.18, 0.0, 0.006), vec3(0.95, 0.035, 0.015), smoothstep(0.04, 0.32, h));
+          c = mix(c, vec3(2.0, 0.42, 0.08), smoothstep(0.4, 0.75, h)); return mix(c, vec3(3.2, 1.7, 0.8), smoothstep(0.75, 1.0, h)); }
+        void main(){
+          float sd = texture2D(tDepth, gl_FragCoord.xy / uScreen).r;
+          float soft = clamp((perspectiveDepthToViewZ(gl_FragCoord.z, uNear, uFar) - perspectiveDepthToViewZ(sd, uNear, uFar)) / vSoft, 0.0, 1.0) * vFade;
+          bool holy = vKind > 15.5 && vKind < 16.5 || vKind > 21.5;
+          if ((vKind > 13.5 && vKind < 14.5) || (vKind > 17.5 && vKind < 18.5) || vKind > 21.5) {   // ember / spark streak: bright head, fading tail, cooling
+            float x = vUv.x * 2.0 - 1.0, y = vUv.y;
+            float f = (1.0 - x * x) * smoothstep(0.0, 0.6, y) * smoothstep(1.0, 0.85, y) * (1.0 - smoothstep(0.45, 1.0, vAge)) * smoothstep(0.0, 0.05, vAge);
+            float tw = 0.6 + 0.4 * sin(vSeed * 91.0 + vAge * 40.0);
+            vec3 c = holy ? mix(vec3(3.6, 2.4, 0.9), vec3(1.6, 0.45, 0.06), vAge) : mix(vec3(3.0, 0.8, 0.3), vec3(1.0, 0.03, 0.02), vAge);
+            if (vKind > 17.5 && vKind < 18.5) {   // holy lightning spark: blue-white crackle cooling to gold, flickering
+              tw = 0.3 + 0.7 * step(0.3, fract(sin(vSeed * 51.3 + floor(vAge * 50.0 + vSeed * 7.0) * 17.7) * 43758.5));
+              c = mix(vec3(3.0, 3.2, 3.8), vec3(2.6, 1.6, 0.45), smoothstep(0.0, 0.45, vAge)) * 1.4; }
+            gl_FragColor = vec4(c * f * tw * soft * vEnergy, 0.0); return;
+          }
+          vec2 uv = vUv; if (fract(vSeed * 3.17) > 0.5) uv.x = 1.0 - uv.x;
+          float f0 = floor(vFrame), fb = vFrame - f0;
+          vec4 s = mix(frameAt(mod(f0, 64.0), uv), frameAt(mod(f0 + 1.0, 64.0), uv), fb);
+          float T = pow(s.r, 1.333), D = pow(s.g, 1.333);
+          // burn-out: the thin cool parts erode first, the tongue breaks up into licks, then gutters
+          float er = smoothstep(0.25, 1.0, vAge) * 0.6;
+          float Te = clamp((T - er) / max(1.0 - er, 1e-3), 0.0, 1.0);
+          float fin = smoothstep(0.0, 0.1, vAge) * (1.0 - smoothstep(0.72, 1.0, vAge));   // licks die out before they drift off as fragments
+          float heat = Te * ((holy ? 0.88 : 1.1) - 0.45 * vAge);
+          vec3 col = holy ? holyRamp(heat) : hellRamp(heat);
+          if (!holy) col = ghostify(col, 1.0 - vRed);
+          float smoke = clamp(D - T * 1.6, 0.0, 1.0) * smoothstep(0.15, 0.6, vAge) * (holy ? 0.12 : 0.3);
+          float k = fin * soft * uFlameI;
+          gl_FragColor = vec4(col * Te * (holy ? 0.62 : (vRed > 0.5 ? 0.95 : 0.6)) * k, smoke * k);
+        }` });
+    this.flames = new THREE.Mesh(g, this.flameMat); this.flames.frustumCulled = false; this.flames.renderOrder = 7; this.flames.userData.noVelocity = true;
   }
   // a coherent stream of n particles: shared base velocity with small spread, staggered along it -> reads as a strand/finger
   stream(p, v, n, life, kind, size, spread = 0.25) {
@@ -401,6 +512,6 @@ export class GPUParticles {
     r.setRenderTarget(prev);
     this.head = (this.head + this.count) % N; this.count = 0; this.cur = 1 - this.cur;
     const U = this.mat.uniforms; U.tPos.value = this.rt[this.cur].pos.texture; U.tVel.value = this.rt[this.cur].vel.texture; U.tAttr.value = this.rt[this.cur].attr.texture;
-    U.uAspect.value = innerWidth / innerHeight; U.uTime.value = this.time; U.uPx.value = 2 / (innerHeight * pixelRatio);
+    U.uAspect.value = innerWidth / innerHeight; U.uTime.value = this.time; U.uPx.value = 2 / (innerHeight * pixelRatio); this.flameMat.uniforms.uViewH.value = innerHeight * pixelRatio;
   }
 }

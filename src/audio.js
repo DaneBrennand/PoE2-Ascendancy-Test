@@ -41,8 +41,20 @@ export const SFX = {
   ui_lock: { bus: 'ui', pos: false, rev: 0, gain: 0.6, rv: 0.02 }, ui_unlock: { bus: 'ui', pos: false, rev: 0, gain: 0.5, rv: 0.02 }, ui_click: { bus: 'ui', pos: false, rev: 0, gain: 0.5 },
   ui_died: { bus: 'ui', pos: false, rev: 0.15, gain: 0.9, rv: 0, gv: 0 }, ui_felled: { bus: 'ui', pos: false, rev: 0.2, gain: 0.85, rv: 0, gv: 0 },
   // ambience
-  amb_temple: { bus: 'amb', pos: false, rev: 0, gain: 0.55, rv: 0, gv: 0 }, amb_sanctum: { bus: 'amb', pos: false, rev: 0, gain: 0.6, rv: 0, gv: 0 }, amb_wrath: { bus: 'amb', pos: false, rev: 0, gain: 0.55, rv: 0, gv: 0 },
-  drip: { bus: 'amb', gain: 0.35, max: 3, rev: 0.7, ref: 4, rv: 0.15 }, brazier: { bus: 'amb', gain: 0.5, max: 8, ref: 3, rv: 0, gv: 0, rev: 0.15 },
+  amb_terrace: { bus: 'amb', pos: false, rev: 0, gain: 0.5, rv: 0, gv: 0 }, amb_sanctum: { bus: 'amb', pos: false, rev: 0, gain: 0.6, rv: 0, gv: 0 }, amb_wrath: { bus: 'amb', pos: false, rev: 0, gain: 0.55, rv: 0, gv: 0 },
+  brazier: { bus: 'amb', gain: 0.5, max: 8, ref: 3, rv: 0, gv: 0, rev: 0.15 },
+  // v3: current systems
+  hit_dummy: { gain: 0.9, max: 5, rv: 0.08 }, hit_bone: { gain: 0.85, max: 3, rv: 0.06 }, jump: { gain: 0.75, max: 2 }, land_heavy: { gain: 0.9, max: 2 },
+  buff_frost: { gain: 0.9, max: 1, rev: 0.3 }, buff_flame: { gain: 0.9, max: 1, rev: 0.3 }, buff_frost_loop: { gain: 0.3, max: 1, rv: 0, gv: 0 }, buff_flame_loop: { gain: 0.3, max: 1, rv: 0, gv: 0 },
+  rift_loop: { gain: 0.85, max: 2, ref: 9, rv: 0, gv: 0, rev: 0.3 }, rift_break: { gain: 0.9, max: 3, ref: 9, rev: 0.35 }, debris: { gain: 0.7, max: 4, ref: 9, rev: 0.3 }, crater: { gain: 0.55, max: 4, rev: 0.3 },
+  lance_loop: { gain: 0.7, max: 1, ref: 8, rv: 0, gv: 0, rev: 0.3 }, lance_explode: { gain: 1.0, max: 2, ref: 10, rev: 0.4, bus: 'big' }, body_fall: { gain: 0.8, max: 4, rv: 0.06 },
+  holy_flash: { gain: 0.9, max: 2, ref: 14, rev: 0.45 }, ui_warp: { bus: 'ui', pos: false, rev: 0, gain: 0.45, rv: 0, gv: 0 }, ui_tick: { bus: 'ui', pos: false, rev: 0, gain: 0.4, rv: 0.05 },
+  // the transformation (human -> bone form): layers for the transform module - audio.play('transform_*', { follow }) - or
+  // the whole timeline via GAME.sfx.transformSequence(); positional on the body
+  transform_burn: { gain: 0.95, max: 2, rev: 0.3 }, transform_sizzle: { gain: 0.55, max: 1, rv: 0, gv: 0 }, transform_sizzle_hit: { gain: 0.6, max: 3 },
+  transform_tear: { gain: 1.0, max: 3, rv: 0.06 }, transform_gore: { gain: 1.0, max: 2, rev: 0.3, bus: 'big' }, transform_splash: { gain: 0.6, max: 8, rv: 0.1 },
+  transform_bone: { gain: 0.9, max: 4, rv: 0.08 }, transform_whoosh: { gain: 1.0, max: 1, rev: 0.4, bus: 'big', rv: 0.02 }, transform_eyes: { gain: 0.9, max: 1, rev: 0.4, rv: 0 },
+  transform_scream: { gain: 0.8, max: 1, rev: 0.35, rv: 0 },
 };
 const MAX_VOICES = 56;
 
@@ -81,8 +93,9 @@ export class AudioEngine {
     this.duck = ctx.createGain(); this.duck.connect(this.glue);
     this.bus = {};
     for (const [k, g, to] of [['sfx', 1, this.duck], ['amb', 0.8, this.duck], ['big', 1, this.glue], ['ui', 0.9, this.glue]]) { const b = ctx.createGain(); b.gain.value = g; b.connect(to); this.bus[k] = b; }
-    // reverbs: the temple (vast dark stone hall) and the sanctum (bright, smaller), blended by the zone
-    this.rev = [makeIR(ctx, 4.2, 0.03, 0.55, 11), makeIR(ctx, 2.8, 0.018, 0.8, 23)].map((ir) => {
+    // reverbs: the open terrace (night air, a short slap off the columns / parapets) and the Grand Temple's walled
+    // sanctum (stone enclosure, longer), blended by the zone
+    this.rev = [makeIR(ctx, 1.4, 0.04, 0.45, 11), makeIR(ctx, 2.8, 0.018, 0.8, 23)].map((ir) => {
       const c = ctx.createConvolver(); c.buffer = ir; const g = ctx.createGain(); c.connect(g); g.connect(this.glue); return { c, g };
     });
     this.revIn = ctx.createGain(); this.revIn.gain.value = 0.55; for (const r of this.rev) this.revIn.connect(r.c);
@@ -118,11 +131,13 @@ export class AudioEngine {
     for (const k of Object.keys(this.buffers)) this.buffers[k] = this.buffers[k].filter(Boolean);
     this.loadMs = performance.now() - t0; this.count = count;
   }
+  setMuted(m) { this.muted = !!m; if (this.ok) this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, 0.03); return this.muted; }
+  toggleMute() { return this.setMuted(!this.muted); }
   setVolume(v) { this.volume = Math.max(0, Math.min(1, v)); localStorage.setItem('bs_volume', String(this.volume)); if (this.ok) this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, 0.03); }
-  // zone blend 0 = temple, 1 = sanctum: the reverb character follows (equal power)
+  // zone blend 0 = open terrace, 1 = inside the Grand Temple (sanctum): the reverb character follows (equal power)
   setZone(k) {
     if (!this.ok) return; this.zoneK = k; const t = this.ctx.currentTime;
-    this.rev[0].g.gain.setTargetAtTime(Math.cos(k * Math.PI / 2) * 1.0, t, 0.1);
+    this.rev[0].g.gain.setTargetAtTime(Math.cos(k * Math.PI / 2) * 0.55, t, 0.1);
     this.rev[1].g.gain.setTargetAtTime(Math.sin(k * Math.PI / 2) * 0.8, t, 0.1);
   }
   // pull sfx + ambience down for a moment under a huge impact (the impact itself rides the 'big' bus)
@@ -169,6 +184,7 @@ export class AudioEngine {
     const send = opts.rev ?? S.rev; let sg = null;
     if (send > 0) { sg = ctx.createGain(); sg.gain.value = send; out.connect(sg); sg.connect(this.revIn); }
     const v = { name, src, g, pan, sg, loop: !!opts.loop, gain, follow: opts.follow || null, ended: false, t0 };
+    if (this.log) { this.log.push([+t0.toFixed(3), name, vi]); if (this.log.length > 4000) this.log.shift(); }   // event log (tests): context time, sound, take
     v.setPos = (p) => { if (!pan || !p) return; const t = ctx.currentTime; if (pan.positionX) { pan.positionX.setTargetAtTime(p.x, t, 0.02); pan.positionY.setTargetAtTime(p.y, t, 0.02); pan.positionZ.setTargetAtTime(p.z, t, 0.02); } else pan.setPosition(p.x, p.y, p.z); };
     v.setGain = (x, tc = 0.08) => { v.gain = x * S.gain; g.gain.setTargetAtTime(v.gain, ctx.currentTime, tc); };
     v.setRate = (r, tc = 0.1) => src.playbackRate.setTargetAtTime(r, ctx.currentTime, tc);

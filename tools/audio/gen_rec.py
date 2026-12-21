@@ -383,10 +383,171 @@ SOUNDS = {
     'boss_flinch': (boss_flinch, 3, -2), 'boss_knockdown': (boss_knockdown, 1, -0.5), 'boss_death': (boss_death, 1, -0.5), 'boss_dissolve': (boss_dissolve, 1, -4),
     'boss_intro': (boss_intro, 1, -2), 'boss_land': (boss_land, 1, -0.3),
     'ui_died': (ui_died, 1, -1), 'ui_felled': (ui_felled, 1, -1),
-    'amb_temple': (amb_temple, 1, -6), 'drip': (drip, 6, -10), 'amb_sanctum': (amb_sanctum, 1, -8), 'brazier': (brazier, 1, -6),
+    'amb_sanctum': (amb_sanctum, 1, -8), 'brazier': (brazier, 1, -6),
 }
-LOOPS = {'charge_loop', 'bz_burn', 'ghost_loop', 'flame_wall', 'ire_loop', 'rf_loop', 'amb_temple', 'amb_sanctum', 'brazier'}
+LOOPS = {'charge_loop', 'bz_burn', 'ghost_loop', 'flame_wall', 'ire_loop', 'rf_loop', 'amb_sanctum', 'brazier'}
 KEEP = ['ui_lock', 'ui_unlock', 'ui_click', 'amb_wrath']   # kept from v1 (Kenney UI ticks with tones; phase-two drone)
+
+# ================================================================== v3 additions (current build: jump, blade buff, rift, beam, debris, ragdoll, UI, terrace, transformation)
+WOOD = ['hit-sounds__Wood_Hits', 'hit-sounds__Wood_Hits_1', 'hit-sounds__Wood_Hits_2']
+CRUNCH = ['5-break-crunch-impacts__impactcrunch0%d.mp3' % i for i in range(1, 6)]
+MAGIC = ['magic-spell-sfx__magical_%s' % k for k in ['1_0', '2', '3', '4', '5', '6_0', '7_0']]
+
+
+def am(x, rate=18.0, depth=0.7):   # irregular amplitude flutter (sizzle / spit)
+    n = len(x); k = max(4, int(n / SR * rate)); env = np.interp(np.arange(n), np.linspace(0, n, k), rng.uniform(1 - depth, 1, k)) ** 2
+    return x * env
+
+
+def sizzle_bed(dur):   # skin / fat sizzling: the fire recordings' crackle band only, fluttering, plus the flame flare's hiss
+    f = np.resize(np.concatenate([seg(FIRE1, 0, 2.87), seg(FIRE2, 0, 3.59)]), N(dur)); f = np.roll(f, int(R(0, len(f))))
+    h = am(hp(f, 2800), 26, 0.85); fl = np.resize(hp(take('catching-fire__flame_0'), 1800), N(dur))
+    return nrm(h) + 0.25 * nrm(am(fl, 9, 0.6))
+
+
+def hit_dummy():   # blade into a padded leather dummy on a wooden post: thump + edge + a little wood knock
+    body = take(pick(TOWEL)); edge = hp(take(M + 'Dagger_Draw_Fast')[:N(0.09)], 2500); wood = cut(take(pick(WOOD)), 0.25)
+    return fade(mix(0.7, (nrm(body), 0, 0), (nrm(fade(edge, 0.001, 0.04)), 0, -8), (nrm(lp(wood, 4000)), 0.004, -9), (nrm(cut(take(pick(PUNCH)), 0.3)), 0.002, -8)), 0.001, 0.12)
+
+
+def hit_bone():   # a heavy blow that cracks bone under armour
+    return fade(mix(0.9, (nrm(cut(take(pick(WETBR)), 0.35)), 0, 0), (nrm(take(pick(CRUNCH))[:N(0.5)]), 0, -5), (nrm(take(pick(TOWEL))), 0, -6), (sub(0.4, 90, 45, 0.08), 0, -10)), 0.001, 0.15)
+
+
+def jump():   # take-off: boots push off stone, armour + cloth lift, a short body whoosh
+    return fade(mix(0.7, (nrm(take(pick(BOOTJ))), 0, 0), (nrm(take(pick(STONE))), 0.0, -4), (nrm(take(pick(ARMOR))), 0.02, -7), (nrm(take(pick(BUCKLE))), 0.04, -11),
+                    (nrm(align(pitch(take(pick(SWISH)), R(-3, -1)), 0.12)), 0.03, -9)), 0.001, 0.12)
+
+
+def land_heavy():   # landing from a jump: both boots + armour settle + sub
+    return fade(mix(0.8, (land(), 0, 0), (nrm(take(pick(STONE))), 0.045, -4), (nrm(take(pick(ARMOR))), 0.06, -6), (sub(0.35, 90, 40, 0.07), 0, -8)), 0.001, 0.12)
+
+
+def buff(frost):   # blade imbue: a gathering then the element washing down the steel
+    ring = nrm(take(M + 'Katana_Draw_Fast'))
+    if frost:
+        L = [(nrm(take('ice-spells__coldsnap')[:N(1.6)]), 0, 0), (nrm(seg('freeze-spell-0__freeze', 0, 1.6)), 0.05, -3), (nrm(hp(take(pick(ICE)), 2500)), 0.35, -10), (ring, 0.3, -9),
+             (nrm(take(pick(MAGIC))), 0, -10)]
+    else:
+        L = [(nrm(take(FB)[:N(1.5)]), 0, 0), (nrm(take('catching-fire__flame_0')), 0.25, -2), (nrm(take(pick(FIRESTAFF))[:N(1.2)]), 0.05, -5), (ring, 0.3, -9), (nrm(seg(FIRE1, R(0, 1), 2.6)), 0.3, -10)]
+    return fade(mix(1.8, *L), 0.01, 0.4)
+
+
+def buff_loop(frost):   # the coated blade: quiet crackle of frost / flame (loop)
+    if frost: x = nrm(lp(np.resize(seg('ice-spells__coldsnap', 0.6, 2.6), N(5.0)), 7000)) * 0.6 + 0.4 * nrm(am(hp(np.resize(seg(FIRE2, 0, 3.59), N(5.0)), 4000), 14, 0.8))
+    else: x = nrm(FIRELOOP()[:N(5.0)]) + 0.3 * nrm(am(hp(np.resize(take('catching-fire__flame_0'), N(5.0)), 1500), 8, 0.7))
+    return loopify(x, 0.6)
+
+
+def rift_loop():   # World Splitter's travelling rend: stone grinding + fire roaring + low rumble (loop)
+    c = F('cave-in__cave_in_-_starninjas_0'); g = np.resize(c[N(0.3):N(3.9)], N(5.0)); f = FIRELOOP()[:N(5.0)]
+    cr = np.concatenate([take(pick(CRUNCH)) for _ in range(8)]); cr = np.resize(cr, N(5.0))
+    return loopify(nrm(lp(g, 3500)) + 0.7 * nrm(f) + 0.35 * nrm(am(hp(cr, 600), 10, 0.8)), 0.6)
+
+
+def rift_break():   # the rend biting into a wall / column / step
+    return fade(mix(1.4, (nrm(take('breaking-rock__rock_break_0')), 0, 0), (nrm(take(pick(CRUNCH))), 0.02, -3), (nrm(take('catching-fire__flame_0')), 0.03, -6), (nrm(seg('cave-in__cave_in_-_starninjas_0', 0.4, 1.6)), 0.05, -8),
+                    (sub(0.5, 80, 35, 0.12), 0, -8)), 0.001, 0.35)
+
+
+def debris():   # stone chunks raining back down and skittering (after slams / craters)
+    L = [(nrm(pitch(take(pick(CRUNCH)), R(2, 5))), R(0, 0.05) + i * R(0.07, 0.16), -3 - i * 1.5) for i in range(5)]
+    L += [(nrm(take('different-steps-on-wood-stone-leaves-gravel-and-mud__gravel')), 0.1, -6), (nrm(seg('cave-in__cave_in_-_starninjas_0', 2.6, 4.1)), 0.0, -8)]
+    return fade(mix(1.6, *L), 0.002, 0.4)
+
+
+def crater():   # an attack mark punching into the stone: crack + crunch
+    return fade(mix(0.8, (nrm(take('breaking-rock__rock_break_0')), 0, 0), (nrm(pitch(take(pick(CRUNCH)), R(-2, 1))), 0, -4), (sub(0.3, 100, 50, 0.06), 0, -10)), 0.001, 0.2)
+
+
+def lance_loop():   # the frost lance sustaining: shrieking cold + crystalline crackle + energy (loop)
+    a = np.resize(seg('freeze-spell-0__freeze', 0.3, 2.0), N(4.0)); b = np.resize(seg(E + 'snaploop', 0, 4.9), N(4.0))
+    c = np.resize(seg('ice-spells__coldsnap', 0.5, 2.5), N(4.0))
+    return loopify(nrm(a) + 0.45 * nrm(hp(pitch(np.resize(b, N(6.0)), 5)[:N(4.0)], 900)) + 0.5 * nrm(c), 0.5)
+
+
+def lance_explode():   # the lance detonating on what it hits: ice burst + blast + shards
+    return fade(mix(1.8, (nrm(take(pick(EXPL_S))), 0, -1), (nrm(take(pick(ICE))), 0.0, 0), (nrm(take('ice-spells__ice')), 0.04, -4), (nrm(hp(take(pick(ICE)), 3000)), 0.12, -9), (sub(0.6, 80, 32, 0.14), 0, -6)), 0.001, 0.4)
+
+
+def body_fall():   # ragdoll: an armoured body hitting stone
+    return fade(mix(0.7, (nrm(take(pick(TOWEL))), 0, -2), (nrm(take(pick(ARMOR))), 0.004, 0), (nrm(cut(take(pick(METALHIT)), 0.3)), 0.008, -10), (nrm(take(pick(BUCKLE))), 0.02, -9), (sub(0.3, 90, 45, 0.06), 0, -9)), 0.001, 0.15)
+
+
+def holy_flash():   # the white-gold flash of the grand slam: a bright shimmer + crack
+    return fade(mix(2.0, (nrm(take(E + 'hit')), 0, -2), (nrm(pitch(take('bell-dingschimes__bell_ding2'), -2)), 0, -4), (nrm(take(pick(CURE))), 0.02, -6), (nrm(take('electricity-sound-effects-0__spark')), 0, -6)), 0.001, 0.5)
+
+
+def ui_warp():   # debug warp: soft dark whoosh into the veil
+    return fade(mix(1.6, (nrm(lp(take('teleport-spell__teleport'), 5000)), 0, 0), (nrm(lp(pitch(take('air-woosh-move__air_move'), -3), 3000)), 0, -6)), 0.02, 0.4)
+
+
+def ui_tick():   # subtle click for HUD toggles (camera / debug / volume)
+    x = cut(take(M + 'Dagger_Draw_Fast'), 0.06); return fade(nrm(hp(lp(x, 7000), 900)), 0.001, 0.03)
+
+
+def amb_terrace():   # open moonlit terrace: night wind gusting over the parapets, stereo (loop)
+    a = F('wind__Wind'); b = F('wind__Wind2'); w = F('wind-whoosh-loop__wind_woosh_loop')
+    L = lp(np.concatenate([a, b]), 2200); Rr = lp(np.concatenate([b, a]), 2200); ww = lp(np.resize(w, len(L)), 1200)
+    L = nrm(L) + 0.35 * nrm(ww); Rr = nrm(Rr) + 0.35 * nrm(np.roll(ww, N(2.1)))
+    return loopify(np.stack([L, Rr], 1), 2.0)
+
+
+# ---- transformation (human -> bone form). Layers named so the transform module can sequence them: audio.play('transform_*')
+def tf_burn():   # clothes / hair catching and flaring
+    return fade(mix(2.2, (nrm(take('catching-fire__flame_0')), 0, 0), (nrm(take(FB)), 0.05, -2), (nrm(take(pick(FIRESTAFF))[:N(1.6)]), 0.1, -5), (nrm(seg(FIRE1, R(0, 0.8), 2.4)), 0.25, -6)), 0.002, 0.5)
+
+
+def tf_sizzle(): return loopify(sizzle_bed(5.0), 0.5)   # skin melting (loop)
+def tf_sizzle_hit(): return fade(sizzle_bed(1.4), 0.01, 0.6)   # one-shot sizzle burst
+
+
+def tf_tear():   # flesh tearing / splitting: slowed wet breaks dragged across each other, slurps
+    a = pitch(cut(take(pick(WETBR)), 0.5), R(-5, -3)); b = pitch(take(pick(SPLAT)), R(-4, -1)); c = pitch(cut(take(pick(WETBR)), 0.4), R(-2, 0))
+    return fade(mix(1.4, (nrm(a), 0, 0), (nrm(b), 0.08, -3), (nrm(c), R(0.2, 0.35), -4), (nrm(take(pick(TOWEL))), 0.02, -9)), 0.002, 0.3)
+
+
+def tf_gore():   # the skin bursting: a wet explosion and blood slapping onto stone
+    L = [(nrm(take(pick(SPLAT))), 0, 0), (nrm(take(pick(SPLAT))), R(0.02, 0.06), -3), (nrm(take(pick(TOWEL))), 0, -3), (nrm(take(pick(EXPL_S))), 0, -10)]
+    L += [(nrm(take(pick(SPLAT))[:N(0.4)]), 0.25 + i * R(0.08, 0.15), -6 - i * 2) for i in range(4)]
+    return fade(mix(1.6, *L), 0.001, 0.3)
+
+
+def tf_splash(): return fade(mix(0.6, (nrm(take(pick(SPLAT))[:N(0.45)]), 0, 0), (nrm(lp(take(pick(TOWEL)), 3000)), 0, -12)), 0.002, 0.15)   # blood landing
+
+
+def tf_bone():   # bone cracking / joints popping as the skeleton bursts out
+    L = [(nrm(hp(cut(take(pick(WETBR)), 0.25), 600)), 0, 0), (nrm(pitch(take(pick(CRUNCH))[:N(0.35)], R(3, 6))), 0.01, -5)]
+    if R() < 0.6: L += [(nrm(hp(cut(take(pick(WETBR)), 0.2), 900)), R(0.08, 0.2), -4)]
+    return fade(mix(0.7, *L), 0.001, 0.15)
+
+
+def tf_whoosh():   # the final reveal: a vast fire-and-air whoosh
+    return fade(mix(2.2, (nrm(pitch(take('air-woosh-move__air_move'), R(-5, -3))), 0, 0), (nrm(take(FB)), 0.1, -3), (nrm(take('3-dark-magic-spells__fout-01')), 0.05, -6), (sub(1.0, 70, 28, 0.3), 0.3, -6)), 0.01, 0.5)
+
+
+def tf_eyes():   # the eyes bursting into ghost-cyan light: a cold flare + ghostly breath
+    return fade(mix(2.4, (nrm(seg('ghost-breath__ghostbreath', 0, 2.2)), 0, -4), (nrm(take('ice-spells__coldsnap')[:N(1.5)]), 0, -2), (nrm(pitch(take('4-metal-dingsrings__ding.3'), -5)), 0, -6),
+                    (nrm(take(E + 'shieldhit')), 0, -6), (nrm(take(pick(MAGIC))), 0.05, -8)), 0.003, 0.6)
+
+
+def tf_scream():   # the agony under it all: distorted breath + dark spell (no voice recordings in the CC0 set - breath is the voice)
+    g = pitch(seg('ghost-breath__ghostbreath', 0, 3.3), -4); d = take('3-dark-magic-spells__fout-03')
+    return fade(mix(3.4, (nrm(sat(g * 2.5, 1.3)), 0, 0), (nrm(d), 0.2, -4), (nrm(seg('heartbeat-sounds__heartbeat_fast_0', 0, 1.6)), 0, -8)), 0.05, 0.8)
+
+
+SOUNDS.update({
+    'hit_dummy': (hit_dummy, 6, -1), 'hit_bone': (hit_bone, 5, -1), 'jump': (jump, 4, -3), 'land_heavy': (land_heavy, 3, -2),
+    'buff_frost': (lambda: buff(True), 2, -1.5), 'buff_flame': (lambda: buff(False), 2, -1.5), 'buff_frost_loop': (lambda: buff_loop(True), 1, -10), 'buff_flame_loop': (lambda: buff_loop(False), 1, -10),
+    'rift_loop': (rift_loop, 1, -4), 'rift_break': (rift_break, 3, -1), 'debris': (debris, 4, -3), 'crater': (crater, 4, -2),
+    'lance_loop': (lance_loop, 1, -4), 'lance_explode': (lance_explode, 3, -0.5), 'body_fall': (body_fall, 5, -2), 'holy_flash': (holy_flash, 2, -1),
+    'ui_warp': (ui_warp, 1, -4), 'ui_tick': (ui_tick, 3, -8), 'amb_terrace': (amb_terrace, 1, -7),
+    'transform_burn': (tf_burn, 2, -1), 'transform_sizzle': (tf_sizzle, 1, -5), 'transform_sizzle_hit': (tf_sizzle_hit, 3, -3), 'transform_tear': (tf_tear, 4, -1),
+    'transform_gore': (tf_gore, 3, -0.5), 'transform_splash': (tf_splash, 6, -4), 'transform_bone': (tf_bone, 6, -1), 'transform_whoosh': (tf_whoosh, 2, -0.5),
+    'transform_eyes': (tf_eyes, 1, -1), 'transform_scream': (tf_scream, 1, -2),
+})
+LOOPS |= {'buff_frost_loop', 'buff_flame_loop', 'rift_loop', 'lance_loop', 'amb_terrace', 'transform_sizzle'}
+
 
 if __name__ == '__main__':
     import shutil

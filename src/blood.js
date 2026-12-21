@@ -6,12 +6,12 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
-const SIZE = 2048, EXTENT = 64;   // 64 m square centred on the origin -> ~3 cm per texel
+const SIZE = 2048, EXTENT = 64;   // 64 m square that travels with the player (re-centred in whole texels) -> ~3 cm per texel
 const MAXSPLAT = 48;
 const QUAD_VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
 export const BLOOD = {
-  tBlood: { value: null }, uExtent: { value: EXTENT }, uTexel: { value: 1 / SIZE },
+  tBlood: { value: null }, uExtent: { value: EXTENT }, uBOrigin: { value: new THREE.Vector2() }, uTexel: { value: 1 / SIZE },
   tReflect: { value: null }, uReflMat: { value: new THREE.Matrix4() }, uReflOn: { value: 0 }, uBTime2: { value: 0 },
 };
 
@@ -24,10 +24,11 @@ export function applyBloodToMaterial(mat) {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBloodW;')
       .replace('#include <project_vertex>', 'vBloodW = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#include <project_vertex>');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      uniform sampler2D tBlood; uniform float uExtent; uniform float uTexel; uniform sampler2D tReflect; uniform mat4 uReflMat; uniform float uReflOn; uniform float uBTime2;
+      uniform sampler2D tBlood; uniform float uExtent; uniform vec2 uBOrigin; uniform float uTexel; uniform sampler2D tReflect; uniform mat4 uReflMat; uniform float uReflOn; uniform float uBTime2;
       varying vec3 vBloodW;
-      vec2 bloodUv(vec3 w){ return w.xz / uExtent + 0.5; }
-      float bloodH(vec2 uv){ return texture2D(tBlood, uv).r; }`)
+      vec2 bloodUv(vec3 w){ return (w.xz - uBOrigin) / uExtent + 0.5; }
+      float bloodIn(vec2 uv){ vec2 e = min(uv, 1.0 - uv); return smoothstep(0.0, 0.01, min(e.x, e.y)); }   // outside the field: no blood (never the clamped edge texels stretched into lines)
+      float bloodH(vec2 uv){ return texture2D(tBlood, uv).r * bloodIn(uv); }`)
       .replace('#include <map_fragment>', `#include <map_fragment>
       vec2 buv = bloodUv(vBloodW);
       float bH = bloodH(buv);
@@ -74,13 +75,16 @@ export class BloodField {
     renderer.setRenderTarget(prev);
     this.splats = []; this.any = false; this.time = 0;
     this.sim = new FullScreenQuad(new THREE.ShaderMaterial({ vertexShader: QUAD_VS,
-      uniforms: { tPrev: { value: null }, uDt: { value: 0 }, uTime: { value: 0 }, uTexel: { value: 1 / SIZE }, uExtent: { value: EXTENT },
+      uniforms: { tPrev: { value: null }, uDt: { value: 0 }, uTime: { value: 0 }, uTexel: { value: 1 / SIZE }, uExtent: { value: EXTENT }, uOrigin: { value: new THREE.Vector2() }, uShift: { value: new THREE.Vector2() },
         uSplat: { value: Array.from({ length: MAXSPLAT }, () => new THREE.Vector4()) }, uSplatDir: { value: Array.from({ length: MAXSPLAT }, () => new THREE.Vector4()) }, uN: { value: 0 } },
-      fragmentShader: `uniform sampler2D tPrev; uniform float uDt, uTime, uTexel, uExtent; uniform vec4 uSplat[${MAXSPLAT}]; uniform vec4 uSplatDir[${MAXSPLAT}]; uniform int uN; varying vec2 vUv;
+      fragmentShader: `uniform sampler2D tPrev; uniform float uDt, uTime, uTexel, uExtent; uniform vec2 uOrigin, uShift; uniform vec4 uSplat[${MAXSPLAT}]; uniform vec4 uSplatDir[${MAXSPLAT}]; uniform int uN; varying vec2 vUv;
         float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
         float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
         void main(){
-          vec4 c = texture2D(tPrev, vUv);
+          // the field scrolls with the player: uShift (uv) = how far the origin moved this frame; texels that come in
+          // from outside the old field start empty
+          vec2 pv = vUv + uShift; vec2 e = min(pv, 1.0 - pv); float inside = step(0.0, min(e.x, e.y));
+          vec4 c = texture2D(tPrev, pv) * inside;
           float H = c.r;
           // viscous spreading: a film only flows where it is thick enough; flow follows a slowly-varying noise
           // "terrain" so pools creep out in organic fingers instead of perfect circles
@@ -92,14 +96,14 @@ export class BloodField {
           float mobile = 1.0 - smoothstep(0.02, 0.09, c.g);
           for (int k = 0; k < 4; k++) {
             vec2 d = k == 0 ? vec2(o.x, 0.0) : k == 1 ? vec2(-o.x, 0.0) : k == 2 ? vec2(0.0, o.y) : vec2(0.0, -o.y);
-            vec4 nb = texture2D(tPrev, vUv + d);
+            vec2 nuv = pv + d; vec2 ne = min(nuv, 1.0 - nuv); vec4 nb = texture2D(tPrev, nuv) * step(0.0, min(ne.x, ne.y));
             float mob = min(mobile, 1.0 - smoothstep(0.02, 0.09, nb.g));
             float rough = 0.55 + 0.9 * n2((vUv + d * 0.5) * 260.0);          // floor micro-roughness: uneven, fingered spread
             acc += (max(0.0, nb.r - th) - max(0.0, H - th)) * rough * mob; wsum += 1.0;
           }
           H += acc / wsum * min(1.0, uDt * 6.0);
           // new blood
-          vec2 w = (vUv - 0.5) * uExtent;
+          vec2 w = (vUv - 0.5) * uExtent + uOrigin;
           for (int i = 0; i < uN; i++) {   // uniform bound: compiled as a real loop, not unrolled
             vec4 s = uSplat[i]; vec4 sd = uSplatDir[i];
             vec2 d = w - s.xy;
@@ -132,12 +136,29 @@ export class BloodField {
     if (l < 1e-4) { dx = 1; dz = 0; stretch = 0; } else { dx /= l; dz /= l; }
     this.splats.push([x, z, r, amount, dx, dz, stretch]); this.any = true;
   }
+  // keep the field centred on the player: re-centre in whole texels once they are 12 m off-centre
+  follow(x, z) {
+    const o = BLOOD.uBOrigin.value, tx = EXTENT / SIZE;
+    if (Math.abs(x - o.x) < 12 && Math.abs(z - o.y) < 12 && this._placed) return;
+    const nx = Math.round(x / tx) * tx, nz = Math.round(z / tx) * tx;
+    if (this.any && this._placed) this._shift = [(nx - o.x) / EXTENT, (nz - o.y) / EXTENT];
+    o.set(nx, nz); this._placed = true;
+    if (this.any && this._shift) this.update(0);   // apply the scroll right away (same frame as the new origin)
+  }
+  // load warm-up: run the simulation pass once (into the idle buffer, no splats, nothing swapped) so its program is
+  // compiled behind the loading screen - otherwise it compiled at the first blood of the session (a hitch on the first hit)
+  warm() {
+    const r = this.renderer, prev = r.getRenderTarget(), u = this.sim.material.uniforms;
+    u.tPrev.value = this.rt[this.cur].texture; u.uN.value = 0; u.uDt.value = 0;
+    r.setRenderTarget(this.rt[1 - this.cur]); this.sim.render(r); r.setRenderTarget(prev);
+  }
   update(dt) {
     if (!this.any) return;
     this.time += dt;
     const r = this.renderer; const prev = r.getRenderTarget();
     const u = this.sim.material.uniforms;
     u.tPrev.value = this.rt[this.cur].texture; u.uDt.value = Math.min(dt, 1 / 30); u.uTime.value = this.time; u.uN.value = this.splats.length;
+    u.uOrigin.value.copy(BLOOD.uBOrigin.value); if (this._shift) { u.uShift.value.set(this._shift[0], this._shift[1]); this._shift = null; } else u.uShift.value.set(0, 0);
     this.splats.forEach((s, i) => { u.uSplat.value[i].set(s[0], s[1], s[2], s[3]); u.uSplatDir.value[i].set(s[4], s[5], s[6], 0); });
     this.splats.length = 0;
     this.cur = 1 - this.cur; r.setRenderTarget(this.rt[this.cur]); this.sim.render(r);

@@ -65,25 +65,7 @@
   .g.shoulder{border-radius:12px;background:linear-gradient(rgba(48,45,52,.9),rgba(14,13,16,.95));border:1px solid rgba(205,196,214,.35)}
   .g.key{border-radius:2px;background:linear-gradient(rgba(44,41,48,.9),rgba(14,13,16,.95));border:1px solid rgba(205,196,214,.32);border-bottom-color:rgba(205,196,214,.12);font-size:12px}
 
-  /* bottom bar: thin rules, filigree centrepiece, prompts as elegant tooltips */
-  #bar{position:absolute;left:0;right:0;bottom:0;height:78px;
-    background:linear-gradient(180deg,rgba(8,7,10,0) 0%,rgba(8,7,10,.72) 38%,rgba(6,5,8,.92) 100%)}
-  #bar .rule{position:absolute;left:3%;right:3%;top:22px;height:1px;background:linear-gradient(90deg,transparent,var(--line) 18%,var(--line) 82%,transparent)}
-  #prompts{position:absolute;left:0;right:0;top:36px;display:flex;justify-content:center;align-items:center;gap:clamp(8px,1.3vw,26px);flex-wrap:nowrap;white-space:nowrap}
-  #prompts .p{display:flex;align-items:center;gap:clamp(5px,.55vw,9px);font-size:clamp(12.5px,1.05vw,17px);font-weight:500;letter-spacing:.02em;color:var(--silver);text-shadow:0 1px 2px #000}
-  #prompts .p i{font-style:normal;color:var(--mute);font-size:.85em;margin-left:-2px}
-  @media (max-width:1180px){#prompts .p i{display:none}}
 
-  /* Berserk gauge: a quiet line above the bar - fills with swings in bone form, glows red when ready, drains while active */
-  #rage{position:absolute;left:50%;bottom:84px;transform:translateX(-50%);width:220px;text-align:center}
-  #rage .lbl{font-family:var(--caps);font-weight:600;font-size:14px;letter-spacing:.3em;color:var(--mute);margin-bottom:6px;transition:color .4s,text-shadow .4s;text-shadow:0 1px 3px #000}
-  #rage .line{height:1px;background:rgba(205,196,214,.16);position:relative}
-  #rage .line b{position:absolute;left:0;top:0;bottom:0;width:0;background:linear-gradient(90deg,rgba(127,227,255,.25),rgba(170,235,255,.9));transition:width .25s,background .4s}
-  #rage.ready .lbl{color:#d96a72;text-shadow:0 0 10px rgba(220,40,55,.55)}
-  #rage.ready .line b{background:linear-gradient(90deg,rgba(194,52,63,.35),#e2404b);box-shadow:0 0 8px rgba(226,64,75,.7);animation:pulse 1.4s ease-in-out infinite}
-  #rage.active .lbl{color:#d7a9ac}
-  #rage.active .line b{background:linear-gradient(90deg,#6a0e16,#e2404b);box-shadow:0 0 8px rgba(226,64,75,.7)}
-  @keyframes pulse{50%{filter:brightness(1.6)}}
 
   /* photo mode: game frozen, gameplay HUD hidden, one quiet bar with the camera help and the export buttons */
   #photo{position:absolute;left:0;right:0;bottom:0;height:96px;display:none;z-index:20;
@@ -99,25 +81,6 @@
   #photo button:hover{border-color:rgba(226,64,75,.8);color:#f0e6e8;box-shadow:0 0 10px rgba(226,64,75,.35)}
   #photo .msg{position:absolute;left:0;right:0;top:72px;text-align:center;font-size:14px;color:var(--mute);text-shadow:0 1px 2px #000}
 
-  /* player health / stamina: two thin bars top-left (health chip lingers, then drains) */
-  #pbars{position:absolute;left:42px;top:34px;pointer-events:none}
-  #pbars .pb{position:relative;height:7px;margin-bottom:7px;background:rgba(8,7,10,.62);border:1px solid rgba(205,196,214,.26);box-shadow:0 1px 6px rgba(0,0,0,.6)}
-  #pbars .hp{width:min(30vw,380px)} #pbars .st{width:min(22vw,270px);height:5px}
-  #pbars .pb i{position:absolute;left:0;top:0;bottom:0;width:100%}
-  #pbars .hp .fill{background:linear-gradient(180deg,#c6413a,#7d1418);box-shadow:0 0 8px rgba(200,40,40,.35)}
-  #pbars .hp .chip{background:rgba(236,214,190,.55)}
-  #pbars .st .fill{background:linear-gradient(180deg,#a8b866,#56692c)}
-  #pbars.exhausted .st{border-color:rgba(226,64,75,.6)}
-  #pbars.low .hp .fill{animation:pulse 0.9s ease-in-out infinite}
-  /* boss: name + long thin bar along the bottom, above the prompts */
-  #bossbar{position:absolute;left:50%;bottom:132px;width:min(58vw,900px);transform:translateX(-50%);opacity:0;transition:opacity 1.2s;pointer-events:none}
-  #bossbar.on{opacity:1}
-  #bossbar .name{font-family:var(--caps);font-weight:600;font-size:21px;letter-spacing:.14em;color:#e7e0ea;text-shadow:0 1px 4px #000;margin:0 0 6px 2px}
-  #bossbar .track{position:relative;height:9px;background:rgba(8,7,10,.7);border:1px solid rgba(205,196,214,.3);box-shadow:0 1px 8px rgba(0,0,0,.7)}
-  #bossbar .track i{position:absolute;left:0;top:0;bottom:0}
-  #bossbar .fill{background:linear-gradient(180deg,#b3302b,#6b0f13);box-shadow:0 0 10px rgba(200,40,40,.3)}
-  #bossbar .chip{background:rgba(240,220,170,.6)}
-  #bossbar .poise{height:2px;margin-top:3px;background:rgba(205,196,214,.08)} #bossbar .poise i{display:block;height:100%;width:0;background:linear-gradient(90deg,rgba(232,196,110,.3),#e8c46e)}
   /* YOU DIED */
   #youdied{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity 2.4s ease;z-index:30}
   #youdied.on{opacity:1}
@@ -133,17 +96,16 @@
   #hurtv{position:fixed;inset:0;pointer-events:none;opacity:0;z-index:5;background:radial-gradient(ellipse at center,transparent 45%,rgba(120,6,10,.55) 100%)}
   body.photo #youdied,body.photo #hurtv{display:none}
 
-  /* notices: small and quiet, just above the bar */
-  #toast{position:absolute;left:50%;bottom:118px;transform:translateX(-50%);text-align:center;transition:opacity .6s;opacity:0;white-space:nowrap;
+  /* the ornate HUD frames (hudframe.js): player at the bottom centre, boss at the top centre - one WebGL canvas each,
+     drawn at the device pixel ratio from the full-resolution art. Player frame ~50% of the screen width. */
+  #phud{position:absolute;left:50%;bottom:.4vh;width:min(50vw,88vh);aspect-ratio:2356/424;transform:translateX(-50%)}
+  #bhud{position:absolute;left:50%;top:1.2vh;width:min(45vw,79vh);aspect-ratio:1332/230;transform:translateX(-50%);opacity:0;transition:opacity 1.2s}
+  #bhud.on{opacity:1}
+  #phud canvas,#bhud canvas{display:block;width:100%;height:100%}
+  /* notices: small and quiet, just above the player frame */
+  #toast{position:absolute;left:50%;bottom:calc(min(50vw,88vh) * 424 / 2356 + 1.4vh);transform:translateX(-50%);text-align:center;transition:opacity .6s;opacity:0;white-space:nowrap;
     font-family:var(--caps);font-weight:600;font-size:16px;letter-spacing:.22em;color:var(--silver2);text-shadow:0 1px 3px #000}
-  /* art palettes / stance / charge */
-  #palette,#stancep{position:absolute;left:50%;bottom:150px;transform:translateX(-50%) translateY(6px);opacity:0;transition:all .16s;text-align:center}
-  #palette.on,#stancep.on{opacity:1;transform:translateX(-50%)}
-  .ptitle{font-family:var(--caps);font-size:15px;letter-spacing:.34em;color:var(--silver2);margin-bottom:10px}
-  .ptitle em{font-family:var(--serif);font-style:normal;letter-spacing:.04em;color:var(--mute)}
-  .cells{display:flex;gap:16px;justify-content:center}
-  .cell{display:flex;align-items:center;gap:10px;font-size:18px;font-weight:500;padding:8px 18px;position:relative;
-    background:linear-gradient(180deg,rgba(18,16,22,.78),rgba(8,7,10,.9));border-top:1px solid var(--line);border-bottom:1px solid var(--line2);box-shadow:0 8px 24px rgba(0,0,0,.45)}
+  /* World Splitter charge */
   #charge{position:absolute;left:50%;top:62%;transform:translateX(-50%);opacity:0;transition:opacity .15s;text-align:center}
   #charge.on{opacity:1}
   #charge .pips{display:flex;gap:22px;justify-content:center}
@@ -164,7 +126,7 @@
   #help .cols{display:grid;grid-template-columns:1fr 1fr;gap:56px}
   #help .close{justify-content:center;color:var(--mute);margin-top:20px}
 
-  #debug{position:absolute;left:28px;bottom:96px;font:11px/1.5 Consolas,monospace;color:#cfc;background:rgba(0,0,0,.6);padding:10px;display:none;pointer-events:auto}
+  #debug{position:absolute;left:28px;top:28px;font:11px/1.5 Consolas,monospace;color:#cfc;background:rgba(0,0,0,.6);padding:10px;display:none;pointer-events:auto}
   #debug.on{display:block} #debug .toggles label{display:inline-block;margin-right:8px}
   #lockmark{position:absolute;left:0;top:0;width:0;height:0;display:none;pointer-events:none;will-change:transform}
   #lockmark::before{content:'';position:absolute;left:-5px;top:-5px;width:10px;height:10px;border-radius:50%;

@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { CHAR_TEX } from './scorchfield.js';
 
-const NS = 12;
+const NS = 16;
 export const HOLYG = {
   uHgTime: { value: 0 }, uHgN: { value: NS },
   uHgA: { value: Array.from({ length: NS }, () => new THREE.Vector4(0, 0, 0, 0)) },   // x, z, radius, type
@@ -21,9 +21,15 @@ const HG_GLSL = /* glsl */`
   float hgLine(float d, float wdt, float px){ return 1.0 - smoothstep(wdt, wdt + px * 1.5, abs(d)); }   // crisp anti-aliased line
   float hgGlow(float d, float r){ return exp(-abs(d) / r); }
   float hgF(vec2 p){ return hgN(p) * 0.5 + hgN(p * 2.1 + 3.0) * 0.3 + hgN(p * 4.3 + 7.0) * 0.2; }
-  // out: emission; returns (char, glaze)
-  vec2 holyGround(vec3 w, out vec3 E){
-    E = vec3(0.0); vec2 r = vec2(0.0);
+  // molten heat colour: dark -> blood red -> red-orange -> gold -> white-gold
+  vec3 hgHot(float T){
+    vec3 c = mix(vec3(0.0), vec3(0.45, 0.03, 0.008), smoothstep(0.03, 0.2, T));
+    c = mix(c, vec3(1.8, 0.32, 0.04), smoothstep(0.18, 0.45, T));
+    c = mix(c, vec3(3.2, 1.55, 0.3), smoothstep(0.45, 0.8, T));
+    return mix(c, vec3(4.2, 3.4, 2.2), smoothstep(0.8, 1.15, T)); }
+  // out: emission; returns (char, glaze, cooled-plate grey, plate gap)
+  vec4 holyGround(vec3 w, float plateGap, out vec3 E){
+    E = vec3(0.0); vec4 r = vec4(0.0);
     vec4 cm = texture2D(tHgChar, w.xz * 0.42);   // outside the slot loop
     float px = max(length(fwidth(w.xz)), 1e-4);   // world size of a pixel (derivatives must stay outside the runtime-length loop)
     for (int i = 0; i < uHgN; i++) {   // uniform bound (not unrolled)
@@ -68,6 +74,73 @@ const HG_GLSL = /* glsl */`
         vec3 hot = mix(mix(vec3(0.45, 0.02, 0.01), vec3(1.5, 0.45, 0.08), smoothstep(0.1, 0.5, t)), vec3(2.0, 1.65, 1.15), smoothstep(0.65, 1.0, t));
         E += hot * crack * 1.4 * t * fade * B.z;
         E += vec3(1.0, 0.85, 0.6) * (1.0 - smoothstep(0.0, 0.3, rw)) * exp(-age / 0.15) * B.z;
+      } else if (A.w > 3.5) {   // SCORCHED CRATER (the grand slam) and SLASH MARKS (the blade cutting the floor)
+        if (age < 0.0) continue;
+        float fade = 1.0 - smoothstep(B.y * 0.7, B.y, age);
+        if (A.w < 4.5) {
+          // CRATER: a white-gold flash fills the disc, then charred black rock - ember specks, molten cracks and gold
+          // fissures, a hot core, a burning rim. It cools into grey plates split by dark gaps, the plates break away
+          // (outer ring first) leaving scattered fragments and a scorched rim scored with gold slash lines.
+          float seed = fract(B.w * 0.1) * 10.0;
+          float rr = d / R;
+          float n1 = hgF(q * (2.2 / R) + seed), n2 = hgN(q * 3.1 + seed * 1.7);
+          float rw = rr + (n1 - 0.5) * 0.24 + (n2 - 0.5) * 0.09 + (cm.g - 0.5) * 0.08 + (cm.a - 0.5) * 0.05;                       // ragged, plate-broken edge
+          float inside = 1.0 - smoothstep(0.92, 1.02, rw);
+          float rimB = smoothstep(0.78, 0.94, rw) * (1.0 - smoothstep(0.98, 1.1, rw));       // the scorched rim band
+          float brk = smoothstep(1.9, 3.3, age + (n2 - 0.5) * 0.7 - rr * 0.5);               // break-up progress (centre last)
+          float keepP = step(brk * 0.92, fract(cm.a * 7.13 + seed * 0.37));                // whole plates survive as fragments
+          float charA = inside * mix(1.0, max(keepP * 0.92, rimB * 0.8), brk) * fade;
+          r.x = max(r.x, charA);
+          float cool = smoothstep(0.55, 1.7, age);
+          r.z = max(r.z, cool * charA * (0.75 + 0.25 * n2));
+          r.w = max(r.w, plateGap * charA);
+          // heat
+          float T = exp(-age / 0.75);
+          vec2 ec = w.xz * 7.0; vec2 ci = floor(ec); float eh = hgH(ci + seed);
+          float ed = length(fract(ec) - 0.5 - (vec2(hgH(ci + 3.1), hgH(ci + 7.7)) - 0.5) * 0.6);
+          float elife = 0.6 + 1.6 * hgH(ci + 5.3);
+          float ember = step(0.6, eh) * (1.0 - smoothstep(0.03, 0.13, ed)) * exp(-age / elife) * (0.6 + 0.4 * sin(uHgTime * (4.0 + eh * 9.0) + eh * 40.0));
+          float crack = max(smoothstep(0.3, 0.8, cm.r), plateGap * 0.8 * smoothstep(0.55, 0.8, n2 * 0.6 + n1 * 0.4));   // the plate seams glow only in patches (no uniform molten net)
+          float molten = crack * (0.35 + 0.65 * n2) * exp(-age / (0.5 + 0.9 * cm.r));
+          // gold fissures: jagged radial lightning across the char (angular ridged noise, broken into runs)
+          // gold fissures: the char texture's own branching fracture network (forks feeding forks, thinning to hairlines),
+          // lit in broken regions by two layered noises and bridged by the plate gaps - never a drawn squiggle
+          float fzone = smoothstep(0.42, 0.68, hgF(q * (1.6 / R) + seed * 3.0) * 0.7 + n2 * 0.3);
+          float fis = smoothstep(0.38, 0.9, cm.r) * fzone * smoothstep(0.05, 0.25, rr) * (1.0 - smoothstep(0.8, 0.98, rw));
+          float fisT = exp(-age / 0.9) * (0.75 + 0.25 * sin(uHgTime * 37.0 + d * 3.0));
+          // burning rim: streaky gold fire band, then lingering gold slash segments scored into the rim
+          float rimN = hgN(vec2(ang * 18.0 + seed, d * 1.5 - uHgTime * 2.0));
+          float rimF = exp(-pow((rw - 0.95) / 0.04, 2.0)) * (0.15 + 1.1 * rimN) * smoothstep(0.55, 0.8, hgN(vec2(ang * 5.0 + seed * 2.0, 4.0)) * 0.75 + hgN(vec2(ang * 17.0 + seed, 9.0)) * 0.25 + rimN * 0.15);   // irregular burning patches with dark gaps
+          float sl = (1.0 - smoothstep(0.004, 0.016, abs(rw - 0.9 - (hgN(vec2(ang * 5.0, seed)) - 0.5) * 0.08))) * smoothstep(0.68, 0.85, hgN(vec2(ang * 7.0 + seed * 3.0, 1.0)));   // sparse short gold slash lines, never a ring
+          // the flash: a blinding core and spiky rays shooting out along the floor (two angular octaves, sharpened), racing
+          // outward and gone in ~0.25 s
+          float rayN = hgN(vec2(ang * 30.0 + seed * 5.0, 0.5)) * 0.65 + hgN(vec2(ang * 83.0 + seed, 2.5)) * 0.35;
+          float reach = min(0.35 + 1.0 * rayN + age * 3.0, 1.45);
+          float rays = pow(rayN, 3.0) * (1.0 - smoothstep(reach - 0.35, reach, rr)) * smoothstep(0.0, 0.1, rr);
+          float flash = (rays * 1.3 * (1.0 - smoothstep(1.1, 1.5, rr)) + exp(-rr * rr / 0.03) * 0.6 + exp(-rr * rr / 0.25) * 0.12) * exp(-age / 0.09) * (1.0 - smoothstep(0.3, 0.45, age));
+          vec3 e = hgHot(T * 1.1) * molten * inside * 1.2
+                 + hgHot(0.55 + 0.4 * exp(-age / 0.6)) * ember * inside * smoothstep(0.0, 0.08, age) * 0.9
+                 + hgHot(0.3 + 0.75 * fisT) * fis * (0.04 + fisT) * 1.0
+                 + hgHot(0.55 + 0.4 * exp(-age / 0.4)) * rimF * exp(-age / 0.45) * 0.9
+                 + vec3(2.4, 1.6, 0.6) * sl * smoothstep(0.6, 1.5, age) * exp(-age / 2.0) * fade
+                 + vec3(3.2, 2.7, 1.9) * flash;
+          E += e * B.z;
+        } else {
+          // SLASH MARK: a thin seared line where the blade cut the floor - white-gold, cooling to amber and red, the
+          // char feathered either side; slightly bowed, its width swells and pinches and it breaks into runs
+          vec2 dr = vec2(cos(B.w), sin(B.w)); float al = dot(q, dr), lat = dot(q, vec2(-dr.y, dr.x));
+          float u = al / R; if (abs(u) > 1.05) continue;
+          float sd = A.x * 0.7 + A.y * 1.3;
+          float lc = lat - (u * u - 0.33) * R * 0.08 - (hgN(vec2(al * 1.7, sd)) - 0.5) * 0.06;
+          float taper = clamp(1.0 - u * u, 0.0, 1.0);
+          float wd = (0.008 + 0.03 * taper) * (0.5 + hgN(vec2(al * 3.3, sd + 4.0)));
+          float run = smoothstep(0.22, 0.42, hgN(vec2(al * 1.9, sd + 9.0)));
+          float line = (1.0 - smoothstep(wd * 0.35, wd, abs(lc))) * run * taper;
+          float soot = (1.0 - smoothstep(wd * 1.5, wd * 5.0 + 0.04, abs(lc) + (cm.g - 0.5) * 0.04)) * taper;
+          float T = exp(-age / 1.4);
+          r.x = max(r.x, soot * 0.8 * fade);
+          E += (hgHot(0.25 + 0.9 * T) * line * (0.4 + 0.6 * T) + vec3(2.0, 1.4, 0.6) * exp(-pow(lc / 0.08, 2.0)) * taper * exp(-age / 0.25)) * fade * B.z;
+        }
       } else {                  // RIGHTEOUS FIRE ground: a soft edgeless pool of holy firelight + a crisp turning rune ring
         float on = smoothstep(0.0, 0.6, age) * (1.0 - smoothstep(B.y - 0.8, B.y, age)); if (on <= 0.0) continue;
         float fl = hgF(vec2(ang * 2.0, d * 1.2 - uHgTime * 1.4) + B.w);
@@ -92,7 +165,15 @@ export function applyHolyGround(mat) {
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;');
     }
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + HG_GLSL)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nvec3 hgE; vec2 hgS = holyGround(vWP, hgE); vec4 hgM = texture2D(tHgChar, vWP.xz * 0.42); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.024, 0.02, 0.017) * (0.55 + 0.9 * hgM.b) * (1.0 - 0.75 * hgM.r) + vec3(0.05, 0.047, 0.044) * smoothstep(0.62, 0.9, hgM.g), hgS.x); roughnessFactor = mix(mix(roughnessFactor, 0.92, hgS.x), 0.32, hgS.y);')
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        vec4 hgM = texture2D(tHgChar, vWP.xz * 0.42);
+        float hgPa = texture2D(tHgChar, vWP.xz * 0.42 + vec2(0.0035, 0.0)).a, hgPb = texture2D(tHgChar, vWP.xz * 0.42 + vec2(0.0, 0.0035)).a;
+        float hgGap = smoothstep(0.015, 0.05, max(abs(hgPa - hgM.a), abs(hgPb - hgM.a)));   // plate boundaries (world-space width)
+        vec3 hgE; vec4 hgS = holyGround(vWP, hgGap, hgE);
+        vec3 hgC = vec3(0.024, 0.02, 0.017) * (0.55 + 0.9 * hgM.b) * (1.0 - 0.75 * hgM.r) + vec3(0.05, 0.047, 0.044) * smoothstep(0.62, 0.9, hgM.g);
+        hgC = mix(hgC, vec3(0.085, 0.08, 0.075) * (0.6 + 0.6 * hgM.b) * (0.75 + 0.5 * fract(hgM.a * 5.3)), hgS.z);   // cooled crater: grey slate plates
+        hgC *= 1.0 - 0.85 * hgS.w;                                                                                     // dark gaps between the plates
+        diffuseColor.rgb = mix(diffuseColor.rgb, hgC, hgS.x); roughnessFactor = mix(mix(roughnessFactor, 0.92, hgS.x), 0.32, hgS.y);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         { vec3 upV = (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz; float flo = smoothstep(0.6, 0.9, dot(normal, upV));
           if (flo * hgS.x > 0.01) { vec3 nt = texture2D(tHgCharN, vWP.xz * 0.42).xyz * 2.0 - 1.0; vec3 nv = normalize((viewMatrix * vec4(nt.x, nt.z, nt.y, 0.0)).xyz); normal = normalize(mix(normal, nv, flo * hgS.x * 0.85)); } }`)
@@ -152,7 +233,18 @@ export class LightShafts {
 }
 export class HolyGround {
   constructor() { this.time = 0; this.i = 0; this.fire = -1; }
-  slot() { for (let k = 0; k < NS; k++) { const k2 = (this.i + k) % NS; if (HOLYG.uHgA.value[k2].w < 0.5 && k2 !== this.fire) { this.i = k2 + 1; return k2; } } const k = this.i++ % NS; return k === this.fire ? (this.i++ % NS) : k; }
+  slot() {
+    for (let k = 0; k < NS; k++) { const k2 = (this.i + k) % NS; if (HOLYG.uHgA.value[k2].w < 0.5 && k2 !== this.fire) { this.i = k2 + 1; return k2; } }
+    // all busy: replace the oldest mark that is not the fire disc or a crater (those are the big, long-lived reads)
+    let best = -1, bt = 1e9;
+    for (let k = 0; k < NS; k++) { const A = HOLYG.uHgA.value[k], B = HOLYG.uHgB.value[k]; if (k === this.fire || (A.w > 3.5 && A.w < 4.5)) continue; if (B.x < bt) { bt = B.x; best = k; } }
+    if (best >= 0) return best;
+    const k = this.i++ % NS; return k === this.fire ? (this.i++ % NS) : k;
+  }
+  // the grand slam's scorched crater (see the shader): radius R, gone after `life` s
+  crater(p, R, life = 10, I = 1) { if (window.__noCrater) return -1; const k = this.slot(); HOLYG.uHgA.value[k].set(p.x, p.z, R, 4); HOLYG.uHgB.value[k].set(this.time, life, I, Math.random() * 10); return k; }
+  // a seared line on the floor where the blade cut it: centre p, half length L, direction angle (atan2(z, x))
+  slashMark(p, L, ang, life = 6, I = 1) { const k = this.slot(); HOLYG.uHgA.value[k].set(p.x, p.z, L, 5); HOLYG.uHgB.value[k].set(this.time, life, I, ang); return k; }
   telegraph(p, R, charge, I = 1) {
     const k = this.slot(); HOLYG.uHgA.value[k].set(p.x, p.z, R, 1); HOLYG.uHgB.value[k].set(this.time, charge, I, Math.random() * 10);
     if (this.shafts) {   // light streams up from the sigil as it charges: a ring of shafts, then the centre column
@@ -187,25 +279,26 @@ const rnd = (s = 1) => (Math.random() * 2 - 1) * s;
 export class HolyLightning {
   constructor(scene, camera, maxSeg = 2400) {
     this.camera = camera; this.max = maxSeg; this.bolts = [];
-    this.pos = new Float32Array(maxSeg * 4 * 3); this.uv = new Float32Array(maxSeg * 4 * 2); this.al = new Float32Array(maxSeg * 4); this.wd = new Float32Array(maxSeg * 4);
+    this.pos = new Float32Array(maxSeg * 4 * 3); this.uv = new Float32Array(maxSeg * 4 * 2); this.al = new Float32Array(maxSeg * 4); this.wd = new Float32Array(maxSeg * 4); this.gd = new Float32Array(maxSeg * 4);
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('uv', new THREE.BufferAttribute(this.uv, 2).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('aA', new THREE.BufferAttribute(this.al, 1).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('aG', new THREE.BufferAttribute(this.gd, 1).setUsage(THREE.DynamicDrawUsage));
     const idx = new Uint32Array(maxSeg * 6); for (let s = 0; s < maxSeg; s++) { const o = s * 4; idx.set([o, o + 1, o + 2, o + 1, o + 3, o + 2], s * 6); }
     g.setIndex(new THREE.BufferAttribute(idx, 1)); this.geo = g;
     this.mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      vertexShader: 'attribute float aA; varying vec2 vUv; varying float vA; void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vA = aA * smoothstep(0.8, 3.0, -mv.z); gl_Position = projectionMatrix * mv; }',   // fades out near the lens
-      fragmentShader: `varying vec2 vUv; varying float vA;
+      vertexShader: 'attribute float aA, aG; varying vec2 vUv; varying float vA, vG; void main(){ vUv = uv; vG = aG; vec4 mv = modelViewMatrix * vec4(position, 1.0); vA = aA * smoothstep(0.8, 3.0, -mv.z); gl_Position = projectionMatrix * mv; }',   // fades out near the lens
+      fragmentShader: `varying vec2 vUv; varying float vA, vG;
         void main(){ float d = abs(vUv.y - 0.5) * 2.0;
           float core = exp(-d * d * 60.0), inner = exp(-d * d * 9.0), glow = exp(-d * d * 2.2) * (1.0 - d);
-          vec3 c = vec3(3.0, 3.2, 3.8) * core + vec3(2.4, 1.8, 0.9) * inner * 0.45 + vec3(1.5, 0.75, 0.18) * glow * 0.28;
+          vec3 c = mix(vec3(3.0, 3.2, 3.8), vec3(3.6, 2.9, 1.9), vG) * core + vec3(2.4, 1.8, 0.9) * inner * (0.45 + 0.35 * vG) + vec3(1.5, 0.75, 0.18) * glow * (0.28 + 0.2 * vG);   // vG: holy-fire gold crackle
           gl_FragColor = vec4(c * vA, 1.0); }` });
     this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.userData.noVelocity = true; this.mesh.renderOrder = 9; scene.add(this.mesh);
   }
   // a strike from a to b: main channel + forks; restrikes = flickers; width metres
-  strike(a, b, { life = 0.35, width = 0.12, forks = 5, restrikes = 3, jitter = 0.18 } = {}) {
-    const bolt = { a: a.clone(), b: b.clone(), life, t: 0, width, forks, jitter, restrikes, next: 0, chans: [] };
+  strike(a, b, { life = 0.35, width = 0.12, forks = 5, restrikes = 3, jitter = 0.18, gold = 0, depth = 6 } = {}) {
+    const bolt = { a: a.clone(), b: b.clone(), life, t: 0, width, forks, jitter, restrikes, next: 0, chans: [], gold, depth };
     this.reshape(bolt); this.bolts.push(bolt); return bolt;
   }
   frac(a, b, depth, jit, out) {   // midpoint displacement
@@ -216,10 +309,10 @@ export class HolyLightning {
   }
   reshape(bolt) {
     bolt.chans = [];
-    const main = [bolt.a.clone()]; this.frac(bolt.a, bolt.b, 6, bolt.jitter, main);
+    const main = [bolt.a.clone()]; this.frac(bolt.a, bolt.b, bolt.depth || 6, bolt.jitter, main);
     bolt.chans.push({ pts: main, w: 1 });
     for (let f = 0; f < bolt.forks; f++) {
-      const i = 4 + Math.floor(Math.random() * (main.length - 12)); const p = main[i];
+      const i = main.length >= 16 ? 4 + Math.floor(Math.random() * (main.length - 12)) : 1 + Math.floor(Math.random() * (main.length - 3)); const p = main[i];
       const dir = main[Math.min(main.length - 1, i + 4)].clone().sub(p).normalize();
       const L = bolt.a.distanceTo(bolt.b) * (0.12 + Math.random() * 0.28);
       const e = p.clone().add(dir.add(_v.set(rnd(), rnd() * 0.5, rnd()).multiplyScalar(0.9)).normalize().multiplyScalar(L));
@@ -239,7 +332,7 @@ export class HolyLightning {
           const o = s * 4;
           this.pos.set([p0.x - _w.x, p0.y - _w.y, p0.z - _w.z, p0.x + _w.x, p0.y + _w.y, p0.z + _w.z, p1.x - _w.x, p1.y - _w.y, p1.z - _w.z, p1.x + _w.x, p1.y + _w.y, p1.z + _w.z], o * 3);
           this.uv.set([0, 0, 0, 1, 1, 0, 1, 1], o * 2);
-          const al = Math.max(0, env) * ch.w; this.al.set([al, al, al, al], o);
+          const al = Math.max(0, env) * ch.w; this.al.set([al, al, al, al], o); this.gd.set([b.gold, b.gold, b.gold, b.gold], o);
           s++;
         }
       }
@@ -247,47 +340,181 @@ export class HolyLightning {
     this.bolts = this.bolts.filter((b) => b.t < b.life);
     for (let i = s * 4; i < Math.min(this.al.length, (this.lastS || 0) * 4); i++) this.al[i] = 0;
     this.lastS = s; this.geo.setDrawRange(0, s * 6);
-    for (const n of ['position', 'uv', 'aA']) this.geo.attributes[n].needsUpdate = true;
+    for (const n of ['position', 'uv', 'aA', 'aG']) this.geo.attributes[n].needsUpdate = true;
   }
 }
 
 // ---------------------------------------------------------------- spear trail (smooth ribbon, time-faded)
+// Holy-fire slash: the ribbon reaches past the spear tip (a heavy cut throws a long crescent of flame), motion-blur
+// streaks run along the arc, a white-hot leading edge cools through gold and amber, and the tail breaks into dark
+// soot flecks. Premultiplied blending: rgb adds light, alpha darkens (the soot), so both read on any background.
 export class SpearTrail {
-  constructor(scene, N = 64) {
-    this.N = N; this.hist = []; this.on = 0;
-    this.pos = new Float32Array(N * 2 * 3); this.uv = new Float32Array(N * 2 * 2); this.al = new Float32Array(N * 2);
+  constructor(scene, N = 72) {
+    this.N = N; this.hist = []; this.on = 0; this.heavy = 0;
+    this.SUB = 4; N = this.M = N * this.SUB;   // vertex columns: every recorded sample pair is subdivided (Catmull-Rom) so a fast sweep stays a smooth arc at any frame rate
+    this.pos = new Float32Array(N * 2 * 3); this.uv = new Float32Array(N * 2 * 2); this.al = new Float32Array(N * 2); this.hv = new Float32Array(N * 2);
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('uv', new THREE.BufferAttribute(this.uv, 2).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('aA', new THREE.BufferAttribute(this.al, 1).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('aH', new THREE.BufferAttribute(this.hv, 1).setUsage(THREE.DynamicDrawUsage));
     const idx = []; for (let i = 0; i < N - 1; i++) { const o = i * 2; idx.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); } g.setIndex(idx); this.geo = g;
-    this.mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { uT: { value: 0 } },
-      vertexShader: 'attribute float aA; varying vec2 vUv; varying float vA; void main(){ vUv = uv; vA = aA; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `uniform float uT; varying vec2 vUv; varying float vA;
+    this.mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uT: { value: 0 } },
+      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+      vertexShader: 'attribute float aA, aH; varying vec2 vUv; varying float vA, vH; void main(){ vUv = uv; vA = aA; vH = aH; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform float uT; varying vec2 vUv; varying float vA, vH;
         float h(vec2 p){ return fract(sin(dot(p, vec2(12.9, 78.2))) * 43758.5); }
         float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1,0)), f.x), mix(h(i + vec2(0,1)), h(i + vec2(1,1)), f.x), f.y); }
-        void main(){ float a = vUv.x; float y = vUv.y;   // a: 0 newest -> 1 oldest, y: 0 base -> 1 tip
-          float edge = smoothstep(0.0, 0.25, y) * (0.35 + 0.65 * y) * smoothstep(0.0, 0.1, a);   // soft leading edge (no hard wedge)
-          float streak = 0.55 + 0.45 * n(vec2(a * 14.0 - uT * 3.0, y * 5.0));
-          float gleam = exp(-pow((y - 0.92) / 0.05, 2.0)) * (1.0 - a) * smoothstep(0.0, 0.1, a);
-          vec3 c = mix(vec3(3.0, 2.6, 1.9), vec3(2.2, 1.0, 0.25), smoothstep(0.0, 0.35, a)); c = mix(c, vec3(0.9, 0.06, 0.03), smoothstep(0.4, 0.9, a));
-          float k = vA * edge * streak * 0.6; gl_FragColor = vec4(c * k + vec3(1.8, 1.6, 1.3) * gleam * vA, 1.0); }` });
-    this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.userData.noVelocity = true; scene.add(this.mesh);
+        void main(){ float a = vUv.x; float y = vUv.y;   // a: 0 newest -> 1 oldest, y: 0 inner edge -> 1 outer edge
+          float wy = y + (n(vec2(a * 3.0, y * 2.0 + 7.0)) - 0.5) * 0.16 + (n(vec2(a * 9.0 + 4.0, y * 5.0)) - 0.5) * 0.05;   // warped: no regular stripes
+          // only a thin white-hot leading core now (the slash body is the particle stream): a soft, noise-broken glow
+          // hugging the newest edge and the outer half, gone within ~0.1 s - no lines
+          float brk = n(vec2(a * 5.0 - uT * 7.0, wy * 7.0)) * 0.6 + n(vec2(a * 11.0, wy * 19.0 + 3.0)) * 0.4;
+          float edge = smoothstep(0.35, 0.8, y) * smoothstep(0.0, 0.03, a);
+          float core = smoothstep(0.84, 0.97, y) * (1.0 - smoothstep(0.98, 1.0, y)) * smoothstep(0.0, 0.03, a) * exp(-a * 16.0) * smoothstep(0.4, 0.8, brk) * 0.4;   // only the outermost edge: thin broken white-hot filaments
+          // soft glow underlay over the whole swept band: large-scale noise-broken, brightest just behind the leading edge,
+          // dying toward the tail (it ties the particle stream into one blazing sheet; no lines, no surface)
+          float gn = n(vec2(a * 2.2 - uT * 1.5, y * 2.3 + 1.0)) * 0.65 + n(vec2(a * 4.7, y * 5.1 + 8.0)) * 0.35;
+          float glow = smoothstep(0.05, 0.4, y) * (1.0 - smoothstep(0.9, 1.0, y)) * smoothstep(0.0, 0.05, a) * pow(1.0 - a, 2.0) * smoothstep(0.3, 0.75, gn) * 0.32;
+          // white-hot only as thin broken filaments right at the edge; the glow body is gold -> amber, eaten by finer noise
+          float fil = pow(1.0 - abs(n(vec2(a * 3.0 - uT * 4.0, wy * 41.0)) * 2.0 - 1.0), 8.0);
+          float eat = smoothstep(0.35, 0.7, n(vec2(a * 9.0 - uT * 3.0, wy * 13.0 + 5.0)) * 0.6 + n(vec2(a * 21.0, wy * 29.0)) * 0.4);
+          vec3 gold = mix(vec3(2.2, 1.15, 0.28), vec3(1.2, 0.35, 0.06), smoothstep(0.2, 0.8, a));
+          vec3 col = (vec3(3.0, 2.6, 1.9) * core * fil * 2.0 + gold * glow * eat) * vA * (0.5 + 0.6 * vH);
+          float soot = vH * vA * smoothstep(0.72, 0.86, n(vec2(a * 11.0 + 2.0, wy * 30.0))) * smoothstep(0.2, 0.5, a) * (1.0 - smoothstep(0.7, 0.95, a)) * edge * 0.5;   // dark flecks peel off a heavy cut
+          gl_FragColor = vec4(col * (1.0 - soot), soot); }` });
+    this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.userData.noVelocity = true; this.mesh.renderOrder = 6; scene.add(this.mesh);
   }
-  push(base, tip, t, on) {
+  // heavy 0..1: a big cut - the ribbon reaches ~1.2 m past the tip and lingers longer
+  push(base, tip, t, on, heavy = 0) {
     this.on += ((on ? 1 : 0) - this.on) * 0.35;
-    this.hist.unshift({ b: base.clone(), p: tip.clone(), t, e: this.on }); if (this.hist.length > this.N) this.hist.pop();
-    const H = this.hist, life = 0.32;
-    let n = 0;
-    for (let i = 0; i < H.length; i++) {
-      const h = H[i]; const age = t - h.t; if (age > life) break;
-      const a = age / life, f = (1 - a) * (1 - a) * h.e;
-      this.pos.set([h.b.x, h.b.y, h.b.z, h.p.x, h.p.y, h.p.z], n * 6); this.uv.set([a, 0, a, 1], n * 4); this.al.set([f, f], n * 2); n++;
+    this.heavy += ((on ? heavy : this.heavy) - this.heavy) * 0.5;
+    const ext = 0.1 + 1.6 * this.heavy;   // the glow spans the particle band (to ~0.9 spear-lengths past the tip)
+    const b0 = base.clone().lerp(tip, 0.45);
+    const p = tip.clone().addScaledVector(tip.clone().sub(base), ext);
+    this.hist.unshift({ b: b0, p, t, e: this.on, hv: this.heavy }); if (this.hist.length > this.N) this.hist.pop();
+    const H = this.hist, S = this.SUB, M = this.M;
+    const cr = (a, b, c, d, u, out) => {   // Catmull-Rom
+      const u2 = u * u, u3 = u2 * u;
+      return out.set(
+        0.5 * (2 * b.x + (-a.x + c.x) * u + (2 * a.x - 5 * b.x + 4 * c.x - d.x) * u2 + (-a.x + 3 * b.x - 3 * c.x + d.x) * u3),
+        0.5 * (2 * b.y + (-a.y + c.y) * u + (2 * a.y - 5 * b.y + 4 * c.y - d.y) * u2 + (-a.y + 3 * b.y - 3 * c.y + d.y) * u3),
+        0.5 * (2 * b.z + (-a.z + c.z) * u + (2 * a.z - 5 * b.z + 4 * c.z - d.z) * u2 + (-a.z + 3 * b.z - 3 * c.z + d.z) * u3));
+    };
+    const vb = this._vb || (this._vb = new THREE.Vector3()), vp = this._vp || (this._vp = new THREE.Vector3());
+    let n = 0, sweep = 0;
+    for (let i = 0; i < H.length && n < M; i++) {
+      const h = H[i], h1 = H[Math.min(H.length - 1, i + 1)], h0 = H[Math.max(0, i - 1)], h2 = H[Math.min(H.length - 1, i + 2)];
+      let stop = false;
+      for (let k = 0; k < (i + 1 < H.length ? S : 1) && n < M; k++) {
+        const u = k / S;
+        const tt = h.t + (h1.t - h.t) * u, hv = h.hv + (h1.hv - h.hv) * u, e = h.e + (h1.e - h.e) * u;
+        const life = 0.1 + 0.12 * hv; /* short: a full spin never closes into a ring */ const age = t - tt; if (age > life) { stop = true; break; }
+        cr(h0.b, h.b, h1.b, h2.b, u, vb); cr(h0.p, h.p, h1.p, h2.p, u, vp);
+        { const ang = Math.atan2(vp.z - vb.z, vp.x - vb.x); if (n > 0) { let d = ang - this._pa; d -= Math.round(d / 6.2832) * 6.2832; sweep += Math.abs(d); } this._pa = ang; if (sweep > 3.6) { stop = true; break; } }   // never more than ~200 degrees of arc: a spin can't close into a ring
+        const a = age / life, f = (1 - a) * e;
+        this.pos.set([vb.x, vb.y, vb.z, vp.x, vp.y, vp.z], n * 6); this.uv.set([a, 0, a, 1], n * 4); this.al.set([f, f], n * 2); this.hv.set([hv, hv], n * 2); n++;
+      }
+      if (stop) break;
     }
-    for (let i = n; i < this.N; i++) { this.al[i * 2] = this.al[i * 2 + 1] = 0; if (n) { this.pos.copyWithin(i * 6, (n - 1) * 6, n * 6); } }
+    for (let i = n; i < M; i++) { this.al[i * 2] = this.al[i * 2 + 1] = 0; if (n) { this.pos.copyWithin(i * 6, (n - 1) * 6, n * 6); } }
     this.geo.setDrawRange(0, Math.max(0, n - 1) * 6); this.mat.uniforms.uT.value = t;
-    for (const k of ['position', 'uv', 'aA']) this.geo.attributes[k].needsUpdate = true;
+    for (const k of ['position', 'uv', 'aA', 'aH']) this.geo.attributes[k].needsUpdate = true;
   }
+}
+
+// ---------------------------------------------------------------- the burning blade
+// A sheath of holy fire along the spear head (camera-facing ribbon, flame shaded in the fragment shader): a white-hot
+// core line, a gold body licking toward the point, amber tongues breaking off it. Burns through the grand combo and
+// flares on every strike; the planted spear blazes like a pillar.
+export class BladeFire {
+  constructor(scene) {
+    const SEG = 24, pos = [], al = [], sd = [], idx = [];
+    for (let i = 0; i <= SEG; i++) for (const s of [-1, 1]) { pos.push(0, 0, 0); al.push(i / SEG); sd.push(s); }
+    for (let i = 0; i < SEG; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aAlong', new THREE.Float32BufferAttribute(al, 1)); g.setAttribute('aSide', new THREE.Float32BufferAttribute(sd, 1)); g.setIndex(idx);
+    this.U = { uA: { value: new THREE.Vector3() }, uB: { value: new THREE.Vector3() }, uW: { value: 0.12 }, uT: { value: 0 }, uI: { value: 0 } };
+    this.mat = new THREE.ShaderMaterial({ uniforms: this.U, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      vertexShader: `attribute float aAlong, aSide; uniform vec3 uA, uB; uniform float uW; varying float vAl, vS;
+        void main(){ vec3 ax = uB - uA; vec3 p = uA + ax * aAlong; vec3 d = normalize(ax + vec3(1e-5));
+          vec3 perp = normalize(cross(d, normalize(cameraPosition - p)) + vec3(1e-5, 0.0, 0.0));
+          p += perp * aSide * uW * (0.55 + 0.45 * sin(aAlong * 3.14159)); vAl = aAlong; vS = aSide;
+          gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); }`,
+      fragmentShader: `uniform float uT, uI; varying float vAl, vS;
+        float h(vec2 p){ return fract(sin(dot(p, vec2(12.9, 78.2))) * 43758.5); }
+        float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1,0)), f.x), mix(h(i + vec2(0,1)), h(i + vec2(1,1)), f.x), f.y); }
+        void main(){
+          float fl = n(vec2(vAl * 7.0 - uT * 9.0, vS * 1.5 + 3.0)) * 0.6 + n(vec2(vAl * 17.0 - uT * 15.0, vS * 3.0)) * 0.4;   // flame licking toward the point
+          float x = abs(vS + (fl - 0.5) * 0.5);
+          float core = exp(-x * x / 0.012), body = exp(-x * x / 0.09) * (0.5 + 0.7 * fl), haze = exp(-x * x / 0.4) * 0.25;
+          float ends = smoothstep(0.0, 0.18, vAl) * (1.0 - smoothstep(0.7, 1.0, vAl + (fl - 0.5) * 0.3));
+          float tongues = smoothstep(0.3, 0.7, n(vec2(vAl * 11.0 - uT * 13.0, vS * 2.0 + 9.0)));   // the sheath breaks into licking tongues
+          vec3 c = vec3(2.6, 2.1, 1.4) * core * (0.5 + 0.5 * tongues) + vec3(2.2, 1.1, 0.22) * body * tongues + vec3(0.9, 0.3, 0.05) * haze;
+          gl_FragColor = vec4(c * ends * uI * 0.7, 1.0); }` });
+    this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 7; this.mesh.userData.noVelocity = true; this.mesh.visible = false; scene.add(this.mesh);
+  }
+  set(a, b, w, I, t) { this.mesh.visible = I > 0.01; this.U.uA.value.copy(a); this.U.uB.value.copy(b); this.U.uW.value = w; this.U.uI.value = I; this.U.uT.value = t; }
+}
+
+// ---------------------------------------------------------------- debris
+// Real rock chunks (instanced, lit, shadowed - not sprites): thrown out of craters and take-offs, they tumble, bounce,
+// settle, smoulder (hot faces glow and cool), then sink away. Each chunk is an irregular faceted rock.
+export class Debris {
+  constructor(scene, N = 220) {
+    const g = new THREE.IcosahedronGeometry(1, 1); const P = g.attributes.position;
+    for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i); const k = 0.72 + 0.5 * Math.abs(Math.sin(x * 5.1 + y * 3.7) * Math.cos(z * 4.3 - x * 2.1)); P.setXYZ(i, x * k, y * k * 0.55, z * k); }   // flattened, lumpy slab
+    g.computeVertexNormals();
+    const m = new THREE.MeshStandardMaterial({ color: 0x1a1714, roughness: 0.9, metalness: 0, flatShading: true });
+    m.onBeforeCompile = (sh) => {   // per-instance heat (instanceColor.r) drives a molten glow on the chunk's underside / faces
+      sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '').replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        #ifdef USE_INSTANCING_COLOR
+          { float heat = vColor.r; float fr = 0.5 + 0.5 * sin(dot(vViewPosition, vec3(17.0, 23.0, 13.0)));
+            totalEmissiveRadiance += mix(vec3(1.4, 0.18, 0.02), vec3(3.2, 1.6, 0.35), smoothstep(0.5, 1.0, heat)) * heat * heat * (0.4 + 0.6 * fr);
+            diffuseColor.rgb *= 0.7 + 0.6 * vColor.g; }
+        #endif`);
+    };
+    m.customProgramCacheKey = () => 'debris1';
+    this.mesh = new THREE.InstancedMesh(g, m, N); this.mesh.castShadow = true; this.mesh.receiveShadow = true; this.mesh.frustumCulled = false;
+    this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(N * 3), 3); this.mesh.count = N;
+    scene.add(this.mesh); this.mesh.visible = false;   // (the load warm-up shows hidden meshes to compile them)
+    this.N = N; this.parts = []; this.i = 0; this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._e = new THREE.Euler(); this._s = new THREE.Vector3(); this._c = new THREE.Color();
+    for (let i = 0; i < N; i++) this.parts.push({ on: false, p: new THREE.Vector3(), v: new THREE.Vector3(), r: new THREE.Vector3(), w: new THREE.Vector3(), s: 0.1, t: 0, life: 1, heat: 0, tone: 0.5, rest: false });
+    this.hideAll();
+  }
+  hideAll() { this._m.makeScale(0, 0, 0); for (let i = 0; i < this.N; i++) this.mesh.setMatrixAt(i, this._m); this.mesh.instanceMatrix.needsUpdate = true; }
+  // throw n chunks from around p: radial speed, up speed, size, ground y, ring radius (0 = from the point), heat
+  burst(p, n, { speed = 5, up = 4, size = 0.12, ring = 0, groundY = 0, heat = 0.8, life = 4.5, spread = 1 } = {}) {
+    for (let k = 0; k < n; k++) {
+      const q = this.parts[this.i++ % this.N]; const a = Math.random() * 6.28, rr = ring * (0.85 + Math.random() * 0.3);
+      q.on = true; q.rest = false; q.t = 0; q.life = life * (0.7 + Math.random() * 0.6); q.gy = groundY;
+      q.p.set(p.x + Math.cos(a) * rr, groundY + 0.05 + Math.random() * 0.1, p.z + Math.sin(a) * rr);
+      const sp = speed * (0.3 + Math.random() * 0.9) * spread;
+      q.v.set(Math.cos(a) * sp, up * (0.4 + Math.random() * 0.8), Math.sin(a) * sp);
+      q.r.set(Math.random() * 6, Math.random() * 6, Math.random() * 6); q.w.set((Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14);
+      q.s = size * (0.35 + Math.random() * Math.random() * 1.6); q.heat = heat * (0.4 + Math.random() * 0.6); q.tone = Math.random();
+    }
+  }
+  update(dt) {
+    if (dt <= 0) return; let any = false;
+    for (let i = 0; i < this.N; i++) {
+      const q = this.parts[i]; if (!q.on) continue; any = true;
+      q.t += dt;
+      if (!q.rest) {
+        q.v.y -= 14 * dt; q.p.addScaledVector(q.v, dt); q.r.addScaledVector(q.w, dt);
+        const floor = q.gy + q.s * 0.35;
+        if (q.p.y < floor) { q.p.y = floor; if (Math.abs(q.v.y) < 1.2) { q.rest = true; q.v.set(0, 0, 0); } else { q.v.y *= -0.32; q.v.x *= 0.55; q.v.z *= 0.55; q.w.multiplyScalar(0.5); } }
+      }
+      q.heat *= Math.exp(-dt / 0.9);
+      const sink = Math.max(0, (q.t - q.life) / 0.8);   // settles, then sinks away into the floor (no pop)
+      if (sink >= 1) { q.on = false; this._m.makeScale(0, 0, 0); this.mesh.setMatrixAt(i, this._m); continue; }
+      const s = q.s * (1 - sink * 0.5); const y = q.p.y - sink * q.s;
+      this._q.setFromEuler(this._e.set(q.r.x, q.r.y, q.r.z)); this._m.compose(this._s.set(q.p.x, y, q.p.z), this._q, new THREE.Vector3(s, s, s));
+      this.mesh.setMatrixAt(i, this._m); this.mesh.setColorAt(i, this._c.setRGB(q.heat, q.tone, 0));
+    }
+    if (any || this._any) { this.mesh.instanceMatrix.needsUpdate = true; this.mesh.instanceColor.needsUpdate = true; }
+    this._any = any; this.mesh.visible = any && !window.__noDebris;   // (__noDebris: dev hook)
+  }
+  clear() { for (const q of this.parts) q.on = false; this.hideAll(); }
 }
 
 // ---------------------------------------------------------------- Divine Ire beam
@@ -399,7 +626,7 @@ export class DivineBeam {
     const asp = innerWidth / innerHeight;
     this.src.U.uP.value.copy(from); this.src.U.uI.value = I * 0.9 * this.flareK; this.src.U.uS.value = (0.09 + 0.05 * Math.min(1, I)) * Math.sqrt(this.flareK); this.src.U.uAspect.value = asp; this.src.U.uT.value = t;
     this.hit.U.uP.value.copy(to); this.hit.U.uI.value = I * 0.4 * this.hitK; this.hit.U.uS.value = 0.07; this.hit.U.uAspect.value = asp; this.hit.U.uT.value = t + 3.0;
-    this.light.position.copy(from).lerp(to, 0.25); this.light.intensity = 6 * I;
+    this.light.position.copy(from).lerp(to, Math.min(0.25, 4 / Math.max(L, 1e-3))); this.light.intensity = 6 * I;   // near the source (a very long beam must not light a spot 40 m away)
     this.hitLight.position.copy(to).y += 0.4; this.hitLight.intensity = 6 * I * this.hitK * (0.85 + 0.15 * Math.sin(t * 37));
     // streaming particles: motes and filaments racing down the beam, sparks spraying off the impact, wisps shed sideways
     const gp = this.gp; if (!gp || L < 1) return;

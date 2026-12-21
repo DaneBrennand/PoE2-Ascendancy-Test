@@ -12,6 +12,7 @@ function dz(x, y) {
 export const B = {
   LIGHT: 'light', HEAVY: 'heavy', DODGE: 'dodge', SWAP: 'swap', LOCK: 'lock', SKILL: 'skill',
   S1: 's1', S2: 's2', S3: 's3', S4: 's4', WALK: 'walk', HELP: 'help', DEBUG: 'debug', SLOW: 'slow', SPRINT: 'sprint',
+  JUMP: 'jump', BUFF: 'buff', WARP: 'warp', CAM: 'camMode', BERSERK: 'berserk',
 };
 
 export class Input {
@@ -28,25 +29,38 @@ export class Input {
     this.pointerLocked = false;
     addEventListener('keydown', (e) => {
       if (e.repeat) return; this.keys.add(e.code); this.latch.add(e.code); this.device = 'kbm';
-      if (['Space', 'Tab', 'AltLeft', 'F1', 'F2', 'Backquote'].includes(e.code)) e.preventDefault();
+      if (['Space', 'Tab', 'AltLeft', 'F1', 'F2', 'Backquote', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => { this.keys.clear(); this.mouseBtn.clear(); });
     dom.addEventListener('mousedown', (e) => {
       this.mouseBtn.add(e.button); this.mlatch.add(e.button); this.device = 'kbm';
-      if (!this.pointerLocked) dom.requestPointerLock?.();
+      if (!this.pointerLocked) this.lock(dom);
       e.preventDefault();
     });
     addEventListener('mouseup', (e) => this.mouseBtn.delete(e.button));
     dom.addEventListener('contextmenu', (e) => e.preventDefault());
-    addEventListener('mousemove', (e) => { if (this.pointerLocked) { this.mouseDX += e.movementX; this.mouseDY += e.movementY; } });
+    // mouselook: raw (unaccelerated) pointer-lock deltas. Chrome on Windows occasionally reports one bogus jump of
+    // hundreds of px (cursor re-centre / lock glitch) that snapped the camera: an event far larger than the recent
+    // typical motion is dropped (a genuine fast flick builds up over several events, so it still passes)
+    this.mAvg = 8;
+    addEventListener('mousemove', (e) => { if (!this.pointerLocked) return;
+      const dx = e.movementX || 0, dy = e.movementY || 0, m = Math.hypot(dx, dy);
+      if (m > 120 && m > this.mAvg * 6) return;   // spike: ignore
+      this.mAvg += (Math.min(m, 400) - this.mAvg) * 0.2; if (this.mAvg < 8) this.mAvg = 8;
+      this.mouseDX += dx; this.mouseDY += dy; });
     addEventListener('wheel', (e) => { this.wheel += Math.sign(e.deltaY); }, { passive: true });
     document.addEventListener('pointerlockchange', () => { this.pointerLocked = document.pointerLockElement === dom; });
     addEventListener('gamepadconnected', (e) => { this.device = 'pad'; this.detectPad(e.gamepad); });
   }
+  lock(dom) {   // prefer raw input (no OS acceleration, no Windows re-centre spikes); fall back where unsupported
+    try { const r = dom.requestPointerLock({ unadjustedMovement: true }); if (r && r.catch) r.catch(() => { try { dom.requestPointerLock(); } catch (e) {} }); }
+    catch (e) { try { dom.requestPointerLock(); } catch (e2) {} }
+  }
   detectPad(gp) {
     const id = (gp && gp.id || '').toLowerCase();
-    this.padType = /054c|playstation|dualsense|dualshock|sony|wireless controller/.test(id) ? 'ps' : 'xbox';
+    // Xbox first: an Xbox pad over Bluetooth reports 'Xbox Wireless Controller', which the generic 'wireless controller' (Sony) test also matches
+    this.padType = /xbox|xinput|045e/.test(id) ? 'xbox' : /054c|playstation|dualsense|dualshock|sony|wireless controller/.test(id) ? 'ps' : 'xbox';
   }
   pad() {
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
@@ -71,7 +85,9 @@ export class Input {
       if (padActive) {
         s.light = bt(5); s.heavy = bt(7); s.dodge = bt(1); s.swap = bt(3); s.lock = bt(11); s.skill = bt(6);
         s.s1 = bt(0); s.s2 = bt(2); s.s3 = bt(1); s.s4 = bt(3); s.guard = bt(4);
-        s.help = bt(9); s.camMode = bt(8); s.debug = bt(14);   // D← (D→ is the Sanctum warp)
+        // utility row (each has a HUD slot): D↑ Berserk · D→ debug panel · D↓ camera switch · D← warp (test area ⇄ Sanctum)
+        s.help = bt(9); s.slow = bt(8); s.debug = bt(15); s.camMode = bt(13); s.warp = bt(14); s.berserk = bt(12);
+        s.jump = bt(0); s.buff = bt(2);   // A / ✕ Jump · X / □ Blade Buff
         s.dpadUp = bt(12); s.dpadDown = bt(13); s.dpadLeft = bt(14); s.dpadRight = bt(15);
         s.walkClick = bt(10);
       }
@@ -86,8 +102,11 @@ export class Input {
       s.light = mb(0); s.heavy = mb(2); s.dodge = k('Space'); s.sprintKey = k('ShiftLeft') || k('ShiftRight');
       s.swap = k('KeyF'); s.lock = mb(1) || k('Tab'); s.guard = k('KeyQ'); s.skill = k('KeyE');
       s.s1 = k('Digit1'); s.s2 = k('Digit2'); s.s3 = k('Digit3'); s.s4 = k('Digit4');
-      s.help = k('KeyH') || k('F1'); s.camMode = k('KeyC'); s.debug = k('Backquote') || k('F2'); s.slow = k('KeyP'); s.helmet = k('KeyV'); s.mblur = k('KeyM'); s.arena = k('KeyB');
-      s.dpadLeft = k('ArrowLeft'); s.dpadRight = k('ArrowRight'); s.dpadUp = k('ArrowUp'); s.dpadDown = k('ArrowDown');
+      // utility row: letter keys (shown on the HUD) + the arrow keys mirroring the D-pad (↑ Berserk, → debug, ↓ camera, ← warp)
+      s.help = k('KeyH') || k('F1'); s.slow = k('KeyP'); s.mblur = k('KeyM');
+      s.berserk = k('KeyV') || k('ArrowUp'); s.debug = k('Backquote') || k('F2') || k('ArrowRight');
+      s.camMode = k('KeyC') || k('ArrowDown'); s.warp = k('KeyB') || k('ArrowLeft');
+      s.jump = k('KeyX'); s.buff = k('KeyR');   // Space stays Roll / Sprint (the core action, unchanged)
       lx = this.mouseDX * 0.0022; ly = this.mouseDY * 0.0022;
     }
     this.mouseDX = 0; this.mouseDY = 0; this.latch.clear(); this.mlatch.clear();
