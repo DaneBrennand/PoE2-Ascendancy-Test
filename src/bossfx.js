@@ -100,7 +100,7 @@ const HG_GLSL = /* glsl */`
           float ed = length(fract(ec) - 0.5 - (vec2(hgH(ci + 3.1), hgH(ci + 7.7)) - 0.5) * 0.6);
           float elife = 0.6 + 1.6 * hgH(ci + 5.3);
           float ember = step(0.6, eh) * (1.0 - smoothstep(0.03, 0.13, ed)) * exp(-age / elife) * (0.6 + 0.4 * sin(uHgTime * (4.0 + eh * 9.0) + eh * 40.0));
-          float crack = max(smoothstep(0.3, 0.8, cm.r), plateGap * 0.8);
+          float crack = max(smoothstep(0.3, 0.8, cm.r), plateGap * 0.8 * smoothstep(0.55, 0.8, n2 * 0.6 + n1 * 0.4));   // the plate seams glow only in patches (no uniform molten net)
           float molten = crack * (0.35 + 0.65 * n2) * exp(-age / (0.5 + 0.9 * cm.r));
           // gold fissures: jagged radial lightning across the char (angular ridged noise, broken into runs)
           // gold fissures: the char texture's own branching fracture network (forks feeding forks, thinning to hairlines),
