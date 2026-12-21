@@ -124,6 +124,19 @@ Attribution (required for the CC BY 3.0 files, https://creativecommons.org/licen
 - `fs422669_Lynx_5969_ice_break_with_hand`: "ice break with hand" by Lynx_5969 (https://freesound.org/s/422669/), CC0
 - `fs554046_jaku5_ICEImpt_small_ice_piece_on_ice`: "ICEImpt small ice piece on ice" by jaku5 (https://freesound.org/s/554046/), CC0
 
+## Basic weapon swings and human-form weapon swap (`sfx_sw.ogg`, built by `tools/audio/gen_swings.py`)
+All edited (cut, filtered, re-pitched, enveloped, layered).
+
+CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/):
+- "Oculus Audio Pack 01" by Oculus VR, LLC (https://developers.meta.com/vr/downloads/package/oculus-audio-pack-1/): SWSH_Swoosh_OS_01, 03, 04, 05, 06; WEAPSwrd_Sword_OS_01; FGHTImpt_Kick_OS_01, 03, 05; CLOTHMvmt_ClothingMovement_OS_01-04.
+
+CC0 1.0:
+- moogy73 "woosh" pack (Freesound): woosh_high_short_01, woosh_medium_short_01.
+- Kenney "RPG Audio" (www.kenney.nl): knifeSlice, knifeSlice2, drawKnife1-3, clothBelt, clothBelt2, handleSmallLeather, handleSmallLeather2, metalClick.
+- "samurai slash" by nekoninja (https://freesound.org/people/nekoninja/sounds/370204/).
+- "Leather Stress 1 (Short)" by Crinkem (https://freesound.org/people/Crinkem/sounds/501015/).
+- "Fantasy weapons and apparel SFX library" (OpenGameArt, `fantasy-weapons-and-apparel-sfx-library`): belt-buckle-03, 05; knife-unsheathe-02, 03, 04; seax-sheathe-01, 03, 05; sheath-squeeze-01, 02, 03, 04, 05.
+
 ## Not used (dropped)
 - Musical / tonal: bell-dingschimes, 4-metal-dingsrings, magic-spell-sfx, cure-magic, fantasy-magic-spell, spell-sounds, teleport-spell, earth-element-magic-spell, 3-dark-magic-spells, dark-ambiences, loopable-dungeon-ambience, ghost-breath, whistling 'wind' takes, Kenney interface ticks, all v1 synthesised drones / hums / stingers.
 - Sci-fi / designed: electricity-game-sound-pack, electricity-sound-effects-0, mech-stomp-step-sound, freeze-spell-0, ice-spells, fire-staff-sound-effects, explosions-4, explosion-0, explosion-8; thin knife swings (20-sword-sound-effects).

@@ -530,8 +530,9 @@ UI
 - ❌ (10:18) Scabbards are upside down: rotate 180° (opening at the belt, tip down), swords re-seated to match. (branch scabbard2)
 - ❌ (10:22) Scabbards attached firmly at one pivot, swinging/bouncing with movement via physics with real weight - nothing spazzy. (branch scabbard2)
 - ❌ (10:25) Scabbard rotation limits so it can't bend into the body, plus collision with the legs and anything that bumps it during all movement. (branch scabbard2)
-- ❌ (10:32) Basic sword swing sounds are too special/deep/semi-magical: make them crisp, sharp sword slash/slice sounds with a slight weighty oomph behind. (branch swings)
+- 🟡 (10:32) Basic sword swing sounds are too special/deep/semi-magical: make them crisp, sharp sword slash/slice sounds with a slight weighty oomph behind. (branch swings) Built: new dry, short (tail ~0.1 s) slice + subtle thump swings for all four swing sets (tools/audio/gen_swings.py, sfx_sw.ogg). PC runs swings_run_1 + swings_audio_run_1: all four sets fire, 0 clipped samples; spectra checked; not yet listened to by anyone.
 - ❌ (10:32) Hip scabbards sit a little too low: slide them up along their axis (user markup) so the buckle lines up with the upper leg. (branch scabbard2)
 - ❌ (10:33) Human-form weapon swap needs sounds: basic gear shuffling (plus sheathe/draw slides). (branch swings)
 - ❌ (10:35) Human one-handed swords (Commander + Falchion) and their scabbards scaled to ~80% from their origins, kept matched (blade still seats). (branch scabbard2)
 - ❌ (10:41) On death, weapons drop from the hands and physically clang/bounce on the ground. (branch deathdrop)
+- 🟡 (10:33) Human-form weapon swap needs sounds: basic gear shuffling (plus sheathe/draw slides). (branch swings) Built: gear shuffle at swap start, sheathe slide as each blade is let go, draw slide as each is gripped (weapon_swap_*; audiohooks.js). Verified firing on the PC (swings_run_1); not yet listened to by anyone.
