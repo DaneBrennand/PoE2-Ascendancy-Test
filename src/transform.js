@@ -171,7 +171,7 @@ export class Ascension {
     if (this.rig) {   // camera assist: during the deep hunch the framing eases down with the head (subtle, damped, never a snap)
       const hunch = this.active && !this.burst ? ss(0.15, 0.7, this.t) * (1 - ss(TL.BURST - 0.4, TL.BURST, this.t)) : 0;
       this.rig.assistY = (this.rig.assistY || 0) + (-0.3 * hunch - (this.rig.assistY || 0)) * Math.min(1, dt * 2.5);
-    } this.eyeBurst = Math.max(0, this.eyeBurst - dt * 0.9);
+    } this.eyeBurst = Math.max(0, this.eyeBurst - dt * 1.5);
     this.drops.update(dt, this.world, this.blood); this.chunks.update(dt, this.world, this.blood);
     // form crossfade for the bone-form ambience (spirit eyes, wisps, ghostfire) - nothing of it in human form
     this.formK += ((P.human && !this.burst ? 0 : 1) - this.formK) * Math.min(1, dt * (this.active ? 0.9 : 3)); if (this.spirit) this.spirit.formK = this.formK;
