@@ -77,9 +77,10 @@ export class Ascension {
       let a = 1e9, b = -1e9; for (const x of s) { a = Math.min(a, x.f); b = Math.max(b, x.f); } this.range[L] = [a - 0.01, b + 0.01]; s.sort((p, q) => p.f - q.f); }
     // ---- gore: droplets (the shared wet blood material) and a few torn wet bits, both splash into the blood field
     // (a little less mirror-like than the Berserk drips: dozens of tiny highlights under the burst light read as glitter)
-    this.drops = new BloodDrops(scene, 420, { mat: new THREE.MeshPhysicalMaterial({ color: 0x2a0002, roughness: 0.22, metalness: 0, clearcoat: 0.45, clearcoatRoughness: 0.2, ior: 1.36, specularIntensity: 0.6 }) });
+    // wet blood, not glass: an opaque arterial red with a soft wet sheen (clear-coated spheres read as bubbles with rim glints)
+    this.drops = new BloodDrops(scene, 320, { mat: new THREE.MeshStandardMaterial({ color: 0x5a0306, roughness: 0.32, metalness: 0 }) });
     const lump = new THREE.IcosahedronGeometry(1, 2); { const p = lump.attributes.position; for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const k = 0.7 + 0.45 * Math.abs(Math.sin(v.x * 5.1 + v.y * 3.7) * Math.cos(v.z * 4.3 - v.y * 2.2)); p.setXYZ(i, v.x * k, v.y * k * 0.75, v.z * k); } lump.computeVertexNormals(); }
-    this.chunks = new BloodDrops(scene, 80, { geo: lump, mat: new THREE.MeshPhysicalMaterial({ color: 0x3a0606, roughness: 0.32, metalness: 0, clearcoat: 0.8, clearcoatRoughness: 0.12, sheen: 0.4, sheenColor: new THREE.Color(0x601010) }) });
+    this.chunks = new BloodDrops(scene, 24, { geo: lump, mat: new THREE.MeshStandardMaterial({ color: 0x4a0507, roughness: 0.38, metalness: 0 }) });
     // ---- lights (virtual: main.js' light pool carries them) and the eyes' glow
     this.fireLight = new THREE.PointLight(0xff7a2a, 0, 4.5, 2); scene.add(this.fireLight);
     this.burstLight = new THREE.PointLight(0x7ff4ff, 0, 4, 2); scene.add(this.burstLight);
@@ -159,7 +160,11 @@ export class Ascension {
   }
 
   update(dt) {
-    const P = this.player, gp = this.fx.gp; TR.uTrTime.value += dt; this.eyeBurst = Math.max(0, this.eyeBurst - dt * 0.9);
+    const P = this.player, gp = this.fx.gp; TR.uTrTime.value += dt;
+    if (this.rig) {   // camera assist: during the deep hunch the framing eases down with the head (subtle, damped, never a snap)
+      const hunch = this.active && !this.burst ? ss(0.15, 0.7, this.t) * (1 - ss(TL.BURST - 0.4, TL.BURST, this.t)) : 0;
+      this.rig.assistY = (this.rig.assistY || 0) + (-0.3 * hunch - (this.rig.assistY || 0)) * Math.min(1, dt * 2.5);
+    } this.eyeBurst = Math.max(0, this.eyeBurst - dt * 0.9);
     this.drops.update(dt, this.world, this.blood); this.chunks.update(dt, this.world, this.blood);
     // form crossfade for the bone-form ambience (spirit eyes, wisps, ghostfire) - nothing of it in human form
     this.formK += ((P.human && !this.burst ? 0 : 1) - this.formK) * Math.min(1, dt * (this.active ? 0.9 : 3)); if (this.spirit) this.spirit.formK = this.formK;
@@ -218,9 +223,9 @@ export class Ascension {
         if (Math.random() > 0.8) continue;
         this.worldOf(s, w); this.outward(w, o);
         const sp = 1.2 + Math.random() * 2.6;
-        if (Math.random() < 0.55) gp.emit(w.clone().addScaledVector(o, 0.02), o.clone().multiplyScalar(0.6 + Math.random() * 1.4).add(new THREE.Vector3(0, 0.2 + Math.random() * 0.5, 0)), 0.5 + Math.random() * 0.6, 23, 0.008 + Math.random() * 0.01);   // fine blood mist (soft field)
-        if (Math.random() < 0.75) this.drops.fling(w, o.clone().multiplyScalar(sp).add(new THREE.Vector3((Math.random() - 0.5) * 1.2, 0.6 + Math.random() * 2.2, (Math.random() - 0.5) * 1.2)), 0.005 + Math.random() * 0.016);
-        if (Math.random() < 0.12) this.chunks.fling(w, o.clone().multiplyScalar(sp * 0.8).add(new THREE.Vector3((Math.random() - 0.5), 0.8 + Math.random() * 1.6, (Math.random() - 0.5))), 0.008 + Math.random() * 0.01);
+        gp.emit(w.clone().addScaledVector(o, 0.02), o.clone().multiplyScalar(0.5 + Math.random() * 1.0).add(new THREE.Vector3(0, 0.15 + Math.random() * 0.35, 0)), 0.6 + Math.random() * 0.7, 23, 0.012 + Math.random() * 0.014);   // fine blood mist (soft field)
+        if (Math.random() < 0.5) this.drops.fling(w, o.clone().multiplyScalar(sp * 0.45).add(new THREE.Vector3((Math.random() - 0.5) * 0.5, 0.3 + Math.random() * 1.0, (Math.random() - 0.5) * 0.5)), 0.0025 + Math.random() * 0.005);   // short heavy throws: most lands within a metre
+        if (Math.random() < 0.015) this.chunks.fling(w, o.clone().multiplyScalar(0.4 + Math.random() * 0.6).add(new THREE.Vector3(0, 0.2 + Math.random() * 0.5, 0)), 0.006 + Math.random() * 0.005);   // rare wet bits that slump off and splat close
       }
       // the bone body bleeds: drops run off it for a while after
       const wet = TR.uTrWet.value;
@@ -245,17 +250,18 @@ export class Ascension {
     TR.uTrWet.value = 1;
     // blood hits the floor around the feet: a pool under the body and smears flung outward
     const c = this.player.pos, g = this.world.groundAt(c.x, c.z, c.y + 0.5).y;
-    this.blood.splat(c.x, c.z, 0.35, 0.12);
-    for (let i = 0; i < 5; i++) { const a = Math.random() * 6.283, r = 0.3 + Math.random() * 0.8, dx = Math.cos(a), dz = Math.sin(a);   // a few irregular smears thrown outward
+    this.blood.splat(c.x, c.z, 0.42, 0.16);
+    for (let i = 0; i < 6; i++) { const a = Math.random() * 6.283, r = 0.12 + Math.random() * 0.3; this.blood.splat(c.x + Math.cos(a) * r, c.z + Math.sin(a) * r, 0.12 + Math.random() * 0.12, 0.08 + Math.random() * 0.06); }   // pooled mass under the body
+    for (let i = 0; i < 9; i++) { const a = Math.random() * 6.283, r = 0.25 + Math.random() * 0.6, dx = Math.cos(a), dz = Math.sin(a);   // a few irregular smears thrown outward
       this.blood.splat(c.x + dx * r, c.z + dz * r, 0.04 + Math.random() * 0.08, 0.04 + Math.random() * 0.05, dx, dz, 0.8 + Math.random() * 2.2); }
     // the eruption itself: a thick spray out of the chest and back as the body bursts open
     const ch = this.J.chest.getWorldPosition(new THREE.Vector3()), gp = this.fx.gp, o = new THREE.Vector3();
     for (let i = 0; i < 70; i++) {
       o.set(Math.random() - 0.5, Math.random() * 0.7 - 0.15, Math.random() - 0.5).normalize();
       const p = ch.clone().addScaledVector(o, 0.12 + Math.random() * 0.08).add(new THREE.Vector3(0, (Math.random() - 0.5) * 0.5, 0));
-      if (i < 45) gp.emit(p, o.clone().multiplyScalar(1.0 + Math.random() * 2.2).add(new THREE.Vector3(0, 0.4, 0)), 0.6 + Math.random() * 0.7, 23, 0.012 + Math.random() * 0.014);
-      this.drops.fling(p, o.clone().multiplyScalar(2 + Math.random() * 3.5).add(new THREE.Vector3(0, 1 + Math.random() * 2, 0)), 0.006 + Math.random() * 0.016);
-      if (i < 10) this.chunks.fling(p, o.clone().multiplyScalar(1.5 + Math.random() * 2.5).add(new THREE.Vector3(0, 1.2 + Math.random() * 1.5, 0)), 0.01 + Math.random() * 0.012);
+      gp.emit(p, o.clone().multiplyScalar(0.8 + Math.random() * 1.6).add(new THREE.Vector3(0, 0.3, 0)), 0.7 + Math.random() * 0.8, 23, 0.016 + Math.random() * 0.018);   // a dense soft spray
+      if (i < 40) this.drops.fling(p, o.clone().multiplyScalar(0.8 + Math.random() * 1.6).add(new THREE.Vector3(0, 0.5 + Math.random() * 1.2, 0)), 0.003 + Math.random() * 0.006);
+      if (i < 3) this.chunks.fling(p, o.clone().multiplyScalar(0.5 + Math.random() * 0.8).add(new THREE.Vector3(0, 0.6 + Math.random() * 0.6, 0)), 0.007 + Math.random() * 0.005);
     }
     void g;
   }
