@@ -104,7 +104,7 @@ const GLSL = /* glsl */`
     return vec4(prim, frk, cov, slab); }
   // a line mark's centre wanders: a sum of incommensurate sines (mirrored exactly in JS, so the rising embers come
   // out of the actual rift)
-  float scMeander(float a, vec3 o){ float ph = o.x * 1.3 + o.z * 0.7;
+  float scMeander(float a, float ph){
     return 0.30 * sin(a * 0.23 + ph) + 0.16 * sin(a * 0.61 + ph * 1.7 + 1.3) + 0.07 * sin(a * 1.7 + ph * 2.3 + 4.1); }
   // charred-ground texture coordinates: picked per facet (floor / either wall axis) so walls don't smear the floor tile
   vec2 scUVof(vec3 w){ vec3 fn = cross(dFdx(w), dFdy(w)); vec3 an = abs(fn);
@@ -134,7 +134,7 @@ const GLSL = /* glsl */`
       if (P.w < 0.5) continue;
       bool rad = E.x > 0.5;
       vec3 rel3 = w - O.xyz;
-      float along, lat = 0.0, hgt = w.y - O.w, rr = length(rel3);
+      float along, lat = 0.0, hgt = w.y - O.y, rr = length(rel3);
       if (rad) {
         if (rr > P.y * 1.9 + 0.2) continue;   // cheap reject
         along = rr;
@@ -145,6 +145,9 @@ const GLSL = /* glsl */`
       }
       float age = uScTime - (P.x + max(along, 0.0) / max(D.w, 0.1));
       if (age < 0.0) continue;
+      // line pattern coordinate: distance from where the blade first met the ground (O.w = how far the cut has since
+      // been extended back toward the hilt as the blade sank in), so the pattern never shifts when the start moves
+      float ap = rad ? along : along - O.w;
       float Ls = E.z, Wb = P.y, sd = E.w;
       float bz = P.w > 1.5 ? 0.0 : 1.0;   // burn-only refinements (the bone-form marks are kept exactly as they are)
       // a handful of shared noises (few call sites: keeps the compiled shader small and the link fast)
@@ -173,13 +176,13 @@ const GLSL = /* glsl */`
         inA = smoothstep(-0.9 * eS, 0.5 * eS, along + endN * 1.4 * eS) * (1.0 - smoothstep(D.z - 1.2 * eS, D.z + 0.2, along - endN * eS));
         inA *= smoothstep(-0.6, -0.1, hgt) * (1.0 - smoothstep(P.z * 0.8, P.z, hgt));
         if (inA <= 0.0) continue;
-        lc = lat - scMeander(along / max(Wb * 1.05, 0.2), O.xyz) * Wb;
+        lc = lat - scMeander(ap / max(Wb * 1.05, 0.2), sd * 2.0) * Wb;
         // the furrow's width swells and pinches along its length (two octaves along the cut + a little local noise)
-        wv = scN1(along * 0.13 / max(Wb, 0.3) + sd) * 0.6 + scN1(along * 0.41 / max(Wb, 0.3) + sd * 1.7 + 9.0) * 0.4;
+        wv = scN1(ap * 0.13 / max(Wb, 0.3) + sd) * 0.6 + scN1(ap * 0.41 / max(Wb, 0.3) + sd * 1.7 + 9.0) * 0.4;
         W = Wb * (0.45 + 1.15 * wv) * (0.85 + 0.3 * n1) * (0.25 + 0.75 * inA);
         u = abs(lc) / max(W, 0.05) + (n1 - 0.5) * 0.8 + (n2 - 0.5) * 0.32 + (cm.a - 0.5) * 0.22 + (cm.g - 0.5) * 0.14;   // ragged boundary, breaking along the plates
         cen = 1.0 - smoothstep(0.0, 0.85, abs(lc) / max(W, 0.05) + (n3 - 0.5) * 0.35);
-        sA = along; sB = lc;
+        sA = ap; sB = lc;
       }
       float keep = 1.0 - smoothstep(46.0 * Ls, 58.0 * Ls, age);
       float core = 1.0 - smoothstep(0.42, 0.92, u);
@@ -191,14 +194,14 @@ const GLSL = /* glsl */`
       float ashA = smoothstep(0.3, 0.8, u) * feather * smoothstep(0.56, 0.74, cm.g + (n4 - 0.5) * 0.35);   // gritty specks, never a smooth haze
       // ---- crack network (never a straight line): main rift (jagged, pinching, broken into segments) ...
       float rj = lc + (n3 - 0.5) * 0.26 * mix(Wb, min(Wb, 0.45), bz * (rad ? 1.0 : 0.0)) + (n2 - 0.5) * 0.07 + (n4 - 0.5) * 0.03;
-      float rw = (0.008 + 0.04 * scN1(along * 0.9 + sd * 2.1)) * (0.3 + 1.4 * n2) * clamp(Wb * 1.4, 0.45, 1.0);
+      float rw = (0.008 + 0.04 * scN1(ap * 0.9 + sd * 2.1)) * (0.3 + 1.4 * n2) * clamp(Wb * 1.4, 0.45, 1.0);
       rw *= mix(1.0, 0.3 + 0.7 * inA, bz);   // burn: the fissure tapers into the ends
-      float seg = smoothstep(0.4, 0.56, scN1(along * 0.62 + sd * 3.3 + 3.0) * 0.6 + n3 * 0.4);
+      float seg = smoothstep(0.4, 0.56, scN1(ap * 0.62 + sd * 3.3 + 3.0) * 0.6 + n3 * 0.4);
       float rift = (1.0 - smoothstep(rw * 0.3, rw, abs(rj))) * seg;
       // ... a second rift that forks off, wanders and rejoins (lines only) ...
-      float fo = (scN1(along * 0.33 + sd * 1.3 + 11.0) - 0.5) * 1.6 * W;
+      float fo = (scN1(ap * 0.33 + sd * 1.3 + 11.0) - 0.5) * 1.6 * W;
       float rj2 = lc - fo + (n1 - 0.5) * 0.16 * Wb + (n4 - 0.5) * 0.05;
-      float fork = rad ? 0.0 : (1.0 - smoothstep(rw * 0.2, rw * 0.7, abs(rj2))) * smoothstep(0.48, 0.62, scN1(along * 0.3 + sd + 13.0)) * smoothstep(0.3, 0.5, n2);
+      float fork = rad ? 0.0 : (1.0 - smoothstep(rw * 0.2, rw * 0.7, abs(rj2))) * smoothstep(0.48, 0.62, scN1(ap * 0.3 + sd + 13.0)) * smoothstep(0.3, 0.5, n2);
       // ... and a branching fracture network around it: domain-warped ridged noise (thin connected lines), gated by
       // noise so it breaks into separate branches, plus the char texture's own fractures at two scales
       vec3 wq = w + vec3(n1, 0.0, n3) * 0.35;
@@ -250,7 +253,7 @@ const GLSL = /* glsl */`
       // (radial marks, both palettes: the fractures run out ahead and the damage follows them - never a disc)
       float rb = rad ? 1.0 : bz;
       float ageW = age - (0.45 + (n1 - 0.5) * 0.6 + (n2 - 0.5) * 0.2 - (rad ? cracks * 0.4 + heart * 0.25 : 0.0)) * Wb / max(D.w, 0.1);
-      float rev = mix(1.0, smoothstep(0.0, 0.12, ageW), rb);
+      float rev = mix(1.0, smoothstep(0.0, rad ? 0.12 : 0.02, ageW), rb);
       T *= rev * mix(1.0, 1.0 - smoothstep(0.75, 1.1, u), rb);
       float k = inA * keep * rev;
       bool frost = P.w > 1.5;
@@ -309,7 +312,7 @@ export function applyScorchToMaterial(mat) {
 }
 
 // JS mirror of the shader's scMeander
-function meander(a, o) { const ph = o.x * 1.3 + o.z * 0.7;
+function meander(a, ph) {
   return 0.30 * Math.sin(a * 0.23 + ph) + 0.16 * Math.sin(a * 0.61 + ph * 1.7 + 1.3) + 0.07 * Math.sin(a * 1.7 + ph * 2.3 + 4.1); }
 const _p = new THREE.Vector3(), _v = new THREE.Vector3();
 
@@ -329,14 +332,34 @@ export class ScorchField {
   }
   // a mark along the ground: the slab a blade swept (the front advances with front(), or a fixed `length`)
   // frost: bone form. heat: glow intensity. life: cooling / fading time scale (1 = the World Splitter's ~20 s / ~50 s)
-  addLine(origin, groundY, dir, { speed = 30, halfWidth = 0.5, height = 1.5, frost = false, heat = 1, life = 1, length = null } = {}) {
+  // speed: how fast the cut opens along its length from the origin (it never runs past the front).
+  // lead: the cut is already this many seconds old when made (it shows on the very frame it is made, even in a hitstop)
+  addLine(origin, groundY, dir, { speed = 30, halfWidth = 0.5, height = 1.5, frost = false, heat = 1, life = 1, length = null, lead = 0 } = {}) {
     const k = this._slot(); let dx = dir.x, dz = dir.z; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l; if (l < 1e-6) { dx = 0; dz = 1; }
-    SCORCH.uScO.value[k].set(origin.x, groundY, origin.z, groundY);
+    const sd = Math.random() * 50;
+    SCORCH.uScO.value[k].set(origin.x, groundY, origin.z, 0);   // w: how far the start has been extended back (extendBack)
     SCORCH.uScD.value[k].set(dx, dz, length ?? 0, speed);
-    SCORCH.uScP.value[k].set(this.time, halfWidth, height, frost ? 2 : 1);
-    SCORCH.uScE.value[k].set(0, heat, life, Math.random() * 50);
-    this.slots[k] = { id: ++this.gen, o: new THREE.Vector3(origin.x, groundY, origin.z), dx, dz, speed, hw: halfWidth, t0: this.time, frost, heat, life, radial: false, acE: 0, acS: 0 };
+    SCORCH.uScP.value[k].set(this.time - lead, halfWidth, height, frost ? 2 : 1);
+    SCORCH.uScE.value[k].set(0, heat, life, sd);
+    this.slots[k] = { id: ++this.gen, o: new THREE.Vector3(origin.x, groundY, origin.z), dx, dz, speed, hw: halfWidth, t0: this.time - lead, frost, heat, life, radial: false, acE: 0, acS: 0, K: 0, ph: sd * 2 };
     return { k, id: this.gen };
+  }
+  _live(h) { return h && this.slots[h.k] && this.slots[h.k].id === h.id ? this.slots[h.k] : null; }
+  // the blade sinks on after it first meets the ground, so where it enters the ground slides back toward the hilt:
+  // move the cut's start back by dist (already open there: the blade cut it). The pattern stays put (shader: ap).
+  extendBack(h, dist) {
+    const s = this._live(h); if (!s || !(dist > 0)) return;
+    const O = SCORCH.uScO.value[h.k], D = SCORCH.uScD.value[h.k], P = SCORCH.uScP.value[h.k];
+    O.x -= s.dx * dist; O.z -= s.dz * dist; O.w += dist; D.z += dist; P.x -= dist / Math.max(s.speed, 0.1);
+    s.o.set(O.x, s.o.y, O.z); s.K += dist; s.t0 = P.x;
+  }
+  // how far along the cut (from its current start) it has opened so far
+  opened(h) { const s = this._live(h); if (!s) return 0; return Math.min(SCORCH.uScD.value[h.k].z, Math.max(0, (this.time - s.t0) * s.speed)); }
+  // a point on the glowing rift's wandering centre line, `a` metres from the cut's current start (ground height not set)
+  riftAt(h, a, out) {
+    const s = this._live(h); if (!s) return null;
+    const lat = meander((a - s.K) / Math.max(s.hw * 1.05, 0.2), s.ph) * s.hw;
+    return out.set(s.o.x + s.dx * a - s.dz * lat, s.o.y, s.o.z + s.dz * a + s.dx * lat);
   }
   // an impact: a cracked crater with spokes, expanding from the centre at `speed`
   addBurst(center, { radius = 1, frost = false, heat = 1, life = 0.6, speed = 25 } = {}) {
@@ -391,7 +414,7 @@ export class ScorchField {
             x = s.o.x + Math.cos(an) * r; z = s.o.z + Math.sin(an) * r; age = this.time - (s.t0 + r / Math.max(s.speed, 0.1));
           } else {
             const a = a0 + Math.random() * (a1 - a0); age = this.time - (s.t0 + a / Math.max(s.speed, 0.1));
-            const lat = (meander(a / Math.max(s.hw * 1.05, 0.2), s.o) + (Math.random() - 0.5) * 0.35) * s.hw;
+            const lat = (meander((a - (s.K || 0)) / Math.max(s.hw * 1.05, 0.2), s.ph || 0) + (Math.random() - 0.5) * 0.35) * s.hw;
             x = s.o.x + s.dx * a - s.dz * lat; z = s.o.z + s.dz * a + s.dx * lat;
           }
           if (age < 0.05) continue;

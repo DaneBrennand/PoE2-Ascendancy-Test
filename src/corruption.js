@@ -233,9 +233,34 @@ export class Corruption {
     w.p0 = m.position.clone().addScaledVector(fwd, -0.5);   // the blade's impact point (where the rend's scar starts)
     slot.w = w; this.waves.push(w);
     slot.el.value = w.red ? 1 : 0;   // the blade keeps the element it was launched in
+    if (groundRun) this.startCut(w);
     if (!quiet) { this.fx.flashLight(m.position, 0xff3a18, 10 * power, 6, 0.18); this.fx.addShake(0.08 * power); }
     for (let i = 0; i < (quiet ? 2 : 6); i++) this.boltAlong(w, 0.3);
     return w;
+  }
+  // ---- the ground cut of a ground-running wave (World Splitter): made on the impact frame, starting exactly where the
+  // blade met the floor (w.p0) along the wave's line. It tears open from there at 3x the wave's speed until it reaches
+  // the point where the crescent grinds the floor, then rides with it (front()). lead: it already shows on the impact
+  // frame, through the hitstop.
+  startCut(w) {
+    const S = this.scorchField; if (!S || !S.world) return;
+    const m = w.slot.m, p0 = w.p0, gy = S.world.groundAt(p0.x, p0.z, p0.y + 0.5).y, v = w.vel.length();
+    const o = new THREE.Vector3(p0.x, gy, p0.z);
+    w.cut = w.rend
+      ? S.addLine(o, gy, w.fwd, { speed: v * 3, halfWidth: (0.32 + w.s * 0.1) * 1.25, height: (m.position.y - gy) + w.s * 1.05, frost: !w.red, heat: 1, life: 1, lead: 0.02 })
+      : S.addLine(o, gy, w.fwd, { speed: v * 3, halfWidth: 0.16 + 0.17 * w.s, height: (m.position.y - gy) + w.s, frost: !w.red, heat: 0.85, life: 0.5, lead: 0.02 });
+  }
+  // the blade, still sinking after the touch, enters the floor further back: open the cut back to that point
+  extendCut(w, p) {
+    const S = this.scorchField, s = S && w && S._live(w.cut); if (!s) return;
+    const a = (p.x - s.o.x) * s.dx + (p.z - s.o.z) * s.dz;
+    if (a < -0.02 && s.K - a < 3.0) S.extendBack(w.cut, -a);
+  }
+  // advance the cut's front to the point where the crescent's arc meets the floor
+  cutFront(w, sc, g) {
+    const S = this.scorchField, s = S && S._live(w.cut); if (!s) return;
+    const m = w.slot.m; const sy = Math.max(-1, Math.min(1, (g - m.position.y) / Math.max(sc, 1e-3)));
+    S.front(w.cut, (m.position.x - s.o.x) * s.dx + (m.position.z - s.o.z) * s.dz + sc * Math.sqrt(1 - sy * sy));
   }
   boltAlong(w, life = 0.08) {
     const m = w.slot.m; const s = m.scale.x;
@@ -264,21 +289,28 @@ export class Corruption {
   // dense mass of particles off its grinding edge all the way to the horizon.
   rendUpdate(w, sc, dt, world) {
     const m = w.slot.m, gp = this.fx.gp;
-    // the swept slab is burned into the surfaces it passes (scorchfield.js): register it once, then advance its front
+    // the swept slab is burned into the surfaces it passes (scorchfield.js, made on the impact frame): advance its front
+    // to where the crescent's arc meets the floor ahead of its centre
     const g = world.groundAt(m.position.x, m.position.z, m.position.y + 0.5).y;
-    if (this.scorchField && w.scSlot === undefined) {   // anchored at the impact point (not wherever the blade is on its first update: at low frame rates that is metres ahead)
-      const p0 = w.p0 || m.position; w.scOrigin = p0.clone().setY(world.groundAt(p0.x, p0.z, m.position.y + 0.5).y); w.scSlot = this.scorchField.add(w.scOrigin, w.scOrigin.y, w.fwd, w.vel.length(), 0.32 + sc * 0.1, (m.position.y - g) + sc * 1.05, !w.red);
-    }
-    // where the blade actually cuts the ground: the crescent's arc meets the floor ahead of its centre
     const sy = Math.max(-1, Math.min(1, (g - m.position.y) / Math.max(sc, 1e-3))); const cutAhead = sc * Math.sqrt(1 - sy * sy);
-    if (this.scorchField) { const rel = m.position.clone().sub(w.scOrigin); this.scorchField.front(w.scSlot, rel.x * w.fwd.x + rel.z * w.fwd.z + cutAhead); }
+    this.cutFront(w, sc, g);
     const contact = new THREE.Vector3(m.position.x, g, m.position.z).addScaledVector(w.fwd, cutAhead);
-    // Berserk: the rend leaves a wall of demonic fire burning along its path for several seconds
-    if (w.player) {   // both forms: Berserk burns demonic fire, bone form leaves ghostfire (theme re-lights it cyan)
-      if (!w.wallLast || w.wallLast.distanceTo(contact) > 0.32) {
-        w.wallLast = contact.clone();
-        if (this.wall.length < 420) this.wall.push({ red: !!(w.player && w.player.berserk), p: contact.clone(), t: this.time, life: 5.0 + Math.random() * 2.0, seed: Math.random() * 100, side: new THREE.Vector3(-w.fwd.z, 0, w.fwd.x), acc: 0 });
-      }
+    // the rend leaves a wall of fire burning along its path for several seconds (Berserk demonic fire; bone form
+    // ghostfire, re-lit cyan by the theme). It is laid ON the glowing rift (its wandering centre line), from where the
+    // blade entered the floor up to the cut's opening front, igniting the moment the cut opens under it.
+    const S = this.scorchField, s = S && S._live(w.cut);
+    if (w.player && s) {
+      const red = !!w.player.berserk, side = new THREE.Vector3(-w.fwd.z, 0, w.fwd.x);
+      const lay = (u) => {   // u: metres from the first touch (negative: behind it, where the sinking blade entered)
+        if (this.wall.length >= 420) return;
+        const p = S.riftAt(w.cut, u + s.K, new THREE.Vector3()); p.y = world.groundAt(p.x, p.z, s.o.y + 1.5).y;
+        if (Math.abs(p.y - s.o.y) > 2.5) return;
+        this.wall.push({ red, p, t: this.time, life: 5.0 + Math.random() * 2.0, seed: Math.random() * 100, side, acc: 0 });
+      };
+      const hi = S.opened(w.cut) - s.K;   // opened so far, in first-touch coordinates
+      if (w.wallHi === undefined) { w.wallHi = w.wallLo = 0; lay(0); }
+      while (w.wallHi + 0.32 <= hi) { w.wallHi += 0.32; lay(w.wallHi); }
+      while (w.wallLo - 0.32 >= -s.K) { w.wallLo -= 0.32; lay(w.wallLo); }
     }
     if (gp) {
       // grinding: crackle erupting where it cuts the ground, and a mass streaming off the crescent edge
@@ -324,7 +356,7 @@ export class Corruption {
     for (let i = W.length - 1; i >= 0; i--) {
       const q = W[i]; const age = T - q.t;
       if (age > q.life) { W.splice(i, 1); continue; }
-      const ign = Math.min(1, age / 0.22), die = 1 - Math.max(0, Math.min(1, (age - (q.life - 2.2)) / 2.2));
+      const ign = Math.min(1, 0.35 + age / 0.08), die = 1 - Math.max(0, Math.min(1, (age - (q.life - 2.2)) / 2.2));
       const along = q.p.x * 0.9 + q.p.z * 0.9;
       const clump = Math.max(0, 0.45 + 0.55 * nz(along * 0.8 - T * 0.9, q.seed * 0.1 + T * 0.6));   // tongues
       const gutter = Math.max(0, Math.min(1, die * 1.4 - 0.4 * (0.5 + 0.5 * nz(along * 2.1, T * 1.7 + q.seed))));   // dies back unevenly
@@ -608,7 +640,7 @@ export class Corruption {
       gp.emit(center.clone().add(new THREE.Vector3(Math.cos(ang) * 0.3, rnd(0.3), Math.sin(ang) * 0.3)), v, 1.4 + Math.random() * 0.8, 5, 0.35 + Math.random() * 0.25);
     }
     this.fx.flashLight(center.clone().setY(center.y + 0.8), 0xff3020, 160 * P, 22 * P, 0.6);   // bright light flash
-    this.fx.post.flash = Math.max(this.fx.post.flash || 0, 1.0);
+    this.fx.post.flash = Math.max(this.fx.post.flash || 0, 0.35);   // a punch, not a white-out (1.0 washed the screen ~75 % white for ~0.3 s and hid the cut opening under the blade)
     this.fx.addShake(0.4 * P); this.fx.hitstop = Math.max(this.fx.hitstop, 0.1);
     this.fx.post.ca = Math.max(this.fx.post.ca, 1.0 * P); this.fx.post.pulse = Math.max(this.fx.post.pulse, 1.0);
     this.fx.post.slow = 0.35;   // brief slow-motion
@@ -707,13 +739,7 @@ export class Corruption {
         this.fx.gp.emit(p, w.vel.clone().multiplyScalar(0.04).add(new THREE.Vector3(rnd(0.3), Math.random() * 0.3, rnd(0.3))), 0.8 + Math.random() * 0.7, 10, 0.014 + Math.random() * 0.012);
       }
       if (w.rend) { this.rendUpdate(w, sc, dt, world); continue; }   // full-charge splitter: grinds through everything
-      if (w.groundRun && this.scorchField) {   // a ground-running wave (lower-tier splitter) carves its furrow as it goes
-        const g0 = world.groundAt(m.position.x, m.position.z, m.position.y + 0.5).y;
-        if (!w.scH) { const p0 = w.p0 || m.position; const gy = world.groundAt(p0.x, p0.z, m.position.y + 0.5).y; w.scO = new THREE.Vector3(p0.x, gy, p0.z);
-          w.scH = this.scorchField.addLine(w.scO, gy, w.fwd, { speed: w.vel.length(), halfWidth: 0.16 + 0.17 * w.s, height: (m.position.y - gy) + sc, frost: !w.red, heat: 0.85, life: 0.5 }); }
-        const sy = Math.max(-1, Math.min(1, (g0 - m.position.y) / Math.max(sc, 1e-3)));
-        this.scorchField.front(w.scH, (m.position.x - w.scO.x) * w.fwd.x + (m.position.z - w.scO.z) * w.fwd.z + sc * Math.sqrt(1 - sy * sy));
-      }
+      if (w.groundRun && w.cut) this.cutFront(w, sc, world.groundAt(m.position.x, m.position.z, m.position.y + 0.5).y);   // a ground-running wave (lower-tier splitter) carves its furrow as it goes
       // collision, per section: each of the 12 sections of the crescent is consumed where IT cuts into something
       // (wall, block, dummy, or the floor for flying waves) and detonates there; the rest of the wave keeps going
       let lastHit = null, coreHit = null;

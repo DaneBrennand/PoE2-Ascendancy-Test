@@ -442,7 +442,7 @@ const bossReady = BossModel.load(renderer).then((m) => {
   boss = new Arbiter({ model: m, scene, camera, world, fx, combat, player, arena, rig, hud });
   boss.onDefeat = () => { combat.felled(); };
   window.GAME.boss = boss; volLight.beam = boss.beam;
-  lunge = new LungeBeam(scene, fx.gp); volLight.beams = [boss.beam, lunge.beam];   // Lunging Strike's frost lance (bone form)
+  lunge = new LungeBeam(scene, fx.gp, fxScene); volLight.beams = [boss.beam, lunge.beam]; window.GAME.lunge = lunge;   // Lunging Strike's frost lance (bone form)
 }).catch((e) => console.error('boss load failed', e));
 // ---- point-light pool: every effect keeps its own PointLight (position / colour / intensity), but those are
 // "virtual" (never rendered); a fixed set of POOL_N real lights carries the most significant ones. Every lit shader is
@@ -509,7 +509,7 @@ function frame(now) {
       _drsT = 0; if (Math.abs(ns - renderScale) > 0.01) { renderScale = Math.round(ns * 10) / 10; dispatchEvent(new Event('resize')); }
     }
   }
-  let dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;   // (the first rAF timestamp can predate the startup clock: never a negative step) fps = fps * 0.95 + (1 / Math.max(dt, 1e-4)) * 0.05;
+  let dt = window.__fixedDt ?? Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;   // __fixedDt: dev hook (frame-exact captures)   // (the first rAF timestamp can predate the startup clock: never a negative step) fps = fps * 0.95 + (1 / Math.max(dt, 1e-4)) * 0.05;
   input.update(dt);
   const PH = photo.on; let gdt = 0;   // photo mode: the whole game is frozen, only the free camera moves
   if (!PH && input.pressed('camMode')) { const m = rig.toggleMode(); hud.toast(m === 'iso' ? 'Isometric camera' : 'Third-person camera'); }
