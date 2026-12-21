@@ -76,10 +76,12 @@ void main(){
   float d = xe - vPos.x;
   float inL = smoothstep(-0.7, 0.7, d) * step(0.0005, fill);
   // caustics: two ridged noise layers drifting at different speeds through the warped field
-  vec2 cp = p * vec2(0.55, 1.5) + q * 1.7;
-  float c1 = 1.0 - abs(snoise(cp + vec2(-t * 0.42, 0.0)));
-  float c2 = 1.0 - abs(snoise(cp * 1.85 + vec2(-t * 0.77, t * 0.19) + 3.1));
-  float caus = pow(c1, 9.0) * 0.85 + pow(c2, 11.0) * 0.55;
+  // (broad, soft and patchy: thin ridges read as contour-line squiggles at 4K)
+  vec2 cp = p * vec2(0.3, 0.85) + q * 1.3;
+  float c1 = 1.0 - abs(snoise(cp + vec2(-t * 0.36, 0.0)));
+  float c2 = 1.0 - abs(snoise(cp * 1.6 + vec2(-t * 0.62, t * 0.15) + 3.1));
+  float patchK = smoothstep(0.35, 0.8, fbm2(p * vec2(0.18, 0.5) + vec2(-t * 0.12, 2.0)));
+  float caus = (pow(c1, 4.0) * 0.55 + pow(c2, 5.0) * 0.3) * (0.25 + 0.75 * patchK);
   // tube shading: lit upper lip, a glassy sheen band, deep lower half
   float shade = mix(1.12, 0.5, smoothstep(0.3, 1.0, v)) * (0.86 + 0.28 * q.x);
   float sheen = smoothstep(0.46, 0.16, v) * smoothstep(0.02, 0.14, v) * (0.25 + 0.6 * fbm2(vec2(p.x * 0.22 - t * 0.28, seed)));
@@ -189,11 +191,11 @@ function textCaps(g, s, cx, cy, size, col = GOLD, spacing = 0.02) {
 }
 // mouse glyph (vector, in the plates' style: dark body, gold rim, the pressed button lit gold)
 function mouse(g, cx, cy, h, which) {
-  const w = h * 0.68, x = cx - w / 2, y = cy - h / 2, r = w * 0.5, lw = Math.max(1, h * 0.055);
+  const w = h * 0.66, x = cx - w / 2, y = cy - h / 2, r = w * 0.5, lw = Math.max(1, h * 0.055);
   g.save(); g.shadowColor = 'rgba(0,0,0,0.8)'; g.shadowBlur = h * 0.1; g.shadowOffsetY = h * 0.03;
   roundRect(g, x, y, w, h, r); const bg = g.createLinearGradient(0, y, 0, y + h); bg.addColorStop(0, '#2c2a27'); bg.addColorStop(1, '#141312'); g.fillStyle = bg; g.fill(); g.restore();
   g.save(); roundRect(g, x, y, w, h, r); g.clip();
-  const by = y + h * 0.42, gold = g.createLinearGradient(0, y, 0, by); gold.addColorStop(0, '#f0dc9c'); gold.addColorStop(1, '#b8954e');
+  const by = y + h * 0.42, gold = g.createLinearGradient(0, y, 0, by); gold.addColorStop(0, '#ffe7a6'); gold.addColorStop(1, '#d1a654');
   g.fillStyle = gold; if (which === 'l') g.fillRect(x, y, w / 2, by - y); else if (which === 'r') g.fillRect(cx, y, w / 2, by - y);
   g.restore();
   g.save(); g.strokeStyle = '#bfae84'; g.lineWidth = lw;
@@ -287,7 +289,7 @@ export class PlayerHUD {
       const draw = (name, sc = 1, dx = 0) => { const im = img('inputs/' + name + '.webp'); if (im.complete && im.naturalWidth) g.drawImage(im, cx - box * sc / 2 + dx, cy - box * sc / 2, box * sc, box * sc); };
       if (dev === 'kbm') {
         const key = KBM[id]; if (!key) continue;
-        if (key.startsWith('mouse:')) { mouse(g, cx, cy, 64 * k, key.slice(6)); continue; }
+        if (key.startsWith('mouse:')) { mouse(g, cx, cy + 3 * k, 64 * k, key.slice(6)); continue; }
         const im = img('inputs/blank_key.webp'); const h = box * 0.98, wide = key.length > 1;
         if (im.complete && im.naturalWidth) plate9(g, im, cx, cy, wide ? h * 1.75 : h, h);
         if (this.fontReady) textCaps(g, wide ? key.toUpperCase() : key, cx, cy, (wide ? 21 : 32) * k, GOLD, wide ? 0.08 : 0.02);
