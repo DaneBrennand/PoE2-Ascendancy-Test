@@ -10,9 +10,15 @@ export const ARENA_C = new THREE.Vector3(-24, 0, -58.6);   // north of the Templ
 export const ARENA_R = 24;
 
 const NOISE = /* glsl */`
-  float ah(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  // (integer hash: stable across GPU shader variants - see limestone.js lh1)
+  float ah(vec2 p){ uvec2 q = uvec2(ivec2(floor(p * 64.0 + 0.5))); uint h = (q.x * 0x9E3779B1u) ^ ((q.y + 0x7F4A7C15u) * 0x85EBCA77u); h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; h *= 0x297A2D39u; h ^= h >> 15; return float(h >> 8) * (1.0 / 16777216.0); }
   float an(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(ah(i), ah(i + vec2(1,0)), f.x), mix(ah(i + vec2(0,1)), ah(i + vec2(1,1)), f.x), f.y); }
-  float afbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * an(p); p = p * 2.03 + 7.1; a *= 0.5; } return s; }`;
+  float afbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * an(p); p = p * 2.03 + 7.1; a *= 0.5; } return s; }
+  // band-limited fbm: octaves finer than ~2 pixels fade to their mean (fw = pixel footprint in p units)
+  float afbmAA(vec2 p, float fw){ float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * mix(an(p), 0.5, smoothstep(0.25, 0.5, fw)); p = p * 2.03 + 7.1; a *= 0.5; fw *= 2.03; } return s; }
+  // box-filtered line of half width w at signed distance d, filter width fw / box-filtered step at e
+  float aaLine(float d, float w, float fw){ return (clamp(d + fw * 0.5, -w, w) - clamp(d - fw * 0.5, -w, w)) / fw; }
+  float aaStep(float e, float x, float fw){ return clamp((x - e) / fw + 0.5, 0.0, 1.0); }`;
 
 // the sanctum floor: natural limestone paving (src/limestone.js) cut in concentric courses and radial joints (warped
 // and width-varied with noise), with the gold sigil inlaid as real metal
@@ -29,14 +35,22 @@ const SIGIL_PRE = /* glsl */`
     float joint = max(1.0 - smoothstep(jwid, jwid + fwj, (0.5 - course) * 2.4), (1.0 - smoothstep(jwid, jwid + fwj * 1.5, (0.5 - rad) * 6.28318 * r / nr)) * step(1.5, r));
     joint *= clamp(0.025 / fwj - 0.4, 0.0, 1.0);
     limeAlb *= 1.0 - 0.45 * joint; limeAO *= 1.0 - 0.5 * joint; limeR = min(1.0, limeR + joint * 0.08);
-    // the sigil: gold inlay rings + a sunburst of rays + a ring of runes
-    float ringA = 1.0 - smoothstep(0.03, 0.07, abs(r - 6.5)), ringB = 1.0 - smoothstep(0.02, 0.05, abs(r - 7.3)), ringC = 1.0 - smoothstep(0.04, 0.09, abs(r - 15.5));
-    float rays = (1.0 - smoothstep(0.0, 0.05, abs(fract(ang / 6.28318 * 24.0) - 0.5) * 2.0 * r * 0.26)) * step(7.3, r) * (1.0 - step(15.5, r)) * smoothstep(7.3, 8.5, r);
-    float runeBand = step(6.55, r) * (1.0 - step(7.25, r)); float rune = step(0.62, an(vec2(ang * 40.0, 3.0)) ) * step(0.35, fract(ang * 40.0 / 6.28318 * 3.0)) * runeBand;
-    float core = 1.0 - smoothstep(0.03, 0.06, abs(r - 2.2));
+    // the sigil: gold inlay rings + a sunburst of rays + a ring of runes. Every edge is box-filtered over the pixel's
+    // footprint (fwP, metres) so thin inlay far away resolves to its true coverage instead of aliasing / crawling
+    float fwP = max(length(fwidth(vLimeW.xz)), 1e-4);
+    float ringA = aaLine(r - 6.5, 0.05, 0.04 + fwP), ringB = aaLine(r - 7.3, 0.035, 0.03 + fwP), ringC = aaLine(r - 15.5, 0.065, 0.05 + fwP);
+    float rayD = abs(fract(ang / 6.28318 * 24.0) - 0.5) * 2.0 * r * 0.26;            // (metres-ish across the ray; its footprint is ~2 fwP)
+    float rays = aaLine(rayD, 0.025, 0.05 + 2.0 * fwP) * aaStep(7.3, r, fwP) * (1.0 - aaStep(15.5, r, fwP)) * smoothstep(7.3, 8.5, r);
+    float runeBand = aaStep(6.55, r, fwP) * (1.0 - aaStep(7.25, r, fwP));
+    float fwA = fwP / max(r, 0.5);                                                       // angular footprint (radians)
+    float rn = an(vec2(ang * 40.0, 3.0)), rf = fract(ang * 40.0 / 6.28318 * 3.0);
+    float rune = smoothstep(0.62 - 0.02 - fwA * 40.0, 0.62 + 0.02 + fwA * 40.0, rn)
+               * min(smoothstep(0.35 - 0.02 - fwA * 19.1, 0.35 + 0.02 + fwA * 19.1, rf), 1.0 - smoothstep(1.0 - 0.02 - fwA * 19.1, 1.0, rf)) * runeBand;
+    float core = aaLine(r - 2.2, 0.045, 0.03 + fwP);
     goldMask = clamp(ringA + ringB + ringC + rays * 0.8 + rune + core, 0.0, 1.0) * uSigil;
     limeAlb = mix(limeAlb, vec3(1.0, 0.77, 0.34), goldMask);                 // gold F0
-    limeR = mix(limeR, 0.2 + 0.08 * afbm(vLimeW.xz * 9.0), goldMask);         // polished gold inlay: real metal, no glow
+    limeR = mix(limeR, 0.2 + 0.08 * afbmAA(vLimeW.xz * 9.0, fwP * 9.0), goldMask);   // polished gold inlay: real metal, no glow (roughness noise band-limited)
+    limeNW = normalize(mix(limeNW, normalize(vLimeN), goldMask * 0.85));       // the inlay is polished flat: the stone's grain stays in the stone
     limeMetal = goldMask * 0.95;
   }`;
 export class Arena {
@@ -55,6 +69,7 @@ export class Arena {
     const stone = limeMat('column', { tint: [0.56, 0.54, 0.52], seam: { course: 1.6, len: 0, y0: 0, jw: 0.01 } });   // limestone (drums every 1.6 m)
     const stone2 = limeMat('column', { tint: [0.56, 0.54, 0.52], seam: { course: 0, len: 0, jw: 0.01 } });     // (no joints: curved / rotated work)
     const dark = limeMat('dark', { tint: [0.34, 0.325, 0.31] });                                                 // weathered darker limestone
+    this.stoneMats = [stone, stone2, dark];   // (main.js gives them the surface-damage layer: blade scuffs on pillars / walls)
     const gold = new THREE.MeshStandardMaterial({ color: 0xd9b26a, metalness: 1, roughness: 0.24, envMapIntensity: 1 });   // polished gold, lit only by real light
     this.gold = gold;
     // outer terraces (the sanctum is a raised disc in a sea of darkness)
@@ -76,9 +91,9 @@ export class Arena {
       const a = i / 48 * Math.PI * 2;
       if (i >= 11 && i <= 13) continue;   // the south gate: the causeway from the temple's great doors arrives here
       const x = C.x + Math.cos(a) * (ARENA_R + 3.5), z = C.z + Math.sin(a) * (ARENA_R + 3.5);
-      this.world.addCollider({ x, z, w: 3.3, d: 0.6, h: 2.5, yaw: -a + Math.PI / 2 });   // (breaches stay open to the eye, not to the feet)
-      if (i % 12 === 5 || i % 12 === 6) continue;   // breaches
-      const h = 0.95 - (i % 7 === 3 ? 0.5 : 0);
+      const bc = this.world.addCollider({ x, z, w: 3.3, d: 0.6, h: 2.5, yaw: -a + Math.PI / 2 });   // (breaches stay open to the eye, not to the feet)
+      if (i % 12 === 5 || i % 12 === 6) { bc.noContact = true; continue; }   // breaches (nothing there for a blade to strike)
+      const h = 0.95 - (i % 7 === 3 ? 0.5 : 0); bc.vTop = C.y + h + 0.12;   // the blade meets the wall it can see
       const m = new THREE.Mesh(new THREE.BoxGeometry(3.25, h, 0.55), stone2); m.position.set(x, C.y + h / 2, z); m.rotation.y = -a + Math.PI / 2; m.castShadow = m.receiveShadow = true; G.add(m);
       const cap = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.12, 0.7), gold); cap.position.set(x, C.y + h + 0.06, z); cap.rotation.y = m.rotation.y; G.add(cap);
     }
@@ -87,7 +102,7 @@ export class Arena {
       const x = C.x + sx * 4.4, z = C.z + Math.sqrt((ARENA_R + 3.5) ** 2 - 4.4 * 4.4);
       const m = new THREE.Mesh(new THREE.BoxGeometry(1.6, 2.2, 1.0), stone2); m.position.set(x, C.y + 1.1, z); m.castShadow = m.receiveShadow = true; G.add(m);
       const cap = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.14, 1.15), gold); cap.position.set(x, C.y + 2.27, z); G.add(cap);
-      this.world.addCollider({ x, z, w: 1.6, d: 1.0, h: 2.5 });
+      this.world.addCollider({ x, z, w: 1.6, d: 1.0, h: 2.5 }).vTop = C.y + 2.34;
     }
     // pillars: fluted limestone shafts with gold capitals, some shattered mid-height
     const shaft = new THREE.CylinderGeometry(0.85, 0.95, 1, 48, 24, false);
@@ -104,7 +119,9 @@ export class Arena {
         for (let k = 0; k < 3; k++) { const d = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 1.4 + k * 0.4, 32), stone2); d.rotation.set(Math.PI / 2, a + k, 0, 'YXZ');   // lying flat on the floor (along a line), not propped up at one end
           d.position.set(x + Math.cos(a + 1.2 + k) * (1.8 + k), C.y + 0.85, z + Math.sin(a + 1.2 + k) * (1.8 + k)); d.castShadow = d.receiveShadow = true; G.add(d); }
       }
-      this.world.addCollider({ x, z, w: 2.0, d: 2.0, h: 1.6 + H });
+      const pc = this.world.addCollider({ x, z, w: 2.0, d: 2.0, h: 1.6 + H });
+      pc.cyl = { y0: C.y - 3, y1: C.y + 0.8 + H, r: 0.92 }; pc.vTop = C.y + 0.8 + H + (broken ? 0 : 0.9);   // blade contact: the round shaft (the base is wider: see cylBase)
+      pc.cylBase = { y1: C.y + 0.8, r: 1.3 };
       this.pillars.push({ x, z, H, broken });
     }
     // arches behind (north): three gates on square piers. Each arch springs from its piers' tops: the springline is

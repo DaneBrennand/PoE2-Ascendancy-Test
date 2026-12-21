@@ -34,11 +34,19 @@ function humanMaterial(name, r) {
   let m;
   switch (name) {
     case 'HumanSkin':   // DielectricSpecGloss + Skin.fxgraph: SSS 1.0, Translucency 0.3, fuzz 0.57, oil 0.09
-      m = pbr(name, r, { physical: true, params: { ior: 1.4, specularIntensity: 0.55, sheen: 0.3, sheenRoughness: 0.55, sheenColor: new THREE.Color(0.85, 0.7, 0.62) } });
-      addSSS(m, name, r, { berserk: false, key: 'humanskin', transmitWrap: -0.15, amount: 0.6, sssTex: T('HumanSkin_sss.webp', true, r) });   // transmission only where the light is truly behind (ears, fingers, nostrils), never a lit-side wash
+      // dielectric skin: F0 0.028 (ior 1.4, full specular), the authored roughness map remapped into the 0.38-0.52
+      // lobe range (wet eyes / lips at the glossy end), a light fuzz sheen, and cavity occlusion from the AO channel
+      // on the direct diffuse too (eye sockets, lip line, nostrils read under the key light, not only in ambient)
+      m = pbr(name, r, { physical: true, params: { ior: 1.4, specularIntensity: 0.85, sheen: 0.12, sheenRoughness: 0.6, sheenColor: new THREE.Color(0.85, 0.7, 0.62) } });
+      m.onBeforeCompile = (sh) => {
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <map_fragment>', '#include <map_fragment>\n  diffuseColor.rgb *= mix(1.0, texture2D(aoMap, vAoMapUv).r, 0.4);')
+          .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = 0.38 + 0.14 * roughnessFactor;');
+      };
+      addSSS(m, name, r, { berserk: false, skin: true, key: 'humanskin', transmitWrap: -0.15, amount: 0.6, sssTex: T('HumanSkin_sss.webp', true, r) });   // transmission only where the light is truly behind (ears, fingers, nostrils), never a lit-side wash
       break;
     case 'HumanEyes':   // wet eyeball: clear coat over the iris / sclera
-      m = pbr(name, r, { physical: true, noNormal: true, params: { clearcoat: 1, clearcoatRoughness: 0.03, ior: 1.376 } });
+      m = pbr(name, r, { physical: true, noNormal: true, params: { clearcoat: 1, clearcoatRoughness: 0.08, ior: 1.376, envMapIntensity: 1.4 } });
       // Eye.fxgraph: the iris sits recessed under the cornea - parallax-shift the iris (centred in the eye texture)
       // against the view direction in the surface's tangent frame (from derivatives), so it reads as depth behind
       // the wet clear-coat highlight instead of a painted sticker
