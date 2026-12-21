@@ -84,7 +84,7 @@ const HG_GLSL = /* glsl */`
           float seed = fract(B.w * 0.1) * 10.0;
           float rr = d / R;
           float n1 = hgF(q * (2.2 / R) + seed), n2 = hgN(q * 3.1 + seed * 1.7);
-          float rw = rr + (n1 - 0.5) * 0.24 + (cm.g - 0.5) * 0.08;                       // ragged, plate-broken edge
+          float rw = rr + (n1 - 0.5) * 0.24 + (n2 - 0.5) * 0.09 + (cm.g - 0.5) * 0.08 + (cm.a - 0.5) * 0.05;                       // ragged, plate-broken edge
           float inside = 1.0 - smoothstep(0.92, 1.02, rw);
           float rimB = smoothstep(0.78, 0.94, rw) * (1.0 - smoothstep(0.98, 1.1, rw));       // the scorched rim band
           float brk = smoothstep(1.9, 3.3, age + (n2 - 0.5) * 0.7 - rr * 0.5);               // break-up progress (centre last)
@@ -109,14 +109,14 @@ const HG_GLSL = /* glsl */`
           float fisT = exp(-age / 0.9) * (0.75 + 0.25 * sin(uHgTime * 37.0 + d * 3.0));
           // burning rim: streaky gold fire band, then lingering gold slash segments scored into the rim
           float rimN = hgN(vec2(ang * 18.0 + seed, d * 1.5 - uHgTime * 2.0));
-          float rimF = exp(-pow((rw - 0.95) / 0.05, 2.0)) * (0.35 + 0.9 * rimN);
+          float rimF = exp(-pow((rw - 0.95) / 0.04, 2.0)) * (0.15 + 1.1 * rimN) * smoothstep(0.3, 0.6, hgN(vec2(ang * 6.0 + seed * 2.0, 4.0)) + rimN * 0.3);   // broken into burning runs
           float sl = (1.0 - smoothstep(0.004, 0.016, abs(rw - 0.9 - (hgN(vec2(ang * 5.0, seed)) - 0.5) * 0.08))) * smoothstep(0.55, 0.75, hgN(vec2(ang * 7.0 + seed * 3.0, 1.0)));
           float flash = exp(-age / 0.09) * (1.0 - smoothstep(0.5, 1.05, rw));
           vec3 e = hgHot(T * 1.1) * molten * inside * 1.2
                  + hgHot(0.55 + 0.4 * exp(-age / 0.6)) * ember * inside * smoothstep(0.0, 0.08, age) * 0.9
                  + vec3(3.0, 1.2, 0.25) * core
                  + vec3(3.0, 2.3, 1.2) * fis * fisT
-                 + hgHot(0.6 + 0.5 * exp(-age / 0.5)) * rimF * exp(-age / 1.3) * 1.4
+                 + hgHot(0.6 + 0.5 * exp(-age / 0.5)) * rimF * exp(-age / 0.8) * 1.4
                  + vec3(2.4, 1.6, 0.6) * sl * smoothstep(0.6, 1.5, age) * exp(-age / 6.0) * fade
                  + vec3(3.2, 2.7, 1.9) * flash;
           E += e * B.z;
@@ -237,7 +237,7 @@ export class HolyGround {
     const k = this.i++ % NS; return k === this.fire ? (this.i++ % NS) : k;
   }
   // the grand slam's scorched crater (see the shader): radius R, gone after `life` s
-  crater(p, R, life = 10, I = 1) { const k = this.slot(); HOLYG.uHgA.value[k].set(p.x, p.z, R, 4); HOLYG.uHgB.value[k].set(this.time, life, I, Math.random() * 10); return k; }
+  crater(p, R, life = 10, I = 1) { if (window.__noCrater) return -1; const k = this.slot(); HOLYG.uHgA.value[k].set(p.x, p.z, R, 4); HOLYG.uHgB.value[k].set(this.time, life, I, Math.random() * 10); return k; }
   // a seared line on the floor where the blade cut it: centre p, half length L, direction angle (atan2(z, x))
   slashMark(p, L, ang, life = 6, I = 1) { const k = this.slot(); HOLYG.uHgA.value[k].set(p.x, p.z, L, 5); HOLYG.uHgB.value[k].set(this.time, life, I, ang); return k; }
   telegraph(p, R, charge, I = 1) {
@@ -481,7 +481,7 @@ export class Debris {
       this.mesh.setMatrixAt(i, this._m); this.mesh.setColorAt(i, this._c.setRGB(q.heat, q.tone, 0));
     }
     if (any || this._any) { this.mesh.instanceMatrix.needsUpdate = true; this.mesh.instanceColor.needsUpdate = true; }
-    this._any = any; this.mesh.visible = any;
+    this._any = any; this.mesh.visible = any && !window.__noDebris;   // (__noDebris: dev hook)
   }
   clear() { for (const q of this.parts) q.on = false; this.hideAll(); }
 }
