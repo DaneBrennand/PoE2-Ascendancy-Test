@@ -642,7 +642,8 @@ mark('pre-boss'); await bossReady; mark('boss');   // the boss is part of the lo
   // set (the light count is part of every program, so lights never appear/disappear later): the hub, the Sanctum,
   // the Arbiter and all his effects, every hidden mesh (berserk helmet, skirt, VFX), shadow-depth and contact-shadow
   // depth variants, particles and every post pass. KHR_parallel_shader_compile keeps the loading screen animating.
-  for (const k of ['r', 'l', 'gs']) fx.trail(k);   // swing trails (and their distortion meshes) exist before the first swing
+  for (const k of ['r', 'l', 'gs']) fx.trail(k);
+  fx.cx.mkNova();   // the Berserk nova's blade exists before the compile below (it used to compile at the first transform)   // swing trails (and their distortion meshes) exist before the first swing
   scanContactShadows();
   setupLightPool();
   markSpotCasters();   // the follow key light shadows only the characters (see SPOT_CASTERS)
@@ -651,7 +652,7 @@ mark('pre-boss'); await bossReady; mark('boss');   // the boss is part of the lo
   const c = player.pos.clone(), dt0 = 1 / 60;
   fire.update(dt0, c, 0.5); blast.update(dt0, c, 0.5);
   for (const kind of [0, 1, 3, 5]) fx.gp.emit(c.clone().setY(-50), new THREE.Vector3(), 0.02, kind, 0.01);
-  blood.update(dt0);
+  blood.update(dt0); blood.warm();   // (the blood sim pass compiles now, not at the first blood)
   renderer.setRenderTarget(composer.renderTarget1);   // compile the variants actually used (linear HDR target), not canvas ones
   mark('warm-start'); try { const all = (async () => { await renderer.compileAsync(scene, camera); await renderer.compileAsync(fxScene, camera); await renderer.compileAsync(DISTORT_SCENE, camera); })();
     await Promise.race([all, new Promise((r) => setTimeout(r, 12000))]);   // never wait forever on the driver

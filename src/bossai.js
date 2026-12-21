@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { HOLY } from './boss.js';
 import { HolyGround, HolyLightning, SpearTrail, DivineBeam, LightShafts, BladeFire, Debris, applyHolyGround } from './bossfx.js';
 import { ARENA_C, ARENA_R } from './arena.js';
+import { SwipeTrail } from './fx.js';
 
 const BOSS_DMG = 0.5;   // global boss damage scale (halved by request: his hits now take ~8-10 to kill you)
 const V = () => new THREE.Vector3();
@@ -56,7 +57,7 @@ export class Arbiter {
     this.pos = ARENA_C.clone().add(new THREE.Vector3(0, 0, -6)); this.yaw = 0; this.hover = 0;
     scene.add(model.root); model.root.visible = false;
     this.ground = new HolyGround(); applyHolyGround(arena.floorMat);
-    this.bolts = new HolyLightning(scene, camera); this.trail = new SpearTrail(scene); this.blade = new BladeFire(scene); this.debris = new Debris(scene); this.later = []; this.beam = new DivineBeam(scene, fx.gp); this.ground.shafts = new LightShafts(scene); this.ground.gp = fx.gp; this.ground.groundY = ARENA_C.y;
+    this.bolts = new HolyLightning(scene, camera); this.trail = new SpearTrail(scene); this.swipe = new SwipeTrail(scene, 7, 64, { holy: true }); this.swipe.life = 0.4; this.blade = new BladeFire(scene); this.debris = new Debris(scene); this.later = []; this.beam = new DivineBeam(scene, fx.gp); this.ground.shafts = new LightShafts(scene); this.ground.gp = fx.gp; this.ground.groundY = ARENA_C.y;
     this.light = new THREE.PointLight(0xffd7a0, 0, 12, 2); scene.add(this.light);
     // the lock-on / hit target the player's attacks look for
     const self = this;
@@ -193,7 +194,6 @@ export class Arbiter {
       this.gp.flowBurst(c.clone().setY(c.y + 0.25), 2200, 9, 0.9, { ring: true, radius: 0.6, size: 0.0024, kind: 19, per: 44 });
       for (let i = 0; i < 160; i++) { const a = Math.random() * 6.28, v = 3 + Math.random() * 7; this.gp.emit(c.clone().setY(c.y + 0.15), new THREE.Vector3(Math.cos(a) * v, 0.4 + Math.random() * 1.2, Math.sin(a) * v), 0.6 + Math.random() * 0.8, 17, 0.004 + Math.random() * 0.004); }
       this.fx.flashLight(c.clone().setY(c.y + 1.6), 0xfff0d0, 22, 18, 0.5);
-      this.fx.post.burst = { p: c.clone().setY(c.y + 1.4), I: 0.55 };   // lens flare flash
       this.fx.addShake(0.42);
     }
     if (t > 2.45 && once('ring2')) { this.gp.flowBurst(c.clone().setY(c.y + 0.2), 900, 5, 0.7, { ring: true, radius: 0.4, size: 0.002, kind: 19, per: 30 }); }
@@ -319,7 +319,7 @@ export class Arbiter {
     if ((o.spd || 0) > 45 || o.heavy) {
       // a heavy cut: the burning blade throws a fan of embers and gold crackle off its edge; low cuts chip the floor
       const v = p1.clone().sub(this.trail.prevTip || p1).multiplyScalar(30); if (v.length() > 18) v.setLength(18);
-      for (let i = 0; i < 40; i++) this.gp.emit(p0.clone().lerp(p1, 0.5 + Math.random() * 0.7), v.clone().multiplyScalar(0.1 + Math.random() * 0.25).add(new THREE.Vector3((Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 1.2)), 0.25 + Math.random() * 0.3, 19, 0.004 + Math.random() * 0.004);   // a flare of light on the cut (stays on it)
+      for (let i = 0; i < 8; i++) this.gp.emit(p0.clone().lerp(p1, 0.5 + Math.random() * 0.7), v.clone().multiplyScalar(0.1 + Math.random() * 0.25).add(new THREE.Vector3((Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 1.2)), 0.25 + Math.random() * 0.3, 19, 0.004 + Math.random() * 0.004);   // a flare of light on the cut (stays on it)
       for (let i = 0; i < 3; i++) this.bolts.strike(p1.clone(), p1.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2.4, (Math.random() - 0.3) * 1.4, (Math.random() - 0.5) * 2.4)), { life: 0.16, width: 0.03, forks: 1, restrikes: 1, jitter: 0.3, gold: 1, depth: 4 });
       if (p1.y < this.pos.y + 0.9) { this.debris.burst(p1.clone(), 8, { speed: 3, up: 3, size: 0.06, groundY: this.pos.y, heat: 0.5, life: 3 }); this.smoke(p1.clone().setY(this.pos.y), 14, 0.6, 1.5); }
     }
@@ -602,42 +602,18 @@ export class Arbiter {
     }
     // grand combo spin (ct 9.85-10.7): a low sweep - seared slash lines on the floor and a low particle sweep, no ribbon
     const gs = A && A.def && A.def.grand && A.t > 9.85 && A.t < 10.7;
-    this.trail.push(p0.clone().lerp(p1, 0.45), p1, this.t, on && !gs, heavy);   // the ribbon is only a thin white-hot leading core now
-    if (on && heavy > 0.12 && this.trail.prevTip && dt > 0) {
-      // THE SLASH BODY: a dense stream of holy-fire particles emitted along the whole swept spear segment each frame,
-      // moving with the swing (local speed grows toward the tip), flung outward, sheared by the curl field - the soft
-      // field accumulates them into the luminous fan; crisp spark streaks tear through it; embers peel away
-      const vt = p1.clone().sub(this.trail.prevTip).divideScalar(dt); if (vt.length() > 22) vt.setLength(22);
-      const ax = p1.clone().sub(p0), out = V(), q = V(), v = V();
-      const reach = 1 + 0.9 * heavy, k = heavy * (gs ? 0.6 : 1);
-      if (!gs) {
-        // the crescent: one continuous luminous band that STAYS on the swept arc - soft field particles left in place
-        // (tiny outward drift), dense and longer-lived so the blurred field fills in; a few short crisp filaments aligned
-        // with the swing; ~5% sparks flung along it. Nothing rises.
-        const tan = vt.clone(); const sp = tan.length(); if (sp > 1e-3) tan.divideScalar(sp);
-        // positions are spread continuously over the whole surface swept since the last frame (the quad between the previous
-        // and the current spear pose), so the band fills in at any frame rate - never one line of particles per frame
-        const P0 = this._seg0 || p0, P1 = this._seg1 || p1, bq = V(), tq = V();
-        for (let i = 0, n = Math.min(900, Math.floor(dt * 14000 * k + Math.random())); i < n; i++) {
-          const f = 0.4 + Math.random() * (reach - 0.4), u = Math.random();
-          bq.lerpVectors(P0, p0, u); tq.lerpVectors(P1, p1, u); q.copy(bq).addScaledVector(tq.sub(bq), f);
-          out.set(q.x - this.pos.x, 0, q.z - this.pos.z).normalize();
-          const r = Math.random();
-          if (r < 0.85) this.gp.emit(q.clone(), out.clone().multiplyScalar(0.1 + Math.random() * 0.3).addScaledVector(tan, sp * 0.02), 0.25 + Math.random() * 0.2, 19, 0.014 + Math.random() * 0.012);
-          else if (r < 0.95) this.gp.emit(q.clone(), tan.clone().multiplyScalar(sp * (0.12 + 0.1 * Math.random())), 0.12 + Math.random() * 0.1, 18, 0.003 + Math.random() * 0.002);   // short filament along the arc
-          else this.gp.emit(q.clone(), tan.clone().multiplyScalar(sp * (0.5 + 0.4 * Math.random())).addScaledVector(out, 1 + Math.random() * 2), 0.1 + Math.random() * 0.12, 18, 0.0025);   // a few sparks, flung along the swing
-        }
-      } else      for (let i = 0, n = Math.min(600, Math.floor(dt * 9000 * k + Math.random())); i < n; i++) {
-        const f = 0.4 + Math.random() * (reach - 0.4);                       // along the spear and beyond its point
-        q.copy(p0).addScaledVector(ax, f); if (gs) q.y = Math.min(q.y, this.pos.y + 0.15 + Math.random() * 0.4);
-        out.set(q.x - this.pos.x, 0, q.z - this.pos.z).normalize();
-        const r = Math.random();
-        v.copy(vt).multiplyScalar(f * (r < 0.8 ? 0.06 + 0.18 * Math.random() : 0.35 + 0.5 * Math.random())).addScaledVector(out, r < 0.8 ? 0.4 + Math.random() * 1.4 : 1.5 + Math.random() * 3.5).add(new THREE.Vector3((Math.random() - 0.5) * 1.6, (Math.random() - 0.3) * 1.4, (Math.random() - 0.5) * 1.6));
-        if (r < 0.62) this.gp.emit(q.clone(), v.clone(), 0.22 + Math.random() * 0.3, 19, 0.006 + Math.random() * 0.009);          // luminous mass (field)
-        else if (r < 0.8) this.gp.emit(q.clone(), v.clone().multiplyScalar(0.7), 0.3 + Math.random() * 0.4, 17, 0.005 + Math.random() * 0.006);   // softer gold haze
-        else if (r < 0.95) this.gp.emit(q.clone(), v.clone().multiplyScalar(1.3), 0.15 + Math.random() * 0.25, 18, 0.0025 + Math.random() * 0.002);   // tearing filaments (crisp)
-        else this.gp.emit(q.clone(), v.clone().multiplyScalar(0.8).add(new THREE.Vector3(0, 1.5, 0)), 0.6 + Math.random() * 0.8, 22, 0.002 + Math.random() * 0.002);   // embers
-      }
+    this.trail.push(p0.clone().lerp(p1, 0.45), p1, this.t, false, 0);   // (legacy ribbon kept idle)
+    // THE SLASH: the same streaking slash trail as the player's blades (fx.js SwipeTrail: spline ribbon sampled along
+    // the blade, crisp gleaming cutting edge, painted strokes eroding toward the tail), in the holy palette, sampled
+    // along the spear's blade + its burning reach past the point. Strength follows the strike window (smooth in/out).
+    const sw = this._sw = THREE.MathUtils.damp(this._sw || 0, on && !gs ? 0.55 + 0.45 * heavy : 0, 18, dt);
+    const axS = p1.clone().sub(p0), pts = this._swPts || (this._swPts = Array.from({ length: 7 }, () => V()));
+    for (let r = 0; r < 7; r++) pts[r].copy(p0).addScaledVector(axS, 0.55 + (0.5 + 0.25 * heavy) * r / 6);
+    this.swipe.push(pts, sw, dt);
+    // a few sparks and embers off the edge of a heavy cut (like the player's), nothing more
+    if (on && heavy > 0.3 && this.trail.prevTip && dt > 0 && Math.random() < dt * 30 * heavy) {
+      const vt = p1.clone().sub(this.trail.prevTip).divideScalar(dt); if (vt.length() > 16) vt.setLength(16);
+      this.gp.emit(p1.clone(), vt.multiplyScalar(0.4 + Math.random() * 0.4).add(new THREE.Vector3((Math.random() - 0.5) * 1.5, (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 1.5)), 0.15 + Math.random() * 0.2, Math.random() < 0.7 ? 18 : 22, 0.0025);
     }
     // the burning blade: flares on every strike; through the grand combo it never goes out; planted, the whole spear
     // blazes like a pillar
