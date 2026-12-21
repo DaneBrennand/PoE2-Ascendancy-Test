@@ -342,7 +342,7 @@ export class Arbiter {
     const gy = this.pos.y; c.y = gy; this.act && (this.act.craterC = c.clone(), this.act.craterR = R);
     this.ground.crater(c, R, 11, 1);
     this.fx.flashLight(c.clone().setY(gy + 1.4), 0xfff0d0, 14, R * 1.8, 0.3);
-    this.fx.post.burst = { p: c.clone().setY(gy + 0.6), I: 0.45 };   // lens flare at the impact (a local blinding flash, no screen white-out)
+    
     this.fx.addShake(0.55); this.fx.hitstop = Math.max(this.fx.hitstop, 0.06);
     for (let i = 0; i < 7; i++) { const a = (i / 7) * 6.28 + Math.random() * 0.6, r = R * (0.45 + Math.random() * 0.5); this.bolts.strike(c.clone().setY(gy + 0.06), c.clone().add(new THREE.Vector3(Math.cos(a) * r, 0.04, Math.sin(a) * r)), { life: 0.9, width: 0.045, forks: 2, restrikes: 7, jitter: 0.16, gold: 1, depth: 5 }); }
     this.gp.flowBurst(c.clone().setY(gy + 0.3), 1500, 11, 0.5, { ring: true, radius: 0.5, size: 0.0026, kind: 19, per: 50 });   // the spiky radial edge of the flash
@@ -402,9 +402,9 @@ export class Arbiter {
     // the laps: fire flares along the crater rim where he skims past it, embers trail off his wings
     if (t > 5.9 && t < 9.25 && A.craterC) {
       const h = this.model.bonePos('hip_jntBnd', V()); const dx = h.x - A.craterC.x, dz = h.z - A.craterC.z, r = Math.hypot(dx, dz);
-      if (Math.abs(r - A.craterR) < 2.4 && h.y < gy + 3.2) {
+      if (Math.abs(r - A.craterR) < 2.4 && h.y < gy + 3.2 && Math.abs(Math.sin(Math.floor(Math.atan2(dz, dx) * 2.2) * 12.9898) * 43758.5) % 1 > 0.35) {   // flares in separate patches as he passes, never a continuous ring
         const a0 = Math.atan2(dz, dx);
-        for (let i = 0, n = Math.floor(dt * 220 + Math.random()); i < n; i++) { const a = a0 + (Math.random() - 0.6) * 0.5, rr = A.craterR * (0.88 + Math.random() * 0.14); this.gp.emit(new THREE.Vector3(A.craterC.x + Math.cos(a) * rr, gy + 0.05, A.craterC.z + Math.sin(a) * rr), new THREE.Vector3(0, 1.5 + Math.random() * 2.4, 0), 0.45 + Math.random() * 0.5, 16, 0.024 + Math.random() * 0.02); }
+        for (let i = 0, n = Math.floor(dt * 120 + Math.random()); i < n; i++) { const a = a0 + (Math.random() - 0.6) * 0.3, rr = A.craterR * (0.88 + Math.random() * 0.14); this.gp.emit(new THREE.Vector3(A.craterC.x + Math.cos(a) * rr, gy + 0.05, A.craterC.z + Math.sin(a) * rr), new THREE.Vector3(0, 1.5 + Math.random() * 2.4, 0), 0.45 + Math.random() * 0.5, 16, 0.024 + Math.random() * 0.02); }
         if (Math.random() < dt * 6) this.fx.flashLight(h.clone().setY(gy + 0.8), 0xffc880, 8, 6, 0.3);
       }
     }
@@ -414,7 +414,7 @@ export class Arbiter {
     if (at(11.97)) {
       const p0 = V(), p1 = V(); this.spearSeg(p0, p1); const c = p1.clone().setY(gy);
       this.ground.crater(c, 1.3, 4.5, 0.8);
-      this.fx.flashLight(c.clone().setY(gy + 0.8), 0xfff0d0, 22, 8, 0.35); this.fx.post.burst = { p: c.clone().setY(gy + 0.3), I: 0.5 }; this.fx.addShake(0.25);
+      this.fx.flashLight(c.clone().setY(gy + 0.8), 0xfff0d0, 22, 8, 0.35);  this.fx.addShake(0.25);
       this.gp.flowBurst(c.clone().setY(gy + 0.2), 700, 6, 0.45, { ring: true, radius: 0.2, size: 0.0022, kind: 19, per: 30 });
       this.debris.burst(c, 14, { speed: 3, up: 4, size: 0.08, groundY: gy, heat: 0.9, life: 3.5 }); this.smoke(c, 24, 0.5, 1.6, 1.4);
     }
