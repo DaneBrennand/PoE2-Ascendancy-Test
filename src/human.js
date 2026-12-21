@@ -186,6 +186,9 @@ export async function loadHuman(char, renderer) {
   const local = acc.map((a) => a.clone().applyMatrix4(toHead));
   const _w = [new THREE.Vector3(), new THREE.Vector3()];
   char.humanEyes = { bone: head, local, radius: rad, world(out = _w) { head.updateWorldMatrix(true, false); for (let i = 0; i < 2; i++) out[i].copy(local[i]).applyMatrix4(head.matrixWorld); return out; } };
+  // one-handers + their hip scabbards at 80 % (user 10:35), scaled about their own origin (the grip): the sheathed blades
+  // stay seated exactly (sword and scabbard share that origin)
+  for (const m of [weapons.H_Commander_R, weapons.H_Falchion_L, scabbards.R1, scabbards.L1]) if (m) { m.geometry.scale(0.8, 0.8, 0.8); m.geometry.computeBoundingBox(); m.geometry.computeBoundingSphere(); }
   char.humanMats = Object.values(mats); char.humanMatsByName = mats; char.humanMeshes = meshes; char.humanWeapons = weapons;
   char.humanSet = hSet; char.beastSet = bsSet;
   // Ascension burn list (transform.js rigidMeshes): the three scabbards; the human blades come from char.humanWeapons
