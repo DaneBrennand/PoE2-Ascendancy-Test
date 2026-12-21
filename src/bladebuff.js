@@ -80,6 +80,14 @@ export class BladeBuff {
     this.k += (want * (1 - this.form * 0.85) - this.k) * Math.min(1, dt * (want > this.k ? 5 : 3));
     const fT = player.berserk ? 0 : 1; this.frost += (fT - this.frost) * Math.min(1, dt * 4);   // follows the live form
     BUFF.uBuff.value = this.k; BUFF.uBuffFrost.value = this.frost;
+    // adapter: when the attached blade-fire system exists (fx.bladeFire.set(handIndex, element, intensity), branch bladefire)
+    // the coat drives it instead of the particle emission below (which stays only as the fallback)
+    const BF = this.fx.bladeFire;
+    if (BF && typeof BF.set === 'function') {
+      const el = this.frost > 0.5 ? 'frost' : 'flame', n = this.weapons.stance === 'dual' ? 2 : 1;
+      for (let h = 0; h < 2; h++) BF.set(h, el, h < n ? this.k : 0);
+      this.prev = null; return;
+    }
     const gp = this.fx.gp;
     if (!gp || this.k < 0.02 || dt <= 0) { this.prev = null; return; }
     // emission along each blade, sub-stepped between last frame's blade and this one, so a fast swing leaves a
