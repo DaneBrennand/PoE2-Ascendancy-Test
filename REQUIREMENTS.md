@@ -380,3 +380,4 @@ UI
 - ❌ (00:21) Weird bright white flickery bloom slashes around the character's head. (branch headfx)
 - ❌ (00:21) Audio: no sci-fi sounding sounds/packs anywhere - dark fantasy only. (branch audio)
 - ❌ (00:23) Still flickering ground/limestone, especially in the boss arena - looks like z-fighting or noise that jumps around. (branch flicker2)
+- ❌ (00:24) Human: no meshes labelled 'Fur' in the hair; textures must use alpha properly. (branch human)
