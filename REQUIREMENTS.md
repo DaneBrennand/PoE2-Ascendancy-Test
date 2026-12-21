@@ -508,7 +508,8 @@ UI
 - ❌ (09:21) Replace the jump with the Shankgonne front-flip jump (D:\4.0\art\Models\CharactersFour\Animations\Uniques\Shankgonne): sword_sword version for twin swords, two-handed version for the greatsword, full body. (branch jumpflip)
 - ✅ (09:21) User: hair shading looks good, done for now. Hair physics continues. (branch hair / hair2)
 - ✅ (09:24) User: the front flip replaces the entire jump animation (full body, no upper-body blend-out). (branch jumpflip)
-- ❌ (09:28) Bone-form weapons pop into existence; they must materialise like the body, from the hand grip area to the blade tip. (branch transform5)
+- ✅ (09:28) Bone-form weapons pop into existence; they must materialise like the body, from the hand grip area to the blade tip. (branch transform5)
+  - ✅ (transform5) During the Ascension the bone blades (twin swords R/L, and the greatsword with its embedded blades in the greatsword stance) grow out of the grip to the tip over 0.9 s. Nothing past the noise-broken front is drawn; behind it the blade is normally lit, with a thin hot seam at the front (ghost cyan in bone form). They start once ~30% of the human weapons in the hands has burned (~t 1.67 s, before the burst), overlapping the human burn so the hand is never empty. The human steel/scabbards heat-darken under the ember rim instead of charring to a black husk. Other paths (bone-form swaps, Berserk) already dissolve in; ?bone sets the form at load. PC: 0 play-time programs.
 - 🟡 (09:48) User: front-flip jump looks great. Remaining: make sure the camera tracks the character properly through the flip. (branch jumpflip)
 - ❌ (09:48) Scabbards missing from the body in the preview: they must always exist on the body (empty when the weapon is drawn), with swords sliding into / out of them. (branch scabbard)
 

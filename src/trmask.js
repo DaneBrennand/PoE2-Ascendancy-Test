@@ -10,6 +10,9 @@ export const TR = {
   uTrFront: { value: new THREE.Vector4(-1, -1, -1, 9) },
   uTrBrief: { value: 9 },
   uTrToLocal: { value: new THREE.Matrix4() },   // world -> the character's root space (~ bind space): rigid burnables (weapons, scabbards)   // the outfit's loincloth / briefs region (briefK) never burns past this front: kept until the bone plates there appear   // per-layer threshold in field units (idle: nothing cut)
+  // rigid burnables (human blades, stowed weapons, scabbards) run on their own, later timeline (transform.js TL.wpn): a
+  // front along each piece from its far end (0) to its origin / grip (1); -1 idle
+  uTrRig: { value: -1 },
   uTrTime: { value: 0 }, uTrHeat: { value: 0 }, uTrWet: { value: 0 }, uTrGlow: { value: 1 }, uTrCrack: { value: 0 },
   layer: [0, 1, 2, 3].map((i) => ({ value: i })),
 };
@@ -38,12 +41,18 @@ export const TR_GLSL = /* glsl */`
   float trBriefK(vec3 p){ return smoothstep(0.70, 0.76, p.y) * (1.0 - smoothstep(1.0, 1.06, p.y)) * (1.0 - smoothstep(0.17, 0.24, abs(p.x))); }
   // signed distance (field units) of this surface point from its layer's front: < 0 = gone (outfit / hair / skin
   // burned away; bone not yet revealed). 9.0 = idle (no transformation running for this layer)
+#ifdef TR_RIGID
+  varying vec3 vTrO; uniform float uTrRig, uTrLen;
+  // rigid piece: burns from its far end (tip) in to its origin (the grip), noise-broken; units: fraction of its length
+  float trEdge(){ if (uTrRig < -0.5) return 9.0; return 1.0 - length(vTrO) / uTrLen + (trN(vTrO * 22.0) * 0.6 + trN(vTrO * 57.0) * 0.4 - 0.5) * 0.12 - uTrRig; }
+#else
   float trEdge(){
     float th = uTrLayer < 0.5 ? uTrFront.x : uTrLayer < 1.5 ? uTrFront.y : uTrLayer < 2.5 ? uTrFront.z : uTrFront.w;
     if (uTrLayer < 0.5 && th > -0.5) th = mix(th, min(th, uTrBrief), trBriefK(vTrP));   // the outfit over the groin outlasts the bone reveal there
     if (uTrLayer > 2.5) return th > 8.0 ? 9.0 : th - trField(vTrP);
     return th < -0.5 ? 9.0 : trField(vTrP) - th;
-  }`;
+  }
+#endif`;
 
 // ---- shading of the burning / tearing / revealed surfaces (MeshStandard / MeshPhysical chunk injection)
 const FRAG_CUT = `float trE = trEdge(); if (trE < 0.0) discard;
@@ -57,6 +66,9 @@ const FRAG_ALBEDO = /* glsl */`
       float wS = uTrLayer > 0.5 ? 0.11 : 0.17, wC = uTrLayer > 0.5 ? 0.05 : 0.08, wE = uTrLayer > 0.5 ? 0.03 : 0.045;
       float e = trE - (grain - 0.5) * 0.02;
       float scorch = 1.0 - smoothstep(wC, wS, e), chr = 1.0 - smoothstep(wE * 0.6, wC, e);
+#ifdef TR_RIGID
+      chr *= 0.3;   // rigid burnables (steel blades, scabbards): heat-darkened, not charred to a black husk - the ember rim eats them
+#endif
       diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.42, 0.27, 0.15), scorch * 0.85);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.018, 0.014, 0.012), chr);
       trEmb = (1.0 - smoothstep(0.0, wE, e)) * (0.55 + 0.9 * grain);
@@ -127,6 +139,7 @@ const TR_VERT = /* glsl */`
     return (1.25 - d) * 0.6 + n * 0.45;
   }`;
 const VERT_DISP = /* glsl */`
+#ifndef TR_RIGID
   if (uTrLayer < 1.5) {
     float th = uTrLayer < 0.5 ? uTrFront.x : uTrFront.y;
     if (uTrLayer < 0.5 && th > -0.5) th = mix(th, min(th, uTrBrief), smoothstep(0.70, 0.76, vTrP.y) * (1.0 - smoothstep(1.0, 1.06, vTrP.y)) * (1.0 - smoothstep(0.17, 0.24, abs(vTrP.x))));
@@ -135,21 +148,23 @@ const VERT_DISP = /* glsl */`
   } else if (uTrLayer < 2.5 && uTrHeat > 0.001) {
     float sag = uTrHeat * uTrHeat * (0.006 + 0.016 * trNv(vTrP * 7.0));
     transformed.y -= sag; transformed -= normalize(objectNormal) * sag * 0.25;   // the melting flesh slumps
-  }`;
-function inject(sh, layerU, rigid = false) {
+  }
+#endif`;
+function inject(sh, layerU, rigid = false, lenU = null) {
+  if (rigid) Object.assign(sh.uniforms, { uTrRig: TR.uTrRig, uTrLen: lenU || { value: 1 } });
   Object.assign(sh.uniforms, { uTrToLocal: TR.uTrToLocal, uTrFront: TR.uTrFront, uTrBrief: TR.uTrBrief, uTrTime: TR.uTrTime, uTrHeat: TR.uTrHeat, uTrWet: TR.uTrWet, uTrGlow: TR.uTrGlow, uTrCrack: TR.uTrCrack, uTrLayer: layerU });
   // skinned meshes: bind-pose position; rigid burnables (weapons, scabbards on bones): their world position in the character's root space
-  sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vTrP; uniform mat4 uTrToLocal;\n' + TR_VERT + '\nvoid main() {\n  vTrP = ' + (rigid ? '(uTrToLocal * modelMatrix * vec4(position, 1.0)).xyz' : 'position') + ';');
-  sh.fragmentShader = sh.fragmentShader.replace('void main() {', TR_GLSL + '\nvoid main() {');
+  sh.vertexShader = sh.vertexShader.replace('void main() {', (rigid ? '#define TR_RIGID\n' : '') + 'varying vec3 vTrP; uniform mat4 uTrToLocal;\n' + (rigid ? 'varying vec3 vTrO;\n' : '') + TR_VERT + '\nvoid main() {\n  vTrP = ' + (rigid ? '(uTrToLocal * modelMatrix * vec4(position, 1.0)).xyz; vTrO = position' : 'position') + ';');
+  sh.fragmentShader = sh.fragmentShader.replace('void main() {', (rigid ? '#define TR_RIGID\n' : '') + TR_GLSL + '\nvoid main() {');
 }
 // shaded material: cut + burn / tear / wet shading. layer: TR_LAYER value. Call before the material first compiles.
-export function applyTrMask(m, layer, rigid = false) {
+export function applyTrMask(m, layer, rigid = false, len = 1) {
   if (m.userData.trLayer !== undefined) return m;
-  m.userData.trLayer = layer; if (rigid) m.userData.trRigid = true;
+  m.userData.trLayer = layer; if (rigid) { m.userData.trRigid = true; m.userData.trLen = { value: len }; }
   const prev = m.onBeforeCompile, layerU = TR.layer[layer];
   m.onBeforeCompile = (sh, r) => {
     if (prev) prev(sh, r);
-    inject(sh, layerU, rigid);
+    inject(sh, layerU, rigid, m.userData.trLen);
     sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + VERT_DISP);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + FRAG_CUT);
@@ -168,9 +183,9 @@ export function applyTrMask(m, layer, rigid = false) {
   return m;
 }
 // auxiliary pass variant (depth / normal / black occluder): only the cut. Used by character.js cutoutVariant.
-export function trCutChunks(layer, rigid = false) {
+export function trCutChunks(layer, rigid = false, lenU = null) {
   const layerU = TR.layer[layer];
-  return { inject: (sh) => { inject(sh, layerU, rigid); sh.fragmentShader = sh.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + FRAG_CUT); } };
+  return { inject: (sh) => { inject(sh, layerU, rigid, lenU); sh.fragmentShader = sh.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + FRAG_CUT); } };
 }
 
 // ---- CPU twin of trField (identical maths) for placing particles on the burning front

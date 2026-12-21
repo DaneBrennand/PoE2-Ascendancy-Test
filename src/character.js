@@ -190,7 +190,7 @@ export function cutoutVariant(base, src) {
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
         if (texture2D(uCutMap, vCutUv).a < uCutTest) discard;
         ${src.userData.skirtDissolve ? '{ vec4 diffuseColor = vec4(1.0); ' + BERSERK_GLSL.skirt + ' }' : ''}`);
-    if (src.userData.trLayer !== undefined) trCutChunks(src.userData.trLayer, !!src.userData.trRigid).inject(sh);   // ascension burn / reveal mask (trmask.js)
+    if (src.userData.trLayer !== undefined) trCutChunks(src.userData.trLayer, !!src.userData.trRigid, src.userData.trLen).inject(sh);   // ascension burn / reveal mask (trmask.js)
   };
   m.customProgramCacheKey = () => 'cut_' + (src.userData.skirtDissolve ? 's' : '') + (src.userData.trLayer !== undefined ? (src.userData.trRigid ? 'trR' : 'tr') : '') + base.type;
   return m;
@@ -214,6 +214,10 @@ export function addDissolve(material, opts = {}) {
   m.userData.dissolve = { value: 0 };
   m.userData.edge = { value: plain ? new THREE.Color(1.2, 1.1, 0.95) : new THREE.Color(3.0, 0.45, 0.15) };
   m.userData.glow = { value: 0 };
+  // materialise (weapons.js materialise): the blade grows out of the grip to the tip along its axis (object +y; the
+  // pommel below the hand fills in at 1.5x the pace). Past the noise-broken front nothing is drawn (discard); behind it the
+  // blade is its normal lit self, with a thin hot seam at the front (ghost cyan in bone form via ghostify). 99 = idle.
+  m.userData.rev = { value: 99 };
   const base = material.onBeforeCompile;
   m.onBeforeCompile = (sh, r) => {
     if (base) base(sh, r);
@@ -223,13 +227,20 @@ export function addDissolve(material, opts = {}) {
     sh.uniforms.uGlowBoost = m.userData.glow; sh.uniforms.uThemeRed = THEME.uThemeRed;
     sh.uniforms.uBuff = opts.noBuff ? { value: 0 } : BUFF.uBuff; sh.uniforms.uBuffFrost = BUFF.uBuffFrost; sh.uniforms.uBuffTime = BUFF.uBuffTime;   // blade coat (bladebuff.js); noBuff: scabbards (same program, their own zero uniform)
     sh.uniforms.uBzW = opts.noBuff ? { value: 0 } : BERSERK.uBerserk;   // Berserk on the blades: a dark blood-tempered steel, not a red mirror
+    sh.uniforms.uRevY = m.userData.rev;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObjPos;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjPos = position;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uThemeRed;\nuniform float uBuff, uBuffFrost, uBuffTime, uBzW;\n' + GHOST_GLSL + '\n' + dissolveChunk.pars)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uThemeRed;\nuniform float uBuff, uBuffFrost, uBuffTime, uBzW, uRevY;\n' + GHOST_GLSL + '\n' + dissolveChunk.pars)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
         float dn = fbm3(vObjPos*9.0) * 0.85 + (vObjPos.y*0.25+0.5)*0.15;
         float dEdge = dn - uDissolve;
-        if (dEdge < 0.0) discard;`)
+        if (dEdge < 0.0) discard;
+        float rvEdge = 0.0;
+        if (uRevY < 50.0) {   // materialising: nothing exists past the front; behind it the blade is its normal lit self
+          float rvE = uRevY - max(vObjPos.y, -1.5 * vObjPos.y) + (fbm3(vObjPos * vec3(16.0, 5.0, 16.0)) - 0.5) * 0.08;
+          if (rvE < 0.0) discard;
+          rvEdge = 1.0 - smoothstep(0.0, 0.045, rvE);
+        }`)
       // blade coat (bladebuff.js): frost = rime crystallising over the blade (white, dielectric, rough, glinting);
       // flame = the steel glowing red-hot under the licking flames. Crystal pattern: domain-warped value-noise fbm + fine grain.
       .replace('#include <map_fragment>', `#include <map_fragment>
@@ -251,6 +262,7 @@ export function addDissolve(material, opts = {}) {
       .replace('#include <emissivemap_fragment>', plain ? `#include <emissivemap_fragment>
         float edgeT = 1.0 - smoothstep(0.0, uEdgeWidth, dEdge);
         totalEmissiveRadiance += uEdgeColor * edgeT * step(0.001, uDissolve) * 2.0;
+        totalEmissiveRadiance += uEdgeColor * rvEdge * 2.0;
 ` : `#include <emissivemap_fragment>
         {   // blade glow grade: deep blood red, high contrast - mid tones sink, only the brightest veins run hot
           float eMax = max(max(emissive.r, emissive.g), emissive.b);
@@ -263,6 +275,7 @@ export function addDissolve(material, opts = {}) {
         }
         float edgeT = 1.0 - smoothstep(0.0, uEdgeWidth, dEdge);
         totalEmissiveRadiance += uEdgeColor * edgeT * step(0.001, uDissolve) * 4.0;
+        totalEmissiveRadiance += uEdgeColor * rvEdge * 2.2;   // the materialising front: a thin hot seam (ghost cyan in bone form, below)
         totalEmissiveRadiance = ghostify(totalEmissiveRadiance, 1.0 - uThemeRed);   // bone form: cold cyan ghost light in the blades
         {   // blade coat light: frost glints in the rime; flame heat (red, Berserk) crawling up the steel, strongest at grazing edges
           float glint = pow(vnoise(vObjPos * 240.0 + vec3(0.0, uBuffTime * 0.35, 0.0)), 14.0);

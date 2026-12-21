@@ -41,7 +41,10 @@ const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
 const B0 = realAt(SRC_BURST);
 // the outfit and hair burn CONCURRENTLY with the skin searing and tearing (never a naked human phase): at the burst about
 // half the outfit is still on the body, burning, and its remnants burn off over the tearing skin and the revealed bone
-export const TL = { glow: 0.2, ignite: [B0 - 1.3, B0 + 0.55], hair: [B0 - 1.1, B0 + 0.1], heat: [B0 - 1.1, B0], crack: [B0 - 0.55, B0], BURST: B0, tear: 0.5, wetFade: 6, END: realAt(1.5) };
+export const TL = { glow: 0.2, ignite: [B0 - 1.3, B0 + 0.55], hair: [B0 - 1.1, B0 + 0.1], heat: [B0 - 1.1, B0], crack: [B0 - 0.55, B0], BURST: B0, tear: 0.5, wetFade: 6,
+  // the weapons follow the body (user 10:16): the human steel / scabbards burn tip -> grip from once the hands have gone,
+  // finishing after the body; the bone blades grow grip -> tip after the bone arms are revealed, a beat after the body
+  wpn: [B0 - 0.25, B0 + 0.65], blade: [B0 + 0.25, B0 + 1.15], END: realAt(1.5) };
 const GLOW_VS = 'varying vec3 vN; varying vec3 vV; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vN = normalize(mat3(modelMatrix) * normal); vV = cameraPosition - w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }';
 const GLOW_FS = 'uniform vec3 uCol; uniform float uI, uPow; varying vec3 vN; varying vec3 vV; void main(){ float mu = max(dot(normalize(vN), normalize(vV)), 0.0); gl_FragColor = vec4(uCol * pow(mu, uPow) * uI, 0.0); }';
 
@@ -68,13 +71,16 @@ export class Ascension {
     // Sources: char.humanWeapons, char.humanBurnables (array or function), any object flagged userData.humanBurn. Their
     // masks follow their world position in the character's root space (TR.uTrToLocal), so a scabbard on the hip burns late
     // (near the pelvis), one on the back with the torso. Must exist before the load-time warm-up (no play-time compiles).
+    this.TR = TR;   // (tests)
     this.rigidMeshes = [];
     { const seen = new Set(), addR = (o) => { if (o && o.isMesh && !o.isSkinnedMesh && o.material && !Array.isArray(o.material) && !seen.has(o)) { seen.add(o); this.rigidMeshes.push(o); } };
       const roots = [...Object.values(char.humanWeapons || {}), ...[].concat(typeof char.humanBurnables === 'function' ? char.humanBurnables() : (char.humanBurnables || []))];
       for (const r of roots) if (r && r.traverse) r.traverse(addR);
       char.root.traverse((o) => { if (o.userData && o.userData.humanBurn) o.traverse(addR); }); }
     char.root.updateMatrixWorld(true); TR.uTrToLocal.value.copy(char.root.matrixWorld).invert();
-    for (const o of this.rigidMeshes) { applyTrMask(o.material, TR_LAYER.cloth, true); const tw = SSS_DIFFUSE.get(o.material); if (tw) applyTrMask(tw, TR_LAYER.cloth, true); }
+    { const len = new Map();   // per material: the furthest vertex from the piece's origin (its grip / throat) - the rigid front's length
+      for (const o of this.rigidMeshes) { o.geometry.computeBoundingSphere(); const g = o.geometry.attributes.position, v0 = new THREE.Vector3(); let L = 0; for (let i = 0; i < g.count; i++) L = Math.max(L, v0.fromBufferAttribute(g, i).length()); len.set(o.material, Math.max(len.get(o.material) || 0, L)); o.userData.trLen = L; }
+      for (const o of this.rigidMeshes) { const L = len.get(o.material); applyTrMask(o.material, TR_LAYER.cloth, true, L); const tw = SSS_DIFFUSE.get(o.material); if (tw) applyTrMask(tw, TR_LAYER.cloth, true, L); } }
     for (const o of [...this.humanMeshes, ...this.boneMeshes, ...this.rigidMeshes]) {   // shadows lose the burned / unrevealed parts too
       if (!o.customDepthMaterial) o.customDepthMaterial = cutoutVariant(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), o.material);
     }
@@ -88,7 +94,7 @@ export class Ascension {
     }
     for (const o of this.rigidMeshes) {   // rigid: field from the current root-space position (re-evaluated each frame while burning)
       const n = o.geometry.attributes.position.count;
-      for (let k = 0; k < Math.min(n, 120); k++) { const s = { o, i: Math.floor(Math.random() * n), rigid: true }; this.worldOf(s, v).applyMatrix4(TR.uTrToLocal.value); s.f = trFieldJS(v); s.bk = trBriefKJS(v); this.samples[0].push(s); }
+      for (let k = 0; k < Math.min(n, 120); k++) { const s = { o, i: Math.floor(Math.random() * n), rigid: true, bk: 0 }; s.f = 1 - v.fromBufferAttribute(o.geometry.attributes.position, s.i).length() / (o.material.userData.trLen ? o.material.userData.trLen.value : 1); this.samples[0].push(s); }   // rigid: fraction along the piece, tip 0 -> grip 1 (TR_RIGID)
     }
     for (const L of [0, 1, 2]) { const s = this.samples[L]; if (!s.length) { this.range[L] = [0, 1]; continue; }
       let a = 1e9, b = -1e9; for (const x of s) { if (x.rigid) continue; a = Math.min(a, x.f); b = Math.max(b, x.f); }   /* the body's range; rigid weapons beyond it simply burn first / last */
@@ -151,7 +157,7 @@ export class Ascension {
   start() {
     if (!this.canStart()) return false;
     if (!this.player.startAction(this.player.stance + '/ascend', { blendIn: 0.3 })) return false;
-    this.active = true; this.t = 0; this.burst = false; this.done = false; this.lastF = { 0: -9, 1: -9, 2: -9 };
+    this.active = true; this.t = 0; this.burst = false; this.done = false; this.boneStarted = false; this.lastF = { 0: -9, 1: -9, 2: -9 };
     this.input.rumble(0.25, 0.35, 300);
     this.sound();
     return true;
@@ -209,13 +215,17 @@ export class Ascension {
     TR.uTrHeat.value = ss(TL.heat[0], TL.heat[1], t); TR.uTrCrack.value = ss(TL.crack[0], TL.crack[1], t); TR.uTrGlow.value = 1;
     // ---- burning front: flames, embers, ash, smoke shed exactly where the outfit / hair is burning (CPU twin of the mask)
     const w = new THREE.Vector3(), o = new THREE.Vector3();
-    for (const s of this.samples[0]) if (s.rigid) { this.worldOf(s, w).applyMatrix4(TR.uTrToLocal.value); s.f = trFieldJS(w); s.bk = trBriefKJS(w); }
-    // the human weapons stay (burning) after the burst until the outfit has burned away, then the bone blades take over
-    if (this.burst && this.keepHumanWeapons && pc >= 1 && t > TL.BURST + TL.tear + 0.1) { this.keepHumanWeapons = false; if (this.char.weaponSys) this.char.weaponSys.setHuman(false); }
+    const kw = Math.min(1, Math.max(0, (t - TL.wpn[0]) / (TL.wpn[1] - TL.wpn[0])));
+    TR.uTrRig.value = t < TL.wpn[0] ? -1 : -0.08 + 1.24 * (kw * kw * (3 - 2 * kw) * 0.5 + kw * 0.5);   // tip (0) -> grip (1) + the noise margin: 1.16 = all gone
+    // the bone blades materialise grip -> tip in the hands while the human weapons there are burning away (from ~30% burned:
+    // the overlap means the hand is never empty and nothing pops); the human weapons stay until fully burned
+    if (!this.boneStarted && this.real && this.char.weaponSys && t >= TL.blade[0]) { this.boneStarted = true; this.char.weaponSys.materialise(TL.blade[1] - TL.blade[0]); }
+    // hidden only once every sample of them has burned (the mask has already removed them: no visible change)
+    if (this.burst && this.keepHumanWeapons && TR.uTrRig.value >= 1.15) { this.keepHumanWeapons = false; if (this.char.weaponSys) this.char.weaponSys.setHuman(false); }
     ELEMENT.force = true;   // real fire: hellfire ramp (orange-white cores, deep red bodies, smoke)
     for (const L of [0, 1]) {
-      const th = L === 0 ? F.x : F.y; if (th < -0.5) continue;
-      const tb = TR.uTrBrief.value, band = this.samples[L].filter((s) => { const t2 = s.bk > 0 ? th + (Math.min(th, tb) - th) * s.bk : th; return s.f >= t2 && s.f < t2 + 0.06; });   // samples on the glowing rim
+      const th = L === 0 ? F.x : F.y, rg = TR.uTrRig.value; if (th < -0.5 && rg < -0.5) continue;
+      const tb = TR.uTrBrief.value, band = this.samples[L].filter((s) => { if (s.rigid) return rg > -0.5 && s.f >= rg && s.f < rg + 0.08; if (th < -0.5) return false; const t2 = s.bk > 0 ? th + (Math.min(th, tb) - th) * s.bk : th; return s.f >= t2 && s.f < t2 + 0.06; });   // samples on the glowing rim
       if (!band.length) continue;
       const k = L === 1 ? 0.7 : 1, nF = this.rate('fl' + L, 150 * k, dt), nE = this.rate('em' + L, 70 * k, dt), nS = this.rate('sm' + L, 26 * k, dt), nA = this.rate('as' + L, 30 * k, dt);
       for (let i = 0; i < nF + nE + nS + nA; i++) {
@@ -267,7 +277,8 @@ export class Ascension {
   doBurst() {
     this.burst = true; this.lastF[2] = -9;
     this.setHuman(false);
-    if (this.real && this.char.weaponSys && this.rigidMeshes.length) { this.char.weaponSys.setHuman(true); this.keepHumanWeapons = true; }   // (they burn away first)
+    if (this.real && this.char.weaponSys && this.rigidMeshes.length) { const ws = this.char.weaponSys; ws.boneShow = !!this.boneStarted; ws.setHuman(true); this.keepHumanWeapons = true; }   // (they burn away first; bone blades already materialising stay)
+    else if (this.real && this.char.weaponSys && !this.boneStarted) { this.boneStarted = true; this.char.weaponSys.materialise(0.9); }   // (no human weapons: grow the bone blades now)
     for (const o of this.humanMeshes) o.visible = true;   // the burning human layers stay until their fronts finish
     if (this.char.humanSet) this.char.humanSet.visible = true;   // (human.js shows / hides the whole set as a group)
     this.eyeBurst = 1.6; this.sizzleT = 0;   // the big flare burst + the sizzle spitting from the sockets (updateEyes)
@@ -311,7 +322,7 @@ export class Ascension {
     this.active = false;
     if (this.audio && this.audio.loop) this.audio.loop('trSizzle', 'transform_sizzle', 0, {});
     if (!this.burst) { this.doBurst(); }
-    TR.uTrFront.value.set(-1, -1, -1, 9); TR.uTrBrief.value = 9; TR.uTrHeat.value = 0; TR.uTrCrack.value = 0;
+    TR.uTrFront.value.set(-1, -1, -1, 9); TR.uTrBrief.value = 9; TR.uTrRig.value = -1; TR.uTrHeat.value = 0; TR.uTrCrack.value = 0;
     for (const o of this.humanMeshes) o.visible = false;
     if (this.char.humanSet) { this.char.humanSet.visible = false; for (const o of this.humanMeshes) o.visible = true; }   // group hidden; meshes ready for setHuman(true)
     this.player.human = false; this.burst = false;

@@ -58,11 +58,16 @@ export class Weapons {
     this._m = [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()]; this._p = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]; this._q = [new THREE.Quaternion(), new THREE.Quaternion()];
     this.state = {}; // key -> {target, value, speed}
     for (const k of Object.keys(this.items)) { this.state[k] = { v: 1, target: 1, speed: 4, glow: 0, glowT: 0 }; this.setDissolve(k, 1); this.items[k].visible = false; }
+    // materialise (Ascension): the bone blades grow out of the grip to the tip (character.js addDissolve uRevY) while the
+    // human weapons are still burning in the hands (boneShow: both sets visible for the overlap - never an empty hand)
+    this.rev = {}; this.boneShow = false;
+    for (const k of Object.keys(this.items)) { const m = this.items[k].isMesh ? this.items[k] : this.items[k].children.find((c) => c.isMesh);
+      m.geometry.computeBoundingBox(); const b = m.geometry.boundingBox; this.rev[k] = { t: 1, dur: 1, len: Math.max(b.max.y, -1.5 * b.min.y) + 0.06, mesh: m }; }
     this.stance = null; this.tier = 0; this.tierResetT = -1; this.baseTier = 0;   // baseTier: the resting form (Berserk greatsword = 1)
   }
   mat(k) { const o = this.items[k]; return (o.isMesh ? o : o.children[0]).material; }
   setDissolve(k, v) {
-    this.mat(k).userData.dissolve.value = v; this.items[k].visible = !this.human && v < 0.999;
+    this.mat(k).userData.dissolve.value = v; this.items[k].visible = (!this.human || this.boneShow) && v < 0.999;
     const keep = STOWABLE.includes(k);   // human Commander / Falchion / Montante: always solid, in a hand or stowed
     for (const o of this.hitems[k]) { o.material.userData.dissolve.value = keep ? 0 : v; o.visible = this.human && (keep || v < 0.999); }
   }
@@ -243,7 +248,21 @@ export class Weapons {
       }
     }
   }
-  setHuman(on) { this.human = !!on; for (const k of Object.keys(this.items)) this.setDissolve(k, this.state[k] ? this.state[k].v : 1); if (this.human) this.humanStance(this.stance || 'dual'); this.resetSheaths(); if (this.sheath) for (const s of Object.values(this.sheath)) s.mesh.visible = this.human; }
+  // the bone blades that are (or are becoming) the active ones: dissolve target 0
+  activeBone() { return Object.keys(this.items).filter((k) => this.state[k] && this.state[k].target < 0.5); }
+  // grow the active bone blades from the grip to the tip over dur seconds (any key list); shown even while human (overlap)
+  materialise(dur = 0.8, keys = this.activeBone()) {
+    if (this.human) this.boneShow = true;
+    for (const k of keys) { const r = this.rev[k]; r.t = 0; r.dur = Math.max(0.05, dur); this.mat(k).userData.rev.value = -0.03; r.mesh.castShadow = false; this.setDissolve(k, this.state[k].v); }
+  }
+  updateRev(dt) {
+    for (const k of Object.keys(this.rev)) { const r = this.rev[k]; if (r.t >= 1) continue;
+      r.t = Math.min(1, r.t + dt / r.dur); const e = 1 - Math.pow(1 - r.t, 2.2);   // fast out of the grip, easing into the tip
+      this.mat(k).userData.rev.value = r.t >= 1 ? 99 : -0.03 + (r.len + 0.03) * e;
+      if (r.t >= 1) r.mesh.castShadow = true; }   // (shadow joins once whole: the depth pass has no reveal mask)
+  }
+  revealing() { return Object.values(this.rev).some((r) => r.t < 1); }
+  setHuman(on) { this.human = !!on; if (!on) this.boneShow = false; for (const k of Object.keys(this.items)) this.setDissolve(k, this.state[k] ? this.state[k].v : 1); if (this.human) this.humanStance(this.stance || 'dual'); this.resetSheaths(); if (this.sheath) for (const s of Object.values(this.sheath)) s.mesh.visible = this.human; }
   fade(k, target, speed) { const s = this.state[k]; s.target = target; s.speed = speed; }
   // Berserk: the greatsword's resting form becomes the 2nd phase (morphs up); leaving Berserk reduces it back
   setBaseTier(t) {
@@ -310,7 +329,7 @@ export class Weapons {
     return best;
   }
   update(dt) {
-    this.updateHumanStow(dt);
+    this.updateHumanStow(dt); this.updateRev(dt);
     if (this.tierResetT > 0) { this.tierResetT -= dt; if (this.tierResetT <= 0) {
       const bt = this.stance === 'gs' ? this.baseTier : 0;
       if (bt < 1) this.fade('GS1', 1, 6); this.fade('GS2', 1, 6); this.state.GS1.glow = 3; this.state.GS2.glow = 3; this.state.GS1.glowT = bt >= 1 ? 0.5 : 0; this.state.GS2.glowT = 0;
