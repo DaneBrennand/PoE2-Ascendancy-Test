@@ -102,7 +102,6 @@ const HG_GLSL = /* glsl */`
           float ember = step(0.6, eh) * (1.0 - smoothstep(0.03, 0.13, ed)) * exp(-age / elife) * (0.6 + 0.4 * sin(uHgTime * (4.0 + eh * 9.0) + eh * 40.0));
           float crack = max(smoothstep(0.3, 0.8, cm.r), plateGap * 0.8);
           float molten = crack * (0.35 + 0.65 * n2) * exp(-age / (0.5 + 0.9 * cm.r));
-          float core = exp(-d * d / (0.18 * R * 0.18 * R + 0.02)) * exp(-age / 1.6);
           // gold fissures: jagged radial lightning across the char (angular ridged noise, broken into runs)
           float fa = ang * 1.6 + (n1 - 0.5) * 1.3 + seed;
           float fis = (1.0 - smoothstep(0.0, 0.035, abs(hgN(vec2(fa * 2.0, d * 0.5 + seed)) - 0.5))) * smoothstep(0.45, 0.7, hgN(vec2(fa * 1.3 + 5.0, d * 0.9))) * smoothstep(0.08, 0.3, rr) * (1.0 - smoothstep(0.75, 0.95, rw));
@@ -119,7 +118,6 @@ const HG_GLSL = /* glsl */`
           float flash = (rays * 1.7 * (1.0 - smoothstep(1.1, 1.5, rr)) + exp(-rr * rr / 0.05) * 1.1 + exp(-rr * rr / 0.25) * 0.25) * exp(-age / 0.09) * (1.0 - smoothstep(0.3, 0.45, age));
           vec3 e = hgHot(T * 1.1) * molten * inside * 1.2
                  + hgHot(0.55 + 0.4 * exp(-age / 0.6)) * ember * inside * smoothstep(0.0, 0.08, age) * 0.9
-                 + vec3(3.0, 1.2, 0.25) * core
                  + vec3(3.0, 2.3, 1.2) * fis * fisT
                  + hgHot(0.55 + 0.4 * exp(-age / 0.4)) * rimF * exp(-age / 0.45) * 0.9
                  + vec3(2.4, 1.6, 0.6) * sl * smoothstep(0.6, 1.5, age) * exp(-age / 2.0) * fade
@@ -351,6 +349,7 @@ export class HolyLightning {
 export class SpearTrail {
   constructor(scene, N = 72) {
     this.N = N; this.hist = []; this.on = 0; this.heavy = 0;
+    this.SUB = 4; N = this.M = N * this.SUB;   // vertex columns: every recorded sample pair is subdivided (Catmull-Rom) so a fast sweep stays a smooth arc at any frame rate
     this.pos = new Float32Array(N * 2 * 3); this.uv = new Float32Array(N * 2 * 2); this.al = new Float32Array(N * 2); this.hv = new Float32Array(N * 2);
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
@@ -387,17 +386,34 @@ export class SpearTrail {
   push(base, tip, t, on, heavy = 0) {
     this.on += ((on ? 1 : 0) - this.on) * 0.35;
     this.heavy += ((on ? heavy : this.heavy) - this.heavy) * 0.5;
-    const ext = 0.12 + 0.7 * this.heavy;
+    const ext = 0.12 + (window.__trailExt ?? 1.5) * this.heavy;   // a heavy cut throws the crescent ~1.5 spear-lengths past the tip
+    const b0 = base.clone().lerp(tip, -0.25 * this.heavy);   // and starts nearer his hands: a wide band
     const p = tip.clone().addScaledVector(tip.clone().sub(base), ext);
-    this.hist.unshift({ b: base.clone(), p, t, e: this.on, hv: this.heavy }); if (this.hist.length > this.N) this.hist.pop();
-    const H = this.hist;
+    this.hist.unshift({ b: b0, p, t, e: this.on, hv: this.heavy }); if (this.hist.length > this.N) this.hist.pop();
+    const H = this.hist, S = window.__trailSub ?? this.SUB, M = this.M;
+    const cr = (a, b, c, d, u, out) => {   // Catmull-Rom
+      const u2 = u * u, u3 = u2 * u;
+      return out.set(
+        0.5 * (2 * b.x + (-a.x + c.x) * u + (2 * a.x - 5 * b.x + 4 * c.x - d.x) * u2 + (-a.x + 3 * b.x - 3 * c.x + d.x) * u3),
+        0.5 * (2 * b.y + (-a.y + c.y) * u + (2 * a.y - 5 * b.y + 4 * c.y - d.y) * u2 + (-a.y + 3 * b.y - 3 * c.y + d.y) * u3),
+        0.5 * (2 * b.z + (-a.z + c.z) * u + (2 * a.z - 5 * b.z + 4 * c.z - d.z) * u2 + (-a.z + 3 * b.z - 3 * c.z + d.z) * u3));
+    };
+    const vb = this._vb || (this._vb = new THREE.Vector3()), vp = this._vp || (this._vp = new THREE.Vector3());
     let n = 0;
-    for (let i = 0; i < H.length; i++) {
-      const h = H[i]; const life = 0.26 + 0.26 * h.hv; const age = t - h.t; if (age > life) break;
-      const a = age / life, f = (1 - a) * h.e;
-      this.pos.set([h.b.x, h.b.y, h.b.z, h.p.x, h.p.y, h.p.z], n * 6); this.uv.set([a, 0, a, 1], n * 4); this.al.set([f, f], n * 2); this.hv.set([h.hv, h.hv], n * 2); n++;
+    for (let i = 0; i < H.length && n < M; i++) {
+      const h = H[i], h1 = H[Math.min(H.length - 1, i + 1)], h0 = H[Math.max(0, i - 1)], h2 = H[Math.min(H.length - 1, i + 2)];
+      let stop = false;
+      for (let k = 0; k < (i + 1 < H.length ? S : 1) && n < M; k++) {
+        const u = k / S;
+        const tt = h.t + (h1.t - h.t) * u, hv = h.hv + (h1.hv - h.hv) * u, e = h.e + (h1.e - h.e) * u;
+        const life = 0.26 + 0.3 * hv; const age = t - tt; if (age > life) { stop = true; break; }
+        cr(h0.b, h.b, h1.b, h2.b, u, vb); cr(h0.p, h.p, h1.p, h2.p, u, vp);
+        const a = age / life, f = (1 - a) * e;
+        this.pos.set([vb.x, vb.y, vb.z, vp.x, vp.y, vp.z], n * 6); this.uv.set([a, 0, a, 1], n * 4); this.al.set([f, f], n * 2); this.hv.set([hv, hv], n * 2); n++;
+      }
+      if (stop) break;
     }
-    for (let i = n; i < this.N; i++) { this.al[i * 2] = this.al[i * 2 + 1] = 0; if (n) { this.pos.copyWithin(i * 6, (n - 1) * 6, n * 6); } }
+    for (let i = n; i < M; i++) { this.al[i * 2] = this.al[i * 2 + 1] = 0; if (n) { this.pos.copyWithin(i * 6, (n - 1) * 6, n * 6); } }
     this.geo.setDrawRange(0, Math.max(0, n - 1) * 6); this.mat.uniforms.uT.value = t;
     for (const k of ['position', 'uv', 'aA', 'aH']) this.geo.attributes[k].needsUpdate = true;
   }

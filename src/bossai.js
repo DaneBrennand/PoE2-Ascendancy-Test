@@ -110,7 +110,13 @@ export class Arbiter {
     this.combat.hud && this.combat.hud.toast && 0;
   }
   // ------------------------------------------------------------------ main update
+  // the Arbiter's effects are holy gold/white in either player form: everything he emits (particles, pooled flash
+  // lights) is stamped with the authored (non-ghost) element, so the bone form's cyan re-theme never reaches them
   update(dt) {
+    const gp = this.gp, fr = gp.forceRed; gp.forceRed = true;
+    try { this.update0(dt); } finally { gp.forceRed = fr; }
+  }
+  update0(dt) {
     this.t += dt; HOLY.uTime.value = this.t; this.stateT += dt;
     this.ground.update(dt); this.bolts.update(dt); this.debris.update(dt); this.updateRims(dt);
     if (this.later.length) { const due = this.later.filter((e) => this.t >= e.at); if (due.length) { this.later = this.later.filter((e) => this.t < e.at); for (const e of due) e.fn(); } }
@@ -374,7 +380,9 @@ export class Arbiter {
     }
     // take-off: dark smoke blasts out along the floor, rock chips thrown up
     if (at(4.22)) {
-      this.smoke(this.pos, 70, 0.9, 5.5, 1.8);
+      // pale rock dust rolling out radially along the floor, billowing and lingering
+      for (let i = 0; i < 150; i++) { const an = Math.random() * 6.28, r = 0.6 + Math.random() * 0.9, v = 3 + Math.random() * 4.5; this.gp.emit(new THREE.Vector3(this.pos.x + Math.cos(an) * r, gy + 0.1 + Math.random() * 0.35, this.pos.z + Math.sin(an) * r), new THREE.Vector3(Math.cos(an) * v, 0.2 + Math.random() * 0.6, Math.sin(an) * v), 2.4 + Math.random() * 1.4, 4, 0.12 + Math.random() * 0.1); }
+      this.smoke(this.pos, 20, 0.9, 4, 1.6);
       this.debris.burst(this.pos, 30, { speed: 5, up: 6, size: 0.1, ring: 0.8, groundY: gy, heat: 0.15, life: 4 });
       this.gp.flowBurst(this.pos.clone().setY(gy + 0.15), 600, 6, 0.5, { ring: true, radius: 0.5, size: 0.002, kind: 19, per: 30 });
       this.fx.addShake(0.22);
