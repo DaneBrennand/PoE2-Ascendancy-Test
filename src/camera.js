@@ -39,7 +39,12 @@ export class CameraRig {
     const dz = player.lock ? 0.08 : iso ? 0.45 : 0.18;
     const ox = p.x - this.anchor.x, oz = p.z - this.anchor.z; const ol = Math.hypot(ox, oz);
     if (ol > dz) { const k = (ol - dz) / ol; this.anchor.x += ox * k; this.anchor.z += oz * k; }
-    const ydz = player.jumpAir ? 0.05 : 0.18; const oy = (p.y + 1.82) - this.anchor.y; if (Math.abs(oy) > ydz) this.anchor.y += oy - Math.sign(oy) * ydz;
+    // the front flip: frame the body itself (pelvis + 0.89 m, the standing head height above it) rather than the root -
+    // upside down at the apex the body hangs at the root's height, and the landing squat must not drag the camera into the
+    // floor (never below root + 1.3 m); blended in / out by player.camJumpW, no roll (yaw / pitch untouched)
+    let fy = p.y + 1.82; const jw = player.camJumpW || 0;
+    if (jw > 0.001 && player.b && player.b.hip) { const hy = player.b.hip.getWorldPosition(this.tmp2).y; fy += (Math.max(p.y + 1.3, hy + 0.89) - fy) * jw; }
+    const ydz = player.jumpAir ? 0.05 : 0.18; const oy = fy - this.anchor.y; if (Math.abs(oy) > ydz) this.anchor.y += oy - Math.sign(oy) * ydz;
     const fk = iso ? 6.5 : 10;
     this.pivot.x = damp(this.pivot.x, this.anchor.x, fk, dt); this.pivot.z = damp(this.pivot.z, this.anchor.z, fk, dt); this.pivot.y = damp(this.pivot.y, this.anchor.y + (this.assistY || 0), player.jumpAir ? 12 : 7, dt);   // assistY: a soft framing nudge (the ascension's deep hunch)   // a jump: the camera rides up and down with you
     this.modeBlend = damp(this.modeBlend, iso ? 1 : 0, 4, dt);
