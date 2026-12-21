@@ -59,7 +59,7 @@ export class BladeContact {
     this.time += dt;
     for (const l of this.lights) { l.t += rawDt; l.L.intensity = l.i0 * Math.exp(-l.t * 26); if (l.t > 0.4) l.L.intensity = 0; }
     // swing drag: the clip slows where the blade bit, then catches up
-    if (this.drag) { this.drag.t += dt; const u = this.drag.t / this.drag.dur; P.clipDrag = u >= 1 ? 1 : this.drag.k + (1 - this.drag.k) * u * u; if (u >= 1) this.drag = null; }
+    if (this.drag) { this.drag.t += dt; const u = this.drag.t / this.drag.dur; P.clipDrag = u >= 1 ? 1 : this.drag.k + (1 - this.drag.k) * u * u; if (u >= 1) this.drag = null; this.dragMin = Math.min(this.dragMin ?? 1, P.clipDrag); }
     else if (P.clipDrag !== undefined && P.clipDrag !== 1) P.clipDrag = 1;
     this.applyRecoil(dt);
     const a = P.action; const wi = a ? this._window(a) : -1;
@@ -120,7 +120,7 @@ export class BladeContact {
     const hard = !st.struck && impact > 0.42 && sp > 2.5;
     st.on = true; st.last.copy(h.c); st.k = Math.min(1, k); st.acc = 0;
     const gs = b.key === 'gs', buff = P.bladeBuff && P.bladeBuff.active && !P.human;
-    st.hw = (gs ? 0.03 : 0.02) * (0.75 + 0.5 * k); st.elem = buff ? (P.bladeBuff.frost > 0.5 ? 2 : 1) : 0;
+    st.hw = (gs ? 0.04 : 0.028) * (0.75 + 0.5 * k); st.elem = buff ? (P.bladeBuff.frost > 0.5 ? 2 : 1) : 0;
     // the mark: begins where the edge met the stone, aimed along its travel (lengthened while it slides on)
     const S = fx.cx && fx.cx.scorchField;
     if (S) st.h = S.addScuff(h.c, h.n, vh, { halfWidth: st.hw, strength: Math.min(1, 0.35 + 0.75 * k * (hard ? 1 : 0.7)), elem: st.elem, length: 0.03 + 0.05 * k });

@@ -332,7 +332,7 @@ export function applyScorchToMaterial(mat) {
       vec3 phyC = diffuseColor.rgb * (0.6 + 0.25 * scMk.b);                                                // crushed, shadowed stone
       phyC = mix(phyC, vec3(0.3, 0.28, 0.25) * (0.7 + 0.5 * scMk.g), scB.x * 0.75);                         // pale stone dust grit
       diffuseColor.rgb = mix(diffuseColor.rgb, phyC * scCr, scF.z);    // physical (human form): dark recessed cracks, no glow
-      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.3 + vec3(0.07, 0.066, 0.06) * (0.8 + 0.4 * scMk.g), scK.x * 0.85);   // blade scuff: fresh pale stone under the weathering
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.45 + vec3(0.1, 0.095, 0.088) * (0.8 + 0.4 * scMk.g), scK.x * 0.9);   // blade scuff: fresh pale stone under the weathering
       diffuseColor.rgb *= 1.0 - 0.78 * scK.y;                                                                                       // the gouge / chipped pits`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
       roughnessFactor = mix(roughnessFactor, 0.97, scS.x);
