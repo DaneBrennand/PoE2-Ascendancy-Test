@@ -10,7 +10,7 @@ export default async function (T) {
   const tp = (x, y, z, yaw, behind = true) => { const p = new THREE.Vector3(x, y, z); const dp = new THREE.Vector3().subVectors(p, P.pos); rig.pivot.add(dp); rig.anchor.add(dp); if (rig.lockAim) rig.lockAim.add(dp);
     P.pos.copy(p); P.visualY = y; P.vel.set(0, 0, 0); P.yaw = yaw; P.action = null; P.lock = null; P.group.position.copy(p); G.skirt.inited = false; rig.yaw = yaw + (behind ? Math.PI : Math.PI / 2); rig.pitch = 0.12; };
   let rec = null; const v = new THREE.Vector3(), q = new THREE.Quaternion(), hv0 = new THREE.Vector3(0, -0.085, 0);
-  const tick = () => { if (rec) { const r = { key: P.action ? P.action.key.split('/').pop() : '-', at: P.action ? +P.action.t.toFixed(2) : 0, air: P.jumpAir ? 1 : 0, pm: (P.planterMode || '-')[0] };
+  const tick = () => { if (rec) { const r = { y: P.pos.y, key: P.action ? P.action.key.split('/').pop() : '-', at: P.action ? +P.action.t.toFixed(2) : 0, air: P.jumpAir ? 1 : 0, pm: (P.planterMode || '-')[0] };
       for (const s of ['L', 'R']) { const b = P.b[s], F = P.feet[s];
         b.toe.getWorldPosition(v); r['t' + s] = [v.x, v.y, v.z, W.groundAt(v.x, v.z, v.y + 0.3).y];
         b.ankle.getWorldPosition(v); b.ankle.getWorldQuaternion(q); const h = (F.hv || hv0).clone().applyQuaternion(q).add(v); r['h' + s] = [h.x, h.y, h.z, W.groundAt(h.x, h.z, h.y + 0.3).y];
@@ -19,7 +19,7 @@ export default async function (T) {
   tick();
   const analyse = (name) => {
     const out = { name }; const iAir = rec.findIndex((r) => r.air); let iLand = -1; if (iAir >= 0) for (let i = iAir; i < rec.length; i++) if (!rec[i].air) { iLand = i; break; }
-    out.n = rec.length; out.air = iAir; out.land = iLand;
+    out.n = rec.length; out.apex = +(Math.max(...rec.map((r) => r.y)) - rec[0].y).toFixed(2); out.airT = iLand > 0 ? iLand - iAir : -1; out.air = iAir; out.land = iLand;
     for (const s of ['L', 'R']) for (const pt of ['t', 'h']) {
       const k = pt + s; let run = null; const worst = { pre: 0, land: 0 }, tr = {};
       for (let i = 0; i < rec.length; i++) { const r = rec[i]; const [x, y, z, g] = r[k]; const down = !r.air && y - g < 0.04 && y - g > -0.03;   // (a point >3 cm below the surface under it is a ground-query artefact at a block / stair edge)
@@ -63,7 +63,7 @@ export default async function (T) {
   const topY = W.groundAt(14, 31, 0).y;
   for (const side of ['L', 'R']) await run('offblock', async () => { tp(14, topY, ez - 1.25, 0); await sleep(0.7); key('KeyW'); key('ControlLeft'); await sleep(0.25); }, side, 2.2, up);
   for (const side of ['L', 'R']) await run('ontoblock', async () => { tp(14, -6.4, ez + 1.4, Math.PI); await sleep(0.7); key('KeyW'); key('ControlLeft'); await sleep(0.5); }, side, 2.2, up);
-  const sum = all.map((r) => r.name + ' pre[tL ' + r.tL[0] + ' hL ' + r.hL[0] + ' tR ' + r.tR[0] + ' hR ' + r.hR[0] + '] land[tL ' + r.tL[1] + ' hL ' + r.hL[1] + ' tR ' + r.tR[1] + ' hR ' + r.hR[1] + '] stepsL ' + (r.stepsL || '') + ' | stepsR ' + (r.stepsR || '') + (r.phaseOk === false ? ' PHASE?' : ''));
+  const sum = all.map((r) => r.name + ' apex ' + r.apex + ' pre[tL ' + r.tL[0] + ' hL ' + r.hL[0] + ' tR ' + r.tR[0] + ' hR ' + r.hR[0] + '] land[tL ' + r.tL[1] + ' hL ' + r.hL[1] + ' tR ' + r.tR[1] + ' hR ' + r.hR[1] + '] stepsL ' + (r.stepsL || '') + ' | stepsR ' + (r.stepsR || '') + (r.phaseOk === false ? ' PHASE?' : ''));
   await log('SUMMARY\n' + sum.join('\n'));
   await log('programs new', G.renderer.info.programs.length - progs0);
 }

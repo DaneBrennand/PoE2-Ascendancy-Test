@@ -131,8 +131,8 @@ for (const S of ['dual', 'gs']) MOVES[S + '/berserk'] = { clip: 'cast', warp: [[
 for (const S of ['dual', 'gs']) {
   // MaceLeapSlam leapslam_sword_sword_01_near (both stances): a two-footed crouch + push-off and a two-footed landing; the
   // flight legs are posed procedurally (feet together under the pelvis, knees tucked) and the upper body is the stance idle
-  MOVES[S + '/jump'] = { clip: 'jump', t0: 9 / 30, warp: [[0, 1.6]], blendIn: 0.12, ik: 'jump', upperCalm: 0.1, jump: { to: 17 / 30, td: 67 / 30, v0: 8.0, g: 21, hipAir: 0.95 } };
-  MOVES[S + '/jump_run'] = { clip: 'jump', t0: 13 / 30, warp: [[0, 1.6]], blendIn: 0.1, ik: 'jump', upperCalm: 0.1, jump: { to: 17 / 30, td: 67 / 30, v0: 8.0, g: 21, run: true, hipAir: 0.95 } };
+  MOVES[S + '/jump'] = { clip: 'jump', t0: 9 / 30, warp: [[0, 1.6]], blendIn: 0.12, ik: 'jump', upperCalm: 0.1, jump: { to: 17 / 30, td: 67 / 30, v0: 3.4, g: 9, hipAir: 0.95 } };
+  MOVES[S + '/jump_run'] = { clip: 'jump', t0: 13 / 30, warp: [[0, 1.6]], blendIn: 0.1, ik: 'jump', upperCalm: 0.1, jump: { to: 17 / 30, td: 67 / 30, v0: 3.4, g: 9, run: true, hipAir: 0.95 } };
   // landing in place: the two-footed landing crouch, feet planted, rising back toward the stance (cancellable early)
   MOVES[S + '/jump_land'] = { clip: 'jump', t0: 67 / 30, warp: [[0, 1.35]], blendIn: 0.08, blendOut: 0.35, end: 82 / 30, ik: 'plant', landing: true, upperCalm: 0.15, holdTo: 76 / 30,
     cancel: { attack: 71 / 30, dodge: 70 / 30, move: 73 / 30, swap: 74 / 30 } };

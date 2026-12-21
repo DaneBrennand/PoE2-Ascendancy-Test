@@ -330,6 +330,7 @@ export class Player {
       a.t += dt * rate;
       if (a.t >= J.to) {   // take-off: the feet leave the ground on the authored frame
         a.t = J.to; a.air = true; this.jumpAir = true; this.grounded = false; this.vy = J.v0; this.jumpG = J.g; a.airT = 0;
+        const swingSide = this.feet.L.jSwing && !this.feet.R.jSwing ? 'L' : this.feet.R.jSwing && !this.feet.L.jSwing ? 'R' : null;
         for (const sd of ['L', 'R']) { this.feet[sd].jAnc = null; this.feet[sd].jSwing = false; }   // the crouch pins / swing hold end at push-off
         // each foot's spot at take-off, relative to the pelvis in the facing frame: the legs leave from where they were and
         // converge under the body; the BACK foot (pushing off last) leaves a beat later and swings further
@@ -337,7 +338,10 @@ export class Player {
           for (const sd of ['L', 'R']) { const A = worldPos(this.b[sd].ankle, new THREE.Vector3()); const dx = A.x - hw.x, dz = A.z - hw.z;
             a.foot0[sd] = { f: dx * f.x + dz * f.z, l: dx * f.z - dz * f.x, x: A.x, z: A.z, y: A.y }; }
           for (const sd of ['L', 'R']) this.b[sd].ankle.getWorldQuaternion(this.feet[sd].quatTO || (this.feet[sd].quatTO = new THREE.Quaternion()));   // the boots keep their take-off heading in the air
-          const d = a.foot0.L.f - a.foot0.R.f; a.backSide = Math.abs(d) < 0.08 ? null : (d < 0 ? 'L' : 'R'); }
+          const d = a.foot0.L.f - a.foot0.R.f;
+          // the legs always work asymmetrically: the BACK foot (behind, or the one still planted while the other was swinging)
+          // pushes off last; feet side by side (standing): the right foot pushes, the left leads
+          a.backSide = swingSide ? (swingSide === 'L' ? 'R' : 'L') : Math.abs(d) < 0.03 ? 'R' : (d < 0 ? 'L' : 'R'); }
         if (a.launch) { this.vel.x = a.launch.x; this.vel.z = a.launch.z; }
         a.vcap = Math.max(2.6, Math.hypot(this.vel.x, this.vel.z)); this.jumpTop = this.pos.y;
         this.events.push({ type: 'jump' });
@@ -395,6 +399,8 @@ export class Player {
         const gy = this.world.groundAt(A.x, A.z, A.y + 0.3).y;
         F.lock = true; F.w = 1; F.step = null; F.rstep = null; F.phase = null; F.armed = false; F.relToe = false;
         F.pos.set(A.x, gy + 0.085, A.z); this.b[side].ankle.getWorldQuaternion(F.quat); F.gy = gy;
+        F.drop = A.y - gy > 0.13 ? { t: 0, y0: A.y, y1: gy + 0.085 } : null;   // the trailing foot is still up: it comes straight down a few frames later
+        if (F.drop) F.pos.y = A.y;
       }
       this.landLockT = this.time;
     }
@@ -1198,19 +1204,24 @@ export class Player {
       if (F.jSwing && a && a.mv.jump && !a.air) tgt.y = Math.max(tgt.y, Math.max(F.gy, g.y) + Math.max(0.13, Math.min(F.jH0 ?? 0.13, 0.18)));
       const airW = this.jumpAir && a && a.mv.jump ? (a.airW || 0) : 0;
       if (airW > 0.001 && a.foot0) {
-        // airborne, per leg: each foot leaves from its own take-off spot (the back foot pushes off a beat later and swings
-        // further), the feet converge together under the pelvis while the knees draw up (tuck), then reach down again,
-        // opening to a slight stagger for the landing (more when landing on the run)
+        // airborne, per leg, clearly asymmetric (keyed on the flight phase u: 0 take-off, 0.5 apex, 1 back at take-off level):
+        //  LEAD foot: leaves at once and drives up and forward (highest early), comes in under the body at the apex, then
+        //    reaches down first and touches down first, a little ahead;
+        //  BACK foot: stays pinned while the leg extends behind (push-off, ~0.12 s), trails behind with the heel folding up,
+        //    swings through to meet the lead foot near the apex, then lags: still ~10 cm up and behind when the lead foot
+        //    lands - it sets down a few frames later (jumpLand: straight down, no slide)
         const J = a.mv.jump, f = this.facingVec(this.tmpv[3]); const lx = f.z, lz = -f.x, sd = side === 'L' ? 1 : -1;
-        const back = a.backSide === side, st = a.foot0[side], delay = back ? 0.075 : 0;
+        const back = a.backSide === side, st = a.foot0[side];
         const u = Math.min(1, Math.max(0, (J.v0 - this.vy) / (2 * J.v0)));
-        const tA = Math.max(0, a.airT - delay), c = smooth(0, 0.3, tA), land = smooth(0.72, 0.96, u);
-        let fw = st.f + (0.04 - st.f) * c, la = st.l + (0.1 * sd - st.l) * c;
-        const stag = a.backSide ? (back ? -1 : 1) * (J.run ? 0.14 : 0.06) : 0;
-        fw += (stag - fw) * land; la += (0.12 * sd - la) * land;
-        const uS = Math.max(0, u - (back ? 0.07 : 0)), tk = Math.pow(Math.sin(Math.PI * Math.min(1, uS * 1.08)), 0.8);
-        const T = _fdC.set(hipW.x + f.x * fw + lx * la, this.pos.y + 0.075 + tk * (back ? 0.5 : 0.4), hipW.z + f.z * fw + lz * la);
-        const pin = 1 - smooth(0, 0.09, tA);   // until it leaves, the pushing foot stays on its spot (the leg extends behind)
+        const sg = J.run ? 0.16 : 0.1;
+        const K = back ? [[0, st.f, 0, st.l], [0.32, Math.min(st.f, -0.08) - 0.14, 0.22, 0.11 * sd], [0.55, -0.03, 0.26, 0.1 * sd], [0.8, -0.07, 0.2, 0.11 * sd], [1, -sg, 0.11, 0.12 * sd]]
+          : [[0, st.f, 0, st.l], [0.3, Math.max(st.f, 0.05) + 0.16, 0.3, 0.1 * sd], [0.55, 0.08, 0.25, 0.1 * sd], [0.82, 0.1 + sg * 0.3, 0.08, 0.11 * sd], [1, sg, 0, 0.12 * sd]];
+        let k = 0; while (k < K.length - 2 && u > K[k + 1][0]) k++;
+        const k0 = K[k], k1 = K[k + 1], w = smooth(k0[0], k1[0], u);
+        const fw = k0[1] + (k1[1] - k0[1]) * w, hh = k0[2] + (k1[2] - k0[2]) * w, la = k0[3] + (k1[3] - k0[3]) * w;
+        const tk = Math.min(1, hh / 0.25);
+        const T = _fdC.set(hipW.x + f.x * fw + lx * la, this.pos.y + 0.075 + hh, hipW.z + f.z * fw + lz * la);
+        const pin = 1 - smooth(back ? 0.06 : 0, back ? 0.14 : 0.04, a.airT);   // the pushing foot stays on its spot until it leaves (the leg extends behind)
         if (pin > 0) { T.x += (st.x - T.x) * pin; T.z += (st.z - T.z) * pin; T.y += (st.y - T.y) * pin; }
         const gyT = this.world.groundAt(T.x, T.z, T.y + 0.1).y; if (T.y < gyT + 0.07) T.y = gyT + 0.07;
         tgt.lerp(T, airW);
@@ -1407,6 +1418,7 @@ export class Player {
       return;
     }
     if (this.planterMode === 'loco') {
+      F.drop = null;   // (a running landing: the gait's own heel-strike brings the trailing foot down)
       // Locomotion foot plant: a foot in contact is held FIXED on the ground (no bounded give - a bounded pin let the foot
       // skate a few cm every stance, and released as soon as the heel rose, so the ball slid through every toe-off).
       //  heel phase: the ankle is locked in place (height still follows the animation);
@@ -1517,6 +1529,7 @@ export class Player {
       return;
     }
     F.release = false; F.phase = null; F.rstep = null;
+    if (F.drop && F.lock) { F.drop.t = Math.min(1, F.drop.t + dt / 0.1); const e = F.drop.t * F.drop.t; F.pos.y = F.drop.y0 + (F.drop.y1 - F.drop.y0) * e; if (F.drop.t >= 1) { F.drop = null; this.fx.footstep && this.fx.footstep(F.pos, 0.3); } }
     const la = this.action, landHold = !!(la && la.mv.landing && !la.mv.legs && la.t < (la.mv.holdTo ?? 72 / 30) && this.landLockT !== undefined && this.time - this.landLockT < 0.6);   // planted landing: the touchdown plant holds through the crouch
     // ...and the planted foot keeps the ANIMATED foot orientation (flat on the floor in the crouch / landing pose): a foot
     // orientation captured mid-air or mid-swing swung the toe ~5 cm around the locked ankle
