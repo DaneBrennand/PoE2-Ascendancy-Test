@@ -1,7 +1,7 @@
 // Combat core: player health + stamina (Souls rules: every attack/dodge costs stamina, it regenerates after a short
 // pause, at zero you can't act), damage taken (i-frames from the authored dodge windows, hit reactions, knockback,
 // heavy hits knock you down), Berserk earned by landed blows and broken by damage, death (ragdoll + YOU DIED, then a
-// full reset), and the HUD for all of it (player bars top-left, boss bar along the bottom).
+// full reset), and the values the HUD frames show (player bars bottom, boss bar top; the boss stun meter is never shown).
 import * as THREE from 'three';
 import { MOVES } from './moves.js';
 import { Ragdoll } from './ragdoll.js';
@@ -15,14 +15,8 @@ export class Combat {
     this.dead = false; this.deathT = 0; this.flash = 0; this.lowHpPulse = 0;
     this.ragdoll = new Ragdoll(player, world);
     this.boss = null;
-    // DOM
-    const root = document.getElementById('hud');
-    this.bars = document.createElement('div'); this.bars.id = 'pbars';
-    this.bars.innerHTML = `<div class="pb hp"><i class="chip"></i><i class="fill"></i></div><div class="pb st"><i class="fill"></i></div>`;
-    root.appendChild(this.bars);
-    this.bossEl = document.createElement('div'); this.bossEl.id = 'bossbar';
-    this.bossEl.innerHTML = `<div class="name"></div><div class="track"><i class="chip"></i><i class="fill"></i></div><div class="poise"><i></i></div>`;
-    root.appendChild(this.bossEl);
+    // DOM (the health / stamina / boss bars live in the HUD frames: hud.js reads hp, hpChip, st and boss from here)
+    if (hud) hud.combat = this;
     this.died = document.createElement('div'); this.died.id = 'youdied'; this.died.innerHTML = '<div class="band"></div><div class="txt">YOU DIED</div>';
     document.body.appendChild(this.died);
     this.veil = document.createElement('div'); this.veil.id = 'veil'; document.body.appendChild(this.veil);
@@ -155,21 +149,6 @@ export class Combat {
       this.respawnT = Math.max(0, this.respawnT - rawDt);
       this.veil.style.opacity = Math.min(1, this.respawnT / 1.0);
     }
-    // HUD
-    const q = (s) => this.bars.querySelector(s);
-    q('.hp .fill').style.width = (this.hp / this.maxHp * 100) + '%';
-    q('.hp .chip').style.width = (this.hpChip / this.maxHp * 100) + '%';
-    q('.st .fill').style.width = (Math.max(0, this.st) / this.maxSt * 100) + '%';
-    this.bars.classList.toggle('exhausted', this.st <= 0);
-    this.bars.classList.toggle('low', this.hp < this.maxHp * 0.25 && !this.dead);
     this.hurtV.style.opacity = Math.min(1, this.flash * 0.85 + (this.hp < this.maxHp * 0.25 && !this.dead ? 0.25 + 0.15 * Math.sin(performance.now() * 0.006) : 0));
-    const B = this.boss;
-    if (B && B.engaged && !B.gone) {
-      this.bossEl.classList.add('on');
-      this.bossEl.querySelector('.name').textContent = B.displayName;
-      this.bossEl.querySelector('.fill').style.width = (B.hp / B.maxHp * 100) + '%';
-      this.bossEl.querySelector('.chip').style.width = (B.hpChip / B.maxHp * 100) + '%';
-      this.bossEl.querySelector('.poise i').style.width = (Math.min(1, B.stagger / B.staggerMax) * 100) + '%';
-    } else this.bossEl.classList.remove('on');
   }
 }

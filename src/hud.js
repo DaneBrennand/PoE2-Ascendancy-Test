@@ -1,6 +1,7 @@
-// Dark-fantasy HUD: stance emblem + swap prompt, stamina, device-aware keymap, L2 skill palette,
-// World Splitter charge tiers, help overlay and debug panel.
-import { SKILLS, SKILL_NAMES } from './moves.js';
+// Dark-fantasy HUD: the ornate player frame at the bottom (skill slots with live input prompts, liquid HP / stamina
+// bars, Berserk lights the frame up red) and the boss frame at the top (hudframe.js), World Splitter charge tiers,
+// quiet notices, the help overlay, the debug panel and the lock-on reticle.
+import { PlayerHUD, BossHUD } from './hudframe.js';
 
 const GLYPH = {
   xbox: { arena: 'D→', light: 'RB', heavy: 'RT', dodge: 'B', swap: 'Y', lock: 'R3', skill: 'LT', guard: 'LB', s1: 'A', s2: 'X', s3: 'B', s4: 'Y', move: 'LS', look: 'RS', help: '☰', debug: 'D←', cam: '⧉', berserk: 'D↑' },
@@ -19,29 +20,22 @@ export class HUD {
   constructor(root) {
     this.root = root; this.dev = null; this.lastStance = null; this.lastBz = null; this.showHelp = false; this.showDebug = false; this.bz = null;
     root.innerHTML = `
-      <div id="palette"></div>
-      <div id="stancep"></div>
       <div id="charge"><div class="pips"><i></i><i></i><i></i></div><div id="charge-label">World Splitter</div></div>
-      <div id="rage"><div class="lbl">Berserk</div><div class="line"><b></b></div></div>
-      <div id="bar"><div class="rule"></div><div id="prompts"></div></div>
       <div id="toast"></div>
       <div id="help"></div>
       <div id="debug"></div>
       <div id="lockmark"></div>`;
     this.el = (id) => root.querySelector('#' + id);
     this.toastT = 0;
+    this.frame = new PlayerHUD(root); this.boss = new BossHUD(root);
+    this.combat = null;   // set by main (health, stamina, the boss)
+    const q = new URLSearchParams(location.search); this.prParam = q.has('hudpr') ? +q.get('hudpr') : q.has('pr') ? +q.get('pr') : 0;
   }
+  get pr() { return this.prParam || devicePixelRatio || 1; }
   // quiet notices above the bar (the game's own effects carry the big moments)
   toast(msg, t = 1.6) {
     const e = this.el('toast'); e.innerHTML = msg;
     e.style.opacity = 1; this.toastT = t;
-  }
-  // the bottom bar: the essential prompts as one elegant line of tooltips (full list on H)
-  promptsHTML(dev, stance, berserk) {
-    const P = (a, n, i) => `<span class="p">${glyph(dev, a)}${n}${i ? ` <i>${i}</i>` : ''}</span>`;
-    const sep = '';
-    return [P('arena', this.inArena ? 'Warp to Temple' : 'Warp to Sanctum', 'debug'), P('light', 'Strike'), P('heavy', 'Dashing Thrust'), P('guard', 'Ready Stance', 'hold'), P('skill', 'Arts', 'hold'),
-      P('dodge', berserk ? 'Dash' : 'Roll', 'hold: sprint'), P('swap', 'Weapon Swap'), P('berserk', berserk ? 'Calm' : 'Berserk'), P('help', 'Controls')].join(sep);
   }
   keymapHTML(dev, stance) {
     const rows = [
@@ -55,15 +49,6 @@ export class HUD {
     h += `<div class="row dim">${glyph(dev, 'cam')}<span class="n">Camera: third-person / isometric</span></div>`;
     h += `<div class="row dim">${glyph(dev, 'help')}<span class="n">Controls</span>${glyph(dev, 'debug')}<span class="n">Debug</span></div>`;
     return h;
-  }
-  paletteHTML(dev, stance) {
-    const sk = SKILLS[stance];
-    const cell = (slot) => `<div class="cell sh">${glyph(dev, slot)}<span>${SKILL_NAMES[sk[slot].split('/')[1]]}</span></div>`;
-    return `<div class="ptitle">${stance === 'gs' ? 'Greatsword Arts' : 'Twin Blade Arts'}${stance === 'gs' ? ' <em>· hold to charge</em>' : ''}</div><div class="cells">${cell('light')}${cell('heavy')}</div>`;
-  }
-  stanceHTML(dev) {
-    const row = (b, n) => `<div class="cell">${glyph(dev, b)}<span>${n}</span></div>`;
-    return `<div class="ptitle">Ready Stance</div><div class="cells">${row('light', 'Readied Dash')}${row('heavy', 'Unleash')}</div>`;
   }
   helpHTML(dev) {
     const d = dev === 'kbm' ? 'kbm' : dev;
@@ -94,19 +79,7 @@ export class HUD {
   update(dt, player, input, debugInfo) {
     const dev = input.device === 'pad' ? input.padType : 'kbm';
     const bzOn = !!(this.bz && this.bz.active);
-    if (dev !== this.dev || player.stance !== this.lastStance || bzOn !== this.lastBz || this.inArena !== this.lastArena) {
-      this.dev = dev; this.lastStance = player.stance; this.lastBz = bzOn; this.lastArena = this.inArena;
-      this.el('prompts').innerHTML = this.promptsHTML(dev, player.stance, bzOn);
-      {   // never let the bar run off the screen edges (the first prompt was being clipped): scale the row to fit
-        const el = this.el('prompts'); el.style.transform = ''; const a = el.firstElementChild, z = el.lastElementChild;
-        if (a && z) { const w = z.getBoundingClientRect().right - a.getBoundingClientRect().left, k = Math.min(1, (innerWidth - 32) / Math.max(1, w)); el.style.transform = k < 1 ? `scale(${k.toFixed(3)})` : ''; el.style.transformOrigin = '50% 50%'; }
-      }
-      this.el('palette').innerHTML = this.paletteHTML(dev, player.stance);
-      this.el('stancep').innerHTML = this.stanceHTML(dev);
-      this.el('help').innerHTML = this.helpHTML(dev);
-    }
-    this.el('palette').classList.toggle('on', player.modifier);
-    this.el('stancep').classList.toggle('on', !!(player.action && player.action.mv.stanceHold) || !!(player.action && player.action.mv.toStance));
+    if (dev !== this.dev) { this.dev = dev; this.el('help').innerHTML = this.helpHTML(dev); }
     // charge
     const a = player.action; const ch = this.el('charge');
     if (a && a.charge && !a.charge.released && a.t >= a.mv.charge.holdAt - 0.05) {
@@ -119,13 +92,20 @@ export class HUD {
     this.el('debug').classList.toggle('on', this.showDebug);
     if (this.showDebug) this.el('debug').innerHTML = debugInfo();
     this.toastT -= dt; if (this.toastT <= 0) this.el('toast').style.opacity = 0;
-    if (this.bz) {   // rage gauge
-      const r = this.el('rage'), bz = this.bz;
-      r.classList.toggle('ready', bz.ready && !bz.active); r.classList.toggle('active', bz.active);
-      r.querySelector('.lbl').textContent = bz.active ? 'Berserk' : bz.ready ? 'Berserk Ready' : 'Berserk';
-      const f = bz.active ? bz.timer / bz.DURATION : bz.ready ? 1 : Math.min(1, bz.meter || 0);
-      r.querySelector('.line b').style.width = (100 * f).toFixed(1) + '%';
-    }
+    this.frames(dt, player, dev);
+  }
+  // the ornate frames: player (bottom) and boss (top)
+  frames(dt, player, dev) {
+    const C = this.combat, bz = this.bz || {}, a = player.action;
+    const st = {
+      dev, stance: player.stance, bz: !!bz.active, bzReady: !!(bz.ready && !bz.active), bzMeter: bz.meter || 0, bzTimer: bz.active ? bz.timer / bz.DURATION : 0,
+      mod: !!player.modifier, ready: !!(a && (a.mv.stanceHold || a.mv.toStance)),
+      hp: C ? Math.max(0, C.hp / C.maxHp) : 1, hpGhost: C ? C.hpChip / C.maxHp : 1, stam: C ? Math.max(0, C.st) / C.maxSt : 1,
+      low: !!(C && C.hp < C.maxHp * 0.25 && !C.dead), pr: this.pr,
+    };
+    this.frame.update(dt, st);
+    const B = C && C.boss;
+    this.boss.update(dt, B && B.engaged && !B.gone ? { name: B.displayName, hp: Math.max(0, B.hp / B.maxHp), ghost: B.hpChip / B.maxHp } : null, this.pr);
   }
   lockMarker(screen) {
     const e = this.el('lockmark');
