@@ -361,7 +361,7 @@ export class Player {
   // actions: allowed from free movement or once the current move's dodge (jump) / attack (buff) cancel window is open.
   canCancelNow(what) { const a = this.action; return !a || (a.mv.cancel && a.t >= (a.mv.cancel[what] ?? 1e9) && !a.charge && !a.mv.loop); }
   jump() { if (!this.canCancelNow('dodge') || this.jumpAir || (this.action && this.action.mv.jump)) return false; return this.tryJump(this._cam ? this.moveWorld(this._cam) : new THREE.Vector3(), this._cam ? this.input.move.mag : 0); }
-  buff() { if (!this.canCancelNow('attack') || this.jumpAir) return false; return this.tryBuff(); }
+  buff() { if (this.human || !this.canCancelNow('attack') || this.jumpAir) return false; return this.tryBuff(); }   // human base form: no magic (vanilla attacks)
   get buffActive() { return !!(this.bladeBuff && this.bladeBuff.active); }
   get buffT() { return this.bladeBuff ? this.bladeBuff.t : 0; }
   get buffMax() { return BUFF_DURATION; }
