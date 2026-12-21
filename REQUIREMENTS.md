@@ -466,3 +466,10 @@ UI
 - ✅ Visuals identical (master vs branch captures: mean abs diff < 0.25/255, JPEG noise); curtain logic untouched (fade still waits for real frames at speed).
 - Cold Chrome shader cache (first run after any shader change, fresh profile): ~41 s both before and after (the D3D11 backend compiles ~150 programs at ~150 ms each, effectively serially, and still does ~14 s of first-draw work). The 31-33 s overlay run was a cold cache. One-time per shader change; not fixable from the page (a larger --gpu-program-cache-size-kb did not help).
 - ?loadprof: per-stage counts/timings in window.__loadInfo (and which draw still created a program); _tests/loadtime_prof.js logs them + the play check.
+
+## 22 Dec 08:10 (user)
+- ❌ Standard (human) swords face the wrong way in the hands: rotate 180°. (branch human3)
+- ❌ Human weapon swap: Montante must be STOWED on the back and the one-handed swords stowed on the hips (use the attachment points in the original Gladiator rig), not disappear. (branch human3)
+- ❌ Human weapon swap animation: no snapping apart / transforming blades; use the original clips: D:\4.0\art\Models\CharactersFour\Animations\Base2hsword\weapon_swap_2hsword_01 once.mb and ...\BaseSword\weapon_swap_sword_sword_01 once.mb. (branch human3)
+- ❌ Small bright white flash when energy beams/waves hit things. Berserk should be a red energy explosion on hit, bone form an icy explosion - these used to be better, something changed them. (branch hitfx)
+- ❌ Transformation: character must NOT go fully naked - clothes burn away while the skin explodes at the same time; remove the blue shimmer on the body; instead cyan sizzle explosions from the eyes with a big lens-flare burst matching bone form's eye colour. (branch transform3)
