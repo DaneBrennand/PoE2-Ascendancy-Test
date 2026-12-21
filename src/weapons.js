@@ -94,7 +94,7 @@ export class Weapons {
     const S = new THREE.Matrix4().makeScale(-1, 1, 1), Zf = new THREE.Matrix4().makeScale(1, 1, -1);
     const L1 = S.clone().multiply(R1).multiply(Zf).multiply(new THREE.Matrix4().makeRotationY(this.sheathCfg.falchionRoll));
     const GS0 = rel(Wg, 'aux_Back_attachment', 'aux_R_Weapon_attachment_jntBnd');   // the hand at the draw clip's first frame,
-    GS0.premultiply(new THREE.Matrix4().makeTranslation(0, 0, -0.02));   // 2 cm further off the back (clears the tunic's shoulder piece)
+    GS0.premultiply(new THREE.Matrix4().makeTranslation(0, 0, -0.02));   // 2 cm further off the back (less guard contact with the tunic's shoulder piece)
     this.stowLocal = { R1, L1, GS0: GS0.multiply(this.hgrip.GS0) };
     this.stowSock = { R1: this.sockHip, L1: this.sockHip, GS0: this.sockBack };
     this.stowHand = { R1: this.handR, L1: this.handL, GS0: this.handR };
@@ -112,8 +112,8 @@ export class Weapons {
     // body collision capsules (bone segments, radii from the human body + outfit surface around each bone)
     const B = (n) => this.char.bones[this.char.meta.joints.indexOf(n)];
     this.capsules = [
-      ['L_thigh_jntBnd', 'L_knee_jntBnd', 0.105], ['R_thigh_jntBnd', 'R_knee_jntBnd', 0.105],
-      ['L_knee_jntBnd', 'L_ankle_jntBnd', 0.075], ['R_knee_jntBnd', 'R_ankle_jntBnd', 0.075],
+      ['L_thigh_jntBnd', 'L_knee_jntBnd', 0.115], ['R_thigh_jntBnd', 'R_knee_jntBnd', 0.115],
+      ['L_knee_jntBnd', 'L_ankle_jntBnd', 0.095], ['R_knee_jntBnd', 'R_ankle_jntBnd', 0.095],   // (the loose trouser legs)
       ['L_thigh_jntBnd', 'R_thigh_jntBnd', 0.15],   // pelvis / buttocks
       ['hip_jntBnd', 'spine_2_jntBnd', 0.15], ['spine_2_jntBnd', 'neck_jntBnd', 0.17],   // belly / back, chest / shoulder blades
       ['L_clavicle_jntBnd', 'L_shoulder_jntBnd', 0.085], ['R_clavicle_jntBnd', 'R_shoulder_jntBnd', 0.085], ['neck_jntBnd', 'head_jntBnd', 0.11],
