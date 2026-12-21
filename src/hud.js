@@ -46,7 +46,8 @@ export class HUD {
     ];
     let h = rows.map(([a, n, s]) => `<div class="row">${glyph(dev, a)}<span class="n">${n}</span>${s ? `<span class="s">${s}</span>` : ''}</div>`).join('');
     if (dev === 'kbm') h += `<div class="row">${glyph(dev, 'sprint')}<span class="n">Sprint</span></div><div class="row">${glyph(dev, 'walk')}<span class="n">Walk</span><span class="s">Caps: toggle</span></div>`;
-    h += `<div class="row">${glyph(dev, 'berserk')}<span class="n">Berserk</span><span class="s">tap: transform</span></div>`;
+    h += this.human ? `<div class="row">${glyph(dev, 'berserk')}<span class="n">Ascend</span><span class="s">tap: become the bone Ascendancy</span></div>`
+      : `<div class="row">${glyph(dev, 'berserk')}<span class="n">Berserk</span><span class="s">tap: transform</span></div>`;
     h += `<div class="row dim">${glyph(dev, 'cam')}<span class="n">Camera: third-person / isometric</span></div>`;
     h += `<div class="row dim">${glyph(dev, 'arena')}<span class="n">Warp: test area ⇄ Sanctum</span></div>`;
     h += `<div class="row dim">${glyph(dev, 'help')}<span class="n">Controls</span>${glyph(dev, 'debug')}<span class="n">Debug</span></div>`;
@@ -79,6 +80,8 @@ export class HUD {
         <p>Sprint → ${L('light')} Leaping strike · Sprint → ${L('heavy')} Engage</p>
         <h3>Arts — hold ${L('skill')}</h3>
         <p>${L('skill')} + ${L('light')} Execute · ${L('skill')} + ${L('heavy')} Lunging Strike (twin) / <b>World Splitter</b> (greatsword: hold to charge)</p>
+        <h3>Ascend — ${L('berserk')}${d === 'kbm' ? ' (or ↑)' : ''}</h3>
+        <p>In human form: burn away the flesh and rise as the bone Ascendancy. The same button is Berserk from then on.</p>
         <h3>Berserk — ${L('berserk')}${d === 'kbm' ? ' (or ↑)' : ''}</h3>
         <p>Swing ten times in bone form to unlock it (the skull's eyes flare red). The beast burns for ten seconds, then recedes in a blood-red nova.</p>
         <h3>Ready Stance — hold ${L('guard')}</h3>
@@ -88,7 +91,7 @@ export class HUD {
   update(dt, player, input, debugInfo) {
     const dev = input.device === 'pad' ? input.padType : 'kbm';
     const bzOn = !!(this.bz && this.bz.active);
-    if (dev !== this.dev) { this.dev = dev; this.el('help').innerHTML = this.helpHTML(dev); }
+    if (dev !== this.dev || !!player.human !== this.human) { this.dev = dev; this.human = !!player.human; this.el('help').innerHTML = this.helpHTML(dev); if (this.keymapRefresh) this.keymapRefresh(); }
     // charge
     const a = player.action; const ch = this.el('charge');
     if (a && a.charge && !a.charge.released && a.t >= a.mv.charge.holdAt - 0.05) {
@@ -113,6 +116,7 @@ export class HUD {
       low: !!(C && C.hp < C.maxHp * 0.25 && !C.dead), pr: this.pr,
       inArena: !!this.inArena, debugOn: this.showDebug, iso: !!(this.rig && this.rig.mode === 'iso'),
       jumping: !!(a && /jump/.test(a.key)), buffed: !!(player.buffActive || (a && /buff/.test(a.key))),
+      human: !!player.human, ascending: !!(a && /\/ascend$/.test(a.key)),   // human base form: D↑ / V is Ascend (transform.js), Berserk after
     };
     this.frame.update(dt, st);
     const B = C && C.boss;

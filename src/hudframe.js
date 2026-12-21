@@ -227,7 +227,7 @@ function iconFor(id, st) {
   switch (id) {
     case 'lb': return gs ? 'twohandparry' : 'parry';                    // Ready Stance (hold)
     case 'lt': return 'swordstormrain';                                  // Sword Arts (hold: R-buttons become the arts)
-    case 'du': return 'bloodrage';                                       // Berserk
+    case 'du': return st.human ? 'ascend' : 'bloodrage';                // Ascend (human base form, transform.js) / Berserk
     case 'dr': return 'debug';                                           // debug panel (toggle; lit while open)
     case 'dd': return 'camera';                                          // camera: third-person / isometric
     case 'dl': return st.inArena ? 'warp_hub' : 'warp_sanctum';          // warp: shows where it takes you (Sanctum portal / recall to the test area)
@@ -335,7 +335,8 @@ export class PlayerHUD {
     const pulse = 0.5 + 0.5 * Math.sin(this.t * 2.6);
     const red = st.bz ? 0.95 + 0.05 * Math.sin(this.t * 7.0) : st.bzReady ? 0.45 + 0.4 * pulse : 0;
     this.redK += (red - this.redK) * Math.min(1, dt * 8);
-    B.uFill.value = st.bz ? Math.max(0, st.bzTimer) : st.bzReady ? -1 : Math.min(1, st.bzMeter);
+    B.uFill.value = st.human ? -1 : st.bz ? Math.max(0, st.bzTimer) : st.bzReady ? -1 : Math.min(1, st.bzMeter);   // human form: Ascend is always available (no meter)
+    if (st.human) S.du.u.uLit.value = ease(S.du.u.uLit, st.ascending ? 1 : 0.25 + 0.15 * Math.sin(this.t * 2.2), 10);   // a slow cold pulse: the power waiting under the skin
     B.uRed.value = Math.min(1.4, this.redK + this.readyFlash * 0.8);
     B.uDim.value = 1;
     const rimTo = st.bz ? 0.9 : st.bzReady ? 0.22 + 0.3 * pulse : 0;

@@ -11,7 +11,8 @@ os.makedirs(OUT + '/icons', exist_ok=True); os.makedirs(OUT + '/inputs', exist_o
 def webp(im, path, lossless=False): im.save(path, 'webp', lossless=True, method=6) if lossless else im.save(path, 'webp', quality=95, alpha_quality=100, method=6)
 # utility / new-action slot icons (SkillIcons/4K, 86 px like the Duelist set; bone form = sand/frost, Berserk = blood/flame)
 EXTRA = {'townportal': 'warp_sanctum', 'RecallSigil': 'warp_hub', 'SorceressEyeofWinter': 'debug', 'HinekorasSightUnique': 'camera',
-         'MonkVaultingImpact': 'jump', 'iconleapslam': 'jump_bz', 'IceStrike': 'buff_frost', 'SmithOfKitavaImbueWeaponSkillIcon': 'buff_flame'}
+         'MonkVaultingImpact': 'jump', 'iconleapslam': 'jump_bz', 'IceStrike': 'buff_frost', 'SmithOfKitavaImbueWeaponSkillIcon': 'buff_flame',
+         'WitchTransformDemon': 'ascend'}   # Ascend (human form D↑: the transformation into the bone Ascendancy)
 def extra_icons():   # flattened on black (some sources carry alpha), resized to the Duelist icons' 86 px if needed
     for n, o in EXTRA.items():
         im = Image.open(f'{SRC}/{n}.png').convert('RGBA'); bg = Image.new('RGBA', im.size, (0, 0, 0, 255)); bg.alpha_composite(im)

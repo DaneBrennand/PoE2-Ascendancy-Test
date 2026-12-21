@@ -1,0 +1,153 @@
+// Ascension mask (transform.js): one noise field over the character's bind-pose space drives every layer of the
+// transformation - the outfit and the hair burn away along it, the skin tears along it, and the bone body appears
+// exactly where the skin has gone. Shared by the shaded materials and every auxiliary pass (shadow depth, GTAO, SSS
+// occluders, contact-shadow depth) so a burned-away surface is gone from all of them, not only from the colour pass.
+// Idle cost: the front uniforms sit outside the field's range, the field is never evaluated (uniform branch).
+import * as THREE from 'three';
+
+// layers: 0 outfit (clothes / armour / sandals), 1 hair, 2 skin, 3 the bone body being revealed
+export const TR = {
+  uTrFront: { value: new THREE.Vector4(-1, -1, -1, 9) },   // per-layer threshold in field units (idle: nothing cut)
+  uTrTime: { value: 0 }, uTrHeat: { value: 0 }, uTrWet: { value: 0 }, uTrGlow: { value: 1 }, uTrCrack: { value: 0 },
+  layer: [0, 1, 2, 3].map((i) => ({ value: i })),
+};
+export const TR_LAYER = { cloth: 0, hair: 1, skin: 2, bone: 3 };
+
+// the field: domain-warped value-noise fbm + distance from the sternum (the power erupts from the chest outward).
+// Polynomial hash (no sin): transform.js evaluates the identical function on the CPU to place embers / blood at the
+// burning front, so the GPU and CPU fronts agree.
+export const TR_GLSL = /* glsl */`
+  uniform vec4 uTrFront; uniform float uTrTime, uTrHeat, uTrWet, uTrGlow, uTrCrack, uTrLayer;
+  varying vec3 vTrP;
+  float trH(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+  float trN(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(trH(i), trH(i + vec3(1,0,0)), f.x), mix(trH(i + vec3(0,1,0)), trH(i + vec3(1,1,0)), f.x), f.y),
+               mix(mix(trH(i + vec3(0,0,1)), trH(i + vec3(1,0,1)), f.x), mix(trH(i + vec3(0,1,1)), trH(i + vec3(1,1,1)), f.x), f.y), f.z); }
+  float trField(vec3 p){
+    vec3 q = p * 4.0;
+    vec3 w = vec3(trN(q * 0.6 + vec3(1.3, 7.1, 3.7)), trN(q * 0.6 + vec3(5.2, 2.9, 8.4)), trN(q * 0.6 + vec3(9.1, 4.4, 1.6)));
+    q += (w - 0.5) * 2.2;
+    float n = trN(q) * 0.5 + trN(q * 2.07 + 5.3) * 0.3 + trN(q * 4.31 + 1.7) * 0.2;
+    float d = length((p - vec3(0.0, 1.32, 0.05)) * vec3(1.0, 0.8, 1.0));
+    return d * 0.6 + n * 0.55;
+  }
+  // signed distance (field units) of this surface point from its layer's front: < 0 = gone (outfit / hair / skin
+  // burned away; bone not yet revealed). 9.0 = idle (no transformation running for this layer)
+  float trEdge(){
+    float th = uTrLayer < 0.5 ? uTrFront.x : uTrLayer < 1.5 ? uTrFront.y : uTrLayer < 2.5 ? uTrFront.z : uTrFront.w;
+    if (uTrLayer > 2.5) return th > 8.0 ? 9.0 : th - trField(vTrP);
+    return th < -0.5 ? 9.0 : trField(vTrP) - th;
+  }`;
+
+// ---- shading of the burning / tearing / revealed surfaces (MeshStandard / MeshPhysical chunk injection)
+const FRAG_CUT = `float trE = trEdge(); if (trE < 0.0) discard;`;
+const FRAG_ALBEDO = /* glsl */`
+  float trEmb = 0.0, trWetK = 0.0, trCrackK = 0.0, trBump = 0.0;
+  if (trE < 8.0 || (uTrLayer > 1.5 && uTrLayer < 2.5 && uTrHeat > 0.001) || (uTrLayer > 2.5 && uTrWet > 0.001)) {
+    vec3 tp = vTrP;
+    float grain = trN(tp * 61.0) * 0.6 + trN(tp * 143.0) * 0.4;   // fibre / pore scale break-up of the bands
+    if (uTrLayer < 1.5) {
+      // outfit / hair: scorch (browning) ahead of the front -> charring to black -> a thin glowing ember rim -> gone
+      float wS = uTrLayer > 0.5 ? 0.09 : 0.15, wC = uTrLayer > 0.5 ? 0.035 : 0.06, wE = uTrLayer > 0.5 ? 0.02 : 0.026;
+      float e = trE - (grain - 0.5) * 0.02;
+      float scorch = 1.0 - smoothstep(wC, wS, e), chr = 1.0 - smoothstep(wE * 0.6, wC, e);
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.42, 0.27, 0.15), scorch * 0.85);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.018, 0.014, 0.012), chr);
+      trEmb = (1.0 - smoothstep(0.0, wE, e)) * (0.55 + 0.9 * grain);
+      trBump = chr * 0.5;
+    } else if (uTrLayer < 2.5) {
+      // skin: heat sears it (darkening, raw red blotches, blisters swelling), glowing cyan fissures open as the bone
+      // light breaks through, then it tears along the front with a wet, bloody rim
+      float h = uTrHeat;
+      vec3 wq = tp * 9.0 + (vec3(trN(tp * 5.0), trN(tp * 5.0 + 3.1), trN(tp * 5.0 + 7.7)) - 0.5) * 2.4;
+      float blot = smoothstep(0.35, 0.8, trN(wq) * 0.7 + grain * 0.3);
+      vec3 seared = mix(diffuseColor.rgb * vec3(0.62, 0.3, 0.26), vec3(0.2, 0.025, 0.018), blot);
+      diffuseColor.rgb = mix(diffuseColor.rgb, seared, smoothstep(0.0, 0.7, h));
+      float bl = smoothstep(0.55, 0.85, trN(tp * 52.0 + trN(tp * 17.0) * 2.0)) * smoothstep(0.25, 0.8, h);   // blisters
+      trBump = bl * 0.9 + blot * h * 0.25;
+      float rid = 1.0 - abs(trN(wq * 1.3 + 11.0) * 2.0 - 1.0);
+      trCrackK = smoothstep(0.86, 0.97, rid) * smoothstep(0.35, 0.9, h) * uTrCrack;
+      diffuseColor.rgb *= 1.0 - trCrackK * 0.85;
+      // melting: glossy wet streaks running down the burned skin, a torn red rim at the front
+      float run = smoothstep(0.6, 0.9, trN(vec3(tp.x * 40.0 + tp.z * 31.0, tp.y * 3.0 + uTrTime * 0.6, 0.0))) * smoothstep(0.4, 1.0, h);
+      float rim = 1.0 - smoothstep(0.0, 0.07, trE);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.004, 0.008), max(rim, run * 0.7));
+      trWetK = max(rim, run * 0.8) + bl * h * 0.4;
+    } else {
+      // revealed bone: wet with fresh blood where the skin just tore away, drying / sliding off over a few seconds
+      float edge = trE < 8.0 ? 1.0 - smoothstep(0.0, 0.09, trE) : 0.0;
+      float cov = smoothstep(0.35, 0.65, trN(vec3(tp.x * 30.0 + tp.z * 23.0, tp.y * 6.0 + uTrTime * 0.25, 1.7)) * 0.6 + grain * 0.4);
+      trWetK = max(edge, uTrWet * cov);
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.38, 0.03, 0.03) + vec3(0.06, 0.0, 0.004), trWetK);
+      trEmb = edge;
+    }
+  }`;
+const FRAG_ROUGH = `if (trWetK > 0.0) roughnessFactor = mix(roughnessFactor, 0.14, clamp(trWetK, 0.0, 1.0)); if (trBump > 0.0 && uTrLayer < 1.5) roughnessFactor = mix(roughnessFactor, 0.95, trBump);`;
+const FRAG_METAL = `if (trE < 0.2 || trWetK > 0.0) metalnessFactor = mix(metalnessFactor, 0.0, clamp(max(trWetK, 1.0 - smoothstep(0.0, 0.2, trE)), 0.0, 1.0));`;
+// blisters / charred crust as a height bump (screen-space derivative bump, Mikkelsen)
+const FRAG_NORMAL = /* glsl */`
+  if (uTrLayer < 2.5 && (uTrFront.x > -0.5 || uTrHeat > 0.0)) {   // uniform branch: the derivatives below stay in uniform control flow
+    float hh = trBump * (trN(vTrP * 52.0 + trN(vTrP * 17.0) * 2.0) * 0.7 + trN(vTrP * 130.0) * 0.3) * 0.004;
+    vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition); float dhx = dFdx(hh), dhy = dFdy(hh);
+    vec3 r1 = cross(dpy, normal), r2 = cross(normal, dpx); float det = dot(dpx, r1);
+    vec3 g = sign(det) * (dhx * r1 + dhy * r2);
+    if (trBump > 0.001) normal = normalize(abs(det) * normal - g);
+  }`;
+const FRAG_EMIT = /* glsl */`
+  if (trEmb > 0.0 || trCrackK > 0.0) {
+    float fl = 0.65 + 0.35 * trN(vec3(vTrP.xy * 30.0, uTrTime * 6.0));
+    vec3 ember = uTrLayer > 2.5 ? vec3(0.08, 0.7, 0.8) * 0.6 : mix(vec3(2.2, 0.32, 0.05), vec3(5.0, 2.1, 0.6), smoothstep(0.6, 1.2, trEmb));   // blackbody rim (bone: a cold ghost-light seam)
+    totalEmissiveRadiance += ember * trEmb * fl * uTrGlow;
+    totalEmissiveRadiance += vec3(0.12, 1.5, 1.65) * trCrackK * (1.6 + 1.2 * fl) * uTrGlow;   // bone light through the fissures (cyan)
+  }`;
+
+function inject(sh, layerU) {
+  Object.assign(sh.uniforms, { uTrFront: TR.uTrFront, uTrTime: TR.uTrTime, uTrHeat: TR.uTrHeat, uTrWet: TR.uTrWet, uTrGlow: TR.uTrGlow, uTrCrack: TR.uTrCrack, uTrLayer: layerU });
+  sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vTrP;\nvoid main() {\n  vTrP = position;');
+  sh.fragmentShader = sh.fragmentShader.replace('void main() {', TR_GLSL + '\nvoid main() {');
+}
+// shaded material: cut + burn / tear / wet shading. layer: TR_LAYER value. Call before the material first compiles.
+export function applyTrMask(m, layer) {
+  if (m.userData.trLayer !== undefined) return m;
+  m.userData.trLayer = layer;
+  const prev = m.onBeforeCompile, layerU = TR.layer[layer];
+  m.onBeforeCompile = (sh, r) => {
+    if (prev) prev(sh, r);
+    inject(sh, layerU);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + FRAG_CUT)
+      .replace('#include <map_fragment>', '#include <map_fragment>\n' + FRAG_ALBEDO)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + FRAG_ROUGH)
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + FRAG_METAL)
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + FRAG_NORMAL)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + FRAG_EMIT);
+  };
+  const key = m.customProgramCacheKey ? m.customProgramCacheKey.bind(m) : () => '';
+  m.customProgramCacheKey = () => key() + '_tr';
+  m.needsUpdate = true;
+  return m;
+}
+// auxiliary pass variant (depth / normal / black occluder): only the cut. Used by character.js cutoutVariant.
+export function trCutChunks(layer) {
+  const layerU = TR.layer[layer];
+  return { inject: (sh) => { inject(sh, layerU); sh.fragmentShader = sh.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + FRAG_CUT); } };
+}
+
+// ---- CPU twin of trField (identical maths) for placing particles on the burning front
+const fr = (x) => x - Math.floor(x);
+function h3(x, y, z) { x = fr(x * 0.3183099 + 0.1) * 17; y = fr(y * 0.3183099 + 0.1) * 17; z = fr(z * 0.3183099 + 0.1) * 17; return fr(x * y * z * (x + y + z)); }
+function n3(x, y, z) {
+  const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z); let fx = x - ix, fy = y - iy, fz = z - iz;
+  fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy); fz = fz * fz * (3 - 2 * fz);
+  const L = (a, b, t) => a + (b - a) * t;
+  return L(L(L(h3(ix, iy, iz), h3(ix + 1, iy, iz), fx), L(h3(ix, iy + 1, iz), h3(ix + 1, iy + 1, iz), fx), fy),
+           L(L(h3(ix, iy, iz + 1), h3(ix + 1, iy, iz + 1), fx), L(h3(ix, iy + 1, iz + 1), h3(ix + 1, iy + 1, iz + 1), fx), fy), fz);
+}
+export function trFieldJS(p) {
+  let qx = p.x * 4, qy = p.y * 4, qz = p.z * 4;
+  const wx = n3(qx * 0.6 + 1.3, qy * 0.6 + 7.1, qz * 0.6 + 3.7), wy = n3(qx * 0.6 + 5.2, qy * 0.6 + 2.9, qz * 0.6 + 8.4), wz = n3(qx * 0.6 + 9.1, qy * 0.6 + 4.4, qz * 0.6 + 1.6);
+  qx += (wx - 0.5) * 2.2; qy += (wy - 0.5) * 2.2; qz += (wz - 0.5) * 2.2;
+  const n = n3(qx, qy, qz) * 0.5 + n3(qx * 2.07 + 5.3, qy * 2.07 + 5.3, qz * 2.07 + 5.3) * 0.3 + n3(qx * 4.31 + 1.7, qy * 4.31 + 1.7, qz * 4.31 + 1.7) * 0.2;
+  const dx = p.x, dy = (p.y - 1.32) * 0.8, dz = p.z - 0.05;
+  return Math.sqrt(dx * dx + dy * dy + dz * dz) * 0.6 + n * 0.55;
+}
