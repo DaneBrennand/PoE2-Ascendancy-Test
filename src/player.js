@@ -341,6 +341,7 @@ export class Player {
     const a = this.action; const sp = Math.hypot(this.vel.x, this.vel.z);
     this.jumpAir = false; this.grounded = true; this.vy = 0;
     this.arcHold = this.jumpArc || 0; this.jumpArc = 0;
+    this.planterW = 1;   // touchdown: the feet plant on the landing frame (the planter weight must not ramp in under a moving body)
     const drop = Math.max(0, (this.jumpTop ?? this.pos.y) - this.pos.y);
     this.fx.landDust(this.pos, 0.6);
     this.input.rumble(Math.min(1, 0.3 + drop * 0.25), 0.5, 110);
@@ -349,7 +350,7 @@ export class Player {
       const moving = sp > 2.2 && this.input.move.mag > 0.3;
       const key = this.stance + (moving ? '/jump_land_run' : '/jump_land'), mv = MOVES[key];
       this.startAction(key, { dir: this.facingVec(), t0: mv.t0, blendIn: mv.blendIn });
-      if (moving && this.action) this._phaseSync = true;   // legs pick the gait phase that matches the landing stance
+      if (moving && this.action) { this._phaseSync = true; this.legW = 1; }   // legs straight back into the gait (phase-matched to the landing stance) - never planted under a body still moving at run speed
     }
   }
   // ------------------------------------------------------------------ blade coat (X / R key): see bladebuff.js

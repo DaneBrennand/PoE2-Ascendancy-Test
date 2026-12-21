@@ -4,8 +4,8 @@
 export default async function (T) {
   const { G, THREE, sleep, frame, cap, log, key } = T; const P = G.player, W = G.world, rig = G.rig;
   const progs0 = G.renderer.info.programs.length;
-  const tp = (x, y, z, yaw) => { const p = new THREE.Vector3(x, y, z); const dp = new THREE.Vector3().subVectors(p, P.pos); rig.pivot.add(dp); rig.anchor.add(dp); if (rig.lockAim) rig.lockAim.add(dp);
-    P.pos.copy(p); P.visualY = y; P.vel.set(0, 0, 0); P.yaw = yaw; P.action = null; P.lock = null; P.group.position.copy(p); G.skirt.inited = false; rig.yaw = yaw + Math.PI / 2; rig.pitch = 0.12; };
+  const tp = (x, y, z, yaw, behind = false) => { const p = new THREE.Vector3(x, y, z); const dp = new THREE.Vector3().subVectors(p, P.pos); rig.pivot.add(dp); rig.anchor.add(dp); if (rig.lockAim) rig.lockAim.add(dp);
+    P.pos.copy(p); P.visualY = y; P.vel.set(0, 0, 0); P.yaw = yaw; P.action = null; P.lock = null; P.group.position.copy(p); G.skirt.inited = false; rig.yaw = yaw + (behind ? Math.PI : Math.PI / 2); rig.pitch = 0.12; };
   // per-frame recorder
   let rec = null; const v = new THREE.Vector3();
   const tick = () => { if (rec) { const r = { t: performance.now() / 1000, key: P.action ? P.action.key : '-', air: P.jumpAir ? 1 : 0, y: P.pos.y, cy: G.camera.position.y };
@@ -36,21 +36,20 @@ export default async function (T) {
   }
   // 2. running jump (sprint), dual
   if (P.stance !== 'dual') { P.trySwap(); await sleep(1.0); }
-  await run('run', async () => { tp(S.x, S.y, S.z - 2, Math.PI); key('KeyW'); key('ShiftLeft'); await sleep(1.6); }, () => P.jump(), 1.8);
+  await run('run', async () => { tp(S.x, S.y, S.z - 2, Math.PI, true); await sleep(0.2); key('KeyW'); key('ShiftLeft'); await sleep(1.6); }, () => P.jump(), 1.8);
   await sleep(0.6); key('KeyW', false); key('ShiftLeft', false); await sleep(0.8);
   // 3. walking hop onto the 0.8 m block at (14, 31), from the +z side
   let ez = 34; for (let z = 34; z > 30; z -= 0.02) { if (W.groundAt(14, z, 0).y > -6.0) { ez = z; break; } }
   await log('block edge z', ez.toFixed(2), 'top', W.groundAt(14, ez - 0.3, 0).y.toFixed(2));
-  await run('onto_block', async () => { tp(14, -6.4, ez + 1.6, Math.PI); key('KeyW'); key('ControlLeft'); await sleep(0.35); }, () => { P.jump(); }, 2.0);
-  key('ControlLeft', false);
+  await run('onto_block', async () => { tp(14, -6.4, ez + 0.95, Math.PI, true); await sleep(0.3); }, () => { key('KeyW'); G.input.update(0); P.jump(); setTimeout(() => key('KeyW', false), 700); }, 2.0);
   key('KeyW', false); await sleep(1.0);
   await log('on block: y', P.pos.y.toFixed(2));
   // 4. off the block (jump forward down to the floor)
-  await run('off_block', async () => { tp(14, W.groundAt(14, 31, 0).y, 31, 0); key('KeyW'); key('ControlLeft'); await sleep(0.3); }, () => { P.jump(); }, 2.0);
+  await run('off_block', async () => { tp(14, W.groundAt(14, 31, 0).y, 31, 0, true); await sleep(0.3); key('KeyW'); key('ControlLeft'); await sleep(0.3); }, () => { P.jump(); }, 2.0);
   key('ControlLeft', false);
   key('KeyW', false); await sleep(0.8);
   // 5. running jump up the stairs (x -24, z 22 -> -z is up the steps)
-  await run('stairs', async () => { tp(-24, W.groundAt(-24, 23, 0).y, 23, Math.PI); key('KeyW'); await sleep(1.2); }, () => P.jump(), 1.8);
+  await run('stairs', async () => { tp(-24, W.groundAt(-24, 23, 0).y, 23, Math.PI, true); await sleep(0.2); key('KeyW'); await sleep(1.2); }, () => P.jump(), 1.8);
   key('KeyW', false); await sleep(0.5);
   // capture sequences in slow motion (P toggles 0.25x): standing jump side view, running jump camera follow
   const slow = async () => { key('KeyP'); await frame(); await frame(); key('KeyP', false); await frame(); };

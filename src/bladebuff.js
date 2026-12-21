@@ -68,7 +68,7 @@ export class BladeBuff {
       const dir = last && this.time - last.t < 0.3 ? _q.subVectors(best, last.p).setY(0) : player.facingVec(_q);
       if (dir.lengthSq() < 1e-6) player.facingVec(dir);
       this.scorch.addLine(best, bgy, dir, { speed: 40, halfWidth: 0.09, height: 0.3, frost: this.frost > 0.5, heat: 0.55, life: 0.22, length: 0.45 });
-      this.lastMark[b.key] = { t: this.time, p: best.clone() }; n++;
+      this.lastMark[b.key] = { t: this.time, p: best.clone() }; n++; this.marks = (this.marks || 0) + 1;
     }
     return n;
   }
@@ -91,7 +91,7 @@ export class BladeBuff {
       const tip = b.pts[b.pts.length - 1], tipV = pv ? tip.distanceTo(pv[pv.length - 1]) / dt : 0;
       const L = b.pts[0].distanceTo(tip), flame = 1 - this.frost;
       const mv = 1 + Math.min(2.5, tipV / 6);   // more while the blade moves (the wake must stay continuous)
-      const n = { glint: this.frost * 50 * L * this.k * mv, vapour: this.frost * 30 * L * this.k * mv, flame: flame * 150 * L * this.k * mv, ash: flame * 6 * L * this.k };
+      const n = { glint: this.frost * 50 * L * this.k * mv, vapour: this.frost * 30 * L * this.k * mv, flame: flame * 380 * L * this.k * (1 + Math.min(1.2, tipV / 8)), ash: flame * 6 * L * this.k };
       for (const kind in n) {
         const key = bi + kind; this.acc[key] = (this.acc[key] || 0) + n[kind] * dt;
         let c = Math.floor(this.acc[key]); this.acc[key] -= c;
@@ -103,7 +103,7 @@ export class BladeBuff {
           if (pv) { _q.lerpVectors(pv[i], pv[i + 1], w); _p.lerp(_q, s); }
           if (kind === 'glint') gp.emit(_p.set(_p.x + rnd(0.03), _p.y + rnd(0.03), _p.z + rnd(0.03)), _v.set(rnd(0.25), -0.05 + rnd(0.2), rnd(0.25)), 0.7 + Math.random() * 0.9, 21, 0.002 + Math.random() * 0.002);
           else if (kind === 'vapour') gp.emit(_p.set(_p.x + rnd(0.04), _p.y + rnd(0.03), _p.z + rnd(0.04)), _v.set(rnd(0.18), -0.18 - Math.random() * 0.2, rnd(0.18)), 0.9 + Math.random() * 0.8, 4.25, 0.013 + Math.random() * 0.01);
-          else if (kind === 'flame') gp.emit(_p.set(_p.x + rnd(0.025), _p.y + rnd(0.02), _p.z + rnd(0.025)), _v.set(rnd(0.3), 0.35 + Math.random() * 0.5, rnd(0.3)), 0.28 + Math.random() * 0.26, 12, 0.0022 + Math.random() * 0.0016);
+          else if (kind === 'flame') gp.emit(_p.set(_p.x + rnd(0.012), _p.y + rnd(0.012), _p.z + rnd(0.012)), _v.set(rnd(0.12), 0.2 + Math.random() * 0.3, rnd(0.12)), 0.09 + Math.random() * 0.09, 12, 0.0024 + Math.random() * 0.0012);   // short-lived and dense: a coat of fire hugging the steel, only a short wake behind a swing
           else gp.emit(_p.set(_p.x + rnd(0.05), _p.y + 0.05, _p.z + rnd(0.05)), _v.set(rnd(0.3), 0.5 + Math.random() * 0.5, rnd(0.3)), 1.0 + Math.random() * 0.8, 20.25, 0.006 + Math.random() * 0.004);
         }
       }

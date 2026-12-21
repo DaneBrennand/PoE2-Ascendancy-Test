@@ -229,9 +229,9 @@ export function addDissolve(material) {
         float bladeK = smoothstep(0.08, 0.2, vObjPos.y) * uBuff;
         vec3 rw = vObjPos * 9.0; vec3 rq = vObjPos * vec3(60.0, 24.0, 60.0) + (vec3(vnoise(rw), vnoise(rw + 7.1), vnoise(rw + 3.3)) - 0.5) * 2.2;
         float rFine = vnoise(vObjPos * 190.0);
-        float rCov = bladeK * uBuffFrost;
+        float rCov = bladeK * uBuffFrost * 0.62;   // patchy: crystals gather in drifts, bare steel shows between them
         float rimeM = rCov > 0.001 ? smoothstep(1.02 - rCov * 0.9, 1.17 - rCov * 0.9, fbm3(rq) * 0.8 + rFine * 0.35) : 0.0;
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.70, 0.84, 0.88), rimeM * 0.9);`)
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.66, 0.80, 0.84), rimeM * 0.85);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, 0.62, rimeM);`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
@@ -256,7 +256,7 @@ export function addDissolve(material) {
           if (heat > 0.001) {
             float fl = fbm3(vObjPos * vec3(22.0, 7.0, 22.0) - vec3(0.0, uBuffTime * 1.6, 0.0));
             float edge = 1.0 - abs(dot(normalize(normal), normalize(vViewPosition)));
-            totalEmissiveRadiance += vec3(1.7, 0.07, 0.03) * heat * (0.15 + 1.4 * fl * fl) * (0.35 + 0.65 * edge);
+            totalEmissiveRadiance += vec3(0.9, 0.02, 0.012) * heat * (0.03 + 0.55 * fl * fl * fl) * (0.25 + 0.75 * edge * edge);   // deep red heat in the steel, never a lit-up blade
           }
         }
 `);
