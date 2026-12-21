@@ -8,7 +8,7 @@ export default async function (T) {
   const progs0 = G.renderer.info.programs.length;
   await L.form(form); await L.stance('dual');
   let hits = 0; const wrap = (o, k) => { const f = o[k].bind(o); o[k] = (...a) => { hits++; return f(...a); }; };
-  wrap(cx, 'explode'); wrap(cx, 'sectionBurst'); wrap(cx, 'hit'); if (G.fx.van) wrap(G.fx.van, 'hit');
+  wrap(cx, 'explode'); wrap(cx, 'sectionBurst'); wrap(cx, 'hit'); if (G.fx.van) wrap(G.fx.van, 'hit'); wrap(G.fx, 'hitSpark'); if (G.contact) wrap(G.contact, 'strike');
   const seq = async (tag, launch) => {
     L.hold(true); const h0 = hits; await launch();
     let f = 0; for (; f < 240 && hits === h0; f++) await L.step();
@@ -20,8 +20,8 @@ export default async function (T) {
   const wave = (o = {}) => () => cx.wave(P, { scale: 1.0, power: 1.2, ...o });
   const swing = (move) => () => P.startAction(move);
   // wall: the ruin's south face 4 m ahead
-  L.tp(11, 40.6, Math.PI, Math.PI + Math.PI / 2 - 0.45, 0.15, 5.0); await sleep(0.8);
-  await seq('wall', form === 'h' ? (() => { L.tp(11, 37.2, Math.PI, Math.PI + Math.PI / 2 - 0.45, 0.15, 4.2); return P.startAction('dual/light_a'); }) : wave());
+  L.tp(11, 40.6, Math.PI, Math.PI / 2 + 0.45, 0.15, 5.0); await sleep(0.8);
+  await seq('wall', form === 'h' ? (() => { L.tp(11, 37.2, Math.PI, Math.PI / 2 + 0.45, 0.15, 4.2); return P.startAction('dual/light_a'); }) : wave());
   // floor: a crescent standing on edge, low enough that its lower sections run into the paving
   L.tp(-24, 30, 0, Math.PI - 0.9, 0.3, 5.0); await sleep(0.8);
   await seq('floor', form === 'h' ? swing('gs/lacerate') : wave({ along: new THREE.Vector3(0, 1, 0), origin: P.pos.clone().add(new THREE.Vector3(0, 0.95, 0.6)) }));
