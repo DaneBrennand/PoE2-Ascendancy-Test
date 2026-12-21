@@ -140,10 +140,11 @@ for (const S of ['dual', 'gs']) {
   MOVES[S + '/jump_land_run'] = { clip: 'jump', t0: 67 / 30, warp: [[0, 1.35]], blendIn: 0.1, blendOut: 0.3, end: 80 / 30, legs: true, turn: true, dip: 0.1, landing: true, upperCalm: 0.15,
     cancel: { attack: 69 / 30, dodge: 68 / 30, move: 72 / 30, swap: 72 / 30 } };
 }
-// Blade Buff (pad X / key R): SpellBuff spell_buff_{sword_sword,2hsword}_01 - an authored held cast pose (the engine blends
-// into it and out again). The coat forms at buffAt (bladebuff.js). Legs keep walking (lower) so it can be cast on the move.
-for (const S of ['dual', 'gs']) MOVES[S + '/buff'] = { clip: 'buff', blendIn: 0.2, blendOut: 0.35, end: 0.8, lower: true, turn: true, slowWalk: 1.6, buffAt: 0.32, ik: 'plant',
-  cancel: { attack: 0.55, dodge: 0.4, move: 0.7, swap: 0.6 } };
+// Blade Buff (pad X / key R): WarCry warcry_{sword_sword,2hsword}_01 - the blades drawn in, then flung out; the coat forms
+// as they open (buffAt, bladebuff.js). Played through once, then crossfades back into whatever you were doing; the legs keep
+// walking (lower) so it can be cast on the move.
+for (const S of ['dual', 'gs']) MOVES[S + '/buff'] = { clip: 'buff', warp: [[0, 1.2]], blendIn: 0.15, blendOut: 0.4, end: 1.42, lower: true, turn: true, slowWalk: 1.6, buffAt: 0.68, ik: 'plant',
+  cancel: { attack: 0.95, dodge: 0.5, move: 1.1, swap: 1.0 } };
 export const SKILLS = {
   // hold L2 / E, then R1 / R2 (LMB / RMB): the big arts
   dual: { light: 'dual/execute', heavy: 'dual/leap' },
