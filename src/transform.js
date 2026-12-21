@@ -91,7 +91,8 @@ export class Ascension {
       for (let k = 0; k < Math.min(n, 120); k++) { const s = { o, i: Math.floor(Math.random() * n), rigid: true }; this.worldOf(s, v).applyMatrix4(TR.uTrToLocal.value); s.f = trFieldJS(v); s.bk = trBriefKJS(v); this.samples[0].push(s); }
     }
     for (const L of [0, 1, 2]) { const s = this.samples[L]; if (!s.length) { this.range[L] = [0, 1]; continue; }
-      let a = 1e9, b = -1e9; for (const x of s) { if (x.rigid) continue; a = Math.min(a, x.f); b = Math.max(b, x.f); }   // (the body's range; rigid weapons beyond it simply burn first / last) this.range[L] = [a - 0.01, b + 0.01]; s.sort((p, q) => p.f - q.f); }
+      let a = 1e9, b = -1e9; for (const x of s) { if (x.rigid) continue; a = Math.min(a, x.f); b = Math.max(b, x.f); }   /* the body's range; rigid weapons beyond it simply burn first / last */
+      this.range[L] = [a - 0.01, b + 0.01]; s.sort((p, q) => p.f - q.f); }
     // ---- gore: droplets (the shared wet blood material) and a few torn wet bits, both splash into the blood field
     // (a little less mirror-like than the Berserk drips: dozens of tiny highlights under the burst light read as glitter)
     // wet blood, not glass: an opaque arterial red with a soft wet sheen (clear-coated spheres read as bubbles with rim glints)
