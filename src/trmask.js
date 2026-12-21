@@ -66,7 +66,8 @@ const FRAG_ALBEDO = /* glsl */`
       float bl = smoothstep(0.55, 0.85, trN(tp * 52.0 + trN(tp * 17.0) * 2.0)) * smoothstep(0.25, 0.8, h);   // blisters
       trBump = bl * 0.9 + blot * h * 0.25;
       float rid = 1.0 - abs(trN(wq * 1.3 + 11.0) * 2.0 - 1.0);
-      trCrackK = smoothstep(0.86, 0.97, rid) * smoothstep(0.35, 0.9, h) * uTrCrack;
+      float crackZone = smoothstep(0.45, 0.75, trN(tp * 3.3 + 17.0) * 0.65 + trN(tp * 7.9 + 4.0) * 0.35);   // fissures open in patches, not everywhere
+      trCrackK = smoothstep(0.93, 0.985, rid) * crackZone * smoothstep(0.35, 0.9, h) * uTrCrack;
       diffuseColor.rgb *= 1.0 - trCrackK * 0.85;
       // melting: glossy wet streaks running down the burned skin, a torn red rim at the front
       float run = smoothstep(0.6, 0.9, trN(vec3(tp.x * 40.0 + tp.z * 31.0, tp.y * 3.0 + uTrTime * 0.6, 0.0))) * smoothstep(0.4, 1.0, h);
@@ -98,7 +99,7 @@ const FRAG_EMIT = /* glsl */`
     float fl = 0.65 + 0.35 * trN(vec3(vTrP.xy * 30.0, uTrTime * 6.0));
     vec3 ember = uTrLayer > 2.5 ? vec3(0.08, 0.7, 0.8) * 0.6 : mix(vec3(2.2, 0.32, 0.05), vec3(5.0, 2.1, 0.6), smoothstep(0.6, 1.2, trEmb));   // blackbody rim (bone: a cold ghost-light seam)
     totalEmissiveRadiance += ember * trEmb * fl * uTrGlow;
-    totalEmissiveRadiance += vec3(0.12, 1.5, 1.65) * trCrackK * (1.6 + 1.2 * fl) * uTrGlow;   // bone light through the fissures (cyan)
+    totalEmissiveRadiance += vec3(0.1, 1.25, 1.35) * trCrackK * (0.45 + 0.4 * fl) * uTrGlow;   // bone light through the fissures (cyan)
   }`;
 
 function inject(sh, layerU) {
