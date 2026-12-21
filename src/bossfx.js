@@ -606,7 +606,7 @@ export class DivineBeam {
     const asp = innerWidth / innerHeight;
     this.src.U.uP.value.copy(from); this.src.U.uI.value = I * 0.9 * this.flareK; this.src.U.uS.value = (0.09 + 0.05 * Math.min(1, I)) * Math.sqrt(this.flareK); this.src.U.uAspect.value = asp; this.src.U.uT.value = t;
     this.hit.U.uP.value.copy(to); this.hit.U.uI.value = I * 0.4 * this.hitK; this.hit.U.uS.value = 0.07; this.hit.U.uAspect.value = asp; this.hit.U.uT.value = t + 3.0;
-    this.light.position.copy(from).lerp(to, 0.25); this.light.intensity = 6 * I;
+    this.light.position.copy(from).lerp(to, Math.min(0.25, 4 / Math.max(L, 1e-3))); this.light.intensity = 6 * I;   // near the source (a very long beam must not light a spot 40 m away)
     this.hitLight.position.copy(to).y += 0.4; this.hitLight.intensity = 6 * I * this.hitK * (0.85 + 0.15 * Math.sin(t * 37));
     // streaming particles: motes and filaments racing down the beam, sparks spraying off the impact, wisps shed sideways
     const gp = this.gp; if (!gp || L < 1) return;
