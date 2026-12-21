@@ -74,7 +74,12 @@ export class SSSPass extends Pass {
     this.dRT.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType);
     this.hRT = new THREE.WebGLRenderTarget(4, 4, { ...opt, depthBuffer: false });
     this.vRT = new THREE.WebGLRenderTarget(4, 4, { ...opt, depthBuffer: false });
-    this.blackMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
+    // occluders write depth but alpha 0: they are not subsurface surfaces, so the blur never pulls their black into the
+    // skin (dark seams around eyes / hair / weapons) and the composite never touches them (no skin light on the world)
+    const zeroA = (m) => { m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  gl_FragColor = vec4(0.0);'); };
+      m.customProgramCacheKey = () => 'sssOccluder'; return m; };
+    this.zeroA = zeroA;
+    this.blackMat = zeroA(new THREE.MeshBasicMaterial({ color: 0x000000 }));
     this.blackCut = new Map();
     this.distance = distance; this.tail = tail; this.strength = strength;
     const bu = () => ({ tD: { value: null }, tDepth: { value: this.dRT.depthTexture }, uDir: { value: new THREE.Vector2() }, uRes: { value: new THREE.Vector2() },
@@ -88,7 +93,7 @@ export class SSSPass extends Pass {
   black(m) {
     if (m.userData && m.userData.trLayer !== undefined) return cutoutFor(this.blackMat, m);   // ascension mask (trmask.js)
     if (!(m.alphaTest > 0 && m.map)) return this.blackMat;
-    let b = this.blackCut.get(m); if (!b) { b = new THREE.MeshBasicMaterial({ color: 0x000000, map: m.map, alphaTest: m.alphaTest, side: m.side }); this.blackCut.set(m, b); }
+    let b = this.blackCut.get(m); if (!b) { b = this.zeroA(new THREE.MeshBasicMaterial({ color: 0x000000, map: m.map, alphaTest: m.alphaTest, side: m.side })); this.blackCut.set(m, b); }
     return b;
   }
   render(renderer, writeBuffer, readBuffer) {

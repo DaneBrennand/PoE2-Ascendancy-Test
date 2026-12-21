@@ -29,7 +29,7 @@ export const SSS = { uSunDirView: { value: new THREE.Vector3(0, 1, 0) }, uSunCol
   uSssDist: { value: new THREE.Vector3(0.018, 0.015, 0.012) }, uSssTint: { value: new THREE.Color(1, 0.95, 0.85) }, uTransmit: { value: 1.0 }, uTapN: { value: 12 },
   uSunRange: { value: 159 }, uSpotNF: { value: new THREE.Vector2(0.5, 18) }, uNBias: { value: new THREE.Vector2(0.012, 0.02) } };
 // GLSL: how much this texel scatters (the authored SSS map drives the amount; the per-form profile drives colour/distance)
-const SSS_AMOUNT = '#define sssAmount() clamp(dot(texture2D(uSssMap, vMapUv).rgb, vec3(0.6, 0.35, 0.05)) * 4.0, 0.0, 1.0)';   // a macro: vMapUv is declared after <common>
+const SSS_AMOUNT = '#define sssAmount() (clamp(dot(texture2D(uSssMap, vMapUv).rgb, vec3(0.6, 0.35, 0.05)) * 4.0, 0.0, 1.0) * SSS_AMT_SCALE)';   // a macro: vMapUv is declared after <common>
 export function addSSS(m, matName, renderer, opts = {}) {
   const bz = opts.berserk !== false;   // the player's materials carry the Berserk blood/bleed layer; other characters don't
   const sssTex = opts.sssTex || tex(matName + '_sss.webp', true, renderer);
@@ -49,8 +49,8 @@ export function addSSS(m, matName, renderer, opts = {}) {
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + BERSERK_GLSL.emissive);
     }
     if (opts.extra) opts.extra(sh); for (const k of Object.keys(SSS)) sh.uniforms[k] = SSS[k];
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uSssMap; uniform vec3 uSunDirView; uniform vec3 uSunColor; uniform float uSssStrength; uniform vec3 uSssDist; uniform vec3 uSssTint; uniform float uTransmit, uSunRange; uniform int uTapN; uniform vec2 uSpotNF, uNBias;\n' + SSS_AMOUNT)
-      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + TRANSMIT_GLSL)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uSssMap; uniform vec3 uSunDirView; uniform vec3 uSunColor; uniform float uSssStrength; uniform vec3 uSssDist; uniform vec3 uSssTint; uniform float uTransmit, uSunRange; uniform int uTapN; uniform vec2 uSpotNF, uNBias;\n#define SSS_AMT_SCALE ' + (opts.amount ?? 1).toFixed(3) + '\n' + SSS_AMOUNT)
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n#define TRANS_WRAP ' + (opts.transmitWrap ?? 0.25).toFixed(3) + '\n' + TRANSMIT_GLSL)
       .replace('#include <opaque_fragment>', `
         #ifdef SSS_DIFFUSE_PASS
           // subsurface diffuse only (sss.js): the lit diffuse that enters the material, tinted/weighted by the SSS
@@ -92,7 +92,7 @@ const TRANSMIT_GLSL = /* glsl */`
           T += exp(-th * Tk);
         }
         T /= 12.0;
-        float back = clamp(0.25 - dot(normal, directionalLights[0].direction), 0.0, 1.0);
+        float back = clamp(TRANS_WRAP - dot(normal, directionalLights[0].direction), 0.0, 1.0);
         reflectedLight.directDiffuse += directionalLights[0].color * T * back * BRDF_Lambert(material.diffuseColor) * uSssTint * sA;
       }
     }
@@ -110,7 +110,7 @@ const TRANSMIT_GLSL = /* glsl */`
         T /= 12.0;
         vec3 lv = spotLights[0].position + vViewPosition; float ld = length(lv); vec3 L = lv / ld;
         float att = getDistanceAttenuation(ld, spotLights[0].distance, spotLights[0].decay) * getSpotAttenuation(spotLights[0].coneCos, spotLights[0].penumbraCos, dot(L, spotLights[0].direction));
-        float back = clamp(0.25 - dot(normal, L), 0.0, 1.0);
+        float back = clamp(TRANS_WRAP - dot(normal, L), 0.0, 1.0);
         reflectedLight.directDiffuse += spotLights[0].color * att * T * back * BRDF_Lambert(material.diffuseColor) * uSssTint * sA;
       }
     }
@@ -166,6 +166,7 @@ function makeMaterial(matName, renderer) {
     m.alphaTest = 0.3; m.alphaToCoverage = true;   // smooth cutout edges with MSAA instead of hard aliased stair-steps
     m.transparent = false;
   }
+  if (matName === 'BeastShellHelmet') m.emissive.setRGB(1.0, 0.3, 0.2);   // Berserk visor / helmet glow: the authored map is orange-white; tinted so the eye slits burn blood red at HDR instead of blowing out to white slashes
   if (HAS_GLOW.has(matName)) m.userData.glowBase = 4.0;   // Berserk body/skull glow: HDR emission (blooms and reads as light without swamping the silhouette), scaled by Berserk k   // body glow: Berserk only (scaled at runtime)
   m.userData.skirtDissolve = isDouble;
   if (DEPTH_LAYERS[matName]) m.defines = Object.assign({}, m.defines, { DEPTH_LAYER: DEPTH_LAYERS[matName].toFixed(3) });
@@ -207,10 +208,13 @@ export function cutoutFor(overrideMat, src) {
 }
 
 export { tex as loadTex };
-export function addDissolve(material) {
+// plain: the human (base form) weapons - same dissolve / phase-in, but no magic in the light: the authored glow map
+// (Worldcutter) keeps its own colour, the dissolve edge is a pale bone-white seam, no blood grade, no ghost tint
+export function addDissolve(material, opts = {}) {
+  const plain = !!opts.plain;
   const m = material.clone();
   m.userData.dissolve = { value: 0 };
-  m.userData.edge = { value: new THREE.Color(3.0, 0.45, 0.15) };
+  m.userData.edge = { value: plain ? new THREE.Color(1.2, 1.1, 0.95) : new THREE.Color(3.0, 0.45, 0.15) };
   m.userData.glow = { value: 0 };
   const base = material.onBeforeCompile;
   m.onBeforeCompile = (sh, r) => {
@@ -220,9 +224,10 @@ export function addDissolve(material) {
     sh.uniforms.uEdgeWidth = { value: 0.08 };
     sh.uniforms.uGlowBoost = m.userData.glow; sh.uniforms.uThemeRed = THEME.uThemeRed;
     sh.uniforms.uBuff = BUFF.uBuff; sh.uniforms.uBuffFrost = BUFF.uBuffFrost; sh.uniforms.uBuffTime = BUFF.uBuffTime;   // blade coat (bladebuff.js)
+    sh.uniforms.uBzW = BERSERK.uBerserk;   // Berserk on the blades: a dark blood-tempered steel, not a red mirror
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObjPos;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjPos = position;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uThemeRed;\nuniform float uBuff, uBuffFrost, uBuffTime;\n' + GHOST_GLSL + '\n' + dissolveChunk.pars)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uThemeRed;\nuniform float uBuff, uBuffFrost, uBuffTime, uBzW;\n' + GHOST_GLSL + '\n' + dissolveChunk.pars)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
         float dn = fbm3(vObjPos*9.0) * 0.85 + (vObjPos.y*0.25+0.5)*0.15;
         float dEdge = dn - uDissolve;
@@ -230,6 +235,7 @@ export function addDissolve(material) {
       // blade coat (bladebuff.js): frost = rime crystallising over the blade (white, dielectric, rough, glinting);
       // flame = the steel glowing red-hot under the licking flames. Crystal pattern: domain-warped value-noise fbm + fine grain.
       .replace('#include <map_fragment>', `#include <map_fragment>
+        vec3 preStain = diffuseColor.rgb;   // the steel before the Berserk stain (applied right after this chunk)
         float bladeK = smoothstep(0.08, 0.2, vObjPos.y) * uBuff;
         vec3 rw = vObjPos * 9.0; vec3 rq = vObjPos * vec3(60.0, 24.0, 60.0) + (vec3(vnoise(rw), vnoise(rw + 7.1), vnoise(rw + 3.3)) - 0.5) * 2.2;
         float rFine = vnoise(vObjPos * 190.0);
@@ -237,17 +243,24 @@ export function addDissolve(material) {
         float rimeM = rCov > 0.001 ? smoothstep(1.02 - rCov * 0.9, 1.17 - rCov * 0.9, fbm3(rq) * 0.8 + rFine * 0.35) : 0.0;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.66, 0.80, 0.84), rimeM * 0.85);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor, 0.62, rimeM);`)
+        roughnessFactor = mix(roughnessFactor, 0.62, rimeM);
+        // Berserk blade: the full red stain on a metal turns its specular into a red mirror (a flat 'neon' blade). Keep the
+        // steel's own detail, darkened and tempered toward blood red, so engraving / edges / reflections stay readable.
+        if (uBzW > 0.001) { float sl = dot(preStain, vec3(0.3, 0.55, 0.15));
+          diffuseColor.rgb = mix(diffuseColor.rgb, preStain * vec3(0.5, 0.2, 0.19) + vec3(0.06, 0.0, 0.0) * sl, uBzW * 0.75); }`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
         metalnessFactor = mix(metalnessFactor, 0.0, rimeM);`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      .replace('#include <emissivemap_fragment>', plain ? `#include <emissivemap_fragment>
+        float edgeT = 1.0 - smoothstep(0.0, uEdgeWidth, dEdge);
+        totalEmissiveRadiance += uEdgeColor * edgeT * step(0.001, uDissolve) * 2.0;
+` : `#include <emissivemap_fragment>
         {   // blade glow grade: deep blood red, high contrast - mid tones sink, only the brightest veins run hot
           float eMax = max(max(emissive.r, emissive.g), emissive.b);
           if (eMax > 1e-4) {
             float Ln = clamp(max(max(totalEmissiveRadiance.r, totalEmissiveRadiance.g), totalEmissiveRadiance.b) / eMax, 0.0, 1.0);
-            float Lc = pow(Ln, 2.2);
-            vec3 tint = mix(vec3(0.62, 0.006, 0.012), vec3(1.35, 0.1, 0.05), smoothstep(0.8, 1.0, Ln));
-            totalEmissiveRadiance = tint * Lc * eMax * 1.25;
+            float Lc = pow(Ln, 3.4);   // high contrast: the glow lives in the brightest veins / edge, mid tones stay steel
+            vec3 tint = mix(vec3(0.5, 0.004, 0.01), vec3(1.2, 0.08, 0.05), smoothstep(0.85, 1.0, Ln));
+            totalEmissiveRadiance = tint * Lc * eMax * 1.1;
           }
         }
         float edgeT = 1.0 - smoothstep(0.0, uEdgeWidth, dEdge);
@@ -260,12 +273,12 @@ export function addDissolve(material) {
           if (heat > 0.001) {
             float fl = fbm3(vObjPos * vec3(22.0, 7.0, 22.0) - vec3(0.0, uBuffTime * 1.6, 0.0));
             float edge = 1.0 - abs(dot(normalize(normal), normalize(vViewPosition)));
-            totalEmissiveRadiance += vec3(0.9, 0.02, 0.012) * heat * (0.03 + 0.55 * fl * fl * fl) * (0.25 + 0.75 * edge * edge);   // deep red heat in the steel, never a lit-up blade
+            totalEmissiveRadiance += vec3(0.6, 0.014, 0.01) * heat * (0.005 + 0.3 * fl * fl * fl) * (edge * edge);   // a subtle ember along the edges under the fire, never a lit-up blade
           }
         }
 `);
   };
-  m.customProgramCacheKey = () => 'dissolve_sss';
+  m.customProgramCacheKey = () => (plain ? 'dissolve_plain' : 'dissolve_sss');
   return m;
 }
 

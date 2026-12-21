@@ -11,6 +11,7 @@ import { LungeBeam } from './lunge.js';
 import { DebugViews, DEBUG_VIEW_MODES } from './debugview.js';
 import { VolumetricLightPass } from './volumetric.js';
 import { loadCharacter, SSS, cutoutFor, needsCut } from './character.js';
+import { loadHuman } from './human.js';
 import { PhotoMode } from './photomode.js';
 import { Combat } from './combat.js';
 import { Arena, ARENA_C, ARENA_R } from './arena.js';
@@ -27,6 +28,7 @@ import { Afterimages } from './afterimage.js';
 import { BladeBuff } from './bladebuff.js';
 import { ScorchField, applyScorchToMaterial, loadCharTextures, CHAR_TEX } from './scorchfield.js';
 import { VolumeFire, VolumePass } from './volume.js';
+import { BladeFire } from './bladefire.js';
 import { BloodField, applyBloodToMaterial } from './blood.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { loadAnimLib } from './anim.js';
@@ -121,6 +123,7 @@ const sscsPass = new ContactShadowPass(scene, camera, { sun, spot: focus }); ssc
 sscsPass.setSize(innerWidth * _pr, innerHeight * _pr); composer.addPass(sscsPass);   // screen-space contact shadows (feeds the material lighting)
 composer.addPass(new RenderPass(scene, camera));
 const sssPass = new SSSPass(scene, camera); composer.addPass(sssPass);   // screen-space subsurface scattering (world-space profile)
+const _skinDist = new THREE.Vector3(0.0032, 0.0013, 0.0008), _skinTint = new THREE.Color(1.0, 0.36, 0.22);   // human skin scatter profile (m) + transmitted tint
 const gtao = new GTAOPass(scene, camera, innerWidth, innerHeight);
 gtao.updateGtaoMaterial({ radius: 0.45, distanceExponent: 1.4, thickness: 1.2, scale: 1.0, samples: 16, distanceFallOff: 1.0 });
 gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
@@ -219,12 +222,16 @@ const particlePass = new (class extends Pass { constructor(){ super(); this.need
     TRAIL_DEPTH.tTDepth.value = gtao.depthTexture; TRAIL_DEPTH.uTScreen.value.set(W, H); TRAIL_DEPTH.uTNear.value = camera.near; TRAIL_DEPTH.uTFar.value = camera.far;
     const cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha();
     const FL = fx.gp.flames, fm = fx.gp.flameMat.uniforms; FL.visible = false;
+    const BF = fx.bladeFire && fx.bladeFire.enabled !== false ? fx.bladeFire : null; if (fx.bladeFire && !BF) { fx.bladeFire.body.mesh.visible = fx.bladeFire.licks.mesh.visible = false; } if (BF) { BF.prepare(); BF.body.mesh.visible = true; BF.licks.mesh.visible = false; }   // blade fire: soft body in the field, sharp licks in the flame pass
     r.setClearColor(0x000000, 0); r.setRenderTarget(pAcc); r.clear(true, false, false); m.uSharp.value = 0; r.render(fxScene, camera);
+    if (BF) BF.body.mesh.visible = false;
     // crisp pass at full resolution: motion-stretched streaks stay sharp lines instead of diffusing into haze
     m.uScreen.value.set(rb.width, rb.height); r.setRenderTarget(pSharp); r.clear(true, false, false); m.uSharp.value = 1; r.render(fxScene, camera); m.uSharp.value = 0; m.uScreen.value.set(W, H);
     // flipbook fire alone, crisp at full resolution
     fm.tDepth.value = gtao.depthTexture; fm.uScreen.value.set(rb.width, rb.height); fm.uNear.value = camera.near; fm.uFar.value = camera.far;
+    if (BF) BF.licks.mesh.visible = true;
     FL.visible = true; fx.gp.points.visible = false; r.setRenderTarget(pFlame); r.clear(true, false, false); r.render(fxScene, camera); fx.gp.points.visible = true;
+    if (BF) BF.body.mesh.visible = true;
     r.setClearColor(cc, ca);
     const blur = (src, tmp, dst, px) => {
       pQuad.material = blurMat; blurMat.uniforms.tIn.value = src.texture; blurMat.uniforms.uDir.value.set(px / src.width, 0); r.setRenderTarget(tmp); pQuad.render(r);
@@ -264,11 +271,11 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.
 composer.addPass(new OutputPass());
 // final grade: subtle radial chromatic aberration, smooth vignette, fine grain + dither (no visible ring / banding)
 const gradePass = new ShaderPass({ uniforms: { uThemeRed: { value: 0 }, uGlow0: { value: new THREE.Vector4() }, uGlow1: { value: new THREE.Vector4() }, tDiffuse: { value: null }, uStrength: { value: 0.3 }, uCA: { value: 0.0018 }, uTime: { value: 0 }, uPulse: { value: 0 }, uFlash: { value: 0 },
-    tDepth: { value: null }, uNear: { value: 0.05 }, uFar: { value: 600 }, uAspect: { value: 1 }, uEye0: { value: new THREE.Vector4() }, uEye1: { value: new THREE.Vector4() }, uEyeBurst: { value: 0 }, uTrEye0: { value: new THREE.Vector4() }, uTrEye1: { value: new THREE.Vector4() }, uTrEyeBurst: { value: 0 }, uDark: { value: 0 }, uBurst: { value: new THREE.Vector4() } },
+    tDepth: { value: null }, uNear: { value: 0.05 }, uFar: { value: 600 }, uAspect: { value: 1 }, uEye0: { value: new THREE.Vector4() }, uEye1: { value: new THREE.Vector4() }, uEyeBurst: { value: 0 }, uEyeCore: { value: 1 }, uEyeLen: { value: 1 }, uEyeCyan: { value: 0 }, uDark: { value: 0 }, uBurst: { value: new THREE.Vector4() } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
   fragmentShader: `#include <packing>
     uniform sampler2D tDiffuse; uniform float uStrength; uniform float uCA; uniform float uTime; uniform float uPulse; uniform float uFlash; varying vec2 vUv;
-    uniform sampler2D tDepth; uniform float uNear, uFar, uAspect, uEyeBurst, uDark, uTrEyeBurst; uniform vec4 uBurst; uniform vec4 uEye0, uEye1, uTrEye0, uTrEye1;   // eye: xy = screen uv, z = view distance, w = intensity
+    uniform sampler2D tDepth; uniform float uNear, uFar, uAspect, uEyeBurst, uEyeCore, uEyeLen, uEyeCyan, uDark; uniform vec4 uBurst; uniform vec4 uEye0, uEye1;   // eye: xy = screen uv, z = view distance, w = intensity
     float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
     // per-eye occlusion: the eye is visible only where nothing in the depth buffer sits in front of it (soft, 13 taps)
     float eyeVis(vec4 e){
@@ -288,20 +295,25 @@ const gradePass = new ShaderPass({ uniforms: { uThemeRed: { value: 0 }, uGlow0: 
     vec3 eyeGlow(vec4 e, float vis){
       if (vis <= 0.001) return vec3(0.0);
       vec2 d = (vUv - e.xy) * vec2(uAspect, 1.0); float r = length(d) * e.z / 3.0; float I = e.w * vis;
-      return vec3(0.2, 1.9, 2.05) * (exp(-r * r / 0.0000022) * 2.2 + exp(-r / 0.0042) * 0.65 + exp(-r / 0.015) * 0.12) * I; }
-    vec3 eyeFlare(vec4 e, float vis, float B){   // (burst as a parameter: the Berserk eyes and the ascension's cyan eyes)
+      return vec3(0.2, 1.9, 2.05) * (exp(-r * r / 0.0000022) * 1.3 + exp(-r / 0.0042) * 0.65 + exp(-r / 0.015) * 0.12) * I; }
+    // glowing-eye flare (Berserk visor / bone-form 'ready'): a red-hot core (Berserk only: uEyeCore = Berserk k; in bone
+    // form the cyan socket glow is the core and the red sits AROUND it, so the two never add up to white), a soft red halo
+    // and a short, soft horizontal glare. The long thin anamorphic line and the white-gold heat exist only on the
+    // transformation burst (uEyeBurst): a steady razor-thin line over the head bloomed into flickery white slashes.
+    vec3 eyeFlare(vec4 e, float vis){
       if (vis <= 0.001) return vec3(0.0);
       vec2 d = (vUv - e.xy) * vec2(uAspect, 1.0); float r = length(d); float I = e.w * vis;
-      float L = 0.22 + B * 1.7;                                         // streak length grows with the burst (huge on the transform)
-      float core = exp(-r * r / 0.000012) * 3.0;
-      float halo = exp(-r / 0.012) * 0.55 + exp(-r / 0.05) * 0.12 + B * (exp(-r / 0.06) * 0.45 + exp(-r / 0.2) * 0.12);
-      float rays = B * exp(-abs(d.y) / 0.0045) * exp(-abs(d.x) / 0.9) * 0.9;   // transform: a long filmic anamorphic streak across the frame
-      float streak = exp(-abs(d.y) / (0.0016 + 0.005 * B)) * exp(-pow(abs(d.x) / L, 0.8) * 3.0);
-      float streak2 = exp(-abs(d.y) / 0.006) * exp(-abs(d.x) / (L * 0.35)) * 0.25;   // soft wider sheath
+      float B = clamp(uEyeBurst, 0.0, 1.5);
+      float L = (0.07 + uEyeBurst * 1.85) * uEyeLen;                                        // steady: a short glare; the burst: a long filmic streak
+      float core = exp(-r * r / 0.000009) * (0.9 + 1.6 * B) * max(uEyeCore, min(B, 1.0));
+      float halo = exp(-r / 0.010) * 0.42 + exp(-r / 0.045) * 0.09 + uEyeBurst * (exp(-r / 0.06) * 0.45 + exp(-r / 0.2) * 0.12);
+      float rays = uEyeBurst * exp(-abs(d.y) / 0.0045) * exp(-abs(d.x) / (0.9 * uEyeLen)) * 0.9;   // transform: a long filmic anamorphic streak across the frame
+      float streak = exp(-abs(d.y) / (0.0042 + 0.003 * uEyeBurst)) * exp(-pow(abs(d.x) / L, 0.8) * 3.0) * (0.45 + 1.15 * min(B, 1.0));
+      float streak2 = exp(-abs(d.y) / 0.008) * exp(-abs(d.x) / (L * 0.35)) * 0.2;   // soft wider sheath
       vec2 c = vec2(0.5); vec2 g1 = c - (e.xy - c) * 0.55, g2 = c - (e.xy - c) * 1.15;
-      float ghost = smoothstep(0.03, 0.02, length((vUv - g1) * vec2(uAspect, 1.0))) * 0.05 + exp(-length((vUv - g2) * vec2(uAspect, 1.0)) / 0.04) * 0.04;
-      vec3 hot = vec3(1.0, 0.62, 0.52), red = vec3(1.0, 0.04, 0.02), deep = vec3(0.55, 0.0, 0.01);
-      return (hot * core * (1.0 + B) + red * (halo + streak * 1.6 + rays) + deep * (streak2 + ghost)) * I; }
+      float ghost = (smoothstep(0.03, 0.02, length((vUv - g1) * vec2(uAspect, 1.0))) * 0.05 + exp(-length((vUv - g2) * vec2(uAspect, 1.0)) / 0.04) * 0.04) * min(B, 1.0);
+      vec3 hot = mix(vec3(1.0, 0.16, 0.08), vec3(1.0, 0.5, 0.36), min(B, 1.0)), red = vec3(1.0, 0.04, 0.02), deep = vec3(0.55, 0.0, 0.01);
+      return (hot * core + red * (halo + streak + rays) + deep * (streak2 + ghost)) * I; }
     void main(){ vec2 d = (vUv - 0.5) * vec2(1.0, 0.82); vec2 off = (vUv - 0.5) * dot(d, d) * uCA * 8.0;
       vec4 c = texture2D(tDiffuse, vUv); c.r = texture2D(tDiffuse, vUv + off).r; c.b = texture2D(tDiffuse, vUv - off).b;
       { float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722)); c.rgb = max(mix(vec3(l), c.rgb, 1.18), 0.0); }   // gentle saturation after AgX
@@ -313,8 +325,7 @@ const gradePass = new ShaderPass({ uniforms: { uThemeRed: { value: 0 }, uGlow0: 
       float edge = smoothstep(0.05, 0.6, dot(d, d) * 2.2) * uPulse; float lum = dot(c.rgb, vec3(0.3, 0.55, 0.15));
       c.rgb = mix(c.rgb, ghostify(vec3(lum * 1.1, lum * 0.08, lum * 0.08), 1.0 - uThemeRed), edge * 0.7);
       c.rgb = mix(c.rgb, vec3(1.0, 0.82, 0.8), uFlash * 0.75) + vec3(0.6, 0.02, 0.02) * uFlash * 0.4;   // transformation flash
-      c.rgb += eyeFlare(uEye0, eyeVis(uEye0), uEyeBurst) + eyeFlare(uEye1, eyeVis(uEye1), uEyeBurst);
-      c.rgb += ghostify(eyeFlare(uTrEye0, eyeVis(uTrEye0), uTrEyeBurst) + eyeFlare(uTrEye1, eyeVis(uTrEye1), uTrEyeBurst), 1.0);   // the ascension: the eyes burst ghostly cyan
+      c.rgb += ghostify(eyeFlare(uEye0, eyeVis(uEye0)) + eyeFlare(uEye1, eyeVis(uEye1)), uEyeCyan);   // uEyeCyan: the ascension's burst (transform.js) - the same flare, ghostly cyan
       c.rgb += eyeGlow(uGlow0, eyeVis(uGlow0)) + eyeGlow(uGlow1, eyeVis(uGlow1));
       if (uBurst.w > 0.001) {   // impact lens flash: blinding core, wide anamorphic streak, ghosts, exposure bloom
         float bv = eyeVis(vec4(uBurst.xyz, 1.0)); vec2 bd = (vUv - uBurst.xy) * vec2(uAspect, 1.0); float br = length(bd); float I = uBurst.w * bv;
@@ -339,7 +350,7 @@ addEventListener('resize', () => {
 // ---------------------------------------------------------------- game
 setStatus('Loading');
 const audio = new AudioEngine(); const audioReady = audio.load().catch((e) => console.warn('audio load failed', e));   // decoded alongside the rest of the load
-const char = await loadCharacter(renderer); mark('character');
+const char = await loadCharacter(renderer); await loadHuman(char, renderer); mark('character');   // BeastShell (the Ascendancy) + the human base form on the same skeleton
 setStatus('Loading');
 const lib = await loadAnimLib(); await loadAscendClips(lib); mark('anims');
 const feetBaked = fetch('assets/foot_tables.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);   // baked foot-matching tables
@@ -350,18 +361,21 @@ for (const m of world.limeMats) applyBloodToMaterial(m);
 const input = new Input(renderer.domElement);
 const fx = new FX(scene, camera);
 fx.gp = new GPUParticles(renderer, scene); scene.remove(fx.gp.points); fxScene.add(fx.gp.points, fx.gp.flames); fx.fieldScene = fxScene;
+
 const weapons = new Weapons(char, scene);
 const hud = new HUD(document.getElementById('hud'));
 const player = new Player({ char, lib, world, input, fx, weapons, scene, hud });
 const photo = new PhotoMode({ camera, dom: renderer.domElement, player, char, weapons, input });
 const skirt = new Skirt(char, world);
 const rig = new CameraRig(camera, world);
+player.human = true; char.setHuman(true);   // the game starts in the human base form; the Ascendancy (transformation) reveals the BeastShell
 player.pos.copy(MAP.spawn); player.yaw = Math.PI;   // Temple Grounds spawn, facing the temple and its great staircase
 // hide alt helmet set (Berserk) for now
 for (const n of ['BerserkHelmet', 'BerserkGorget', 'BerserkVisor']) { const o = char.root.getObjectByName(n); if (o) o.visible = false; }
 const bz = new Berserk(scene, char, fx, world); bz.blood = blood; fx.blood = blood; bz.vol = fire; fx.blast = blast;
 player.onTransform = () => { const on = bz.toggle(player); if (on) { rig.boom(2.0, 14); fx.addShake(0.9); fx.hitstop = Math.max(fx.hitstop, 0.1); input.rumble(1, 1, 320); } else rig.boom(0.6, 4); };   // one punchy beat at the blade apex
 fx.surf = bz.surf; fx.bz = bz;
+const bladeFire = new BladeFire(weapons, fx.gp); fx.bladeFire = bladeFire; fxScene.add(...bladeFire.meshes);   // fire bound to the blades (forms' own fire + Blade Buff API)
 const spirit = new Spirit(scene, char, fx, weapons, bz);   // bone form: ghostfire eyes, spirit wisps, blade ghostfire
 const ascend = new Ascension({ scene, char, player, fx, blood, bz, spirit, world, input, rig, params });   // human base form -> the bone Ascendancy (D↑ / V while human)
 player.onSwing = () => { if (!player.human) bz.addSwing(); }; hud.bz = bz; hud.rig = rig;
@@ -487,9 +501,10 @@ const debugView = new DebugViews(renderer, scene, camera);
 player.pos.set(0, 0, 0); teleport(HUB_SPAWN, Math.PI); updateZone(0, true);   // start in the temple (facing the great staircase): test rules, temple light
 const sfx = installAudioHooks(audio, { player, fx, combat, bz, world, hud, photo, arena, MAP, getLunge: () => lunge, getZone: () => zone, getBoss: () => boss });   // sound: observes the systems, no gameplay changes
 ascend.audio = audio; ascend.ownsAudio = true;   // the ascension plays its own sound beats on its own timeline (transform.js)
-window.GAME = { ascend, transform: ascend, hud, spirit, MAP, updateZone, get zone() { return zone; }, debugView, sscsPass, SSCS, photo, combat, arena, applyZone, startWarp, sssPass, fire, blood, bz, mblur, player, skirt, world, weapons, fx, rig, lib, char, renderer, scene, camera, input, composer, gradePass, blast, audio, sfx };
-if (params.has('human')) player.human = true;   // dev hook: ?human / GAME.setHumanFx(bool) - vanilla physical attacks (the human agent owns the real default)
+window.GAME = { ascend, transform: ascend, bladeFire, hud, spirit, MAP, updateZone, get zone() { return zone; }, debugView, sscsPass, SSCS, photo, combat, arena, applyZone, startWarp, sssPass, fire, blood, bz, mblur, player, skirt, world, weapons, fx, rig, lib, char, renderer, scene, camera, input, composer, gradePass, blast, audio, sfx, bladeBuff };
 window.GAME.setHumanFx = (v) => { player.human = !!v; };
+char.onHuman = (on) => window.GAME.setHumanFx(on);   // one switch: char.setHuman drives the meshes, weapons and the vanilla FX gate
+if (params.has('bone')) char.setHuman(false);   // dev hook: ?bone starts in the BeastShell (Ascendancy) form; the game starts human
 
 let slow = 1; let paused = false;
 const debugInfo = () => {
@@ -561,6 +576,7 @@ function frame(now) {
   world.update(gdt);
   fx.update(gdt, player, weapons);
   spirit.update(gdt, player); bz.update(gdt, player);
+  bladeFire.update(gdt, player, bz);
   blood.follow(player.group.position.x, player.group.position.z); blood.update(gdt);
   if (blast.burstPos) { if (blast.noFire) { blast.shock = Math.max(0, blast.shock - gdt * 1.6); blast.time += gdt; } else blast.update(gdt, blast.anchor, 0); }
   fx.gp.update(gdt, renderer.getPixelRatio(), innerHeight);
@@ -606,6 +622,10 @@ function frame(now) {
     sssPass.distance.set(0.028 + (0.036 - 0.028) * r, 0.026 + (0.0085 - 0.026) * r, 0.022 + (0.0045 - 0.022) * r);
     SSS.uSssDist.value.copy(sssPass.distance);
     SSS.uSssTint.value.setRGB(0.9 + 0.1 * r, 1.0 - 0.75 * r, 0.96 - 0.86 * r);   // bone: cool white-jade light; Berserk: blood red
+    // human skin (Burley-like mean free paths: red ~3x green ~5x blue, a few mm - soft, warm terminators, red ears when
+    // backlit, never waxy); char.humanK blends from the BeastShell profile (1 = human)
+    const hk = char.humanK || 0;
+    if (hk > 0) { sssPass.distance.lerp(_skinDist, hk); SSS.uSssDist.value.copy(sssPass.distance); SSS.uSssTint.value.lerp(_skinTint, hk); }
     SSS.uNBias.value.set(sun.shadow.normalBias, focus.shadow.normalBias);
     SSS.uSunRange.value = sun.shadow.camera.far - sun.shadow.camera.near; SSS.uSpotNF.value.set(focus.shadow.camera.near, focus.shadow.camera.far);
   } SSS.uSunColor.value.copy(sun.color).multiplyScalar(sun.intensity);
@@ -625,15 +645,17 @@ function frame(now) {
   mblur.prepare(dt);
   fx.post.pulse = Math.max(0, fx.post.pulse - dt * 1.6); fx.post.ca = Math.max(0, fx.post.ca - dt * 2.5);
   {   // eye lens flares: project the berserk eyes to the screen each frame
-    const U = gradePass.uniforms; U.tDepth.value = gtao.depthTexture; U.uNear.value = camera.near; U.uFar.value = camera.far; U.uAspect.value = camera.aspect; U.uEyeBurst.value = bz.eyeBurst || 0; U.uThemeRed.value = THEME.uThemeRed.value;
+    const U = gradePass.uniforms; U.tDepth.value = gtao.depthTexture; U.uNear.value = camera.near; U.uFar.value = camera.far; U.uAspect.value = camera.aspect; U.uEyeBurst.value = bz.eyeBurst || 0; U.uEyeCore.value = bz.k || 0; U.uThemeRed.value = THEME.uThemeRed.value;
     const eyes = bz.eyeData || [];
     [U.uEye0, U.uEye1].forEach((u, i) => { const e = eyes[i]; if (!e || e.I <= 0.001) { u.value.set(0, 0, 0, 0); return; }
       const q = e.p.clone().project(camera); const dist = -e.p.clone().applyMatrix4(camera.matrixWorldInverse).z;
       u.value.set(q.x * 0.5 + 0.5, q.y * 0.5 + 0.5, q.z < 1 && dist > 0 ? dist : -1, q.z < 1 && dist > 0 ? e.I : 0); });
-    U.uTrEyeBurst.value = ascend.eyeBurst;
-    [U.uTrEye0, U.uTrEye1].forEach((u, i) => { const e = ascend.eyeData[i]; if (!e || e.I <= 0.001) { u.value.set(0, 0, 0, 0); return; }
-      const q = e.p.clone().project(camera); const dist = -e.p.clone().applyMatrix4(camera.matrixWorldInverse).z;
-      u.value.set(q.x * 0.5 + 0.5, q.y * 0.5 + 0.5, q.z < 1 && dist > 0 ? dist : -1, q.z < 1 && dist > 0 ? e.I : 0); });
+    // the ascension (transform.js) drives the same eye flare while its eyes burn: its eyes, its burst, a tighter streak, ghost cyan
+    const asc = ascend.eyeData.some((e) => e.I > 0.001); U.uEyeLen.value = asc ? 0.3 : 1; U.uEyeCyan.value = asc ? 1 : 0;
+    if (asc) { U.uEyeBurst.value = ascend.eyeBurst; U.uEyeCore.value = 1;
+      [U.uEye0, U.uEye1].forEach((u, i) => { const e = ascend.eyeData[i]; if (!e || e.I <= 0.001) { u.value.set(0, 0, 0, 0); return; }
+        const q = e.p.clone().project(camera); const dist = -e.p.clone().applyMatrix4(camera.matrixWorldInverse).z;
+        u.value.set(q.x * 0.5 + 0.5, q.y * 0.5 + 0.5, q.z < 1 && dist > 0 ? dist : -1, q.z < 1 && dist > 0 ? e.I : 0); }); }
     const gl = spirit.glowData || [];
     [U.uGlow0, U.uGlow1].forEach((u, i) => { const e = gl[i]; if (!e || e.I <= 0.001) { u.value.set(0, 0, 0, 0); return; }
       const q = e.p.clone().project(camera); const dist = -e.p.clone().applyMatrix4(camera.matrixWorldInverse).z;

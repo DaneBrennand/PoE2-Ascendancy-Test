@@ -2,6 +2,7 @@
 export default async function (T) {
   const { G, THREE, sleep, frame, cap, log, key } = T; const P = G.player, rig = G.rig, BB = G.bladeBuff;
   const progs0 = G.renderer.info.programs.length;
+  const plays = {}; if (G.audio && G.audio.play) { const op = G.audio.play.bind(G.audio); G.audio.play = (n, o) => { plays[n] = (plays[n] || 0) + 1; return op(n, o); }; const ol = G.audio.loop.bind(G.audio); G.audio.loop = (k, n, t, o) => { if (t > 0) plays['loop:' + n] = (plays['loop:' + n] || 0) + 1; return ol(k, n, t, o); }; }
   const d0 = G.world.dummies[0].pos;
   const tp = (x, y, z, yaw, camSide = 0.7) => { const p = new THREE.Vector3(x, y, z); const dp = new THREE.Vector3().subVectors(p, P.pos); rig.pivot.add(dp); rig.anchor.add(dp); if (rig.lockAim) rig.lockAim.add(dp);
     P.pos.copy(p); P.visualY = y; P.vel.set(0, 0, 0); P.yaw = yaw; P.action = null; P.lock = null; P.group.position.copy(p); G.skirt.inited = false; rig.yaw = yaw + Math.PI - camSide; rig.pitch = 0.08; rig.dist = 2.4; };
@@ -31,5 +32,6 @@ export default async function (T) {
   await seq('bz_gs');
   P.trySwap(); await sleep(1.2);
   await seq('bz_dual');
+  await log('sounds played', JSON.stringify(plays), 'audio', !!G.audio);
   await log('programs', G.renderer.info.programs.length, 'new', G.renderer.info.programs.length - progs0);
 }
