@@ -288,7 +288,7 @@ export class Corruption {
     this.impactBurst(p, null, 0.45 * P, false);   // the element's own small burst where this edge cut in
     this.fx.flashLight(p.clone(), 0xff3014, 14 * P, 5, 0.2);
     this.fx.post.burst = { p: p.clone(), I: Math.max(this.fx.post.burst ? this.fx.post.burst.I : 0, 0.3) };
-    if (this.time - w.lastBlast > 0.2) { w.lastBlast = this.time; if (this.fx.gp) this.fx.gp.flowBurst(p, Math.round(700 * P), 1.4 * P, 0.6, { radius: 0.06, size: 0.002, kind: 7, per: 10, tail: 2.2 }); this.fx.addShake(0.08 * P); }
+    if (this.time - w.lastBlast > 0.2) { w.lastBlast = this.time; this.fx.addShake(0.08 * P); }   // (no fizzling crackle per section: a crescent strikes along its whole length, and a crackle burst at every section scattered specks over the whole wall)
   }
   // ---- World Splitter rend: the wave never stops. It burns a trench into the ground, cuts through walls (crackle +
   // scorch patch on each face it enters), passes through dummies, darkens the world while it travels, and streams a
@@ -675,7 +675,7 @@ export class Corruption {
     this.impactBurst(pos, normal, P, true);   // the element's own explosion: red energy (Berserk) / an icy blast (bone form)
     if (this.fx.gp) {   // crackling abyssal energy: a dense fizzling core of deep red energy that clusters and threads
       const gp = this.fx.gp; const n = (normal ? normal.clone() : new THREE.Vector3(0, 1, 0)).normalize();
-      gp.flowBurst(pos, Math.round(4200 * P), 2.0 * P, 0.85, { radius: 0.12, size: 0.0022, kind: 7, per: 12, tail: 2.2 });                       // crackle mass
+      gp.flowBurst(pos, Math.round(3200 * P), 1.2 * P, 0.55, { radius: 0.12, size: 0.0022, kind: 7, per: 12, tail: 1.6 });   // (held near the core: a fast wide spray read as specks over the wall)                       // crackle mass
       gp.flowBurst(pos, Math.round(1500 * P), 0.6, 0.45, { radius: 0.08, size: 0.003, kind: 7, per: 8 });                                         // hot dense core
       gp.flowBurst(pos.clone().addScaledVector(n, 0.15), Math.round(1400 * P), 1.6 * P, 1.3, { dir: n, spread: 0.7, radius: 0.2, size: 0.018, kind: 10, per: 20, tail: 2.0, delay: 0.04 });   // abyssal energy coiling out
     }
@@ -698,18 +698,21 @@ export class Corruption {
   //             rolling off the struck face, rime glitter thrown out and settling
   // big: a whole wave detonating (else a single section cutting in)
   impactBurst(pos, normal, P, big) {
+    // soft accumulated fields held close to the impact: a dense knot of energy that blooms out ~0.5-1 m and fades fast,
+    // a haze rolling off the struck face; only a handful of slow embers / glints (never a spray of specks)
     const gp = this.fx.gp; if (!gp) return;
     const n = (normal ? normal.clone() : new THREE.Vector3(0, 1, 0)); n.y = Math.max(n.y, 0.2); n.normalize();
-    const k = big ? 1 : 0.35;
+    const k = big ? 1.25 : 0.3;
     if (elementRed()) {
-      gp.flowBurst(pos, Math.round(1600 * P * k), 2.4 * P, 0.7, { radius: 0.1, size: 0.0024, kind: 6, per: 12, tail: 2.0 });                                   // glowing threads flung out
-      gp.flowBurst(pos.clone().addScaledVector(n, 0.12), Math.round(220 * P * k), 1.1, 1.3, { dir: n, spread: 0.8, radius: 0.18, size: 0.03, kind: 20.25, per: 10, tail: 1.5, delay: 0.03 });   // dark red smoke
-      for (let i = 0; i < Math.round(60 * P * k); i++) gp.emit(pos.clone().add(_w.set(rnd(0.12), rnd(0.12), rnd(0.12))), _u.set(rnd(), rnd() * 0.6 + 0.4, rnd()).normalize().multiplyScalar(1 + Math.random() * 3 * P).addScaledVector(n, 0.8), 0.5 + Math.random() * 0.8, 11.25, 0.0035 + Math.random() * 0.003);   // embers
+      gp.flowBurst(pos, Math.round(2600 * P * k), 1.3 * P, 0.45, { radius: 0.12, size: 0.0026, kind: 6, per: 14, tail: 1.6 });                                  // a knot of glowing threads
+      if (big) gp.flowBurst(pos, Math.round(900 * P * k), 0.5, 0.3, { radius: 0.08, size: 0.003, kind: 7, per: 10 });                                                    // its fizzling crimson heart
+      gp.flowBurst(pos.clone().addScaledVector(n, 0.1), Math.round(320 * P * k), 0.8, 1.1, { dir: n, spread: 0.9, radius: 0.22, size: 0.034, kind: 20.25, per: 10, tail: 1.3, delay: 0.02 });   // dark red smoke haze
+      if (big) for (let i = 0; i < Math.round(8 * P); i++) gp.emit(pos.clone().add(_w.set(rnd(0.15), rnd(0.15), rnd(0.15))), _u.set(rnd(), Math.random() * 0.6 + 0.3, rnd()).normalize().multiplyScalar(0.4 + Math.random() * 0.8).addScaledVector(n, 0.4), 0.4 + Math.random() * 0.4, 11.25, 0.004 + Math.random() * 0.003);   // a few slow embers
     } else {
-      gp.flowBurst(pos, Math.round(2200 * P * k), 3.0 * P, 0.7, { radius: 0.12, size: 0.0026, kind: 19.25, per: 14, tail: 2.2 });                               // frost filaments in curling strands
-      gp.flowBurst(pos.clone().addScaledVector(n, 0.12), Math.round(900 * P * k), 2.0, 0.75, { dir: n, spread: 0.55, radius: 0.15, size: 0.0026, kind: 19.25, per: 12, tail: 1.8 });   // thrown back out of the struck face
-      gp.flowBurst(pos.clone().addScaledVector(n, 0.1), Math.round(200 * P * k), 1.3, 1.5, { dir: n, spread: 0.85, radius: 0.25, size: 0.026, kind: 20.4, per: 10, tail: 1.5, delay: 0.03 });   // freezing vapour
-      for (let i = 0; i < Math.round(150 * P * k); i++) gp.emit(pos.clone().add(_w.set(rnd(0.2), rnd(0.2), rnd(0.2))), _u.set(rnd(), rnd() * 0.8 + 0.35, rnd()).normalize().multiplyScalar(1.2 + Math.random() * 3).addScaledVector(n, 1.2), 0.9 + Math.random() * 1.1, 21, 0.003 + Math.random() * 0.003);   // rime glitter
+      gp.flowBurst(pos, Math.round(2800 * P * k), 1.6 * P, 0.45, { radius: 0.12, size: 0.0026, kind: 19.25, per: 14, tail: 1.6 });                              // frost filaments curling out
+      gp.flowBurst(pos.clone().addScaledVector(n, 0.08), Math.round(700 * P * k), 1.0, 0.4, { dir: n, spread: 0.6, radius: 0.12, size: 0.0026, kind: 19.25, per: 12, tail: 1.4 });   // off the struck face
+      gp.flowBurst(pos.clone().addScaledVector(n, 0.1), Math.round(340 * P * k), 0.7, 1.2, { dir: n, spread: 0.9, radius: 0.22, size: 0.032, kind: 20.4, per: 10, tail: 1.3, delay: 0.02 });   // freezing vapour haze
+      if (big) for (let i = 0; i < Math.round(10 * P); i++) gp.emit(pos.clone().add(_w.set(rnd(0.15), rnd(0.15), rnd(0.15))), _u.set(rnd(), Math.random() * 0.5, rnd()).normalize().multiplyScalar(0.3 + Math.random() * 0.6).addScaledVector(n, 0.3), 0.5 + Math.random() * 0.5, 21, 0.003 + Math.random() * 0.002);   // a few rime glints
     }
   }
 
@@ -759,12 +762,12 @@ export class Corruption {
       w.slot.glow.material.uniforms.uFade.value = fade * 0.35; w.slot.glow.material.uniforms.uTime.value = this.time + 3.1;
       themeColor(0xff1a08, w.slot.light.color, w.red); w.slot.light.position.copy(m.position); w.slot.light.intensity = (8 + Math.random() * 1.5) * w.power * fade; w.slot.light.distance = Math.min(9, 4.5 * sc);   // a contained glow round the blade (was 22-32 over 10 x scale m: lit / fogged the whole view)
       if (Math.random() < 0.8) this.boltAlong(w);
-      if (this.fx.gp) for (let i = 0; i < 70; i++) {   // the blade sheds a soft stream behind it that floats and dissipates
+      if (this.fx.gp) for (let i = 0, nS = Math.floor(dt * 1500 + Math.random()); i < nS; i++) {   // the blade sheds a soft stream right behind it that dissipates within ~0.3 s (per second, not per frame: 70 a frame at 110 fps hung thousands of specks along the whole flight path)
         const a = rnd(1.1); const p = _v.set(Math.cos(a) * (0.85 + Math.random() * 0.15), Math.sin(a), rnd(0.08)).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position).clone();
         const v = w.vel.clone().multiplyScalar(0.05 + Math.random() * 0.08).add(new THREE.Vector3(rnd(0.3), rnd(0.3) + 0.15, rnd(0.3)));
-        this.fx.gp.emit(p, v, 0.5 + Math.random() * 0.6, 6, 0.004 + Math.random() * 0.003);
+        this.fx.gp.emit(p, v, 0.15 + Math.random() * 0.2, 6, 0.004 + Math.random() * 0.003);
       }
-      if (this.fx.gp && w.player) for (let i = 0; i < 30; i++) {   // abyssal shadow wake (both forms: shadow is the bone form's element too)
+      if (this.fx.gp && w.player) for (let i = 0, nW = Math.floor(dt * 650 + Math.random()); i < nW; i++) {   // (per second, not per frame) abyssal shadow wake (both forms: shadow is the bone form's element too)
         const a = rnd(1.1); const p = _v.set(Math.cos(a) * (0.7 + Math.random() * 0.3), Math.sin(a), rnd(0.15)).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position).clone();
         this.fx.gp.emit(p, w.vel.clone().multiplyScalar(0.04).add(new THREE.Vector3(rnd(0.3), Math.random() * 0.3, rnd(0.3))), 0.8 + Math.random() * 0.7, 10, 0.014 + Math.random() * 0.012);
       }
