@@ -13,10 +13,10 @@ impacts / textures": FreeFirearmsSFX / Still North Media, CC0; "Fantasy weapons 
 
 | Pack (OpenGameArt slug) | Original page | Mirror | Files used |
 | --- | --- | --- | --- |
-| `10-impactshield-blocks` | https://opengameart.org/content/10-impactshield-blocks | github.com/zuujis-cc0/opengameart-sound-effect-9 | impact.10, impact.3, impact.6, impact.7 |
+| `10-impactshield-blocks` | https://opengameart.org/content/10-impactshield-blocks | github.com/zuujis-cc0/opengameart-sound-effect-9 | impact.1, impact.2, impact.4, impact.8 |
 | `12-wet-towel-hittingfallingpunching-floor-sounds` | https://opengameart.org/content/12-wet-towel-hittingfallingpunching-floor-sounds | github.com/zuujis-cc0/opengameart-sound-effect-12 | wet_towel_on_floor-01, wet_towel_on_floor-02, wet_towel_on_floor-03, wet_towel_on_floor-04, wet_towel_on_floor-05, wet_towel_on_floor-06, wet_towel_on_floor-07, wet_towel_on_floor-08, wet_towel_on_floor-09, wet_towel_on_floor-10, wet_towel_on_floor-11, wet_towel_on_floor-12 |
-| `150-combat-sound-effects` | https://opengameart.org/content/150-combat-sound-effects | github.com/zuujis-cc0/opengameart-sound-effect | explosion_crunch_000, explosion_crunch_001, explosion_crunch_003, explosion_crunch_004 |
-| `40-wet-towel-clubpoundhitattack-sounds` | https://opengameart.org/content/40-wet-towel-clubpoundhitattack-sounds | github.com/zuujis-cc0/opengameart-sound-effect-12 | wet_towel_on_body-07, wet_towel_on_body-08, wet_towel_on_body-09, wet_towel_on_body-10, wet_towel_on_body-12, wet_towel_on_body-13, wet_towel_on_body-19, wet_towel_on_body-26, wet_towel_on_body-27, wet_towel_on_body-28, wet_towel_on_body-34, wet_towel_on_body-38 |
+| `150-combat-sound-effects` | https://opengameart.org/content/150-combat-sound-effects | github.com/zuujis-cc0/opengameart-sound-effect | explosion_crunch_000, explosion_crunch_001 |
+| `40-wet-towel-clubpoundhitattack-sounds` | https://opengameart.org/content/40-wet-towel-clubpoundhitattack-sounds | github.com/zuujis-cc0/opengameart-sound-effect-12 | wet_towel_on_body-07, wet_towel_on_body-08, wet_towel_on_body-09, wet_towel_on_body-10, wet_towel_on_body-11, wet_towel_on_body-12, wet_towel_on_body-13, wet_towel_on_body-15, wet_towel_on_body-19, wet_towel_on_body-26, wet_towel_on_body-27, wet_towel_on_body-28, wet_towel_on_body-34, wet_towel_on_body-40 |
 | `5-break-crunch-impacts` | https://opengameart.org/content/5-break-crunch-impacts | github.com/zuujis-cc0/opengameart-sound-effect-12 | impactcrunch01.mp3, impactcrunch02.mp3, impactcrunch03.mp3, impactcrunch04.mp3, impactcrunch05.mp3 |
 | `8-wet-squish-slurp-impacts` | https://opengameart.org/content/8-wet-squish-slurp-impacts | github.com/zuujis-cc0/opengameart-sound-effect-12 | impactsplat01.mp3, impactsplat02.mp3, impactsplat03.mp3, impactsplat04.mp3, impactsplat05.mp3, impactsplat06.mp3, impactsplat07.mp3, impactsplat08.mp3 |
 | `air-woosh-move` | https://opengameart.org/content/air-woosh-move | github.com/zuujis-cc0/opengameart-sound-effect-9 | air_move |
@@ -27,28 +27,29 @@ impacts / textures": FreeFirearmsSFX / Still North Media, CC0; "Fantasy weapons 
 | `cave-in` | https://opengameart.org/content/cave-in | github.com/zuujis-cc0/opengameart-sound-effect-9 | cave_in_-_starninjas_0 |
 | `chunky-explosion` | https://opengameart.org/content/chunky-explosion | github.com/zuujis-cc0/opengameart-sound-effect-11 | Chunky_Explosion |
 | `deep-bone-crackbreak-sfx` | https://opengameart.org/content/deep-bone-crackbreak-sfx | github.com/zuujis-cc0/opengameart-sound-effect-8 | Deep_Break_1, Deep_Break_2, Deep_Break_3, Deep_Break_4, Deep_Break_5, Deep_Break_6, Deep_Break_7, Deep_Break_8, Deep_Break_9 |
-| `different-steps-on-wood-stone-leaves-gravel-and-mud` | https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud | github.com/zuujis-cc0/opengameart-sound-effect-11 | gravel |
+| `different-steps-on-wood-stone-leaves-gravel-and-mud` | https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud | github.com/zuujis-cc0/opengameart-sound-effect-11 | gravel, leaves01, leaves02, wood03 |
 | `dragon-flap-0` | https://opengameart.org/content/dragon-flap-0 | github.com/zuujis-cc0/opengameart-sound-effect-9 | dragonflap |
 | `earthquake-and-open-sesame` | https://opengameart.org/content/earthquake-and-open-sesame | github.com/zuujis-cc0/opengameart-sound-effect-11 | shake |
 | `explosion-somewhere-far` | https://opengameart.org/content/explosion-somewhere-far | github.com/zuujis-cc0/opengameart-sound-effect-11 | explosion_somewhere_far |
+| `fabric-rustling` | https://opengameart.org/content/fabric-rustling | github.com/zuujis-cc0/opengameart-sound-effect-9 | rustling |
 | `fantasy-weapons-and-apparel-sfx-library` | https://opengameart.org/content/fantasy-weapons-and-apparel-sfx-library | github.com/zuujis-cc0/opengameart-sound-effect-11 | belt-buckle-01, belt-buckle-02, belt-buckle-03, belt-buckle-04, belt-buckle-05, boots-leather-jump-01, boots-leather-jump-02, boots-leather-jump-03, boots-leather-step-01, boots-leather-step-02, boots-leather-step-03, boots-leather-step-04 |
 | `fantozzis-footsteps-grasssand-stone` | https://opengameart.org/content/fantozzis-footsteps-grasssand-stone | github.com/zuujis-cc0/opengameart-sound-effect-11 | Fantozzi-StoneL1, Fantozzi-StoneL2, Fantozzi-StoneL3, Fantozzi-StoneR1, Fantozzi-StoneR2, Fantozzi-StoneR3 |
 | `fire-crackling` | https://opengameart.org/content/fire-crackling | github.com/zuujis-cc0/opengameart-sound-effect-11 | fire-1, fire-1_0 |
 | `fireball-1` | https://opengameart.org/content/fireball-1 | github.com/zuujis-cc0/opengameart-sound-effect-11 | 105016__julien-matthey__jm-fx-fireball-01 |
-| `fleshy-bone-breaksnap-sfx` | https://opengameart.org/content/fleshy-bone-breaksnap-sfx | github.com/zuujis-cc0/opengameart-sound-effect-8 | Wet_Break_1, Wet_Break_10, Wet_Break_2, Wet_Break_3, Wet_Break_4, Wet_Break_5, Wet_Break_6, Wet_Break_7, Wet_Break_8, Wet_Break_9 |
+| `fleshy-bone-breaksnap-sfx` | https://opengameart.org/content/fleshy-bone-breaksnap-sfx | github.com/zuujis-cc0/opengameart-sound-effect-8 | Wet_Break_10, Wet_Break_3, Wet_Break_6, Wet_Break_8, Wet_Break_9 |
 | `footsteps-leather-cloth-armor` | https://opengameart.org/content/footsteps-leather-cloth-armor | github.com/zuujis-cc0/opengameart-sound-effect-11 | step_metal, step_metal_2, step_metal_3, step_metal_4 |
 | `heartbeat-sounds` | https://opengameart.org/content/heartbeat-sounds | github.com/zuujis-cc0/opengameart-sound-effect-11 | heartbeat_fast_0, heartbeat_slow_0 |
-| `hit-sounds` | https://opengameart.org/content/hit-sounds | github.com/zuujis-cc0/opengameart-sound-effect-11 | Hard_Metal_Hits, Metal_Hit, Metal_Hit_1, Metal_Hit_4, Wood_Hits, Wood_Hits_1 |
+| `hit-sounds` | https://opengameart.org/content/hit-sounds | github.com/zuujis-cc0/opengameart-sound-effect-11 | Hard_Metal_Hits, Metal_Hit, Metal_Hit_1, Metal_Hit_4, Wood_Hits, Wood_Hits_1, Wood_Hits_2 |
 | `ice-breakingshattering` | https://opengameart.org/content/ice-breakingshattering | github.com/zuujis-cc0/opengameart-sound-effect-11 | LedasLuzta, LedasLuzta2, LedasLuzta33, LedasLuzta4, LedasLuzta5 |
 | `large-wings-flap` | https://opengameart.org/content/large-wings-flap | github.com/zuujis-cc0/opengameart-sound-effect-9 | wings_flap_large |
-| `medieval-sound-effects-weapon-impacts` | https://opengameart.org/content/medieval-sound-effects-weapon-impacts | github.com/zuujis-cc0/opengameart-sound-effect-8 | Axe_Norse_Sword_Blade_on_Blade, Dagger_Katana_Blade_on_Blade, Mace_Norse_Sword_Blade, Spear_Katana_Blade_on_Blade |
+| `medieval-sound-effects-weapon-impacts` | https://opengameart.org/content/medieval-sound-effects-weapon-impacts | github.com/zuujis-cc0/opengameart-sound-effect-8 | Axe_Norse_Sword_Blade_on_Blade, Mace_Norse_Sword_Blade |
 | `medieval-sound-effects-weapon-textures` | https://opengameart.org/content/medieval-sound-effects-weapon-textures | github.com/zuujis-cc0/opengameart-sound-effect-8 | Dagger_Draw_Fast, Katana_Draw_Fast, Sabre_Draw_Fast |
 | `mild-wind-background-noise` | https://opengameart.org/content/mild-wind-background-noise | github.com/zuujis-cc0/opengameart-sound-effect-9 | wind_background_noise_2 |
 | `muffled-distant-explosion` | https://opengameart.org/content/muffled-distant-explosion | github.com/zuujis-cc0/opengameart-sound-effect-11 | NenadSimic_-_Muffled_Distant_Explosion |
 | `rumble-fx` | https://opengameart.org/content/rumble-fx | github.com/zuujis-cc0/opengameart-sound-effect-9 | rumble |
 | `swish-bamboo-stick-weapon-swhoshes` | https://opengameart.org/content/swish-bamboo-stick-weapon-swhoshes | github.com/zuujis-cc0/opengameart-sound-effect-12 | swosh-02, swosh-03, swosh-13, swosh-21 |
 | `swishes-sound-pack` | https://opengameart.org/content/swishes-sound-pack | github.com/zuujis-cc0/opengameart-sound-effect-12 | swish-12, swish-6, swish-7, swish-8 |
-| `thwack-sounds` | https://opengameart.org/content/thwack-sounds | github.com/zuujis-cc0 (OGA CC0 mirror) | thwack-05, thwack-08 |
+| `thwack-sounds` | https://opengameart.org/content/thwack-sounds | github.com/zuujis-cc0/opengameart-sound-effect-10 | thwack-05, thwack-08 |
 | `wind-hit-time-morph` | https://opengameart.org/content/wind-hit-time-morph | github.com/zuujis-cc0/opengameart-sound-effect-12 | qubodup-megaswosh1, qubodup-megaswosh2, qubodup-slomo1 |
 
 ## Freesound recordings via the Cataclysm: DDA "CC-Sounds" soundpack (github.com/Fris0uman/CDDA-Soundpacks) - per-file licences

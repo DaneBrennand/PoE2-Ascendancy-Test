@@ -1201,6 +1201,21 @@ def blade_scrape():
 SOUNDS['blade_clang_stone'] = (blade_clang_stone, 5, -1.5); SOUNDS['blade_scrape'] = (blade_scrape, 4, -3)
 
 
+# ---- training dummies (dummy.js): blade into a straw-stuffed burlap pell on an oak post
+LEAVES = ['different-steps-on-wood-stone-leaves-gravel-and-mud__leaves01', 'different-steps-on-wood-stone-leaves-gravel-and-mud__leaves02']
+WOODK = ['different-steps-on-wood-stone-leaves-gravel-and-mud__wood0%d' % i for i in (1, 2, 3)] + WOOD
+
+
+def dummy_hit():
+    straw = lp(take(pick(LEAVES)), 7000); rus = F('fabric-rustling__rustling'); i = int(R(0, max(1, len(rus) - N(0.4)))); rus = rus[i:i + N(0.4)]
+    knock = lp(cut(take(pick(WOODK)), 0.18), 3500)
+    return fade(mix(0.6, (nrm(take(pick(KICK))), 0, 0), (nrm(take(pick(TOWEL))), 0, -3), (nrm(straw), 0.004, -4), (nrm(rus), 0.01, -12), (nrm(knock), 0.006, -9),
+                    (nrm(take(pick(FLESH_SM))), 0, -10)), 0.001, 0.12)
+
+
+SOUNDS['dummy_hit'] = (dummy_hit, 6, -0.5)
+
+
 if __name__ == '__main__':
     import shutil
     man = {}

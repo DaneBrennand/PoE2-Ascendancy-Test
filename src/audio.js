@@ -45,6 +45,7 @@ export const SFX = {
   brazier: { bus: 'amb', gain: 0.32, max: 8, ref: 3, rv: 0, gv: 0, rev: 0.15 },
   // v3: current systems
   blade_clang_stone: { gain: 0.85, max: 4, rv: 0.07, rev: 0.3 }, blade_scrape: { gain: 0.7, max: 4, rv: 0.08, rev: 0.22 },   // blade striking / grinding on stone (contact.js; played only if the bank has them)
+  dummy_hit: { gain: 1.0, max: 5, rv: 0.08, down: true },
   hit_dummy: { gain: 1.0, max: 5, rv: 0.08, down: true }, hit_bone: { gain: 0.95, max: 3, rv: 0.06, down: true }, jump: { gain: 0.75, max: 2 }, land_heavy: { gain: 0.9, max: 2 },
   buff_frost: { gain: 0.9, max: 1, rev: 0.3 }, buff_flame: { gain: 0.9, max: 1, rev: 0.3 }, buff_frost_loop: { gain: 0.3, max: 1, rv: 0, gv: 0 }, buff_flame_loop: { gain: 0.3, max: 1, rv: 0, gv: 0 },
   rift_loop: { gain: 0.85, max: 2, ref: 9, rv: 0, gv: 0, rev: 0.3 }, rift_break: { gain: 0.9, max: 3, ref: 9, rev: 0.35 }, debris: { gain: 0.7, max: 4, ref: 9, rev: 0.3 }, crater: { gain: 0.55, max: 4, rev: 0.3 },
