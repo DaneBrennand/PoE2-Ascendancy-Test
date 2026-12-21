@@ -76,7 +76,7 @@ function ropeAlong(curve, r, segs = 64, closed = false) {
   return g;
 }
 // lathe-like sack surface: profile [[y, r]...] around Y, lumpy stuffing, gathered folds near ties, elliptical section
-function sack(profile, { seed = 1, sx = 1, sz = 0.86, lump = 0.02, folds = [], segs = 56, rowsPer = 6, uRep = 6, T = 0.25 } = {}) {
+function sack(profile, { seed = 1, sx = 1, sz = 0.86, sxf = null, lump = 0.02, folds = [], segs = 56, rowsPer = 6, uRep = 6, T = 0.25 } = {}) {
   const rows = []; for (let i = 0; i < profile.length - 1; i++) for (let k = 0; k < rowsPer; k++) { const t = k / rowsPer; rows.push([profile[i][0] + (profile[i + 1][0] - profile[i][0]) * t, profile[i][1] + (profile[i + 1][1] - profile[i][1]) * t]); }
   rows.push(profile[profile.length - 1]);
   // smooth the piecewise profile (Catmull-like relaxation) so the sack reads soft, not faceted
@@ -88,10 +88,10 @@ function sack(profile, { seed = 1, sx = 1, sz = 0.86, lump = 0.02, folds = [], s
       const a = (i / segs) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
       let rr = r * (1 + lump / Math.max(r, 0.05) * fbm3(ca * 2.2, y * 4.5, sa * 2.2, seed));
       for (const [fy, fw, amp, n] of folds) { const k = Math.exp(-(((y - fy) / fw) ** 2)); rr *= 1 - k * amp * (0.5 + 0.5 * Math.sin(a * n + fbm3(ca, y * 9, sa, seed + 7) * 2.5)); }   // gathered folds at a tie
-      pos.push(ca * rr * sx, y, sa * rr * sz); uv.push(i / segs * uRep, arc / T);
+      pos.push(ca * rr * sx * (sxf ? sxf(y) : 1), y, sa * rr * sz); uv.push(i / segs * uRep, arc / T);
     }
   }
-  const W = segs + 1; for (let j = 0; j < rows.length - 1; j++) for (let i = 0; i < segs; i++) { const a = j * W + i, b = a + W; idx.push(a, a + 1, b, b, a + 1, b + 1); }
+  const W = segs + 1; for (let j = 0; j < rows.length - 1; j++) for (let i = 0; i < segs; i++) { const a = j * W + i, b = a + W; idx.push(a, b, a + 1, b, b + 1, a + 1); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
   g.computeVertexNormals();
   // the seam column (i = 0 / segs) shares positions: average its normals so no crease shows
@@ -103,7 +103,7 @@ function sack(profile, { seed = 1, sx = 1, sz = 0.86, lump = 0.02, folds = [], s
 function sackR(g, y) { const R = g.userData.rows; for (let i = 0; i < R.length - 1; i++) if (y >= R[i][0] && y <= R[i + 1][0]) { const t = (y - R[i][0]) / (R[i + 1][0] - R[i][0] || 1); return R[i][1] + (R[i + 1][1] - R[i][1]) * t; } return R[R.length - 1][1]; }
 
 // straw stalks: thin tapered, slightly bent tubes with per-stalk colour (pale gold .. grey-brown), merged per tuft
-const STRAW_COLS = [[0.62, 0.5, 0.26], [0.55, 0.44, 0.22], [0.48, 0.39, 0.21], [0.4, 0.34, 0.22], [0.66, 0.56, 0.32]];
+const STRAW_COLS = [[0.7, 0.57, 0.3], [0.62, 0.5, 0.25], [0.55, 0.45, 0.24], [0.45, 0.38, 0.24], [0.74, 0.63, 0.36]];
 function stalk(p0, dir, len, r, bend, col, out) {
   const n = 4, sides = 4; const up = Math.abs(dir.y) > 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0);
   const t1 = new THREE.Vector3().crossVectors(dir, up).normalize(), t2 = new THREE.Vector3().crossVectors(dir, t1).normalize();
@@ -147,9 +147,12 @@ export function buildDummy(variant = 0, seed = 1) {
   const ironParts = pegs.map(S);
 
   // torso sack
-  const tProf = [[0.86, 0.05], [0.9, 0.13], [0.95, 0.24], [1.02, 0.295], [1.12, 0.3], [1.24, 0.275], [1.36, 0.3], [1.46, 0.31], [1.55, 0.27], [1.62, 0.17], [1.665, 0.085], [1.69, 0.07]];
-  const bands = [1.2, 1.41];
-  const torsoG = sack(tProf, { seed: seed * 3 + 1, lump: 0.022, folds: [[0.9, 0.05, 0.18, 11], [1.66, 0.04, 0.22, 9], ...bands.map((b) => [b, 0.025, 0.07, 14])], uRep: 7 });
+  // a stuffed sack shaped like a man's trunk: gathered hips, a softer waist, a broad chest and shoulders (wider than deep)
+  // sloping into the tied neck
+  const tProf = [[0.86, 0.05], [0.9, 0.14], [0.96, 0.235], [1.04, 0.255], [1.14, 0.245], [1.26, 0.26], [1.37, 0.3], [1.45, 0.315], [1.52, 0.3], [1.575, 0.25], [1.615, 0.16], [1.65, 0.09], [1.69, 0.07]];
+  const TSZ = 0.7, sxf = (y) => 1 + 0.16 * Math.exp(-(((y - 1.49) / 0.09) ** 2)) - 0.05 * Math.exp(-(((y - 1.15) / 0.12) ** 2));   // shoulders, waist
+  const bands = [1.19, 1.4];
+  const torsoG = sack(tProf, { seed: seed * 3 + 1, sz: TSZ, sxf, lump: 0.022, folds: [[0.9, 0.05, 0.18, 11], [1.655, 0.04, 0.22, 9], ...bands.map((b) => [b, 0.025, 0.07, 14])], uRep: 7 });
   const burlapParts = [S(torsoG)];
   // sack head (its own pivot at the neck so it lags the post)
   const head = new THREE.Group(); head.position.set(0, 1.68 - 0.14, 0); sway.add(head);
@@ -179,8 +182,8 @@ export function buildDummy(variant = 0, seed = 1) {
       ropes.push(ropeAlong(c, 0.011, 12));
     }
   };
-  for (const b of bands) ring(b, sackR(torsoG, b) * 0.985, 1, 0.86, 0.006, Math.PI / 2 + (R() - 0.5) * 1.2);
-  ring(0.905, sackR(torsoG, 0.905) * 0.9, 1, 0.86, 0.004, Math.PI / 2 + (R() - 0.5) * 2);
+  for (const b of bands) ring(b, sackR(torsoG, b) * 0.985, sxf(b), TSZ, 0.006, Math.PI / 2 + (R() - 0.5) * 1.2);
+  ring(0.905, sackR(torsoG, 0.905) * 0.9, 1, TSZ, 0.004, Math.PI / 2 + (R() - 0.5) * 2);
   ring(1.668, 0.072, 1, 0.9, 0.003, Math.PI / 2 + (R() - 0.5) * 2);
   for (const [, s] of pads) for (const x of [0.02, 0.22]) {
     const cx = s * (armL / 2 - 0.25 + x), pts = []; for (let i = 0; i < 24; i++) { const a = (i / 24) * Math.PI * 2; pts.push(V(cx, armY + Math.cos(a) * 0.066, Math.sin(a) * 0.066)); }
@@ -202,7 +205,7 @@ export function buildDummy(variant = 0, seed = 1) {
   for (const [, s] of pads) tuft(st, V(s * (armL / 2 + 0.0), armY, 0), V(s, 0, 0), 1.1, 22, 0.09); // pad ends
   for (let k = 0; k < 7; k++) {                                                                   // poking through seams / holes
     const y = 1.0 + R() * 0.55, a = R() * Math.PI * 2, r = sackR(torsoG, y);
-    tuft(st, V(Math.cos(a) * r * 0.97, y, Math.sin(a) * r * 0.86 * 0.97), V(Math.cos(a), (R() - 0.5) * 0.8, Math.sin(a) * 0.86), 0.5, 3 + ((R() * 4) | 0), 0.07);
+    tuft(st, V(Math.cos(a) * r * sxf(y) * 0.97, y, Math.sin(a) * r * TSZ * 0.97), V(Math.cos(a), (R() - 0.5) * 0.8, Math.sin(a) * TSZ), 0.5, 3 + ((R() * 4) | 0), 0.07);
   }
   // shield (variants 1 / 3): round oak plank shield, iron rim and boss, hung on the arm end facing forward, battered
   if (variant === 1 || variant === 3) {
@@ -269,10 +272,10 @@ export class DummyImpacts {
   constructor(scene, world) {
     this.world = world; this.fx = null; this.last = new Map(); this.pending = [];
     // straw stalk: unit length along Y, ~1/60 thick; fibre = the same, thinner (scale x/z); splinter = a flat tapered sliver
-    const stalkG = new THREE.CylinderGeometry(0.009, 0.014, 1, 5, 2); stalkG.translate(0, 0, 0);
+    const stalkG = new THREE.CylinderGeometry(0.012, 0.018, 1, 5, 2); stalkG.translate(0, 0, 0);
     const spl = new THREE.CylinderGeometry(0.004, 0.045, 1, 4, 1); spl.scale(1, 1, 0.35);
     const mStraw = new THREE.MeshStandardMaterial({ roughness: 0.62, metalness: 0 });
-    this.straw = new Bits(scene, stalkG, 360, mStraw);
+    this.straw = new Bits(scene, stalkG, 640, mStraw);
     this.splinters = new Bits(scene, spl, 120, mStraw);
   }
   // a blow lands on dummy d at pos; dir = swing / travel direction (world), power ~0.5..2
@@ -293,28 +296,28 @@ export class DummyImpacts {
     const wood = h < 0.9 || (d.armY && Math.abs(h - d.armY) < 0.07 && rH > 0.36);
     const out = _v.set(dx, 0, dz); if (out.lengthSq() < 1e-6) out.set(-dir.x, 0, -dir.z); out.normalize();   // surface normal-ish (outward at the contact)
     const sd = _w.copy(dir); sd.y *= 0.5; if (sd.lengthSq() < 1e-6) sd.copy(out).negate(); sd.normalize();
-    const gy = W ? W.groundAt(p.x, p.z, p.y + 0.2).y : base;
+    const gy = W ? W.groundAt(grp.position.x, grp.position.z, base + 0.3).y : base;   // the floor under the dummy (not the top of its post's collider)
     // contact point on the dummy's surface, toward the attacker
     if (rH > 0.05) { const r = wood ? 0.09 : 0.29; p.x = grp.position.x + dx / rH * r; p.z = grp.position.z + dz / rH * r; }
-    const n = Math.round((wood ? 5 : 10) * power);
+    const n = Math.round((wood ? 10 : 26) * power);
     for (let i = 0; i < n; i++) {
       // knocked out along the swing and back out of the face struck, with a wide spread
       const v = new THREE.Vector3().addScaledVector(sd, 1.2 + Math.random() * 2.0).addScaledVector(out, -(0.3 + Math.random() * 1.4)).add(new THREE.Vector3(rnd(1.2), 0.6 + Math.random() * 1.6, rnd(1.2))).multiplyScalar(0.6 + 0.4 * power);
-      if (wood) this.splinters.spawn(p.clone().add(new THREE.Vector3(rnd(0.03), rnd(0.04), rnd(0.03))), v.multiplyScalar(1.2), { size: 0.03 + Math.random() * 0.05, life: 6, gy, drag: 0.9, col: [0.3 + rnd(0.04), 0.22 + rnd(0.03), 0.14], flat: 1 });
+      if (wood) this.splinters.spawn(p.clone().add(new THREE.Vector3(rnd(0.03), rnd(0.04), rnd(0.03))), v.multiplyScalar(1.2), { size: 0.05 + Math.random() * 0.07, life: 10, gy, drag: 0.9, col: [0.3 + rnd(0.04), 0.22 + rnd(0.03), 0.14], flat: 1 });
       else {
         const fibre = Math.random() < 0.3;   // burlap fibres: thinner, darker, lighter (float longer)
         const c = fibre ? [0.36, 0.27, 0.15] : STRAW_COLS[(Math.random() * STRAW_COLS.length) | 0];
-        this.straw.spawn(p.clone().add(new THREE.Vector3(rnd(0.04), rnd(0.05), rnd(0.04))), v, { size: fibre ? 0.05 + Math.random() * 0.05 : 0.06 + Math.random() * 0.09, life: 7, gy, drag: fibre ? 4.5 : 2.8, col: c, flat: fibre ? 0.45 : 1 });
+        this.straw.spawn(p.clone().add(new THREE.Vector3(rnd(0.04), rnd(0.05), rnd(0.04))), v, { size: fibre ? 0.07 + Math.random() * 0.07 : 0.1 + Math.random() * 0.12, life: 12, gy, drag: fibre ? 4.5 : 2.8, col: c, flat: fibre ? 0.45 : 1 });
       }
     }
     if (wood && Math.random() < 0.6) for (let i = 0; i < 3; i++) this.straw.spawn(p.clone(), new THREE.Vector3(rnd(0.8), 0.5 + Math.random(), rnd(0.8)), { size: 0.05, life: 5, gy, drag: 4, col: [0.34, 0.26, 0.15], flat: 0.5 });   // a few loose fibres off a padded end
     // chaff / dust puffing out of the sack (or wood dust off the post): soft GPU dust field, kind 4.4
     const gp = this.fx && this.fx.gp;
     if (gp) {
-      const m = Math.round((wood ? 8 : 22) * power);
+      const m = Math.round((wood ? 10 : 30) * power);
       for (let i = 0; i < m; i++) {
         const v = new THREE.Vector3().addScaledVector(sd, 0.3 + Math.random() * 0.9).addScaledVector(out, -(0.2 + Math.random() * 0.6)).add(new THREE.Vector3(rnd(0.45), rnd(0.3) + 0.15, rnd(0.45)));
-        gp.emit(p.clone().add(new THREE.Vector3(rnd(0.06), rnd(0.08), rnd(0.06))), v, 0.5 + Math.random() * 0.8, wood ? 4.0 : 4.4, 0.02 + Math.random() * 0.025);
+        gp.emit(p.clone().add(new THREE.Vector3(rnd(0.06), rnd(0.08), rnd(0.06))), v, 0.7 + Math.random() * 0.9, wood ? 4.0 : 4.4, 0.03 + Math.random() * 0.03);
       }
     }
     if (this.onHit) this.onHit(d, p, wood, power);   // sound hook (audiohooks: 'dummy_hit' when the audio set has it)
