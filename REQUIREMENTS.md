@@ -536,3 +536,7 @@ UI
 - ❌ (10:35) Human one-handed swords (Commander + Falchion) and their scabbards scaled to ~80% from their origins, kept matched (blade still seats). (branch scabbard2)
 - ❌ (10:41) On death, weapons drop from the hands and physically clang/bounce on the ground. (branch deathdrop)
 - 🟡 (10:33) Human-form weapon swap needs sounds: basic gear shuffling (plus sheathe/draw slides). (branch swings) Built: gear shuffle at swap start, sheathe slide as each blade is let go, draw slide as each is gripped (weapon_swap_*; audiohooks.js). Verified firing on the PC (swings_run_1); not yet listened to by anyone.
+
+## 22 Dec 10:47 (user)
+- ❌ Character voice per form, occasional on attacks (random, not every swing) plus effort grunts/breathing on actions: human "hyah"; bone form a sinister inhuman "hurh"; Berserk a demonic, scary heavy gasping breath. (branch voices)
+- ❌ Sword swings must not sound like whips: sharp slice/"shwing" plus the air whoosh. (branch voices)
