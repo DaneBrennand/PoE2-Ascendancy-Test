@@ -49,60 +49,79 @@ def burst(x, at, rise, fall, n):
 
 
 def fade(x, a=0.003, b=0.03):
-    x = x.copy(); na, nb = N(a), N(b)
+    x = x.copy(); na, nb = min(N(a), len(x)), min(N(b), len(x))
     x[:na] *= np.linspace(0, 1, na); x[-nb:] *= np.linspace(1, 0, nb) ** 2
     return x
 
 
 O = 'oculus_audio_pack_ccby4/'; K = 'kenney_cc0/rpg-audio/Audio/'; MO = 'freesound_misc_cc0/moogy73_woosh_pack/*'
-AIR = [MO + 'woosh_high_short_01.wav', MO + 'woosh_medium_short_01.wav', O + 'SWSH_Swoosh_OS_01.ogg', O + 'SWSH_Swoosh_OS_05.ogg', O + 'SWSH_Swoosh_OS_06.ogg']
-EDGE = [K + 'knifeSlice.ogg', K + 'knifeSlice2.ogg', O + 'WEAPSwrd_Sword_OS_01.ogg', 'issen_freesound/sword_slash__freesound_370204.mp3']
-BODY = [O + 'SWSH_Swoosh_OS_%02d.ogg' % i for i in (3, 4, 6)]
+FW = '*apparel-sfx-library__'
+AIR = [MO + 'woosh_medium_short_01.wav', O + 'SWSH_Swoosh_OS_01.ogg', O + 'SWSH_Swoosh_OS_05.ogg', MO + 'woosh_high_short_01.wav', O + 'SWSH_Swoosh_OS_06.ogg']
+# the "shwing": steel drawn across steel / leather edge (blade draws), only a short moving slice of each
+EDGE = [K + 'drawKnife1.ogg', K + 'drawKnife2.ogg', FW + 'knife-unsheathe-02.wav', 'kneel_freesound_cc0/SwordDraw/fs107589_unsheath_sword_wav.ogg']
 THUMP = [O + 'FGHTImpt_Kick_OS_%02d.ogg' % i for i in (1, 3, 5)]
 
 
-def slash(v, at, rise, fall, up, length, edge_db=-6.0):
-    """one crisp cut: bright air pass + steel slice on its leading edge. `up` = semitones for the air."""
-    n = N(length)
-    main = AIR[v % len(AIR)]; sec = AIR[(v + 2) % len(AIR)]
-    def air(src, semis):
-        x = pitch(load(src), semis)
-        if 'Oculus' in src or 'SWSH' in src: x = pitch(x, 4)          # these are dark recordings: lifted into the slice band
-        return burst(lp(hp(x, 900, 3), 7500), at + R(-0.004, 0.004), rise, fall, n)
-    y = air(main, up + R(-0.8, 0.8)) + db(-4) * air(sec, up + 2 + R(-1, 1))
-    e = hp(load(EDGE[v % len(EDGE)]), 2200); e = lp(pitch(e, R(-1, 1.5)), 8500)
-    y += db(edge_db) * burst(e, at - 0.012 + R(-0.004, 0.004), 0.018, 0.035, n)
-    return y
+def swell(x, at, rise, fall, n):
+    """a smooth pass with its middle at `at`: nothing impulsive (a sharp onset reads as a whip crack)"""
+    y = np.zeros(n); i0 = N(at) - envpk(x)
+    a, b = max(0, -i0), min(len(x), n - i0); y[i0 + a:i0 + b] = x[a:b]
+    e = np.sqrt(np.convolve(y ** 2, np.ones(N(0.025)) / N(0.025), 'same'))
+    y = y / (e + 0.25 * e.max() + 1e-9)                    # level out the recording's own spikes
+    t = np.arange(n) / SR - at
+    return nrm(y * np.exp(-np.where(t < 0, t / rise, t / fall) ** 2))
 
 
-def weight(v, at, n, tau, body_db, thump_db):
-    b = burst(lp(hp(load(BODY[v % 3]), 180, 2), 800, 3), at, 0.05, 0.05, n)
-    t = lp(load(THUMP[v % 3]), 120); t = burst(t, at + 0.012, 0.012, tau, n)
-    return db(body_db) * b + db(thump_db) * hp(t, 45, 2)
+def air(v, at, rise, fall, n, semis):
+    src = AIR[v % len(AIR)]; x = pitch(load(src), semis + (2.0 if 'SWSH' in src else 0.0))
+    return swell(lp(hp(x, 420, 2), 6500, 3), at, rise, fall, n)
+
+
+def shwing(v, at, dur, n, semis):
+    """steel edge: a slice of a blade draw, gliding up in pitch (the "-wing"), swelled in and out - no ring-out"""
+    x = trim(load(EDGE[v % len(EDGE)]), 0.2); p = envpk(x); x = x[max(0, p - N(0.07)):p + N(0.14)]
+    x = lp(hp(x, 2300, 4), 8500, 3)
+    r = 2 ** (semis / 12) * np.linspace(0.85, 1.2, int(len(x) * 1.3)); pos = np.cumsum(r); pos = pos[pos < len(x) - 1]
+    y = np.interp(pos, np.arange(len(x)), x)
+    y = y[:N(dur)]; w = np.ones(len(y)); a = int(len(y) * 0.35); w[:a] = np.sin(np.linspace(0, np.pi / 2, a)) ** 2; w[a:] = np.cos(np.linspace(0, np.pi / 2, len(y) - a)) ** 1.5
+    e = np.sqrt(np.convolve(y ** 2, np.ones(N(0.012)) / N(0.012), 'same'))
+    y = y / (e + 0.3 * e.max() + 1e-9) * w
+    out = np.zeros(n); i = N(at - dur * 0.4); m = min(len(y), n - i); out[i:i + m] = y[:m]
+    return nrm(out)
+
+
+def thump(v, at, n, tau):
+    t = lp(load(THUMP[v % 3]), 130); return hp(burst(t, at + 0.012, 0.014, tau, n), 45, 2)
+
+
+def cut(v, at, length, rise, fall, air_semis, edge_dur, edge_db, edge_semis):
+    n = N(length); at += R(-0.004, 0.004)
+    y = air(v, at, rise, fall, n, air_semis + R(-0.8, 0.8)) + db(-5) * air(v + 2, at + 0.012, rise * 1.2, fall * 1.2, n, air_semis - 2 + R(-1, 1))
+    return y + db(edge_db) * shwing(v, at + 0.004, edge_dur, n, edge_semis + R(-1, 1))
 
 
 def sw_dual(v):
-    pk = 0.16; L = 0.36
-    y = slash(v, pk, 0.055, 0.042, R(0, 2), L) + db(-7) * slash(v + 1, pk + R(0.038, 0.055), 0.03, 0.03, R(2, 4), L)
-    return y + weight(v, pk, N(L), 0.028, -11, -9)
+    pk = 0.16; L = 0.40
+    y = cut(v, pk, L, 0.078, 0.082, R(0, 1.5), 0.095, -3.5, 0) + db(-9) * cut(v + 1, pk + R(0.045, 0.065), L, 0.05, 0.055, R(1, 3), 0.07, -5, 2)
+    return y + db(-7.5) * thump(v, pk, N(L), 0.03)
 
 
 def sw_dual_heavy(v):
-    pk = 0.22; L = 0.45
-    y = slash(v + 1, pk, 0.075, 0.055, R(-1, 0.5), L) + db(-3) * slash(v + 3, pk + R(0.045, 0.065), 0.035, 0.04, R(1, 3), L)
-    return y + weight(v, pk, N(L), 0.038, -8, -7)
+    pk = 0.22; L = 0.52
+    y = cut(v + 1, pk, L, 0.105, 0.10, R(-1, 0.5), 0.12, -3, -1) + db(-6) * cut(v + 3, pk + R(0.055, 0.075), L, 0.06, 0.065, R(0, 2), 0.085, -4, 1)
+    return y + db(-5.5) * thump(v, pk, N(L), 0.04)
 
 
 def sw_gs(v):
-    pk = 0.27; L = 0.52
-    y = slash(v, pk, 0.095, 0.07, R(-2.5, -1), L, -6.5)
-    return y + weight(v, pk, N(L), 0.042, -7, -6.5)
+    pk = 0.27; L = 0.62
+    y = cut(v, pk, L, 0.13, 0.125, R(-1.5, 0), 0.14, -3, -1)
+    return y + db(-5) * thump(v, pk, N(L), 0.045)
 
 
 def sw_gs_heavy(v):
-    pk = 0.36; L = 0.66
-    y = slash(v + 2, pk, 0.125, 0.085, R(-3.5, -2), L, -5.5) + db(-9) * slash(v + 4, pk - 0.06, 0.06, 0.05, R(-3, -1), L)
-    return y + weight(v, pk, N(L), 0.055, -6, -5)
+    pk = 0.36; L = 0.80
+    y = cut(v + 2, pk, L, 0.17, 0.15, R(-2.5, -1), 0.17, -2.5, -2) + db(-10) * cut(v + 4, pk - 0.07, L, 0.09, 0.08, R(-4, -2), 0.10, -5, 0)
+    return y + db(-3.5) * thump(v, pk, N(L), 0.055)
 
 
 # ---------------------------------------------------------------- human-form weapon swap: gear, leather, belt, scabbard
@@ -110,7 +129,6 @@ CL = [O + 'CLOTHMvmt_ClothingMovement_OS_%02d.ogg' % i for i in (1, 2, 3, 4)]
 CREAK = 'kneel_freesound_cc0/TellBrute/fs501015_Leather_Stress_1_Short.ogg'
 BELT = [K + 'clothBelt.ogg', K + 'clothBelt2.ogg', K + 'handleSmallLeather.ogg', K + 'handleSmallLeather2.ogg']
 JINGLE = [K + 'metalClick.ogg', '*belt-buckle-03.wav', '*belt-buckle-05.wav', K + 'metalClick.ogg']
-FW = '*apparel-sfx-library__'
 
 
 def trim(x, thr=0.08):
@@ -160,7 +178,7 @@ def gear_draw(v):   # short: the hilt creaks in the hand, the steel slides out o
 
 
 # name -> (recipe, variants, peak dBFS)
-SETS = {'sw_dual': (sw_dual, 6, -4.5), 'sw_dual_heavy': (sw_dual_heavy, 4, -3.0), 'sw_gs': (sw_gs, 5, -3.5), 'sw_gs_heavy': (sw_gs_heavy, 4, -3.5),
+SETS = {'sw_dual': (sw_dual, 6, -5.5), 'sw_dual_heavy': (sw_dual_heavy, 4, -4.8), 'sw_gs': (sw_gs, 5, -6.0), 'sw_gs_heavy': (sw_gs_heavy, 4, -5.5),
         'weapon_swap_gear': (gear_shuffle, 4, -5.0), 'weapon_swap_sheathe': (gear_sheathe, 3, -4.0), 'weapon_swap_draw': (gear_draw, 3, -4.0)}
 
 if __name__ == '__main__':

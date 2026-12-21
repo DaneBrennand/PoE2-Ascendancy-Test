@@ -29,7 +29,32 @@ export function installAudioHooks(audio, g) {
   const wrap = (obj, fn, after, before) => { if (!obj) return; const o = obj[fn]; if (typeof o !== 'function' || o.__sfx) return; const w = obj[fn] = function (...a) { if (before) before.apply(this, a); const r = o.apply(this, a); if (after) try { after.call(this, r, ...a); } catch (e) { console.warn('sfx', fn, e); } return r; }; w.__sfx = true; };
   const human = () => P.human === true || P.form === 'human' || (g.transform && g.transform.human) || false;   // the upcoming base form: plain steel, no magic layers
 
-  // ---------------------------------------------------------------- effect calls
+  // ---------------------------------------------------------------- the character's voice, per form (human / bone / Berserk)
+  // Occasional, never every swing: a chance per swing / action plus a cooldown, one line at a time (a new one is skipped while
+  // another sounds; only being hurt or dying cuts in).
+  const vform = () => (human() ? 'human' : P.berserk ? 'bz' : 'bone');
+  let vox = null;
+  function voice(kind, { p = 1, gap = 1.5, delay = 0, gain = 1, cut = false, form = vform() } = {}) {
+    const now = performance.now() / 1000;
+    if (!cut) { if (vox && !vox.ended) return false; if (now - (H.voxT || -99) < gap || Math.random() > p) return false; }
+    const name = `vo_${form}_${kind}`; if (!A.has(name)) return false;
+    if (vox && !vox.ended) vox.stop(0.05);
+    vox = A.play(name, { follow: ppos, delay, gain }); if (vox) H.voxT = now;
+    return !!vox;
+  }
+  function swingVoice(name, mv) {
+    const heavy = /_heavy$/.test(name) || (mv.dmg || 1) >= 2;   // heavies / finishers: much more likely, the longer line
+    // the grunt lands with the blade; the Berserk gasp is drawn in ahead of its snarl, so it starts with the whoosh
+    voice(heavy ? 'heavy' : 'atk', { p: heavy ? 0.75 : 0.45, gap: heavy ? 0.9 : 1.7, delay: P.berserk && !human() ? 0 : Math.max(0, PEAK[name] - 0.12) });
+    H.combo = (H.combo || 0) + 1; H.comboT = performance.now() / 1000;
+  }
+  // bone forms breathe after exertion (sparingly): once a combo is over, or on a hard landing
+  function breathe(p) {
+    const now = performance.now() / 1000;
+    if (human() || now - (H.breathT || -99) < 9) return;
+    if (voice('breath', { p, gap: 0 })) H.breathT = now;
+  }
+  // the player is struck
   wrap(fx, 'swapJoin', (r, pl, to) => A.play(to === 'dual' ? 'swap_rip' : 'swap_snap', { follow: ppos }));
   wrap(fx, 'landDust', (r, pos) => { if (once('land', 0.25)) A.play(H.air > 0.35 ? 'land_heavy' : 'land', { pos: (pos || P.pos).clone() }); });
   wrap(fx, 'footstep', (r, pos) => { if (P.speed < 0.5 && pos && once('shuffle', 0.12)) A.play('foot_walk', { pos: pos.clone(), gain: 0.35 }); });   // standing re-plants
@@ -68,10 +93,16 @@ export function installAudioHooks(audio, g) {
     if (!(this.hp < this._hp0) || this.hp <= 0) return;   // dodged / grace / death (die() has its own sound)
     if (o.tick) { if (once('burn', 0.2)) A.play('burn_tick', { follow: ppos }); return; }
     const heavy = o.heavy || dmg >= 90;
-    A.play(heavy ? 'hurt_heavy' : 'hurt', { follow: ppos });
+    // the human hurt sounds carry his voice; the bone forms get the voiceless body + their own
+    if (human() || !A.has('hurt_body')) { if (vox && !vox.ended) vox.stop(0.05); A.play(heavy ? 'hurt_heavy' : 'hurt', { follow: ppos }); }
+    else { A.play(heavy ? 'hurt_heavy_body' : 'hurt_body', { follow: ppos }); voice('hurt', { cut: true }); }
     for (let i = 0; i < (heavy ? 3 : 1); i++) A.play('blood', { pos: P.pos.clone(), delay: 0.3 + i * 0.15 + Math.random() * 0.1 });
   }, function () { this._hp0 = this.hp; });
-  wrap(combat, 'die', () => { A.play('player_death', { follow: ppos }); A.play('ui_died', { delay: 0.2 }); A.duckFor(0.5, 1.5, 2.0); });
+  wrap(combat, 'die', () => {
+    if (H.dieForm === 'human' || !A.has('death_body')) { if (vox && !vox.ended) vox.stop(0.05); A.play('player_death', { follow: ppos }); }
+    else { A.play('death_body', { follow: ppos }); voice('death', { cut: true, form: H.dieForm }); }
+    A.play('ui_died', { delay: 0.2 }); A.duckFor(0.5, 1.5, 2.0);
+  }, () => { H.dieForm = vform(); });
   wrap(combat, 'felled', () => { A.play('ui_felled', { delay: 0.6 }); });
   if (photo) wrap(photo, 'toggle', () => A.play('ui_click'));
 
@@ -107,11 +138,13 @@ export function installAudioHooks(audio, g) {
     else if (/\/r_dash$/.test(k)) A.play('r_dash', { follow: ppos });
     else if (/\/stance$/.test(k)) { if (!(prev && MOVES[prev] && MOVES[prev].toStance)) A.play('stance', { follow: ppos }); }
     else if (/\/berserk$/.test(k)) A.play('bz_gather', { follow: ppos });
-    else if (/\/hswap$/.test(k)) A.play('weapon_swap_gear', { follow: ppos });   // human form: hands go to the gear
+    else if (/\/hswap$/.test(k)) { A.play('weapon_swap_gear', { follow: ppos }); voice('atk', { p: 0.15, gap: 3, gain: 0.5 }); }   // human form: hands go to the gear
     else if (/^(stop|stop_run|pivot)$/.test(k)) A.play('foot_scuff', { pos: P.pos.clone(), gain: k === 'pivot' ? 0.6 : 0.8 });
     else if (/transform|ascend/i.test(k) && !(g.transform && g.transform.ownsAudio)) transformSequence(a.mv && a.mv.dur ? Math.min(6, Math.max(2.5, a.mv.dur)) : 4.2);
     else if (/buff/i.test(k)) { if (!human()) A.play(P.berserk ? 'buff_flame' : 'buff_frost', { follow: ppos }); else A.play('stance', { follow: ppos }); }
   }
+  // effort on a dodge / roll / flip: now and then, softer than an attack
+  const dodgeVoice = (k) => { if (/^(dodge_|side_)|bz_dash|bz_side/.test(k)) voice('atk', { p: 0.22, gap: 2.5, gain: 0.7 }); };
   function lateHooks() {   // systems from other branches: wrapped as soon as they exist
     if (typeof P.tryJump !== 'function' && typeof P.jump === 'function' && !P.jump.__sfx) wrap(P, 'jump', (r) => { if (r !== false && once('jump', 0.3)) A.play('jump', { pos: P.pos.clone() }); });
     const T = g.transform || (window.GAME && window.GAME.transform);
@@ -123,7 +156,7 @@ export function installAudioHooks(audio, g) {
   function updatePlayer(dt) {
     lateHooks();
     const a = P.action;
-    if (a !== H.act) { const prev = H.act ? H.act.key : null; H.act = a; H.sw = new Set(); H.charge = false; if (a) actionStart(a, prev); }
+    if (a !== H.act) { const prev = H.act ? H.act.key : null; H.act = a; H.sw = new Set(); H.charge = false; if (a) { actionStart(a, prev); dodgeVoice(a.key); } }
     // human weapon swap (player.js updateHumanSwap): the outgoing blades are let go and slide home over TS, the incoming
     // ones are gripped and slide out. Twin blades = two slides a few ms apart, the greatsword one.
     if (a && a.hswap) {
@@ -144,12 +177,14 @@ export function installAudioHooks(audio, g) {
         if (a.t > h[1]) return;   // started past this swing (skipped wind-up): no late whoosh
         A.play(name, { follow: ppos });
         if (P.berserk) A.play('sw_fire', { follow: ppos });
+        swingVoice(name, mv);
       });
     }
     // jump: take-off on the frame the body leaves the ground, touchdown when it lands (player.jumpAir edges)
-    if (typeof P.tryJump === 'function') { const ja = !!P.jumpAir; if (ja && !H.ja) { if (once('jump', 0.3)) A.play('jump', { pos: P.pos.clone() }); } else if (!ja && H.ja) { if (once('land', 0.25)) A.play('land_heavy', { pos: P.pos.clone() }); H.air = 0; } H.ja = ja; }
+    if (typeof P.tryJump === 'function') { const ja = !!P.jumpAir; if (ja && !H.ja) { if (once('jump', 0.3)) { A.play('jump', { pos: P.pos.clone() }); voice('atk', { p: 0.3, gap: 2.5, gain: 0.75 }); } } else if (!ja && H.ja) { if (once('land', 0.25)) A.play('land_heavy', { pos: P.pos.clone() }); breathe(0.35); H.air = 0; } H.ja = ja; }
     // airborne time (jumps / drops) - landings get the heavier sound
     if (P.grounded === false) H.air += dt; else if (H.air > 0) { const t = H.air; H.air = 0; if (t > 0.2 && once('land', 0.25)) A.play(t > 0.35 ? 'land_heavy' : 'land', { pos: P.pos.clone() }); }
+    if (H.combo && !(a && a.mv.hits) && performance.now() / 1000 - H.comboT > 1.1) { if (H.combo >= 3) breathe(0.55); H.combo = 0; }
     // World Splitter: the hold - a growing hum while the blade drinks power
     const ch = a && a.mv.chop && a.charge && !a.charge.released && a.t > 0.6;
     if (ch && !H.charge) { H.charge = true; A.play('charge_start', { follow: ppos }); }
