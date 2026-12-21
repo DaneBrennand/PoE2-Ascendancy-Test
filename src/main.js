@@ -357,7 +357,7 @@ const bz = new Berserk(scene, char, fx, world); bz.blood = blood; fx.blood = blo
 player.onTransform = () => { const on = bz.toggle(player); if (on) { rig.boom(2.0, 14); fx.addShake(0.9); fx.hitstop = Math.max(fx.hitstop, 0.1); input.rumble(1, 1, 320); } else rig.boom(0.6, 4); };   // one punchy beat at the blade apex
 fx.surf = bz.surf; fx.bz = bz;
 const spirit = new Spirit(scene, char, fx, weapons, bz);   // bone form: ghostfire eyes, spirit wisps, blade ghostfire
-player.onSwing = () => bz.addSwing(); hud.bz = bz; hud.rig = rig;
+player.onSwing = () => { if (!player.human) bz.addSwing(); };   // (human form builds no Berserk) hud.bz = bz; hud.rig = rig;
 bz.onReady = () => { player.input.rumble(0.8, 0.5, 260); };   // no banner: the eyes, embers and red tracers say it
 const ghosts = new Afterimages(char, scene);
 const scorch = new ScorchField(); fx.cx.scorchField = scorch; loadCharTextures(); scorch.gp = fx.gp; scorch.world = world; scorch.cam = camera;   // rising embers / smoke off a fresh burn
@@ -476,6 +476,8 @@ function scanContactShadows() { scene.traverse((o) => { if (o.isMesh && o.materi
 const debugView = new DebugViews(renderer, scene, camera);
 player.pos.set(0, 0, 0); teleport(HUB_SPAWN, Math.PI); updateZone(0, true);   // start in the temple (facing the great staircase): test rules, temple light
 window.GAME = { hud, spirit, MAP, updateZone, get zone() { return zone; }, debugView, sscsPass, SSCS, photo, combat, arena, applyZone, startWarp, sssPass, fire, blood, bz, mblur, player, skirt, world, weapons, fx, rig, lib, char, renderer, scene, camera, input, composer, gradePass, blast };
+if (params.has('human')) player.human = true;   // dev hook: ?human / GAME.setHumanFx(bool) - vanilla physical attacks (the human agent owns the real default)
+window.GAME.setHumanFx = (v) => { player.human = !!v; };
 
 let slow = 1; let paused = false;
 const debugInfo = () => {

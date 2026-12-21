@@ -15,7 +15,7 @@ export class LungeBeam {
   }
   update(player, dt, time) {
     const a = player.action;
-    const live = a && /\/leap$/.test(a.key) && !player.berserk && a.t >= FIRE && a.t < OUT;
+    const live = a && /\/leap$/.test(a.key) && !player.berserk && !player.human && a.t >= FIRE && a.t < OUT;   // human form: a plain lunge (physical thrust trail only)
     if (live && this.act !== a) {   // ignition: lock the aim to where the stab points
       this.act = a; this.hit = new Set(); this.dir.copy(player.facingVec()).setY(0).normalize(); this.aim = null;
       this.mark = null;
