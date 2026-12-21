@@ -41,7 +41,7 @@ Status: ✅ done and verified in the live build · 🟡 done, not yet verified /
 - ✅ Full controller and keyboard/mouse schemes. The dark-fantasy UI shows prompts only.
 - ✅ L2 + R1 = Execute. L2 + R2 = World Splitter (greatsword) / Lunging Strike (dual, bone form).
 - ✅ Lacerate and Upward Strikes are contextual attacks off backstep / roll.
-- ✅ Isometric camera on View/Share and C, not too zoomed in.
+- ✅ Isometric camera, not too zoomed in. (23:02: moved from View/Share to D-pad down; C unchanged.)
 - ✅ Camera elasticity with a tight curve.
 
 ## Combat effects
@@ -326,6 +326,6 @@ UI
 - ✅ Work from the new location E:\Work\GGG\____ToCommit\BeastShell\Demo (PC test worker restarted there; the D: copy is retired).
 - ❌ (in progress, branch boot) First boot: bright glitchy stutter / white flash when the load screen disappears, then the camera turns and moves in weirdly.
 - ❌ (in progress, branch boot) Ground/world textures spazzing, shifting and moving; limestone randomly flickers.
-- ❌ (in progress, branch inputs) Use every HUD input: give the unbound shortcuts real uses and icons (from D:\4.0\art\2DArt\SkillIcons\4K): warp to test area / boss arena, debug panel, camera switch on D-pad down, etc.
+- ✅ (branch inputs) Use every HUD input: all 12 slots bound with icons from D:\4.0\art\2DArt\SkillIcons\4K (copied via tools/build_hud.py --icons into assets/ui/hud/icons/): D↑ Berserk (V) · D→ debug panel (F2 / ` ; lit while open; was D←) · D↓ camera third-person/iso (C; was View) · D← warp test area ⇄ Sanctum (B; was D→; icon shows the destination: blue portal = to the Sanctum, gold recall sigil = back to the test area) · A Jump (X key) · X Blade Buff (R key; icon frost in bone form, flame-imbue in Berserk) · Jump icon gold leap / red fiery leap in Berserk. Arrow keys mirror the D-pad. Slow motion moved off D↓ to View/Create (P unchanged). Space stays Roll/Sprint. Help (H) lists Jump, Blade Buff and a Utility section per device. Pad detection fixed (an Xbox pad over Bluetooth, 'Xbox Wireless Controller', was detected as PlayStation). Verified on the PC (run inputs_hud_2): HUD in KB&M / Xbox / PS / Berserk all 12 slots filled; each binding pressed by keyboard and by a simulated Xbox pad: camera, debug panel and warp (both directions) changed state, jump/buff hooks fired; no page errors. Jump/Buff call player.jump()/player.buff() only if they exist (actions come from branch moves); slow-mo toggle on View not state-checked.
 - ❌ (in progress, branch moves) New moves to fill slots: a jump (animations from Interactions or similar) and a sword spell buff (SpellBuff anim) that coats the blades in extra flame (Berserk) / frost (bone) depending on form.
 - ❌ (23:04, in progress, branch lunge2) Lunging Strike beam (bone form) is a sprite that clips through things: must be a proper particle beam like the boss's, frost themed; hitting a target causes an explosion and leaves marks like other attacks.

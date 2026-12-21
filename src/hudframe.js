@@ -1,5 +1,5 @@
 // The ornate HUD frames (art from the user's mockup, assets/ui/hud/): the PLAYER HUD at the bottom centre (12 skill
-// slots in 4 groups - LB LT | D-pad | A B X Y | RB RT - with live input prompts, the green stamina bar on top and the
+// slots in 4 groups - LB LT | D-pad | A B X Y | RB RT - every one bound, with live input prompts, the green stamina bar on top and the
 // red HP bar along the bottom) and the BOSS HUD at the top centre (name + red HP bar). Each frame is ONE small WebGL
 // canvas of its own (back plate -> icons / liquid bars -> front plate -> Berserk light-up -> prompts), drawn at the
 // device pixel ratio from the full-resolution art (mipmapped, slightly sharpened LOD) so it stays crisp at 4K.
@@ -9,6 +9,8 @@ import * as THREE from 'three';
 
 const DIR = 'assets/ui/hud/';
 const GOLD = 'rgb(221,196,128)';
+// slots: LB Ready Stance · LT Sword Arts | D↑ Berserk · D→ debug panel · D↓ camera · D← warp | A Jump · B Roll · X Blade Buff ·
+// Y Weapon Swap | RB light · RT heavy
 // slot windows in frame units (2356 x 424 art): x of each 115 x 116 window
 const SLOT_X = [288, 430, 607, 749, 889, 1031, 1210, 1351, 1492, 1634, 1811, 1953];
 const SLOT_ID = ['lb', 'lt', 'du', 'dr', 'dd', 'dl', 'a', 'b', 'x', 'y', 'rb', 'rt'];
@@ -217,7 +219,7 @@ function psGlyph(g, kind, cx, cy, s) {   // PlayStation face symbols, drawn cris
 // which glyph each slot shows, per device
 const PAD_XB = { lb: 'shoulderbuttonleft', lt: 'triggerleft', du: 'dpadup', dr: 'dpadright', dd: 'dpaddown', dl: 'dpadleft', a: 'button4', b: 'button3', x: 'button1', y: 'button2', rb: 'shoulderbuttonright', rt: 'triggerright' };
 const PS_FACE = { a: 'cross', b: 'circle', x: 'square', y: 'triangle' };
-const KBM = { lb: 'Q', lt: 'E', du: 'V', b: 'Space', y: 'F', rb: 'mouse:l', rt: 'mouse:r' };
+const KBM = { lb: 'Q', lt: 'E', du: 'V', dr: 'F2', dd: 'C', dl: 'B', a: 'X', b: 'Space', x: 'R', y: 'F', rb: 'mouse:l', rt: 'mouse:r' };
 
 // ---------------------------------------------------------------- icons per slot (both forms, both weapon stances)
 function iconFor(id, st) {
@@ -226,6 +228,11 @@ function iconFor(id, st) {
     case 'lb': return gs ? 'twohandparry' : 'parry';                    // Ready Stance (hold)
     case 'lt': return 'swordstormrain';                                  // Sword Arts (hold: R-buttons become the arts)
     case 'du': return 'bloodrage';                                       // Berserk
+    case 'dr': return 'debug';                                           // debug panel (toggle; lit while open)
+    case 'dd': return 'camera';                                          // camera: third-person / isometric
+    case 'dl': return st.inArena ? 'warp_hub' : 'warp_sanctum';          // warp: shows where it takes you (Sanctum portal / recall to the test area)
+    case 'a': return bz ? 'jump_bz' : 'jump';                            // Jump
+    case 'x': return bz ? 'buff_flame' : 'buff_frost';                   // Blade Buff: frost in bone form, flame in Berserk
     case 'b': return bz ? 'bloodychannelleddash' : 'dash';               // Roll / Backstep (Berserk: dash attack)
     case 'y': return bz ? 'coatedinblood' : 'coatedinsand';              // Weapon Swap
     case 'rb':
@@ -237,7 +244,7 @@ function iconFor(id, st) {
       if (st.ready) return bz ? 'readiedattackwaveblood' : 'readiedattackwave';   // Unleash
       return 'engage';                                                   // Dashing Thrust
   }
-  return null;   // D-right / D-down / D-left (debug only), A, X: nothing bound - back plate only
+  return null;
 }
 
 // ---------------------------------------------------------------- the player HUD
@@ -290,9 +297,9 @@ export class PlayerHUD {
       if (dev === 'kbm') {
         const key = KBM[id]; if (!key) continue;
         if (key.startsWith('mouse:')) { mouse(g, cx, cy + 3 * k, 64 * k, key.slice(6)); continue; }
-        const im = img('inputs/blank_key.webp'); const h = box * 0.98, wide = key.length > 1;
+        const im = img('inputs/blank_key.webp'); const h = box * 0.98, wide = key.length > 2;
         if (im.complete && im.naturalWidth) plate9(g, im, cx, cy, wide ? h * 1.75 : h, h);
-        if (this.fontReady) textCaps(g, wide ? key.toUpperCase() : key, cx, cy, (wide ? 21 : 32) * k, GOLD, wide ? 0.08 : 0.02);
+        if (this.fontReady) textCaps(g, wide ? key.toUpperCase() : key, cx, cy, (wide ? 21 : key.length > 1 ? 27 : 32) * k, GOLD, wide ? 0.08 : 0.02);
       } else if (dev === 'ps') {
         if (PS_FACE[id]) { draw('blank_round'); psGlyph(g, PS_FACE[id], cx, cy, 40 * k); }
         else if (id === 'lb' || id === 'rb') draw(id === 'lb' ? 'shoulderleft' : 'shoulderright', 1.12);
@@ -317,6 +324,9 @@ export class PlayerHUD {
     S.lt.u.uLit.value = ease(S.lt.u.uLit, st.mod ? 1 : 0, 18);
     S.lb.u.uLit.value = ease(S.lb.u.uLit, st.ready ? 1 : 0, 18);
     S.rb.u.uLit.value = ease(S.rb.u.uLit, st.mod || st.ready ? 0.45 : 0, 18); S.rt.u.uLit.value = S.rb.u.uLit.value;
+    S.dr.u.uLit.value = ease(S.dr.u.uLit, st.debugOn ? 0.8 : 0, 12);   // debug panel open
+    S.dd.u.uLit.value = ease(S.dd.u.uLit, st.iso ? 0.5 : 0, 12);        // isometric camera active
+    S.a.u.uLit.value = ease(S.a.u.uLit, st.jumping ? 1 : 0, 18); S.x.u.uLit.value = ease(S.x.u.uLit, st.buffed ? 0.8 : 0, 12);
     // Berserk: the slot fills with the meter (ashen above the level), lights up red when ready (a breathing pulse and
     // the whole frame's gold trim glowing red), burns strongly while active (the level drains with the timer)
     const B = S.du.u;
