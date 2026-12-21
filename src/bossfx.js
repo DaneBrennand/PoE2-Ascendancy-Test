@@ -371,14 +371,16 @@ export class SpearTrail {
           // hugging the newest edge and the outer half, gone within ~0.1 s - no lines
           float brk = n(vec2(a * 5.0 - uT * 7.0, wy * 7.0)) * 0.6 + n(vec2(a * 11.0, wy * 19.0 + 3.0)) * 0.4;
           float edge = smoothstep(0.35, 0.8, y) * smoothstep(0.0, 0.03, a);
-          float core = edge * exp(-a * 14.0) * smoothstep(0.4, 0.8, brk) * 0.45;   // thin, broken: never a flat white sheet
+          float core = smoothstep(0.84, 0.97, y) * (1.0 - smoothstep(0.98, 1.0, y)) * smoothstep(0.0, 0.03, a) * exp(-a * 16.0) * smoothstep(0.4, 0.8, brk) * 0.4;   // only the outermost edge: thin broken white-hot filaments
           // soft glow underlay over the whole swept band: large-scale noise-broken, brightest just behind the leading edge,
           // dying toward the tail (it ties the particle stream into one blazing sheet; no lines, no surface)
           float gn = n(vec2(a * 2.2 - uT * 1.5, y * 2.3 + 1.0)) * 0.65 + n(vec2(a * 4.7, y * 5.1 + 8.0)) * 0.35;
           float glow = smoothstep(0.05, 0.4, y) * (1.0 - smoothstep(0.9, 1.0, y)) * smoothstep(0.0, 0.05, a) * pow(1.0 - a, 2.0) * smoothstep(0.3, 0.75, gn) * 0.32;
-          float k = vA * (core + glow) * (0.5 + 0.6 * vH);
-          vec3 c = mix(vec3(3.2, 2.8, 2.1), vec3(2.6, 1.3, 0.3), smoothstep(0.0, 0.25, a));
-          vec3 col = c * k;
+          // white-hot only as thin broken filaments right at the edge; the glow body is gold -> amber, eaten by finer noise
+          float fil = pow(1.0 - abs(n(vec2(a * 3.0 - uT * 4.0, wy * 41.0)) * 2.0 - 1.0), 8.0);
+          float eat = smoothstep(0.35, 0.7, n(vec2(a * 9.0 - uT * 3.0, wy * 13.0 + 5.0)) * 0.6 + n(vec2(a * 21.0, wy * 29.0)) * 0.4);
+          vec3 gold = mix(vec3(2.2, 1.15, 0.28), vec3(1.2, 0.35, 0.06), smoothstep(0.2, 0.8, a));
+          vec3 col = (vec3(3.0, 2.6, 1.9) * core * fil * 2.0 + gold * glow * eat) * vA * (0.5 + 0.6 * vH);
           float soot = vH * vA * smoothstep(0.72, 0.86, n(vec2(a * 11.0 + 2.0, wy * 30.0))) * smoothstep(0.2, 0.5, a) * (1.0 - smoothstep(0.7, 0.95, a)) * edge * 0.5;   // dark flecks peel off a heavy cut
           gl_FragColor = vec4(col * (1.0 - soot), soot); }` });
     this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.userData.noVelocity = true; this.mesh.renderOrder = 6; scene.add(this.mesh);
