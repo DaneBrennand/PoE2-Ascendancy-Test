@@ -25,6 +25,7 @@ import { Berserk } from './berserk.js';
 import { Afterimages } from './afterimage.js';
 import { ScorchField, applyScorchToMaterial, loadCharTextures, CHAR_TEX } from './scorchfield.js';
 import { VolumeFire, VolumePass } from './volume.js';
+import { BladeFire } from './bladefire.js';
 import { BloodField, applyBloodToMaterial } from './blood.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { loadAnimLib } from './anim.js';
@@ -217,12 +218,16 @@ const particlePass = new (class extends Pass { constructor(){ super(); this.need
     TRAIL_DEPTH.tTDepth.value = gtao.depthTexture; TRAIL_DEPTH.uTScreen.value.set(W, H); TRAIL_DEPTH.uTNear.value = camera.near; TRAIL_DEPTH.uTFar.value = camera.far;
     const cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha();
     const FL = fx.gp.flames, fm = fx.gp.flameMat.uniforms; FL.visible = false;
+    const BF = fx.bladeFire; if (BF) { BF.prepare(); BF.body.mesh.visible = true; BF.licks.mesh.visible = false; }   // blade fire: soft body in the field, sharp licks in the flame pass
     r.setClearColor(0x000000, 0); r.setRenderTarget(pAcc); r.clear(true, false, false); m.uSharp.value = 0; r.render(fxScene, camera);
+    if (BF) BF.body.mesh.visible = false;
     // crisp pass at full resolution: motion-stretched streaks stay sharp lines instead of diffusing into haze
     m.uScreen.value.set(rb.width, rb.height); r.setRenderTarget(pSharp); r.clear(true, false, false); m.uSharp.value = 1; r.render(fxScene, camera); m.uSharp.value = 0; m.uScreen.value.set(W, H);
     // flipbook fire alone, crisp at full resolution
     fm.tDepth.value = gtao.depthTexture; fm.uScreen.value.set(rb.width, rb.height); fm.uNear.value = camera.near; fm.uFar.value = camera.far;
+    if (BF) BF.licks.mesh.visible = true;
     FL.visible = true; fx.gp.points.visible = false; r.setRenderTarget(pFlame); r.clear(true, false, false); r.render(fxScene, camera); fx.gp.points.visible = true;
+    if (BF) BF.body.mesh.visible = true;
     r.setClearColor(cc, ca);
     const blur = (src, tmp, dst, px) => {
       pQuad.material = blurMat; blurMat.uniforms.tIn.value = src.texture; blurMat.uniforms.uDir.value.set(px / src.width, 0); r.setRenderTarget(tmp); pQuad.render(r);
@@ -347,6 +352,7 @@ for (const m of world.limeMats) applyBloodToMaterial(m);
 const input = new Input(renderer.domElement);
 const fx = new FX(scene, camera);
 fx.gp = new GPUParticles(renderer, scene); scene.remove(fx.gp.points); fxScene.add(fx.gp.points, fx.gp.flames); fx.fieldScene = fxScene;
+
 const weapons = new Weapons(char, scene);
 const hud = new HUD(document.getElementById('hud'));
 const player = new Player({ char, lib, world, input, fx, weapons, scene, hud });
@@ -359,6 +365,7 @@ for (const n of ['BerserkHelmet', 'BerserkGorget', 'BerserkVisor']) { const o = 
 const bz = new Berserk(scene, char, fx, world); bz.blood = blood; fx.blood = blood; bz.vol = fire; fx.blast = blast;
 player.onTransform = () => { const on = bz.toggle(player); if (on) { rig.boom(2.0, 14); fx.addShake(0.9); fx.hitstop = Math.max(fx.hitstop, 0.1); input.rumble(1, 1, 320); } else rig.boom(0.6, 4); };   // one punchy beat at the blade apex
 fx.surf = bz.surf; fx.bz = bz;
+const bladeFire = new BladeFire(weapons, fx.gp); fx.bladeFire = bladeFire; fxScene.add(...bladeFire.meshes);   // fire bound to the blades (forms' own fire + Blade Buff API)
 const spirit = new Spirit(scene, char, fx, weapons, bz);   // bone form: ghostfire eyes, spirit wisps, blade ghostfire
 player.onSwing = () => bz.addSwing(); hud.bz = bz; hud.rig = rig;
 bz.onReady = () => { player.input.rumble(0.8, 0.5, 260); };   // no banner: the eyes, embers and red tracers say it
@@ -481,7 +488,7 @@ function scanContactShadows() { scene.traverse((o) => { if (o.isMesh && o.materi
 const debugView = new DebugViews(renderer, scene, camera);
 player.pos.set(0, 0, 0); teleport(HUB_SPAWN, Math.PI); updateZone(0, true);   // start in the temple (facing the great staircase): test rules, temple light
 const sfx = installAudioHooks(audio, { player, fx, combat, bz, world, hud, photo, arena, MAP, getLunge: () => lunge, getZone: () => zone, getBoss: () => boss });   // sound: observes the systems, no gameplay changes
-window.GAME = { hud, spirit, MAP, updateZone, get zone() { return zone; }, debugView, sscsPass, SSCS, photo, combat, arena, applyZone, startWarp, sssPass, fire, blood, bz, mblur, player, skirt, world, weapons, fx, rig, lib, char, renderer, scene, camera, input, composer, gradePass, blast, audio, sfx };
+window.GAME = { bladeFire, hud, spirit, MAP, updateZone, get zone() { return zone; }, debugView, sscsPass, SSCS, photo, combat, arena, applyZone, startWarp, sssPass, fire, blood, bz, mblur, player, skirt, world, weapons, fx, rig, lib, char, renderer, scene, camera, input, composer, gradePass, blast, audio, sfx };
 
 let slow = 1; let paused = false;
 const debugInfo = () => {
@@ -551,6 +558,7 @@ function frame(now) {
   world.update(gdt);
   fx.update(gdt, player, weapons);
   spirit.update(gdt, player); bz.update(gdt, player);
+  bladeFire.update(gdt, player, bz);
   blood.follow(player.group.position.x, player.group.position.z); blood.update(gdt);
   if (blast.burstPos) { if (blast.noFire) { blast.shock = Math.max(0, blast.shock - gdt * 1.6); blast.time += gdt; } else blast.update(gdt, blast.anchor, 0); }
   fx.gp.update(gdt, renderer.getPixelRatio(), innerHeight);
