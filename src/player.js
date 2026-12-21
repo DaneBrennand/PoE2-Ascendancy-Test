@@ -347,7 +347,7 @@ export class Player {
     this.input.rumble(Math.min(1, 0.3 + drop * 0.25), 0.5, 110);
     this.events.push({ type: 'land', drop });
     if (a && a.mv.jump) {
-      const moving = sp > 1.2;   // any real horizontal speed lands into the gait (it steps the momentum out); only a near-vertical landing plants in place
+      const moving = sp > 3.0 && this.input.move.mag > 0.3;   // a running landing goes straight back into the gait; anything slower lands planted and the legs soak up the drift
       if (!moving) { this.vel.x = 0; this.vel.z = 0; }   // planted landing: the legs absorb what little drift there was (no skid under planted feet)
       const key = this.stance + (moving ? '/jump_land_run' : '/jump_land'), mv = MOVES[key];
       this.startAction(key, { dir: this.facingVec(), t0: mv.t0, blendIn: mv.blendIn });
