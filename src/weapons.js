@@ -235,6 +235,7 @@ export class Weapons {
       }
       h.s = 1 - w; h.d = d;
       for (const o of this.hitems[k]) {
+        if (o.userData.dropped) continue;   // lying on the ground (deathdrop.js)
         o.matrixAutoUpdate = false; o.matrixWorldNeedsUpdate = true;
         if (w >= 1) { o.matrix.copy(this.hgrip[k]); continue; }
         Mw.copy(Ms); if (d > 0) Mw.multiply(inv.makeTranslation(0, -d, 0));   // on the rail: d along the scabbard axis (toward the hilt)
@@ -329,7 +330,9 @@ export class Weapons {
     return best;
   }
   update(dt) {
-    this.updateHumanStow(dt); this.updateRev(dt);
+    this.updateHumanStow(dt);
+    if (this.deathDrop && this.deathDrop.holding()) return;   // dead: weapon fades / glows freeze (deathdrop.js)
+    this.updateRev(dt);
     if (this.tierResetT > 0) { this.tierResetT -= dt; if (this.tierResetT <= 0) {
       const bt = this.stance === 'gs' ? this.baseTier : 0;
       if (bt < 1) this.fade('GS1', 1, 6); this.fade('GS2', 1, 6); this.state.GS1.glow = 3; this.state.GS2.glow = 3; this.state.GS1.glowT = bt >= 1 ? 0.5 : 0; this.state.GS2.glowT = 0;
@@ -344,6 +347,7 @@ export class Weapons {
   // blade sample points (world) per active weapon: [hilt..tip]
   bladeSamples(n = 7, gsLen = null) {   // gsLen: the greatsword's length at a given tier (it keeps the tier it struck with)
     const out = [];
+    if (this.deathDrop && this.deathDrop.released) { const s = this.deathDrop.samples(n); if (s) return s; }
     const add = (hand, len0, len1, key) => {
       const pts = []; for (let i = 0; i < n; i++) pts.push(new THREE.Vector3(0, len0 + (len1 - len0) * i / (n - 1), 0).applyMatrix4(hand.matrixWorld));
       out.push({ key, pts, width: key === 'gs' ? 1 : 0.7 });

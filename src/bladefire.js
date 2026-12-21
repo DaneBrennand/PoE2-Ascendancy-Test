@@ -207,6 +207,7 @@ export class BladeFire {
   spans() {
     const W = this.weapons, out = [];
     const vis = (k) => (W.state[k] ? 1 - W.state[k].v : 0);
+    if (W.deathDrop && W.deathDrop.released) return out;   // empty hands
     if (W.stance === 'dual') {
       const bz = W.baseTier >= 1, L = bz ? 1.42 : 1.16;
       out.push({ h: 0, y0: 0.12, y1: L, w: bz ? 0.035 : 0.025, item: bz ? 'BR' : 'R1', vis: vis(bz ? 'BR' : 'R1') }, { h: 1, y0: 0.12, y1: L, w: bz ? 0.035 : 0.025, item: bz ? 'BL' : 'L1', vis: vis(bz ? 'BL' : 'L1') });

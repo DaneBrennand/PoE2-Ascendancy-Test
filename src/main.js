@@ -41,6 +41,7 @@ import { World, MAP } from './world.js';
 import { Player } from './player.js';
 import { Skirt } from './skirt.js';
 import { Weapons } from './weapons.js';
+import { DeathDrop } from './deathdrop.js';
 import { DISTORT_SCENE, DIST_DEPTH, TRAIL_DEPTH } from './fx.js';
 import { FX } from './fx.js';
 import { CameraRig } from './camera.js';
@@ -457,6 +458,7 @@ const combat = new Combat({ player, bz, hud, fx, world, input, scene, onReset: (
   if (zone === 'arena') { teleport(ARENA_SPAWN, Math.PI); if (boss) boss.reset(); } else teleport(HUB_SPAWN, Math.PI);
 } });
 combat.bloodHit = (p, dir, dmg) => { if (!bz.drops) return; for (let i = 0; i < 4 + dmg / 60; i++) bz.drops.fling(p.clone(), dir.clone().multiplyScalar(1.5 + Math.random() * 2).add(new THREE.Vector3((Math.random() - 0.5) * 2, Math.random() * 2, (Math.random() - 0.5) * 2)), 0.006); };
+const deathDrop = new DeathDrop({ weapons, world, combat, scene, audio });   // weapons fall from the hands on death
 let warp = null;   // DEBUG shortcut only (B / D-left): fade through black between the temple spawn and the sanctum entrance - the real route is on foot
 function startWarp() { if (warp || combat.dead) return; warp = { t: 0, to: zone === 'arena' ? 'hub' : 'arena', done: false }; }
 function updateWarp(dt) {
@@ -511,7 +513,7 @@ const debugView = new DebugViews(renderer, scene, camera);
 player.pos.set(0, 0, 0); teleport(HUB_SPAWN, Math.PI); updateZone(0, true);   // start in the temple (facing the great staircase): test rules, temple light
 const sfx = installAudioHooks(audio, { player, fx, combat, bz, world, hud, photo, arena, MAP, getLunge: () => lunge, getZone: () => zone, getBoss: () => boss });   // sound: observes the systems, no gameplay changes
 ascend.audio = audio; ascend.ownsAudio = true;   // the ascension plays its own sound beats on its own timeline (transform.js)
-window.GAME = { ascend, transform: ascend, contact, bladeFire, hud, spirit, MAP, updateZone, get zone() { return zone; }, debugView, sscsPass, SSCS, photo, combat, arena, applyZone, startWarp, sssPass, fire, blood, bz, mblur, player, skirt, world, weapons, fx, rig, lib, char, renderer, scene, camera, input, composer, gradePass, blast, audio, sfx, bladeBuff };
+window.GAME = { deathDrop, ascend, transform: ascend, contact, bladeFire, hud, spirit, MAP, updateZone, get zone() { return zone; }, debugView, sscsPass, SSCS, photo, combat, arena, applyZone, startWarp, sssPass, fire, blood, bz, mblur, player, skirt, world, weapons, fx, rig, lib, char, renderer, scene, camera, input, composer, gradePass, blast, audio, sfx, bladeBuff };
 window.GAME.setHumanFx = (v) => { player.human = !!v; };
 char.onHuman = (on) => window.GAME.setHumanFx(on);   // one switch: char.setHuman drives the meshes, weapons and the vanilla FX gate
 if (params.has('bone')) char.setHuman(false);   // dev hook: ?bone starts in the BeastShell (Ascendancy) form; the game starts human
@@ -584,6 +586,7 @@ function frame(now) {
   skirt.update(gdt);
   if (char.hair) char.hair.update(gdt);   // human hair strand physics (hair.js)
   weapons.update(gdt);
+  deathDrop.update(gdt);
   world.update(gdt);
   fx.update(gdt, player, weapons);
   spirit.update(gdt, player); bz.update(gdt, player);
