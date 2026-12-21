@@ -277,8 +277,13 @@ export class Corruption {
 
   // a single section of a wave cutting into something: crackle + flash; the first strike of a wave also detonates
   // the flame + force burst (one fluid volume, so it isn't re-triggered for every section)
-  sectionBurst(w, p) {
+  sectionBurst(w, p, floor = false) {
     const P = w.power;
+    if (floor) {   // an edge grazing the floor: a contained glow where it cuts, not a scene-wide flash (no lens burst)
+      if (this.fx.gp) this.fx.gp.flowBurst(p, Math.round(260 * P), 1.1 * P, 0.45, { radius: 0.04, size: 0.0016, kind: 7, per: 12 });
+      this.fx.flashLight(p.clone(), 0xff3014, 7 * P, 3.2, 0.16);
+      return;
+    }
     if (this.fx.gp) this.fx.gp.flowBurst(p, Math.round(520 * P), 1.4 * P, 0.55, { radius: 0.04, size: 0.0017, kind: 7, per: 12 });
     this.fx.flashLight(p.clone(), 0xff3014, 40 * P, 7, 0.22);
     this.fx.post.burst = { p: p.clone(), I: Math.max(this.fx.post.burst ? this.fx.post.burst.I : 0, 0.6) };
@@ -727,7 +732,7 @@ export class Corruption {
       const fade = Math.min(1, w.t / 0.05) * (k > 0.9 ? (1 - k) / 0.1 : 1);
       m.material.uniforms.uFade.value = fade; m.material.uniforms.uTime.value = this.time;
       w.slot.glow.material.uniforms.uFade.value = fade * 0.35; w.slot.glow.material.uniforms.uTime.value = this.time + 3.1;
-      themeColor(0xff1a08, w.slot.light.color, w.red); w.slot.light.position.copy(m.position); w.slot.light.intensity = (22 + Math.random() * 10) * w.power * fade; w.slot.light.distance = 10 * sc;
+      themeColor(0xff1a08, w.slot.light.color, w.red); w.slot.light.position.copy(m.position); w.slot.light.intensity = (8 + Math.random() * 1.5) * w.power * fade; w.slot.light.distance = Math.min(9, 4.5 * sc);   // a contained glow round the blade (was 22-32 over 10 x scale m: lit / fogged the whole view)
       if (Math.random() < 0.8) this.boltAlong(w);
       if (this.fx.gp) for (let i = 0; i < 70; i++) {   // the blade sheds a soft stream behind it that floats and dissipates
         const a = rnd(1.1); const p = _v.set(Math.cos(a) * (0.85 + Math.random() * 0.15), Math.sin(a), rnd(0.08)).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position).clone();
@@ -747,9 +752,9 @@ export class Corruption {
         if (w.alive[i] <= 0) continue;
         const a = -1.2 + 2.4 * (i + 0.5) / 12; const p = _v.set(Math.cos(a), Math.sin(a), 0).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position);
         const g = world.groundAt(p.x, p.z, p.y + 0.3);
-        let hit = false;
+        let hit = false, onFloor = false;
         if (w.t > 0.04 && world.hitSolid(p)) hit = true;
-        else if (!w.groundRun && w.t > 0.12 && p.y < g.y + 0.04) { hit = true; p.y = g.y + 0.05;
+        else if (!w.groundRun && w.t > 0.12 && p.y < g.y + 0.04) { hit = true; onFloor = true; p.y = g.y + 0.05;
           if (!w.floorMark && this.scorchField) { w.floorMark = true;   // the blade slices into the ground: a short glowing slice
             this.scorchField.addLine(new THREE.Vector3(p.x, g.y, p.z).addScaledVector(w.fwd, -0.3), g.y, w.fwd, { speed: 40, halfWidth: 0.1 + 0.08 * w.s, height: 1.2, frost: !w.red, heat: 0.75, life: 0.3, length: 1.0 + 1.1 * w.s }); } }
         else for (const d of world.dummies) {
@@ -762,7 +767,7 @@ export class Corruption {
         }
         if (hit) {
           if (i >= 4 && i <= 7) { coreHit = p.clone(); break; }   // the core struck: the whole blade detonates here and stops
-          w.alive[i] = 0; lastHit = p.clone(); this.sectionBurst(w, lastHit);   // an edge/tip: only that part is consumed
+          w.alive[i] = 0; lastHit = p.clone(); this.sectionBurst(w, lastHit, onFloor);   // an edge/tip: only that part is consumed
         }
       }
       if (coreHit) { this.endWave(w, true, coreHit); continue; }

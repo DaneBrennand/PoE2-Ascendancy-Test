@@ -40,6 +40,11 @@ export class BladeContact {
     for (const s of this.near) if (this.world.contactInside(s, p)) return s;
     return null;
   }
+  // a round shaft struck within its round part: the stroke is laid on the cylinder itself (one continuous curve round it)
+  _cyl(s, p) {
+    if (!s || !s.cyl || p.y < s.cyl.y0 || p.y > s.cyl.y1) return null;
+    const r = s.cylBase && p.y < s.cylBase.y1 ? s.cylBase.r : s.cyl.r; return { x: s.x, z: s.z, r: Math.hypot(p.x - s.x, p.z - s.z) || r };
+  }
   _in(s, p) { return s === FLOOR ? p.y < this.world.floorY : this.world.contactInside(s, p); }
   _normal(s, pIn, pOut, out) { return s === FLOOR ? out.set(0, 1, 0) : this.world.contactNormal(s, pIn, pOut, out); }
   // surface point between an outside point a and an inside point b (bisection)
@@ -105,11 +110,11 @@ export class BladeContact {
           const q = this._surface(sIn, pout, pin, _c.clone()); const d2 = q.distanceToSquared(st.last);
           if (d2 < bd) { bd = d2; cp = q; so = sIn; this._normal(sIn, pin, pout, _n); }
         }
-        if (!cp) { st.on = false; continue; }
+        if (!cp) { st.on = false; st.last2 = st.last.clone(); continue; }
         const vel = _v.subVectors(cp, st.last).divideScalar(dt), sp = vel.length();
         if (sp > 0.6 && cp.distanceTo(st.last) > 0.005) {
           const S2 = this.fx.cx && this.fx.cx.scorchField;
-          if (S2 && !(st.h && S2.extendScuff(st.h, cp))) st.h = S2 ? S2.addScuff(st.last, _n, _d.subVectors(cp, st.last), { halfWidth: st.hw, strength: st.k * 0.8, elem: st.elem, length: cp.distanceTo(st.last) }) : null;
+          if (S2 && st.mark !== false && !(st.h && S2.extendScuff(st.h, cp))) st.h = S2 ? S2.addScuff(st.last, _n, _d.subVectors(cp, st.last), { halfWidth: st.hw, strength: st.k * 0.8, elem: st.elem, length: cp.distanceTo(st.last), cyl: this._cyl(so, st.last) }) : null;
           st.acc += dt * Math.min(40, sp * 5) * (0.4 + st.k);
           const m = Math.min(5, Math.floor(st.acc)); st.acc -= m;
           if (m > 0) this.sparks(cp, _n.clone(), vel.clone().divideScalar(sp), 0.35 * st.k, 0.1, m);
@@ -131,7 +136,13 @@ export class BladeContact {
     st.hw = (gs ? 0.04 : 0.028) * (0.75 + 0.5 * k); st.elem = buff ? (P.bladeBuff.frost > 0.5 ? 2 : 1) : 0;
     // the mark: begins where the edge met the stone, aimed along its travel (lengthened while it slides on)
     const S = fx.cx && fx.cx.scorchField;
-    if (S) st.h = S.addScuff(h.c, h.n, vh, { halfWidth: st.hw, strength: Math.min(1, 0.35 + 0.75 * k * (hard ? 1 : 0.7)), elem: st.elem, length: 0.03 + 0.05 * k });
+    const same = st.h && st.hKey === a.key + ':' + st.win && st.hAct === a;   // this edge already marked the stone in this swing
+    const cont = same && S && (S.extendScuff(st.h, h.c) || (st.last2 && st.last2.distanceTo(h.c) < 0.35 && !!(st.h = S.addScuff(st.last2, h.n, _d.subVectors(h.c, st.last2), { halfWidth: st.hw, strength: st.k * 0.8, elem: st.elem, length: st.last2.distanceTo(h.c), cyl: this._cyl(h.s, st.last2) }))));
+    // (re-entering it elsewhere in the same swing - the clip carrying the blade on through - only adds sparks: one
+    // continuous stroke per edge per swing, never a hatch of separate strokes)
+    st.hAct = a; st.hKey = a.key + ':' + st.win;
+    st.mark = !same || !!cont;   // this contact draws (a fresh stroke or the same one carried on)
+    if (S && !same) st.h = S.addScuff(h.c, h.n, vh, { halfWidth: st.hw, strength: Math.min(1, 0.35 + 0.75 * k * (hard ? 1 : 0.7)), elem: st.elem, length: 0.03 + 0.05 * k, cyl: this._cyl(h.s, h.c) });
     if (again) { this.sparks(h.c, h.n, vh, k * 0.5, impact, Math.round(4 + 6 * k)); return; }
     st.struck = true; st.lastHit = this.time; this.count++;
     this.log.push({ t: +this.time.toFixed(3), key: b.key, hard, k: +k.toFixed(2), impact: +impact.toFixed(2), sp: +sp.toFixed(1), p: h.c.toArray().map((x) => +x.toFixed(2)), n: h.n.toArray().map((x) => +x.toFixed(2)), floor: h.s === FLOOR || h.n.y > 0.7 });
@@ -145,7 +156,7 @@ export class BladeContact {
     // the reaction
     const dfl = h.n.clone().multiplyScalar(0.55 + 0.45 * impact).addScaledVector(vh, -0.6).normalize();   // thrown back off the surface
     if (hard) {
-      this.recoil = { key: b.key, d: dfl, t: 0, amp: 0.55 + 0.45 * k };
+      this.recoil = { key: b.key, d: dfl, t: 0, amp: 0.55 + 0.45 * k, hold: { p: h.c.clone(), n: h.n.clone(), a, win: st.win, w: 1, ang: 0 } };
       this.drag = { t: 0, dur: 0.16 + 0.08 * k, k: 0.3 - 0.15 * k };
       fx.hitstop = Math.max(fx.hitstop, 0.03 + 0.035 * k);
       fx.addShake(0.1 + 0.16 * k);
@@ -189,17 +200,41 @@ export class BladeContact {
   // back off the surface - a fast kick that springs back within ~0.3 s
   applyRecoil(dt) {
     const R = this.recoil; if (!R) return;
-    R.t += dt; if (R.t > 0.6) { this.recoil = null; return; }
-    const e = Math.sin(Math.min(1, R.t / 0.035) * Math.PI / 2) * Math.exp(-R.t * 9) * R.amp; if (e < 0.002) return;
+    R.t += dt; if (R.t > 0.9) { this.recoil = null; return; }
     const B = this.bones;
-    const rot = (bone, pivot, hand, ang) => {
-      if (!bone || !bone.parent) return;
+    const rot = (bone, hand, dir, ang) => {   // turn bone so the hand moves toward dir
+      if (!bone || !bone.parent || Math.abs(ang) < 1e-5) return;
       bone.getWorldPosition(_a); hand.getWorldPosition(_b); _c.subVectors(_b, _a);
-      _n.crossVectors(_c, R.d); const l = _n.length(); if (l < 1e-4) return; _n.divideScalar(l);
+      _n.crossVectors(_c, dir); const l = _n.length(); if (l < 1e-4) return; _n.divideScalar(l);
       bone.getWorldQuaternion(_q0); bone.parent.getWorldQuaternion(_q1);
       _q2.setFromAxisAngle(_n, ang).multiply(_q0); bone.quaternion.copy(_q1.invert().multiply(_q2)); bone.updateMatrixWorld(true);
     };
-    if (R.key === 'gs') { rot(B.spine2, null, B.r.hand, e * 0.1); rot(B.chest, null, B.r.hand, e * 0.12); }
-    else { const s = R.key === 'l' ? B.l : B.r; rot(B.chest, null, s.hand, e * 0.04); rot(s.sh, null, s.hand, e * 0.3); rot(s.el, null, s.hand, e * 0.16); }
+    const side = R.key === 'l' ? B.l : B.r, gs = R.key === 'gs';
+    // 1) the blade stays ON the stone it struck: while the swing is still driving into it, the arm (twin blades) or the
+    // upper body (greatsword) is turned just enough to keep the edge at the surface - it grinds along the face instead of
+    // passing through it - eased in and out (smoothed angle, capped) so it never pops; released once the clip carries
+    // the blade away, or the window closes
+    const H = R.hold;
+    if (H) {
+      const P = this.player, a = P.action, live = a === H.a && this._window(a) === H.win;
+      H.w = live ? 1 : Math.max(0, H.w - dt / 0.15);
+      let need = 0, deep = null;
+      if (H.w > 0) {
+        const b = this.weapons.bladeSamples(9).find((x) => x.key === R.key);
+        if (b) for (let i = 2; i < b.pts.length; i++) { const d = _d.subVectors(H.p, b.pts[i]).dot(H.n); if (d > need) { need = d; deep = b.pts[i].clone(); } }
+        if (deep) { (gs ? B.chest : side.sh).getWorldPosition(_a); need = Math.min(0.75, Math.atan2(need, Math.max(0.3, deep.distanceTo(_a)))); }
+      }
+      const want = need * H.w;
+      H.ang += (want - H.ang) * Math.min(1, dt * (want > H.ang ? 40 : 10));   // catch the edge fast, let go gently
+      if (H.ang > 1e-4) {
+        if (gs) { rot(B.spine2, B.r.hand, H.n, H.ang * 0.45); rot(B.chest, B.r.hand, H.n, H.ang * 0.55); }
+        else { rot(side.sh, side.hand, H.n, H.ang * 0.8); rot(side.el, side.hand, H.n, H.ang * 0.2); }
+      }
+      if (H.w <= 0 && H.ang < 1e-3) R.hold = null;
+    }
+    // 2) the kick back off the surface
+    const e = Math.sin(Math.min(1, R.t / 0.035) * Math.PI / 2) * Math.exp(-R.t * 9) * R.amp; if (e < 0.002) return;
+    if (gs) { rot(B.spine2, B.r.hand, R.d, e * 0.1); rot(B.chest, B.r.hand, R.d, e * 0.12); }
+    else { rot(B.chest, side.hand, R.d, e * 0.04); rot(side.sh, side.hand, R.d, e * 0.3); rot(side.el, side.hand, R.d, e * 0.16); }
   }
 }
