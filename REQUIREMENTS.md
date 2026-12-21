@@ -489,3 +489,8 @@ UI
 
 ## 22 Dec 08:42 (user)
 - ❌ Transformation clothes burn stops too abruptly at the thigh and mid-torso. It must continue smoothly right up to the buttock/groin, leaving only that area covered until the bone armour replaces it. (branch transform4)
+
+## 22 Dec 08:49 (user)
+- ❌ Human hair shader: anisotropic hair (better specular/sheen etc.). (branch hair)
+- ❌ Human hair physics on the strands (use the hair attachment's bones if rigged). (branch hair)
+- ❌ Use the linked weapons' sheath/scabbard models on the hip/back attachment points so the swords slot perfectly into them; stowed scabbard+sword get slight rigid sway physics while moving, never clipping the body. (branch human4)
