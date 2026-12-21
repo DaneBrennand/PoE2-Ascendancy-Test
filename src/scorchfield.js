@@ -37,43 +37,48 @@ const GLSL = /* glsl */`
   float scF3(vec3 p){ return scN3(p) * 0.5 + scN3(p * 2.03 + 3.1) * 0.3 + scN3(p * 4.1 + 7.7) * 0.2; }
   // cracks: ridged 3D noise (thin connected lines where the noise crosses zero) - cheap, no cell search
   float scCrack(vec3 x){ float n = scN3(x) * 0.65 + scN3(x * 2.3 + 7.1) * 0.35; return abs(n - 0.5) * 2.0; }
-  // x: char, y: groove, z: heat, w: age   (+ out ember emission)
+  // the burnt furrow's centre line wanders: a sum of incommensurate sines (mirrored exactly in JS, so the rising embers
+  // come out of the actual rift)
+  float scMeander(float a, vec3 o){ float ph = o.x * 1.3 + o.z * 0.7;
+    return 0.30 * sin(a * 0.23 + ph) + 0.16 * sin(a * 0.61 + ph * 1.7 + 1.3) + 0.07 * sin(a * 1.7 + ph * 2.3 + 4.1); }
+  // charred-ground texture coordinates: picked per facet (floor / either wall axis) so walls don't smear the floor tile
+  vec2 scUVof(vec3 w){ vec3 fn = cross(dFdx(w), dFdy(w)); vec3 an = abs(fn);
+    vec2 uv = an.y > 0.6 * length(fn) ? w.xz : (an.x > an.z ? w.zy : w.xy); return uv * 0.45; }
+  // molten crack colour by temperature: dark -> deep blood red -> red-orange -> yellow-orange -> yellow-white
+  vec3 scHot(float T){
+    vec3 c = mix(vec3(0.0), vec3(0.42, 0.018, 0.006), smoothstep(0.03, 0.2, T));
+    c = mix(c, vec3(1.7, 0.16, 0.025), smoothstep(0.18, 0.42, T));
+    c = mix(c, vec3(3.4, 1.05, 0.14), smoothstep(0.42, 0.75, T));
+    return mix(c, vec3(4.8, 3.0, 1.05), smoothstep(0.8, 1.15, T)); }
+  // x: char, y: furrow depth, z: unused, w: age   (+ out emission)
+  // bx (burn extras): x ash-grey cover, y crack recess, z raised rim lip
   // frost (bone form rends, slot P.w == 2): fr.x rime cover, fr.y raised ice ridge, fr.z cold seam glow, fr.w unused
-  vec4 scorchAt(vec3 w, out vec3 emberE, out vec4 fr){
-    vec4 r = vec4(0.0, 0.0, 0.0, 99.0); emberE = vec3(0.0); fr = vec4(0.0);
-    vec4 cm = texture2D(tChar, w.xz * 0.45 + w.y * 0.13);   // outside the slot loop (no texture lookups inside runtime-length loops on D3D)
+  vec4 scorchAt(vec3 w, vec2 uv, out vec3 emberE, out vec4 fr, out vec3 bx){
+    vec4 r = vec4(0.0, 0.0, 0.0, 99.0); emberE = vec3(0.0); fr = vec4(0.0); bx = vec3(0.0);
+    // texture lookups stay outside the slot loop (no gradient ops inside runtime-length loops on D3D)
+    vec4 cm = texture2D(tChar, uv);
+    vec4 cm2 = texture2D(tChar, uv * 2.7 + vec2(0.37, 0.61));
     for (int i = 0; i < uScN; i++) {   // uniform bound: a real loop (D3D would otherwise unroll this heavy body N times)
       vec4 O = uScO[i], D = uScD[i], P = uScP[i];
       if (P.w < 0.5 || dot(D.xy, D.xy) < 0.5) continue;
       vec2 rel = w.xz - O.xz; float along = dot(rel, D.xy); float lat = dot(rel, vec2(-D.y, D.x));
       float hgt = w.y - O.w;
-      // large-scale noise along the line: the mark swells, narrows and frays instead of being a constant-width bar, and
-      // both ends taper over metres with a ragged boundary (no square ends)
-      float bigN = scF3(vec3(along * 0.35, 0.0, lat * 0.6) + O.xyz * 0.1);
+      if (along < -2.5 || along > D.z + 1.5 || abs(lat) > P.y * 5.5 || hgt < -0.7 || hgt > P.z) continue;   // cheap reject: nowhere near this slab
       float endN = (scF3(w * 1.3) - 0.5) * 0.9;
-      float inA = smoothstep(-0.2, 1.6, along + endN) * (1.0 - smoothstep(D.z - 1.2, D.z + 0.2, along - endN));
-      float inH = smoothstep(-0.6, -0.1, hgt) * (1.0 - smoothstep(P.z * 0.8, P.z, hgt));
-      if (inA * inH <= 0.0) continue;
-      float age = uScTime - (P.x + max(along, 0.0) / max(D.w, 0.1));
-      if (age < 0.0) continue;
-      float fade = 1.0 - smoothstep(24.0, 34.0, age);
-      float dist = abs(lat);
-      // the seam wanders very slightly (a real cut through material), the soot edge breaks up a little
-      float wob = (scN3(w * 3.0) - 0.5) * 0.02;
-      float d = abs(lat + wob);
-      float W = P.y * (0.45 + 1.1 * bigN) * (0.8 + 0.4 * scF3(w * 1.7)) * (0.35 + 0.65 * inA);   // swelling width that narrows into the tapered ends
-      float soot = (1.0 - smoothstep(0.0, W, d + (cm.g - 0.5) * W * 0.7 + cm.r * W * 0.25)); soot = soot * soot * (3.0 - 2.0 * soot);   // ragged char edge: breaks along the fracture plates
-      float seam = exp(-d * d / (0.022 * 0.022));                                                     // the molten cut line
-      float cr = cm.r;                                                                                // the fracture network (texture)
-      cr *= (1.0 - smoothstep(W * 0.25, W * 0.75, d));
-      float heatSeam = seam * exp(-age / 2.5);
-      float heatCr = cr * exp(-age / 1.6) * (0.35 + 0.65 * soot) * 0.75;
-      // embers: sparse cells in the char that keep glowing and flicker (crackle) as they die
-      float rr = cm.a;
-      float ember = smoothstep(0.55, 0.95, cm.r) * step(0.62, rr) * soot * exp(-age / 6.0) * (0.55 + 0.45 * sin(uScTime * (5.0 + rr * 13.0) + rr * 60.0));   // embers live in the deep fractures of some plates
       if (P.w > 1.5) {
         // FREEZE LINE: a thin, intensely cold cyan seam where the ghost blade passed; rime spreading out from it in
         // feathery frost-fern veins (ridged noise), ice crystals glinting in the rime; the cold glow lingers longer
+        float inA = smoothstep(-0.2, 1.6, along + endN) * (1.0 - smoothstep(D.z - 1.2, D.z + 0.2, along - endN));
+        float inH = smoothstep(-0.6, -0.1, hgt) * (1.0 - smoothstep(P.z * 0.8, P.z, hgt));
+        if (inA * inH <= 0.0) continue;
+        float age = uScTime - (P.x + max(along, 0.0) / max(D.w, 0.1));
+        if (age < 0.0) continue;
+        float fade = 1.0 - smoothstep(24.0, 34.0, age);
+        float bigN = scF3(vec3(along * 0.35, 0.0, lat * 0.6) + O.xyz * 0.1);
+        float d = abs(lat + (scN3(w * 3.0) - 0.5) * 0.02);
+        float W = P.y * (0.45 + 1.1 * bigN) * (0.8 + 0.4 * scF3(w * 1.7)) * (0.35 + 0.65 * inA);
+        float soot = (1.0 - smoothstep(0.0, W, d + (cm.g - 0.5) * W * 0.7 + cm.r * W * 0.25)); soot = soot * soot * (3.0 - 2.0 * soot);
+        float seam = exp(-d * d / (0.022 * 0.022));
         float fern = 1.0 - smoothstep(0.0, 0.09, scCrack(w * vec3(9.0, 6.0, 9.0) + vec3(0.0, 0.0, along * 0.5)));
         float edgeBreak = smoothstep(0.25, 0.7, scF3(w * 2.2) * 0.7 + scF3(w * 0.7) * 0.5 - d / max(W, 0.05) * 0.55);   // big ragged frost patches at the edges
         float rime = soot * (0.4 + 0.6 * scF3(w * 9.0)) * edgeBreak + fern * (1.0 - smoothstep(W * 0.3, W * 1.05, d)) * 0.8 * edgeBreak;
@@ -87,19 +92,76 @@ const GLSL = /* glsl */`
         emberE += vec3(0.35, 1.6, 2.6) * glint * k * 0.6;
         continue;
       }
-      float ch = max(soot * 0.92, seam) * inA * inH * fade;
-      float gr = seam * inA * inH * fade;
-      float heat = clamp(heatSeam * 1.6 + heatCr * 1.1, 0.0, 2.5) * inA * inH * fade;
-      r.x = max(r.x, ch); r.y = max(r.y, gr);
-      if (heat > r.z) { r.z = heat; r.w = age; }
-      emberE += vec3(2.6, 0.45, 0.08) * max(ember, 0.0) * inA * inH * fade;
+      // ---- BURN (Berserk World Splitter): a wide, irregular burnt furrow. Charred black plates and grey ash grit,
+      // a broken, forking molten rift down the middle with a branching fracture network around it, embers glinting
+      // in the deepest cracks; ragged edges feathered into the floor with soot thrown out sideways. The heat cools
+      // yellow-orange -> deep red -> dark (deep cracks hold it longest); the char stays.
+      // the furrow starts at the impact with a ragged, burst-open end and runs to the blade's advancing front
+      float inA = smoothstep(-0.9, 0.5, along + endN * 1.4) * (1.0 - smoothstep(D.z - 1.2, D.z + 0.2, along - endN));
+      float inH = smoothstep(-0.6, -0.1, hgt) * (1.0 - smoothstep(P.z * 0.8, P.z, hgt));
+      if (inA * inH <= 0.0) continue;
+      float age = uScTime - (P.x + max(along, 0.0) / max(D.w, 0.1));
+      if (age < 0.0) continue;
+      float keep = 1.0 - smoothstep(46.0, 58.0, age);
+      float Wb = P.y;
+      float lc = lat - scMeander(along, O.xyz) * Wb;
+      // the furrow's width swells and pinches along its length (two octaves along the cut + a little local noise)
+      float wv = scN3(vec3(along * 0.13, 5.0, O.x * 0.37)) * 0.6 + scN3(vec3(along * 0.41, 9.0, O.z * 0.29)) * 0.4;
+      float W = Wb * (0.45 + 1.15 * wv) * (0.85 + 0.3 * scN3(w * 0.9)) * (0.25 + 0.75 * inA);
+      float iW = 1.0 / max(W, 0.05);
+      // ragged boundary: large and small noise plus the char plates, so the edge breaks along fractures
+      float rag = (scN3(w * 1.4) - 0.5) * 0.8 + (scN3(w * 4.7) - 0.5) * 0.32 + (cm.a - 0.5) * 0.22 + (cm.g - 0.5) * 0.14;
+      float u = abs(lc) * iW + rag;
+      float core = 1.0 - smoothstep(0.42, 0.92, u);
+      float feather = 1.0 - smoothstep(0.7, 1.55, u + (cm.b - 0.5) * 0.4);
+      // soot thrown out sideways: streaks across the cut (stretched along the lateral axis), broken into specks
+      float streak = scN3(vec3(along * 3.1, lc * 0.45, 1.3)) * 0.6 + scN3(vec3(along * 7.3, lc * 1.2, 4.1)) * 0.4;
+      float spray = (1.0 - smoothstep(0.85, 1.9 + 0.6 * wv, u)) * smoothstep(0.52, 0.78, streak + (cm.g - 0.5) * 0.55 + (scN3(w * 11.0) - 0.5) * 0.25);
+      float ch = max(max(core, feather * 0.82), spray * 0.55);
+      float ashA = smoothstep(0.3, 0.8, u) * feather * smoothstep(0.56, 0.74, cm.g + (scN3(w * 6.3) - 0.5) * 0.35);   // gritty specks, never a smooth haze   // pale ash grit on the outer char
+      // ---- crack network (never a straight line):
+      float cen = 1.0 - smoothstep(0.0, 0.85, abs(lc) * iW + (scN3(w * 1.9) - 0.5) * 0.35);   // centrality
+      // main rift: jagged on top of the meander, width pinches and swells, broken into segments
+      float rj = lc + (scN3(w * 2.3) - 0.5) * 0.26 * Wb + (scN3(w * 8.0) - 0.5) * 0.07 + (scN3(w * 23.0) - 0.5) * 0.022;
+      float rw = (0.008 + 0.04 * scN3(vec3(along * 0.9, 2.0, 7.0))) * (0.3 + 1.4 * scN3(w * 5.3 + 1.0));
+      float seg = smoothstep(0.4, 0.56, scN3(vec3(along * 0.62, 3.0, O.x)) * 0.6 + scN3(w * 3.1) * 0.4);
+      float rift = (1.0 - smoothstep(rw * 0.3, rw, abs(rj))) * seg;
+      // a second rift that forks off, wanders and rejoins
+      float fo = (scN3(vec3(along * 0.33, 11.0, O.z)) - 0.5) * 1.6 * W;
+      float rj2 = lc - fo + (scN3(w * 3.7 + 5.0) - 0.5) * 0.16 * Wb + (scN3(w * 12.0) - 0.5) * 0.05;
+      float fork = (1.0 - smoothstep(rw * 0.2, rw * 0.7, abs(rj2))) * smoothstep(0.48, 0.62, scN3(vec3(along * 0.3, 13.0, 1.0))) * smoothstep(0.3, 0.5, scN3(w * 2.6 + 9.0));
+      // branching fracture network radiating from the rift: domain-warped ridged noise at two scales (thin connected
+      // lines), gated by noise so it breaks into separate branches, plus the char texture's own fractures
+      vec3 wq = w + vec3(scN3(w * 1.7 + 4.0), 0.0, scN3(w * 1.7 + 8.0)) * 0.35;
+      float rid = (1.0 - smoothstep(0.0, 0.07, scCrack(wq * vec3(2.4, 2.0, 2.4)))) * smoothstep(0.36, 0.58, scN3(w * 1.2 + 2.0));
+      float rid2 = (1.0 - smoothstep(0.0, 0.05, scCrack(wq * vec3(5.6, 4.0, 5.6) + 3.0))) * smoothstep(0.42, 0.62, scN3(w * 2.1 + 6.0));
+      float net = smoothstep(0.3, 0.75, max(cm.r, cm2.r * 0.85));
+      float branch = max(max(rid, rid2 * 0.75), net * 0.7) * smoothstep(0.0, 0.7, cen);
+      float cracks = clamp(max(max(rift, fork * 0.85), branch * 0.85), 0.0, 1.0);
+      float depth = clamp(max(rift, fork * 0.8) * (0.55 + 0.45 * cen) + branch * (0.45 + 0.5 * cen), 0.0, 1.0);
+      // ---- heat: the furrow floor flashes dull red and blackens within a second; the cracks hold it much longer, the
+      // deepest (central rift) longest: yellow-orange -> red-orange (~5 s) -> deep red (~12 s) -> dark (~20 s)
+      float tau = 1.2 + 5.5 * depth * depth + 2.0 * rift;
+      float Tc = depth * 1.18 * exp(-age / tau) * (0.88 + 0.12 * sin(uScTime * 2.6 + scN3(w * 4.0) * 18.0));   // breathing glow
+      float Ts = core * exp(-age / 0.3) * (0.3 + 0.2 * cm.b) * smoothstep(0.25, 0.65, scN3(w * 2.2));
+      // embers: sparse jittered points sitting in the deeper cracks, each flickering and dying on its own schedule
+      vec3 ec = w * 9.0; vec3 ci = floor(ec); float eh = scH3(ci + 0.37);
+      vec3 jit = vec3(scH3(ci + 1.7), scH3(ci + 5.3), scH3(ci + 9.1)) - 0.5;
+      float ed = length(fract(ec) - 0.5 - jit * 0.45);
+      float elife = 7.0 + 11.0 * scH3(ci + 3.3);
+      float glint = step(0.72, eh) * (1.0 - smoothstep(0.04, 0.2, ed)) * smoothstep(0.15, 0.5, depth + cracks * 0.3)
+                  * exp(-age / elife) * (1.0 - smoothstep(elife, elife * 1.5, age)) * (0.7 + 0.45 * sin(uScTime * (3.0 + eh * 9.0) + eh * 50.0));
+      float T = max(max(Tc, Ts), glint * 1.05) * (1.0 - smoothstep(14.0, 24.0, age));
+      float k = inA * inH;
+      r.x = max(r.x, ch * k * keep);
+      r.y = max(r.y, (1.0 - smoothstep(0.0, 1.0, u)) * k * keep);
+      if (T * k > r.z) { r.z = T * k; r.w = age; }
+      bx.x = max(bx.x, ashA * k * keep);
+      bx.y = max(bx.y, cracks * k * keep);
+      bx.z = max(bx.z, smoothstep(0.72, 1.0, u) * (1.0 - smoothstep(1.0, 1.4, u)) * k * keep);
+      emberE += scHot(T) * k;
     }
     return r;
-  }
-  vec3 scHeatColor(float heat, float age){
-    vec3 white = vec3(4.0, 3.0, 2.4), orange = vec3(3.2, 0.7, 0.12), red = vec3(1.6, 0.06, 0.02);
-    vec3 c = mix(white, orange, smoothstep(0.0, 0.5, age)); c = mix(c, red, smoothstep(0.5, 3.0, age));
-    return c * heat;
   }`;
 
 export function applyScorchToMaterial(mat) {
@@ -111,19 +173,22 @@ export function applyScorchToMaterial(mat) {
       .replace('#include <project_vertex>', 'vScW = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#include <project_vertex>');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + GLSL)
       .replace('#include <map_fragment>', `#include <map_fragment>
-      vec3 scEm; vec4 scF; vec4 scS = scorchAt(vScW, scEm, scF);
-      vec4 scMk = texture2D(tChar, vScW.xz * 0.45 + vScW.y * 0.13);
+      vec2 scUV = scUVof(vScW);
+      vec3 scEm; vec4 scF; vec3 scB; vec4 scS = scorchAt(vScW, scUV, scEm, scF, scB);
+      vec4 scMk = texture2D(tChar, scUV);
       vec3 charC = vec3(0.022, 0.018, 0.016) * (0.55 + 0.9 * scMk.b) * (1.0 - 0.75 * scMk.r) + vec3(0.05, 0.048, 0.045) * smoothstep(0.62, 0.9, scMk.g);   // soot tone per plate, black fractures, grey ash grit
+      charC = mix(charC, vec3(0.16, 0.15, 0.14) * (0.6 + 0.7 * scMk.g), scB.x);   // pale ash on the outer char
+      charC *= 1.0 - 0.85 * scB.y;                                                  // cracks are black voids
       diffuseColor.rgb = mix(diffuseColor.rgb, charC, scS.x);   // charred
-      diffuseColor.rgb *= 1.0 - scS.y * 0.5;
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.8, 0.9), scF.x * 0.85);   // frozen: pale blue-white rime`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
       roughnessFactor = mix(roughnessFactor, 0.97, scS.x);
       roughnessFactor = mix(roughnessFactor, 0.18, scF.x);   // glazed ice: glossy, catches highlights`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-      if (scS.y + scS.x + scF.x > 0.001) {   // bump: seared groove + char grain, or a raised ice ridge + crystal facets (surface-gradient bump)
-        float scHt = -scS.y * 0.014 + (scN3(vScW * 30.0) - 0.5) * 0.0015 * scS.x
-                   + scF.y * 0.01 + (scN3(vScW * 55.0) - 0.5) * 0.002 * scF.x;
+      vec4 scNt = texture2D(tCharN, scUV);   // sampled in uniform control flow
+      if (scS.y + scS.x + scF.x > 0.001) {   // bump: the burnt furrow (sunken floor, raised lip, recessed cracks) + char grain, or a raised ice ridge + crystal facets (surface-gradient bump)
+        float scHt = -scS.y * 0.05 + scB.z * 0.012 - scB.y * 0.018 + (scN3(vScW * 30.0) - 0.5) * 0.0015 * scS.x
+                   + (scF.y * 0.01 + (scN3(vScW * 55.0) - 0.5) * 0.002 * scF.x);
         vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition);
         vec3 R1 = cross(dpy, normal), R2 = cross(normal, dpx); float det = dot(dpx, R1);
         vec3 grad = sign(det) * (dFdx(scHt) * R1 + dFdy(scHt) * R2);
@@ -131,27 +196,68 @@ export function applyScorchToMaterial(mat) {
         if (nl > 1e-20 && abs(det) > 1e-12) normal = nb * inversesqrt(nl);   // guarded: a zero vector would make NaNs that bloom spreads everywhere
         // fractured char relief from the texture's normal map on ground-facing surfaces
         vec3 upV = (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz; float flo = smoothstep(0.6, 0.9, dot(normal, upV));
-        if (flo * scS.x > 0.01) { vec3 nt = texture2D(tCharN, vScW.xz * 0.45 + vScW.y * 0.13).xyz * 2.0 - 1.0; vec3 nv = normalize((viewMatrix * vec4(nt.x, nt.z, nt.y, 0.0)).xyz); normal = normalize(mix(normal, nv, flo * scS.x * 0.85)); }
+        if (flo * scS.x > 0.01) { vec3 nt = scNt.xyz * 2.0 - 1.0; vec3 nv = normalize((viewMatrix * vec4(nt.x, nt.z, nt.y, 0.0)).xyz); normal = normalize(mix(normal, nv, flo * scS.x * 0.85)); }
       }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      totalEmissiveRadiance += max(scHeatColor(scS.z, min(scS.w, 60.0)), vec3(0.0)) + scEm + vec3(0.22, 2.0, 2.2) * scF.z;   // + the cold cyan freeze line`);
+      totalEmissiveRadiance += scEm + vec3(0.22, 2.0, 2.2) * scF.z;   // burn heat / embers (+ the cold cyan freeze line)`);
   };
   mat.needsUpdate = true;
 }
 
+// JS mirror of the shader's scMeander (the rift's wandering centre line, in units of the furrow half-width)
+function meander(a, o) { const ph = o.x * 1.3 + o.z * 0.7;
+  return 0.30 * Math.sin(a * 0.23 + ph) + 0.16 * Math.sin(a * 0.61 + ph * 1.7 + 1.3) + 0.07 * Math.sin(a * 1.7 + ph * 2.3 + 4.1); }
+const _p = new THREE.Vector3(), _v = new THREE.Vector3();
+
 export class ScorchField {
-  constructor() { this.i = 0; this.time = 0; }
+  // gp (GPU particles), world (ground height) and cam (where to spend the particle budget) are set by main.js
+  constructor() { this.i = 0; this.time = 0; this.slots = []; this.gp = null; this.world = null; this.cam = null; }
   // register a new rend's swept slab; returns its slot so the front can be advanced
   add(origin, groundY, dir, speed, halfWidth, height, frost = false) {
     const k = this.i++ % N; SCORCH.uScN.value = Math.min(N, this.i);
+    const hw = frost ? halfWidth : halfWidth * 1.25;   // the burn is a wide furrow; the freeze line keeps its width
     SCORCH.uScO.value[k].set(origin.x, origin.y, origin.z, groundY);
     SCORCH.uScD.value[k].set(dir.x, dir.z, 0, speed);
-    SCORCH.uScP.value[k].set(this.time, halfWidth, height, frost ? 2 : 1);   // bone form: a ghostly freeze line instead of a burn
+    SCORCH.uScP.value[k].set(this.time, hw, height, frost ? 2 : 1);   // bone form: a ghostly freeze line instead of a burn
+    this.slots[k] = { o: new THREE.Vector3(origin.x, groundY, origin.z), dx: dir.x, dz: dir.z, speed, hw, t0: this.time, burn: !frost, acE: 0, acS: 0 };
     return k;
   }
   front(k, dist) { SCORCH.uScD.value[k].z = dist; }
   update(dt) {
     this.time += dt; SCORCH.uScTime.value = this.time;
     for (let k = 0; k < N; k++) { const P = SCORCH.uScP.value[k]; if (P.w > 0.5 && this.time - P.x > 60) P.w = 0; }
+    if (dt > 0) this.emitHeat(dt);
+  }
+  // sparse rising embers and smoke wisps off the hot centre of a fresh burn (soft field particles, modest counts:
+  // ~70 embers/s + ~25 wisps/s at the start, fading as the cracks cool; spent only on the stretch near the camera)
+  emitHeat(dt) {
+    const gp = this.gp; if (!gp) return;
+    for (let k = 0; k < N; k++) {
+      const s = this.slots[k], P = SCORCH.uScP.value[k]; if (!s || !s.burn || P.w < 0.5) continue;
+      const age0 = this.time - s.t0; if (age0 > 24) continue;
+      const L = SCORCH.uScD.value[k].z; if (!(L > 0.5)) continue;
+      let a0 = 0, a1 = L;
+      if (this.cam) { const c = this.cam.position; const fa = (c.x - s.o.x) * s.dx + (c.z - s.o.z) * s.dz; a0 = Math.max(0, fa - 28); a1 = Math.min(L, fa + 34); }
+      if (a1 - a0 < 0.5) continue;
+      const span = (a1 - a0) / 30;
+      s.acE += dt * 70 * span; s.acS += dt * 26 * span;
+      for (let pass = 0; pass < 2; pass++) {
+        const smoke = pass === 1;
+        let n = Math.floor(smoke ? s.acS : s.acE); if (smoke) s.acS -= n; else s.acE -= n; n = Math.min(n, 12);
+        for (let j = 0; j < n; j++) {
+          const a = a0 + Math.random() * (a1 - a0); const age = this.time - (s.t0 + a / Math.max(s.speed, 0.1));
+          if (age < 0.05) continue;
+          const hot = smoke ? Math.exp(-age / 7) : Math.exp(-age / 4.5);
+          if (Math.random() > hot) continue;   // fewer as the cracks cool
+          const lat = (meander(a, s.o) + (Math.random() - 0.5) * 0.35) * s.hw;
+          const x = s.o.x + s.dx * a - s.dz * lat, z = s.o.z + s.dz * a + s.dx * lat;
+          const y = this.world ? this.world.groundAt(x, z, s.o.y + 1.5).y : s.o.y;
+          if (Math.abs(y - s.o.y) > 2.5) continue;
+          _p.set(x, y + 0.03, z);
+          if (smoke) gp.emit(_p, _v.set((Math.random() - 0.5) * 0.25, 0.25 + Math.random() * 0.45, (Math.random() - 0.5) * 0.25), 2.4 + Math.random() * 1.8, 20, 0.022 + Math.random() * 0.026);
+          else gp.emit(_p, _v.set((Math.random() - 0.5) * 0.5, 0.5 + Math.random() * 1.3, (Math.random() - 0.5) * 0.5), 0.9 + Math.random() * 1.3, 11, 0.0035 + Math.random() * 0.004);
+        }
+      }
+    }
   }
 }
