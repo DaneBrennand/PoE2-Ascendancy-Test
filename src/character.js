@@ -27,7 +27,7 @@ export const SSS = { uSunDirView: { value: new THREE.Vector3(0, 1, 0) }, uSunCol
   uSssDist: { value: new THREE.Vector3(0.018, 0.015, 0.012) }, uSssTint: { value: new THREE.Color(1, 0.95, 0.85) }, uTransmit: { value: 1.0 }, uTapN: { value: 12 },
   uSunRange: { value: 159 }, uSpotNF: { value: new THREE.Vector2(0.5, 18) }, uNBias: { value: new THREE.Vector2(0.012, 0.02) } };
 // GLSL: how much this texel scatters (the authored SSS map drives the amount; the per-form profile drives colour/distance)
-const SSS_AMOUNT = '#define sssAmount() clamp(dot(texture2D(uSssMap, vMapUv).rgb, vec3(0.6, 0.35, 0.05)) * 4.0, 0.0, 1.0)';   // a macro: vMapUv is declared after <common>
+const SSS_AMOUNT = '#define sssAmount() (clamp(dot(texture2D(uSssMap, vMapUv).rgb, vec3(0.6, 0.35, 0.05)) * 4.0, 0.0, 1.0) * SSS_AMT_SCALE)';   // a macro: vMapUv is declared after <common>
 export function addSSS(m, matName, renderer, opts = {}) {
   const bz = opts.berserk !== false;   // the player's materials carry the Berserk blood/bleed layer; other characters don't
   const sssTex = opts.sssTex || tex(matName + '_sss.webp', true, renderer);
@@ -47,7 +47,7 @@ export function addSSS(m, matName, renderer, opts = {}) {
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + BERSERK_GLSL.emissive);
     }
     if (opts.extra) opts.extra(sh); for (const k of Object.keys(SSS)) sh.uniforms[k] = SSS[k];
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uSssMap; uniform vec3 uSunDirView; uniform vec3 uSunColor; uniform float uSssStrength; uniform vec3 uSssDist; uniform vec3 uSssTint; uniform float uTransmit, uSunRange; uniform int uTapN; uniform vec2 uSpotNF, uNBias;\n' + SSS_AMOUNT)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uSssMap; uniform vec3 uSunDirView; uniform vec3 uSunColor; uniform float uSssStrength; uniform vec3 uSssDist; uniform vec3 uSssTint; uniform float uTransmit, uSunRange; uniform int uTapN; uniform vec2 uSpotNF, uNBias;\n#define SSS_AMT_SCALE ' + (opts.amount ?? 1).toFixed(3) + '\n' + SSS_AMOUNT)
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n#define TRANS_WRAP ' + (opts.transmitWrap ?? 0.25).toFixed(3) + '\n' + TRANSMIT_GLSL)
       .replace('#include <opaque_fragment>', `
         #ifdef SSS_DIFFUSE_PASS

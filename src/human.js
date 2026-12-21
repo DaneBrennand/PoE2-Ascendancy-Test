@@ -35,7 +35,7 @@ function humanMaterial(name, r) {
   switch (name) {
     case 'HumanSkin':   // DielectricSpecGloss + Skin.fxgraph: SSS 1.0, Translucency 0.3, fuzz 0.57, oil 0.09
       m = pbr(name, r, { physical: true, params: { ior: 1.4, specularIntensity: 0.55, sheen: 0.3, sheenRoughness: 0.55, sheenColor: new THREE.Color(0.85, 0.7, 0.62) } });
-      addSSS(m, name, r, { berserk: false, key: 'humanskin', transmitWrap: -0.15, sssTex: T('HumanSkin_sss.webp', true, r) });   // transmission only where the light is truly behind (ears, fingers, nostrils), never a lit-side wash
+      addSSS(m, name, r, { berserk: false, key: 'humanskin', transmitWrap: -0.15, amount: 0.6, sssTex: T('HumanSkin_sss.webp', true, r) });   // transmission only where the light is truly behind (ears, fingers, nostrils), never a lit-side wash
       break;
     case 'HumanEyes':   // wet eyeball: clear coat over the iris / sclera
       m = pbr(name, r, { physical: true, noNormal: true, params: { clearcoat: 1, clearcoatRoughness: 0.03, ior: 1.376 } });
