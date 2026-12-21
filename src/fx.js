@@ -402,7 +402,7 @@ export class FX {
             this.gp.emit(p, v.clone().multiplyScalar(0.03).add(new THREE.Vector3((Math.random() - 0.5) * 0.4, Math.random() * 0.3, (Math.random() - 0.5) * 0.4)), 0.6 + Math.random() * 0.6, 10, 0.012 + Math.random() * 0.01); }
         }
         if (!player.berserk && sp > 4 && this.gp) {   // bone form: the swing tears spirit out of the air - shadow smoke and ectoplasm wisps left on the arc
-          const fireK = player.buffActive ? 1 : 0;   // ghostfire wisps / embers on the arc only while the blade buff is active
+          const fireK = 0;   // ectoplasm wisps / ember streaks off the arc removed: they read as velocity-stretched sticks; the buffed blade's fire (bladefire.js) carries the swing
           for (let i = 0; i < 18; i++) { const k = Math.random(), j = Math.min(b.pts.length - 2, Math.floor(k * (b.pts.length - 1))); const p = b.pts[j].clone().lerp(b.pts[j + 1], Math.random());
             this.gp.emit(p, v.clone().multiplyScalar(0.025).add(new THREE.Vector3((Math.random() - 0.5) * 0.3, Math.random() * 0.25, (Math.random() - 0.5) * 0.3)), 0.7 + Math.random() * 0.6, 10, 0.01 + Math.random() * 0.008); }
           for (let i = 0; i < Math.round(14 * fireK); i++) { const k = 0.3 + Math.random() * 0.7, j = Math.min(b.pts.length - 2, Math.floor(k * (b.pts.length - 1))); const p = b.pts[j].clone().lerp(b.pts[j + 1], Math.random());
