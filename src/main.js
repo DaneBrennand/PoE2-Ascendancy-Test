@@ -659,7 +659,7 @@ function frame(now) {
       const q = e.p.clone().project(camera); const dist = -e.p.clone().applyMatrix4(camera.matrixWorldInverse).z;
       u.value.set(q.x * 0.5 + 0.5, q.y * 0.5 + 0.5, q.z < 1 && dist > 0 ? dist : -1, q.z < 1 && dist > 0 ? e.I : 0); });
     // the ascension (transform.js) drives the same eye flare while its eyes burn: its eyes, its burst, a tighter streak, ghost cyan
-    const asc = ascend.eyeData.some((e) => e.I > 0.001); U.uEyeLen.value = asc ? THREE.MathUtils.clamp(0.24 * camera.projectionMatrix.elements[5] / Math.max(0.3, camera.position.distanceTo(ascend.eyeData[0].p)), 0.05, 0.3) : 1; U.uEyeCyan.value = asc ? 1 : 0;   // the streak scales with the head on screen: tight at gameplay distance
+    const asc = ascend.eyeData.some((e) => e.I > 0.001); U.uEyeLen.value = asc ? THREE.MathUtils.clamp(0.24 * camera.projectionMatrix.elements[5] / Math.max(0.3, camera.position.distanceTo(ascend.eyeData[0].p)), 0.05, 0.3) * (1 + 1.6 * Math.min(1, ascend.eyeBurst)) : 1; U.uEyeCyan.value = asc ? 1 : 0;   // the streak scales with the head on screen: tight at gameplay distance
     if (asc) { U.uEyeBurst.value = ascend.eyeBurst; U.uEyeCore.value = 1;
       [U.uEye0, U.uEye1].forEach((u, i) => { const e = ascend.eyeData[i]; if (!e || e.I <= 0.001) { u.value.set(0, 0, 0, 0); return; }
         const q = e.p.clone().project(camera); const dist = -e.p.clone().applyMatrix4(camera.matrixWorldInverse).z;

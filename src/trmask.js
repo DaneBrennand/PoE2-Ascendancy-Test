@@ -100,9 +100,9 @@ const FRAG_NORMAL = /* glsl */`
 const FRAG_EMIT = /* glsl */`
   if (trEmb > 0.0 || trCrackK > 0.0) {
     float fl = 0.65 + 0.35 * trN(vec3(vTrP.xy * 30.0, uTrTime * 6.0));
-    vec3 ember = uTrLayer > 2.5 ? vec3(0.08, 0.7, 0.8) * 0.6 : mix(vec3(3.4, 0.5, 0.08), vec3(8.0, 3.4, 1.0), smoothstep(0.6, 1.2, trEmb));   // blackbody rim (bone: a cold ghost-light seam)
+    vec3 ember = uTrLayer > 2.5 ? vec3(0.0) : mix(vec3(3.4, 0.5, 0.08), vec3(8.0, 3.4, 1.0), smoothstep(0.6, 1.2, trEmb));   // blackbody rim (the revealed bone: no glow of its own - only wet blood)
     totalEmissiveRadiance += ember * trEmb * fl * uTrGlow;
-    totalEmissiveRadiance += vec3(0.1, 1.25, 1.35) * trCrackK * (0.45 + 0.4 * fl) * uTrGlow;   // bone light through the fissures (cyan)
+    totalEmissiveRadiance += vec3(1.1, 0.16, 0.03) * trCrackK * (0.35 + 0.35 * fl) * uTrGlow;   // the flesh splitting over molten heat (deep ember red - no cyan sheen on the body)
   }`;
 
 // vertex: the burning edge curls up and away (peels) and the melting skin sags (same field, same fronts)
