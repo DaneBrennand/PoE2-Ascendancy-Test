@@ -152,7 +152,6 @@ for (const S of ['dual', 'gs']) {
   // landing with momentum: legs hand straight back to the gait (phase-matched), the upper body rides the landing squat out
   MOVES[S + '/jump_land_run'] = { clip: 'jump', t0: 29 / 30, warp: [[0, 1.4]], blendIn: 0.06, blendOut: 0.3, end: 42 / 30, legs: true, turn: true, dip: 0.1, landing: true, fullBody: true,
     cancel: { attack: 32 / 30, dodge: 31 / 30, move: 31 / 30, swap: 34 / 30 } };
-    cancel: { attack: 73 / 30, dodge: 73 / 30, move: 73 / 30, swap: 74 / 30 } };
 }
 // Blade Buff (pad X / key R): WarCry warcry_{sword_sword,2hsword}_01 - the blades drawn in, then flung out; the coat forms
 // as they open (buffAt, bladebuff.js). Played through once, then crossfades back into whatever you were doing; the legs keep
