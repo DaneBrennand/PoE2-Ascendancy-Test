@@ -283,6 +283,7 @@ export class Player {
     if (!this.startAction(key, { dir, faceDir: !this.lock && (run || !!d), t0: mv.t0, blendIn: mv.blendIn })) return false;
     // launch speed (horizontal): the run's own speed, or a hop toward the stick from a stand / walk
     if (!run) { this.vel.x = 0; this.vel.z = 0; }   // a standing / walking jump plants for its crouch (the launch speed is applied at take-off)
+    this.planterW = 1;   // the crouch plants the feet where they are at once (no ramp-in under a moving body)
     this.action.launch = run ? null : (d ? d.clone().multiplyScalar(Math.max(sp, 2.6 * Math.min(1, mag / 0.55))) : new THREE.Vector3());
     this.input.rumble(0.2, 0.2, 60);
     return true;
@@ -311,6 +312,12 @@ export class Player {
       a.t += dt * rate;
       if (a.t >= J.to) {   // take-off: the feet leave the ground on the authored frame
         a.t = J.to; a.air = true; this.jumpAir = true; this.grounded = false; this.vy = J.v0; this.jumpG = J.g; a.airT = 0;
+        // each foot's spot at take-off, relative to the pelvis in the facing frame: the legs leave from where they were and
+        // converge under the body; the BACK foot (pushing off last) leaves a beat later and swings further
+        { const f = this.facingVec(new THREE.Vector3()), hw = worldPos(this.b.hip, new THREE.Vector3()); a.foot0 = {};
+          for (const sd of ['L', 'R']) { const A = worldPos(this.b[sd].ankle, new THREE.Vector3()); const dx = A.x - hw.x, dz = A.z - hw.z;
+            a.foot0[sd] = { f: dx * f.x + dz * f.z, l: dx * f.z - dz * f.x, x: A.x, z: A.z, y: A.y }; }
+          const d = a.foot0.L.f - a.foot0.R.f; a.backSide = Math.abs(d) < 0.08 ? null : (d < 0 ? 'L' : 'R'); }
         if (a.launch) { this.vel.x = a.launch.x; this.vel.z = a.launch.z; }
         a.vcap = Math.max(2.6, Math.hypot(this.vel.x, this.vel.z)); this.jumpTop = this.pos.y;
         this.events.push({ type: 'jump' });
@@ -1071,6 +1078,7 @@ export class Player {
     b.root.updateMatrixWorld(true);
     // ---- feet
     if (!this.debug.ik) { this.planterW = 0; rotateBoneWorld(b.hip, qHipLean); rotateBoneWorld(b.spine1, qSpLean); rotateBoneWorld(b.spine2, qSpLean); return; }
+    const landHoldP = !!(a && a.mv.landing && !a.mv.legs && a.t < (a.mv.holdTo ?? 72 / 30));
     const inLoco = !a || a.mv.upperOnly || a.moving || (a.mv.lower && this.speed > 0.3) || (a.mv.legs && this.legW > 0.5);
     // planter weight: only when standing, in 'plant' actions, or on non-travelling attack frames
     // planter: feet lock to the ground whenever the animation says they're in contact - standing, walking, running and attacking.
@@ -1165,13 +1173,25 @@ export class Player {
       if (F.gy === undefined || Math.abs(F.gy - gy) > 0.9 || this.jumpAir) F.gy = gy; else F.gy = damp(F.gy, gy, gy > F.gy ? 20 : 11, dt);
       const tgt = ank.clone(); tgt.y = Math.max(F.gy, g.y - 0.01) + Math.max(animH, 0.07);
       const airW = this.jumpAir && a && a.mv.jump ? (a.airW || 0) : 0;
-      if (airW > 0.001) {   // airborne: both feet together under the pelvis, knees drawn up (tuck), legs reaching down again for the landing
-        const f = this.facingVec(this.tmpv[3]); const rx = f.z, rz = -f.x, sd = side === 'L' ? 1 : -1;
-        const T = _fdC.set(hipW.x + rx * 0.105 * sd + f.x * 0.05, 0, hipW.z + rz * 0.105 * sd + f.z * 0.05);
-        T.y = this.pos.y + 0.075 + (this.jumpTuck || 0) * (side === 'L' ? 0.46 : 0.42);
+      if (airW > 0.001 && a.foot0) {
+        // airborne, per leg: each foot leaves from its own take-off spot (the back foot pushes off a beat later and swings
+        // further), the feet converge together under the pelvis while the knees draw up (tuck), then reach down again,
+        // opening to a slight stagger for the landing (more when landing on the run)
+        const J = a.mv.jump, f = this.facingVec(this.tmpv[3]); const lx = f.z, lz = -f.x, sd = side === 'L' ? 1 : -1;
+        const back = a.backSide === side, st = a.foot0[side], delay = back ? 0.075 : 0;
+        const u = Math.min(1, Math.max(0, (J.v0 - this.vy) / (2 * J.v0)));
+        const tA = Math.max(0, a.airT - delay), c = smooth(0, 0.3, tA), land = smooth(0.72, 0.96, u);
+        let fw = st.f + (0.04 - st.f) * c, la = st.l + (0.1 * sd - st.l) * c;
+        const stag = a.backSide ? (back ? -1 : 1) * (J.run ? 0.14 : 0.06) : 0;
+        fw += (stag - fw) * land; la += (0.12 * sd - la) * land;
+        const uS = Math.max(0, u - (back ? 0.07 : 0)), tk = Math.pow(Math.sin(Math.PI * Math.min(1, uS * 1.08)), 0.8);
+        const T = _fdC.set(hipW.x + f.x * fw + lx * la, this.pos.y + 0.075 + tk * (back ? 0.5 : 0.4), hipW.z + f.z * fw + lz * la);
+        const pin = 1 - smooth(0, 0.09, tA);   // until it leaves, the pushing foot stays on its spot (the leg extends behind)
+        if (pin > 0) { T.x += (st.x - T.x) * pin; T.z += (st.z - T.z) * pin; T.y += (st.y - T.y) * pin; }
         const gyT = this.world.groundAt(T.x, T.z, T.y + 0.1).y; if (T.y < gyT + 0.07) T.y = gyT + 0.07;
         tgt.lerp(T, airW);
-      }   // eased, but never below the surface actually under the foot (and the ankle never lower than a flat foot's: no heel sunk into the floor, e.g. the sprint-stop skid)
+        F.flatK = 1 - 0.55 * tk;   // the boot levels out for the landing
+      } else F.flatK = 0;   // eased, but never below the surface actually under the foot (and the ankle never lower than a flat foot's: no heel sunk into the floor, e.g. the sprint-stop skid)
       F.normal = F.normal || new THREE.Vector3(); F.normal.set(g.nx, g.ny, g.nz);
       // contact
       let contact = 0;
@@ -1255,6 +1275,11 @@ export class Player {
         const gw = Math.min(1, Math.max(0, 1 - (F.animH - 0.08) / 0.12)) * F.contact;
         if (gw > 0.01) wq.premultiply(new THREE.Quaternion().slerp(align, gw));
         setBoneWorldQuat(leg.ankle, wq);
+        // jump: level the boot (toes neither pointing down into the landing nor up) - in the air toward touchdown, and while
+        // the touchdown plant holds through the landing blend
+        const flatK = Math.max(F.flatK || 0, landHoldP ? 1 : 0);
+        if (flatK > 0.001) { const tw = worldPos(leg.toe, _fdA), aw = worldPos(leg.ankle, _fdB); const v = tw.sub(aw); const L = v.length();
+          if (L > 1e-4) { v.divideScalar(L); const fl = _fdC.set(v.x, 0, v.z); if (fl.lengthSq() > 1e-6) { fl.normalize(); fl.y = -0.4; fl.normalize(); /* flat boot: the ball sits ~6 cm below the ankle */ rotateBoneWorld(leg.ankle, new THREE.Quaternion().setFromUnitVectors(v, fl).slerp(new THREE.Quaternion(), 1 - flatK)); } } }
         // toe: never below the ground — pitch the foot up around the ankle if needed
         const toe = worldPos(leg.toe, new THREE.Vector3()); const ank = worldPos(leg.ankle, new THREE.Vector3());
         const gt = this.world.groundAt(toe.x, toe.z, ank.y + 0.2).y + 0.012;
