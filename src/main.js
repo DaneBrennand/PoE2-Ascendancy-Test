@@ -545,7 +545,7 @@ function frame(now) {
   world.update(gdt);
   fx.update(gdt, player, weapons);
   spirit.update(gdt, player); bz.update(gdt, player);
-  blood.update(gdt);
+  blood.follow(player.group.position.x, player.group.position.z); blood.update(gdt);
   if (blast.burstPos) { if (blast.noFire) { blast.shock = Math.max(0, blast.shock - gdt * 1.6); blast.time += gdt; } else blast.update(gdt, blast.anchor, 0); }
   fx.gp.update(gdt, renderer.getPixelRatio(), innerHeight);
   rig.update(dt, player, input, fx);
