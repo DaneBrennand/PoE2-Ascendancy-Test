@@ -216,9 +216,10 @@ export function addDissolve(material) {
     sh.uniforms.uEdgeWidth = { value: 0.08 };
     sh.uniforms.uGlowBoost = m.userData.glow; sh.uniforms.uThemeRed = THEME.uThemeRed;
     sh.uniforms.uBuff = BUFF.uBuff; sh.uniforms.uBuffFrost = BUFF.uBuffFrost; sh.uniforms.uBuffTime = BUFF.uBuffTime;   // blade coat (bladebuff.js)
+    sh.uniforms.uBzW = BERSERK.uBerserk;   // Berserk on the blades: a dark blood-tempered steel, not a red mirror
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObjPos;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjPos = position;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uThemeRed;\nuniform float uBuff, uBuffFrost, uBuffTime;\n' + GHOST_GLSL + '\n' + dissolveChunk.pars)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uThemeRed;\nuniform float uBuff, uBuffFrost, uBuffTime, uBzW;\n' + GHOST_GLSL + '\n' + dissolveChunk.pars)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
         float dn = fbm3(vObjPos*9.0) * 0.85 + (vObjPos.y*0.25+0.5)*0.15;
         float dEdge = dn - uDissolve;
@@ -226,6 +227,7 @@ export function addDissolve(material) {
       // blade coat (bladebuff.js): frost = rime crystallising over the blade (white, dielectric, rough, glinting);
       // flame = the steel glowing red-hot under the licking flames. Crystal pattern: domain-warped value-noise fbm + fine grain.
       .replace('#include <map_fragment>', `#include <map_fragment>
+        vec3 preStain = diffuseColor.rgb;   // the steel before the Berserk stain (applied right after this chunk)
         float bladeK = smoothstep(0.08, 0.2, vObjPos.y) * uBuff;
         vec3 rw = vObjPos * 9.0; vec3 rq = vObjPos * vec3(60.0, 24.0, 60.0) + (vec3(vnoise(rw), vnoise(rw + 7.1), vnoise(rw + 3.3)) - 0.5) * 2.2;
         float rFine = vnoise(vObjPos * 190.0);
@@ -233,7 +235,11 @@ export function addDissolve(material) {
         float rimeM = rCov > 0.001 ? smoothstep(1.02 - rCov * 0.9, 1.17 - rCov * 0.9, fbm3(rq) * 0.8 + rFine * 0.35) : 0.0;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.66, 0.80, 0.84), rimeM * 0.85);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor, 0.62, rimeM);`)
+        roughnessFactor = mix(roughnessFactor, 0.62, rimeM);
+        // Berserk blade: the full red stain on a metal turns its specular into a red mirror (a flat 'neon' blade). Keep the
+        // steel's own detail, darkened and tempered toward blood red, so engraving / edges / reflections stay readable.
+        if (uBzW > 0.001) { float sl = dot(preStain, vec3(0.3, 0.55, 0.15));
+          diffuseColor.rgb = mix(diffuseColor.rgb, preStain * vec3(0.5, 0.2, 0.19) + vec3(0.06, 0.0, 0.0) * sl, uBzW * 0.75); }`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
         metalnessFactor = mix(metalnessFactor, 0.0, rimeM);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -241,9 +247,9 @@ export function addDissolve(material) {
           float eMax = max(max(emissive.r, emissive.g), emissive.b);
           if (eMax > 1e-4) {
             float Ln = clamp(max(max(totalEmissiveRadiance.r, totalEmissiveRadiance.g), totalEmissiveRadiance.b) / eMax, 0.0, 1.0);
-            float Lc = pow(Ln, 2.2);
-            vec3 tint = mix(vec3(0.62, 0.006, 0.012), vec3(1.35, 0.1, 0.05), smoothstep(0.8, 1.0, Ln));
-            totalEmissiveRadiance = tint * Lc * eMax * 1.25;
+            float Lc = pow(Ln, 3.4);   // high contrast: the glow lives in the brightest veins / edge, mid tones stay steel
+            vec3 tint = mix(vec3(0.5, 0.004, 0.01), vec3(1.2, 0.08, 0.05), smoothstep(0.85, 1.0, Ln));
+            totalEmissiveRadiance = tint * Lc * eMax * 1.1;
           }
         }
         float edgeT = 1.0 - smoothstep(0.0, uEdgeWidth, dEdge);
@@ -256,7 +262,7 @@ export function addDissolve(material) {
           if (heat > 0.001) {
             float fl = fbm3(vObjPos * vec3(22.0, 7.0, 22.0) - vec3(0.0, uBuffTime * 1.6, 0.0));
             float edge = 1.0 - abs(dot(normalize(normal), normalize(vViewPosition)));
-            totalEmissiveRadiance += vec3(0.9, 0.02, 0.012) * heat * (0.03 + 0.55 * fl * fl * fl) * (0.25 + 0.75 * edge * edge);   // deep red heat in the steel, never a lit-up blade
+            totalEmissiveRadiance += vec3(0.6, 0.014, 0.01) * heat * (0.005 + 0.3 * fl * fl * fl) * (edge * edge);   // a subtle ember along the edges under the fire, never a lit-up blade
           }
         }
 `);

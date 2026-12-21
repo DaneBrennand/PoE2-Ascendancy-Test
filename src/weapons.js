@@ -35,7 +35,7 @@ export class Weapons {
   setBaseTier(t) {
     if (t === this.baseTier) return; this.baseTier = t;
     if (this.stance === 'dual') {   // Berserk dual form: the 1H swords become a greatsword in each hand (and back)
-      if (t >= 1) { for (const k of ['R1', 'L1']) this.fade(k, 1, 7); for (const k of ['BR', 'BL']) { this.fade(k, 0, 6.5); this.state[k].glow = 4.5; this.state[k].glowT = 0.8; } }
+      if (t >= 1) { for (const k of ['R1', 'L1']) this.fade(k, 1, 7); for (const k of ['BR', 'BL']) { this.fade(k, 0, 6.5); this.state[k].glow = 4.5; this.state[k].glowT = 0.3; } }   // resting Berserk glow: veins only, the steel stays readable
       else { for (const k of ['BR', 'BL']) this.fade(k, 1, 7); for (const k of ['R1', 'L1']) { this.fade(k, 0, 6); this.state[k].glow = 2.5; this.state[k].glowT = 0; } }
       return;
     }
@@ -98,7 +98,7 @@ export class Weapons {
   update(dt) {
     if (this.tierResetT > 0) { this.tierResetT -= dt; if (this.tierResetT <= 0) {
       const bt = this.stance === 'gs' ? this.baseTier : 0;
-      if (bt < 1) this.fade('GS1', 1, 6); this.fade('GS2', 1, 6); this.state.GS1.glow = 3; this.state.GS2.glow = 3; this.state.GS1.glowT = bt >= 1 ? 1.5 : 0; this.state.GS2.glowT = 0;
+      if (bt < 1) this.fade('GS1', 1, 6); this.fade('GS2', 1, 6); this.state.GS1.glow = 3; this.state.GS2.glow = 3; this.state.GS1.glowT = bt >= 1 ? 0.5 : 0; this.state.GS2.glowT = 0;
       for (const k of ['GS0', 'GSL', 'GSR']) this.state[k].glowT = 0; this.tier = bt; } }
     for (const [k, s] of Object.entries(this.state)) {
       if (s.v !== s.target) { const d = s.target - s.v; const st = s.speed * dt; s.v = Math.abs(d) < st ? s.target : s.v + Math.sign(d) * st; this.setDissolve(k, s.v); }
