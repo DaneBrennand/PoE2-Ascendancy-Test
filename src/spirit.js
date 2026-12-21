@@ -16,7 +16,7 @@ const GLOW_FS = `uniform vec3 uCol; uniform float uI, uPow; varying vec3 vN; var
 
 export class Spirit {
   constructor(scene, char, fx, weapons, bz) {
-    this.fx = fx; this.weapons = weapons; this.bz = bz; this.t = 0; this.acc = {};
+    this.fx = fx; this.weapons = weapons; this.bz = bz; this.t = 0; this.acc = {}; this.char = char;
     // skull socket centres (bind pose) -> head-bone local space
     const helm = char.root.getObjectByName('Helmet');
     const hm = helm && (helm.isSkinnedMesh ? helm : helm.children.find((c) => c.isSkinnedMesh));
@@ -45,7 +45,7 @@ export class Spirit {
   update(dt, player) {
     this.t += dt;
     const bz = this.bz, gp = this.fx.gp;
-    const bone = player.human ? 0 : Math.max(0, 1 - bz.k * 1.6);   // human form: no ghostfire / wisps / mist
+    const bone = player.human ? 0 : Math.max(0, 1 - bz.k * 1.6) * (1 - (this.char.humanK || 0));   // human form: no ghostfire / wisps / mist (humanK lets a transformation fade it in)
     this.head.updateWorldMatrix(true, false);
     const ready = bz.readyK * bone;
     // ---- eyes

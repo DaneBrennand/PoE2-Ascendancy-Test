@@ -28,7 +28,7 @@ export const SSS = { uSunDirView: { value: new THREE.Vector3(0, 1, 0) }, uSunCol
   uSssDist: { value: new THREE.Vector3(0.018, 0.015, 0.012) }, uSssTint: { value: new THREE.Color(1, 0.95, 0.85) }, uTransmit: { value: 1.0 }, uTapN: { value: 12 },
   uSunRange: { value: 159 }, uSpotNF: { value: new THREE.Vector2(0.5, 18) }, uNBias: { value: new THREE.Vector2(0.012, 0.02) } };
 // GLSL: how much this texel scatters (the authored SSS map drives the amount; the per-form profile drives colour/distance)
-const SSS_AMOUNT = '#define sssAmount() clamp(dot(texture2D(uSssMap, vMapUv).rgb, vec3(0.6, 0.35, 0.05)) * 4.0, 0.0, 1.0)';   // a macro: vMapUv is declared after <common>
+const SSS_AMOUNT = '#define sssAmount() (clamp(dot(texture2D(uSssMap, vMapUv).rgb, vec3(0.6, 0.35, 0.05)) * 4.0, 0.0, 1.0) * SSS_AMT_SCALE)';   // a macro: vMapUv is declared after <common>
 export function addSSS(m, matName, renderer, opts = {}) {
   const bz = opts.berserk !== false;   // the player's materials carry the Berserk blood/bleed layer; other characters don't
   const sssTex = opts.sssTex || tex(matName + '_sss.webp', true, renderer);
@@ -48,8 +48,8 @@ export function addSSS(m, matName, renderer, opts = {}) {
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + BERSERK_GLSL.emissive);
     }
     if (opts.extra) opts.extra(sh); for (const k of Object.keys(SSS)) sh.uniforms[k] = SSS[k];
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uSssMap; uniform vec3 uSunDirView; uniform vec3 uSunColor; uniform float uSssStrength; uniform vec3 uSssDist; uniform vec3 uSssTint; uniform float uTransmit, uSunRange; uniform int uTapN; uniform vec2 uSpotNF, uNBias;\n' + SSS_AMOUNT)
-      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + TRANSMIT_GLSL)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uSssMap; uniform vec3 uSunDirView; uniform vec3 uSunColor; uniform float uSssStrength; uniform vec3 uSssDist; uniform vec3 uSssTint; uniform float uTransmit, uSunRange; uniform int uTapN; uniform vec2 uSpotNF, uNBias;\n#define SSS_AMT_SCALE ' + (opts.amount ?? 1).toFixed(3) + '\n' + SSS_AMOUNT)
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n#define TRANS_WRAP ' + (opts.transmitWrap ?? 0.25).toFixed(3) + '\n' + TRANSMIT_GLSL)
       .replace('#include <opaque_fragment>', `
         #ifdef SSS_DIFFUSE_PASS
           // subsurface diffuse only (sss.js): the lit diffuse that enters the material, tinted/weighted by the SSS
@@ -91,7 +91,7 @@ const TRANSMIT_GLSL = /* glsl */`
           T += exp(-th * Tk);
         }
         T /= 12.0;
-        float back = clamp(0.25 - dot(normal, directionalLights[0].direction), 0.0, 1.0);
+        float back = clamp(TRANS_WRAP - dot(normal, directionalLights[0].direction), 0.0, 1.0);
         reflectedLight.directDiffuse += directionalLights[0].color * T * back * BRDF_Lambert(material.diffuseColor) * uSssTint * sA;
       }
     }
@@ -109,7 +109,7 @@ const TRANSMIT_GLSL = /* glsl */`
         T /= 12.0;
         vec3 lv = spotLights[0].position + vViewPosition; float ld = length(lv); vec3 L = lv / ld;
         float att = getDistanceAttenuation(ld, spotLights[0].distance, spotLights[0].decay) * getSpotAttenuation(spotLights[0].coneCos, spotLights[0].penumbraCos, dot(L, spotLights[0].direction));
-        float back = clamp(0.25 - dot(normal, L), 0.0, 1.0);
+        float back = clamp(TRANS_WRAP - dot(normal, L), 0.0, 1.0);
         reflectedLight.directDiffuse += spotLights[0].color * att * T * back * BRDF_Lambert(material.diffuseColor) * uSssTint * sA;
       }
     }
@@ -204,10 +204,13 @@ export function cutoutFor(overrideMat, src) {
 }
 
 export { tex as loadTex };
-export function addDissolve(material) {
+// plain: the human (base form) weapons - same dissolve / phase-in, but no magic in the light: the authored glow map
+// (Worldcutter) keeps its own colour, the dissolve edge is a pale bone-white seam, no blood grade, no ghost tint
+export function addDissolve(material, opts = {}) {
+  const plain = !!opts.plain;
   const m = material.clone();
   m.userData.dissolve = { value: 0 };
-  m.userData.edge = { value: new THREE.Color(3.0, 0.45, 0.15) };
+  m.userData.edge = { value: plain ? new THREE.Color(1.2, 1.1, 0.95) : new THREE.Color(3.0, 0.45, 0.15) };
   m.userData.glow = { value: 0 };
   const base = material.onBeforeCompile;
   m.onBeforeCompile = (sh, r) => {
@@ -243,7 +246,10 @@ export function addDissolve(material) {
           diffuseColor.rgb = mix(diffuseColor.rgb, preStain * vec3(0.5, 0.2, 0.19) + vec3(0.06, 0.0, 0.0) * sl, uBzW * 0.75); }`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
         metalnessFactor = mix(metalnessFactor, 0.0, rimeM);`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      .replace('#include <emissivemap_fragment>', plain ? `#include <emissivemap_fragment>
+        float edgeT = 1.0 - smoothstep(0.0, uEdgeWidth, dEdge);
+        totalEmissiveRadiance += uEdgeColor * edgeT * step(0.001, uDissolve) * 2.0;
+` : `#include <emissivemap_fragment>
         {   // blade glow grade: deep blood red, high contrast - mid tones sink, only the brightest veins run hot
           float eMax = max(max(emissive.r, emissive.g), emissive.b);
           if (eMax > 1e-4) {
@@ -268,7 +274,7 @@ export function addDissolve(material) {
         }
 `);
   };
-  m.customProgramCacheKey = () => 'dissolve_sss';
+  m.customProgramCacheKey = () => (plain ? 'dissolve_plain' : 'dissolve_sss');
   return m;
 }
 

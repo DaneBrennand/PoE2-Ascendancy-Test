@@ -24,12 +24,25 @@ export class Weapons {
     this.handR.add(W.Sword1H_R); this.handL.add(W.Sword1H_L);
     for (const k of ['GS0', 'GSL', 'GSR', 'GS1', 'GS2', 'BR']) this.handR.add(this.items[k]);
     this.handL.add(this.items.BL);
+    // Human base form: the same logical slots drive the human weapons (Commander Sword R / Falchion L, Montante, and the
+    // Worldcutter layers growing out of the Montante as World Splitter charges). The greatsword's embedded 1H blades
+    // (GSL/GSR) and the Berserk twin greatswords (BR/BL) have no human counterpart.
+    const H = char.humanWeapons || {};
+    this.hitems = { R1: [H.H_Commander_R], L1: [H.H_Falchion_L], GS0: [H.H_Montante], GS1: [H.H_WorldcutterA], GS2: [H.H_WorldcutterB, H.H_WorldcutterC], GSL: [], GSR: [], BR: [], BL: [] };
+    for (const k of Object.keys(this.hitems)) this.hitems[k] = this.hitems[k].filter(Boolean);
+    for (const k of ['R1', 'GS0', 'GS1', 'GS2']) for (const o of this.hitems[k]) this.handR.add(o);
+    for (const o of this.hitems.L1) this.handL.add(o);
+    this.human = false; char.weaponSys = this;
     this.state = {}; // key -> {target, value, speed}
     for (const k of Object.keys(this.items)) { this.state[k] = { v: 1, target: 1, speed: 4, glow: 0, glowT: 0 }; this.setDissolve(k, 1); this.items[k].visible = false; }
     this.stance = null; this.tier = 0; this.tierResetT = -1; this.baseTier = 0;   // baseTier: the resting form (Berserk greatsword = 1)
   }
   mat(k) { const o = this.items[k]; return (o.isMesh ? o : o.children[0]).material; }
-  setDissolve(k, v) { this.mat(k).userData.dissolve.value = v; this.items[k].visible = v < 0.999; }
+  setDissolve(k, v) {
+    this.mat(k).userData.dissolve.value = v; this.items[k].visible = !this.human && v < 0.999;
+    for (const o of this.hitems[k]) { o.material.userData.dissolve.value = v; o.visible = this.human && v < 0.999; }
+  }
+  setHuman(on) { this.human = !!on; for (const k of Object.keys(this.items)) this.setDissolve(k, this.state[k] ? this.state[k].v : 1); }
   fade(k, target, speed) { const s = this.state[k]; s.target = target; s.speed = speed; }
   // Berserk: the greatsword's resting form becomes the 2nd phase (morphs up); leaving Berserk reduces it back
   setBaseTier(t) {
@@ -104,6 +117,7 @@ export class Weapons {
       if (s.v !== s.target) { const d = s.target - s.v; const st = s.speed * dt; s.v = Math.abs(d) < st ? s.target : s.v + Math.sign(d) * st; this.setDissolve(k, s.v); }
       s.glow += (s.glowT - s.glow) * Math.min(1, dt * 3);
       this.mat(k).emissiveIntensity = Math.max(0, s.glow) * 2.2;
+      for (const o of this.hitems[k]) if (o.material.emissiveMap) o.material.emissiveIntensity = 2.0 + Math.max(0, s.glow) * 0.6;   // Worldcutter: its authored glow, swelling with the charge
     }
   }
   // blade sample points (world) per active weapon: [hilt..tip]
@@ -113,9 +127,11 @@ export class Weapons {
       const pts = []; for (let i = 0; i < n; i++) pts.push(new THREE.Vector3(0, len0 + (len1 - len0) * i / (n - 1), 0).applyMatrix4(hand.matrixWorld));
       out.push({ key, pts, width: key === 'gs' ? 1 : 0.7 });
     };
-    if (this.stance === 'dual') { const L = this.baseTier >= 1 ? 1.42 : 1.16; add(this.handR, 0.12, L, 'r'); add(this.handL, 0.12, L, 'l'); }
-    else { const len = gsLen ?? (this.tier === 2 ? 2.7 : this.tier === 1 ? 2.05 : 1.42); add(this.handR, 0.15, len, 'gs'); }
+    // human: Commander Sword / Falchion tips at 1.04 m, Montante 1.42 m, Worldcutter core 1.90 m / full 3.09 m
+    if (this.stance === 'dual') { const L = this.human ? 1.04 : this.baseTier >= 1 ? 1.42 : 1.16; add(this.handR, 0.12, L, 'r'); add(this.handL, 0.12, L, 'l'); }
+    else { const len = gsLen ?? this.gsLen(this.tier); add(this.handR, 0.15, len, 'gs'); }
     return out;
   }
+  gsLen(tier) { const t = Math.min(2, tier | 0); return (this.human ? [1.42, 1.9, 3.09] : [1.42, 2.05, 2.7])[t]; }   // greatsword reach per World Splitter tier
   bladeSegments() { return this.bladeSamples(2).map((b) => [b.pts[0], b.pts[1]]); }
 }
