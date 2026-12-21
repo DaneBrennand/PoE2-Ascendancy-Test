@@ -369,3 +369,16 @@ UI
   - Sources: real CC0 recordings only (OpenGameArt packs via the zuujis-cc0 GitHub mirrors), trimmed, peak-aligned, pitched, EQ'd and layered (tools/audio/gen_rec.py; packed by tools/audio/encode.sh). Every pack + file in assets/audio/CREDITS.md. No CC-BY-SA / GPL material.
   - Verified on the PC (run audio_run_2, _tests/audio_run.js): the game's own output recorded (MediaRecorder on the master bus + raw PCM tap; speakers silent during the test) over a scripted 95 s run (terrace walk / sprint / roll / backstep, twin + greatsword combos on dummies, World Splitter full charge + rend, Lunging Strike, Berserk + flaming swings, warp, Arbiter descent, thrust, Spear of Heaven, grand combo, Divine Ire, death + ragdoll). Every event logged on the AudioContext clock and checked against the capture: each fires at its action with a rise in level; peak -1 dBFS, no clipped samples, no silence gaps, no discontinuity clicks (only the electrical crackle of Divine Ire's own recording trips the detector). Not judged by ear here (no audio output) - listen: /tmp/out/audio/ingame.webm (video + sound) / ingame.mp3.
 - ❌ (00:00, in progress, branch bladefire) Sword flames: too small, repetitive, don't stay with the sword (left floating in the air) - need a simulation/VDB-like look of soft particles with sharp flame licking that stays attached to the blade.
+- ❌ (00:11) Jump animation: legs swing behind - must be the idle leg shape with legs lifted up (tuck); find better clips / blend parts (jump-slash skill etc.). (branch moves)
+- ❌ (00:11) Audio: no weird musical sound effects anywhere; sword swings must be meaty heavy swings, not light puny slashes. (branch audio)
+- ❌ (00:15) Overnight standing order: keep working until visuals, sounds, animations and feel are top quality.
+  - Blade flames: tasteful, subtle, blended; ONLY while the blade buff is active; spawn along the blade core respecting its shape; caustic/perlin motion that drags and dissipates into particles. (branch bladefire)
+  - Human base: every material/texture working as the source material graphs define; skin SSS; eyes correct. (branch human)
+  - Sound: punchy, dark fantasy, impactful, morose, slick; no high-fantasy/whimsical/musical sounds. (branch audio)
+- ❌ (00:17) Jump correction: feet together in the air (two-footed jump), not idle shape; find appropriate jump clips in the animation folders that blend cleanly into locomotion - feet lift, leave the ground and plant logically. (branch moves)
+- ❌ (00:18) Human twin swords: Falchion in the LEFT hand, CommanderSword in the RIGHT hand. (branch human)
+- ❌ (00:21) Weird bright white flickery bloom slashes around the character's head. (branch headfx)
+- ❌ (00:21) Audio: no sci-fi sounding sounds/packs anywhere - dark fantasy only. (branch audio)
+- ❌ (00:23) Still flickering ground/limestone, especially in the boss arena - looks like z-fighting or noise that jumps around. (branch flicker2)
+- ❌ (00:24) Human: no meshes labelled 'Fur' in the hair; textures must use alpha properly. (branch human)
+- ❌ (00:29) Jump: feet come together in the air but don't lift at the same time - each leg lifts differently depending on which was the back/lead foot (phase-aware take-off). (branch moves)
