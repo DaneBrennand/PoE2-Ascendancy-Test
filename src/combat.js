@@ -95,7 +95,7 @@ export class Combat {
     if (this.dead) return;
     this.dead = true; this.deathT = 0; this.hp = 0;
     const P = this.player; P.action = null; P.lock = null;
-    this.ragdoll.start(impulse.add(P.vel.clone().setY(0).multiplyScalar(0.5)), 1 / 60);
+    this.ragdoll.start(impulse);   // the body's own momentum (running, lunging) comes from the tracked bone motion
     this.fx.post.slow = 1.2; this.fx.addShake(0.5);
     if (this.bz.active) this.bz.reset();
   }
@@ -143,7 +143,7 @@ export class Combat {
     // health chip (the lost chunk lingers, then drains - Souls style)
     if (this.hpChip > this.hp) { this.chipT = (this.chipT || 0) + dt; if (this.chipT > 0.7) this.hpChip = Math.max(this.hp, this.hpChip - dt * this.maxHp * 0.6); } else { this.hpChip = this.hp; this.chipT = 0; }
     this.flash = Math.max(0, this.flash - rawDt * 2.2);
-    if (!this.dead) this.ragdoll.track();
+    if (!this.dead) this.ragdoll.track(dt);
     // death sequence: ragdoll collapse -> YOU DIED -> fade to black -> everything resets -> fade back in
     if (this.dead) {
       this.deathT += rawDt;
