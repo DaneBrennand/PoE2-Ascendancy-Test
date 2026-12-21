@@ -762,12 +762,12 @@ export class Corruption {
       w.slot.glow.material.uniforms.uFade.value = fade * 0.35; w.slot.glow.material.uniforms.uTime.value = this.time + 3.1;
       themeColor(0xff1a08, w.slot.light.color, w.red); w.slot.light.position.copy(m.position); w.slot.light.intensity = (8 + Math.random() * 1.5) * w.power * fade; w.slot.light.distance = Math.min(9, 4.5 * sc);   // a contained glow round the blade (was 22-32 over 10 x scale m: lit / fogged the whole view)
       if (Math.random() < 0.8) this.boltAlong(w);
-      if (this.fx.gp) for (let i = 0; i < 70; i++) {   // the blade sheds a soft stream behind it that floats and dissipates
+      if (this.fx.gp) for (let i = 0, nS = Math.floor(dt * 1500 + Math.random()); i < nS; i++) {   // the blade sheds a soft stream right behind it that dissipates within ~0.3 s (per second, not per frame: 70 a frame at 110 fps hung thousands of specks along the whole flight path)
         const a = rnd(1.1); const p = _v.set(Math.cos(a) * (0.85 + Math.random() * 0.15), Math.sin(a), rnd(0.08)).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position).clone();
         const v = w.vel.clone().multiplyScalar(0.05 + Math.random() * 0.08).add(new THREE.Vector3(rnd(0.3), rnd(0.3) + 0.15, rnd(0.3)));
-        this.fx.gp.emit(p, v, 0.5 + Math.random() * 0.6, 6, 0.004 + Math.random() * 0.003);
+        this.fx.gp.emit(p, v, 0.15 + Math.random() * 0.2, 6, 0.004 + Math.random() * 0.003);
       }
-      if (this.fx.gp && w.player) for (let i = 0; i < 30; i++) {   // abyssal shadow wake (both forms: shadow is the bone form's element too)
+      if (this.fx.gp && w.player) for (let i = 0, nW = Math.floor(dt * 650 + Math.random()); i < nW; i++) {   // (per second, not per frame) abyssal shadow wake (both forms: shadow is the bone form's element too)
         const a = rnd(1.1); const p = _v.set(Math.cos(a) * (0.7 + Math.random() * 0.3), Math.sin(a), rnd(0.15)).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position).clone();
         this.fx.gp.emit(p, w.vel.clone().multiplyScalar(0.04).add(new THREE.Vector3(rnd(0.3), Math.random() * 0.3, rnd(0.3))), 0.8 + Math.random() * 0.7, 10, 0.014 + Math.random() * 0.012);
       }
