@@ -1298,7 +1298,7 @@ export class Player {
     rotateBoneWorld(b.hip, qHipLean); rotateBoneWorld(b.spine1, qSpLean); rotateBoneWorld(b.spine2, qSpLean);
     // jump: the clip's pelvis turns (JumpShot's bow stance ~45 deg) - the legs follow it, but the upper body keeps the heading
     // it had when the jump was pressed (no torso swing to one side while the legs go to the other); eased in / out with the move
-    { const jm = !!(a && (a.mv.jump || (a.mv.landing && a.mv.upperCalm !== undefined)));
+    { const jm = !!(a && !a.mv.fullBody && (a.mv.jump || (a.mv.landing && a.mv.upperCalm !== undefined)));   // (fullBody moves - the front flip - play the whole clip)
       this.jTwW = damp(this.jTwW ?? 0, jm ? 1 : 0, jm ? 10 : 5, dt);
       if (this.jTwW > 0.002 && this.jTorso0 !== undefined) {
         let d = this.jTorso0 - this.torsoYaw(); d = Math.atan2(Math.sin(d), Math.cos(d));

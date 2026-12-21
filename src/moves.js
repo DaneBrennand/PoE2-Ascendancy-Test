@@ -137,21 +137,21 @@ for (const S of ['dual', 'gs']) MOVES[S + '/berserk'] = { clip: 'cast', warp: [[
 // (anims.json 'sole': the clip's own foot lift), and touchdown starts a landing move on the frame the feet reach the ground.
 // jump: { to: take-off (source s), td: authored touchdown, v0: launch speed m/s, g: gravity m/s^2 }
 for (const S of ['dual', 'gs']) {
-  // JumpShot jump_shot_bow_01 (user pick; assets/anims_jump.* replaces the 'jump' clip, both stances): only the LEGS + pelvis
-  // are used - the upper body is the stance idle (upperCalm 0), the torso keeps its pre-jump heading against the bow stance's ~45 deg
-  // hip turn (player.js torso hold). Authored: crouch f30-35, back (R) foot drives up first (f36), front foot pushes off last (f40),
-  // flight with asymmetric tuck (front knee high), front foot lands f74, back foot f75. In flight the clip frames follow the
-  // physics arc by vertical phase and the clip's own foot lift ('sole', apex 1.19 m) is swapped for the physics height:
-  // arc = clip airtime (34 f = 1.13 s) with the apex lifted 20% (user: a little higher) -> 1.43 m: v0 = 4h/T, g = 8h/T^2.
-  const JT = 34 / 30, JH = 1.19 * 1.2, JV = 4 * JH / JT, JG = 8 * JH / (JT * JT);
-  MOVES[S + '/jump'] = { clip: 'jump', t0: 31 / 30, warp: [[0, 1.3]], blendIn: 0.14, ik: 'jump', upperCalm: 0, jump: { to: 40 / 30, td: 74 / 30, v0: JV, g: JG, clipLegs: true } };
-  MOVES[S + '/jump_run'] = { clip: 'jump', t0: 35 / 30, warp: [[0, 1.5]], blendIn: 0.1, ik: 'jump', upperCalm: 0, jump: { to: 40 / 30, td: 74 / 30, v0: JV, g: JG, run: true, clipLegs: true } };
-  // landing in place: the clip's own staggered touchdown (front foot down, back foot sets down a frame later), held in the
-  // landing crouch, then a long blend back to the stance (feet planted; a re-plant is a lifted step)
-  MOVES[S + '/jump_land'] = { clip: 'jump', t0: 73 / 30, warp: [[0, 0.22]], blendIn: 0.06, blendOut: 0.45, end: 75 / 30, ik: 'plant', landing: true, upperCalm: 0, holdTo: 75 / 30,
-    cancel: { attack: 74 / 30, dodge: 74 / 30, move: 74.5 / 30, swap: 75 / 30 } };
-  // landing with momentum: legs hand straight back to the gait (phase-matched)
-  MOVES[S + '/jump_land_run'] = { clip: 'jump', t0: 73 / 30, warp: [[0, 0.5]], blendIn: 0.06, blendOut: 0.3, end: 75 / 30, legs: true, turn: true, dip: 0.1, landing: true, upperCalm: 0,
+  // Front flip (user pick: Uniques/Shankgonne dodge_sword_sword_01 for the twin swords, dodge_2hsword_01 for the greatsword;
+  // assets/anims_jump.*): the WHOLE body plays the clip (fullBody: no upper-body mask / torso hold / spring layer). The clip
+  // leaves the ground at once (f1), the body lifts 2.21 m (lowest body point, f16 - upside down), lands f29.5, deep squat
+  // f35-38, stands f60. In flight the clip frames follow the physics arc by vertical phase and the clip's own lift ('sole' =
+  // lowest body point) is swapped for the physics height; the arc matches the clip: h 2.21 m, airtime 28.5 f = 0.95 s
+  // (v0 = 4h/T, g = 8h/T^2). The root (and the camera) never rotates with the flip.
+  const JT = 28.5 / 30, JH = 2.21, JV = 4 * JH / JT, JG = 8 * JH / (JT * JT);
+  MOVES[S + '/jump'] = { clip: 'jump', t0: 0, warp: [[0, 1]], blendIn: 0.12, ik: 'jump', fullBody: true, jump: { to: 0.5 / 30, td: 29.5 / 30, v0: JV, g: JG, clipLegs: true } };
+  MOVES[S + '/jump_run'] = { clip: 'jump', t0: 0, warp: [[0, 1]], blendIn: 0.1, ik: 'jump', fullBody: true, jump: { to: 0.5 / 30, td: 29.5 / 30, v0: JV, g: JG, run: true, clipLegs: true } };
+  // landing in place: the clip's own touchdown, squat and stand-up (feet planted), sped up a little; cancellable once standing
+  MOVES[S + '/jump_land'] = { clip: 'jump', t0: 29 / 30, warp: [[0, 1.35]], blendIn: 0.06, blendOut: 0.3, end: 58 / 30, ik: 'plant', landing: true, fullBody: true, holdTo: 40 / 30,
+    cancel: { attack: 40 / 30, dodge: 38 / 30, move: 44 / 30, swap: 48 / 30 } };
+  // landing with momentum: legs hand straight back to the gait (phase-matched), the upper body rides the landing squat out
+  MOVES[S + '/jump_land_run'] = { clip: 'jump', t0: 29 / 30, warp: [[0, 1.4]], blendIn: 0.06, blendOut: 0.3, end: 42 / 30, legs: true, turn: true, dip: 0.1, landing: true, fullBody: true,
+    cancel: { attack: 32 / 30, dodge: 31 / 30, move: 31 / 30, swap: 34 / 30 } };
     cancel: { attack: 73 / 30, dodge: 73 / 30, move: 73 / 30, swap: 74 / 30 } };
 }
 // Blade Buff (pad X / key R): WarCry warcry_{sword_sword,2hsword}_01 - the blades drawn in, then flung out; the coat forms
