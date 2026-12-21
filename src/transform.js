@@ -223,7 +223,7 @@ export class Ascension {
         if (Math.random() > 0.8) continue;
         this.worldOf(s, w); this.outward(w, o);
         const sp = 1.2 + Math.random() * 2.6;
-        gp.emit(w.clone().addScaledVector(o, 0.02), o.clone().multiplyScalar(0.5 + Math.random() * 1.0).add(new THREE.Vector3(0, 0.15 + Math.random() * 0.35, 0)), 0.6 + Math.random() * 0.7, 23, 0.012 + Math.random() * 0.014);   // fine blood mist (soft field)
+        if (Math.random() < 0.35) gp.emit(w.clone().addScaledVector(o, 0.02), o.clone().multiplyScalar(0.5 + Math.random() * 1.0).add(new THREE.Vector3(0, 0.15 + Math.random() * 0.35, 0)), 0.45 + Math.random() * 0.5, 23, 0.008 + Math.random() * 0.008);   // fine blood mist (soft field)
         if (Math.random() < 0.5) this.drops.fling(w, o.clone().multiplyScalar(sp * 0.45).add(new THREE.Vector3((Math.random() - 0.5) * 0.5, 0.3 + Math.random() * 1.0, (Math.random() - 0.5) * 0.5)), 0.0025 + Math.random() * 0.005);   // short heavy throws: most lands within a metre
         if (Math.random() < 0.015) this.chunks.fling(w, o.clone().multiplyScalar(0.4 + Math.random() * 0.6).add(new THREE.Vector3(0, 0.2 + Math.random() * 0.5, 0)), 0.006 + Math.random() * 0.005);   // rare wet bits that slump off and splat close
       }
@@ -259,7 +259,7 @@ export class Ascension {
     for (let i = 0; i < 70; i++) {
       o.set(Math.random() - 0.5, Math.random() * 0.7 - 0.15, Math.random() - 0.5).normalize();
       const p = ch.clone().addScaledVector(o, 0.12 + Math.random() * 0.08).add(new THREE.Vector3(0, (Math.random() - 0.5) * 0.5, 0));
-      gp.emit(p, o.clone().multiplyScalar(0.8 + Math.random() * 1.6).add(new THREE.Vector3(0, 0.3, 0)), 0.7 + Math.random() * 0.8, 23, 0.016 + Math.random() * 0.018);   // a dense soft spray
+      if (i < 28) gp.emit(p, o.clone().multiplyScalar(0.8 + Math.random() * 1.6).add(new THREE.Vector3(0, 0.3, 0)), 0.5 + Math.random() * 0.5, 23, 0.009 + Math.random() * 0.009);   // a soft spray (not a cloud)
       if (i < 40) this.drops.fling(p, o.clone().multiplyScalar(0.8 + Math.random() * 1.6).add(new THREE.Vector3(0, 0.5 + Math.random() * 1.2, 0)), 0.003 + Math.random() * 0.006);
       if (i < 3) this.chunks.fling(p, o.clone().multiplyScalar(0.5 + Math.random() * 0.8).add(new THREE.Vector3(0, 0.6 + Math.random() * 0.6, 0)), 0.007 + Math.random() * 0.005);
     }
