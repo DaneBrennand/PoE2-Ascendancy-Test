@@ -301,8 +301,7 @@ export class DummyImpacts {
     if (rH > 0.05) { const r = wood ? 0.09 : 0.29; p.x = grp.position.x + dx / rH * r; p.z = grp.position.z + dz / rH * r; }
     const n = Math.round((wood ? 10 : 26) * power);
     for (let i = 0; i < n; i++) {
-      // knocked out along the swing and back out of the face struck, with a wide spread
-      const v = new THREE.Vector3().addScaledVector(sd, 1.2 + Math.random() * 2.0).addScaledVector(out, -(0.3 + Math.random() * 1.4)).add(new THREE.Vector3(rnd(1.2), 0.6 + Math.random() * 1.6, rnd(1.2))).multiplyScalar(0.6 + 0.4 * power);
+            const v = new THREE.Vector3().addScaledVector(sd, 0.8 + Math.random() * 1.8).addScaledVector(out, -0.4 + Math.random() * 1.8).add(new THREE.Vector3(rnd(1.0), 0.6 + Math.random() * 1.6, rnd(1.0))).multiplyScalar(0.6 + 0.4 * power);   // sprayed out of the struck face (mostly back toward the attacker) and along the swing
       if (wood) this.splinters.spawn(p.clone().add(new THREE.Vector3(rnd(0.03), rnd(0.04), rnd(0.03))), v.multiplyScalar(1.2), { size: 0.05 + Math.random() * 0.07, life: 10, gy, drag: 0.9, col: [0.3 + rnd(0.04), 0.22 + rnd(0.03), 0.14], flat: 1 });
       else {
         const fibre = Math.random() < 0.3;   // burlap fibres: thinner, darker, lighter (float longer)
@@ -316,7 +315,7 @@ export class DummyImpacts {
     if (gp) {
       const m = Math.round((wood ? 10 : 30) * power);
       for (let i = 0; i < m; i++) {
-        const v = new THREE.Vector3().addScaledVector(sd, 0.3 + Math.random() * 0.9).addScaledVector(out, -(0.2 + Math.random() * 0.6)).add(new THREE.Vector3(rnd(0.45), rnd(0.3) + 0.15, rnd(0.45)));
+        const v = new THREE.Vector3().addScaledVector(sd, 0.3 + Math.random() * 0.9).addScaledVector(out, -0.1 + Math.random() * 0.7).add(new THREE.Vector3(rnd(0.45), rnd(0.3) + 0.15, rnd(0.45)));
         gp.emit(p.clone().add(new THREE.Vector3(rnd(0.06), rnd(0.08), rnd(0.06))), v, 0.7 + Math.random() * 0.9, wood ? 4.0 : 4.4, 0.03 + Math.random() * 0.03);
       }
     }

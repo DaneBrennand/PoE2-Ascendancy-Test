@@ -44,7 +44,7 @@ export default async function (T) {
     await log(tag, 'bits spawned', s1 - s0, 'resting', rest, 'sway timeline', tl.join(' '), 'now', swayMag(d).toFixed(3), 'head', Math.hypot(d.head.rotation.x, d.head.rotation.z).toFixed(3));
   };
   G.setHumanFx(true); await hits('human', D[0]);
-  { fixed = null; shot(D[0], 1.2, 1.0, 0.6, 0.0); await sleep(0.5); await cap('straw_floor_human'); fixed = null; }
+  { fixed = null; shot(D[0], 1.6, 1.3, 1.3, 0.0); await sleep(0.5); await cap('straw_floor_human'); shot(D[0], -1.6, 1.3, 1.0, 0.0); await sleep(0.5); await cap('straw_floor_human_back'); fixed = null; }
   G.setHumanFx(false); await hits('bone', D[1]);
   G.bz.ready = true; key('KeyV'); await frame(); await frame(); key('KeyV', false); await sleep(3.5);
   await log('berserk', G.bz.active);
