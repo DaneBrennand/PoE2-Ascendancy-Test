@@ -330,3 +330,8 @@ UI
 - ❌ (in progress, branch moves) New moves to fill slots: a jump (animations from Interactions or similar) and a sword spell buff (SpellBuff anim) that coats the blades in extra flame (Berserk) / frost (bone) depending on form.
 - ❌ (23:04, in progress, branch lunge2) Lunging Strike beam (bone form) is a sprite that clips through things: must be a proper particle beam like the boss's, frost themed; hitting a target causes an explosion and leaves marks like other attacks.
 - ❌ (23:05, in progress, branch split2) World Splitter: the ground slice/flames appear far too late and are not aligned to where the blade hits the ground - tighten timing and position.
+
+## 21 Dec 23:26 - NEW PHASE: human base character -> transformation -> Ascendancy
+- ❌ (in progress, branch human) Human base character from Gladiator_armour.mb on the same rig/animations; textures as referenced; skin with subsurface; hair; Falchion + CommanderSword (dual) and Montante (2H); Worldcutter model for the human World Splitter.
+- ❌ (in progress, branch vanilla) Human form = vanilla moveset: same attacks, plain physical white/beige slashes and impacts, fractures without glow, no magic/elemental properties.
+- ❌ (in progress, branch transform) Transformation input (human form, D-up/V): devastating animation; clothes and hair burn away, skin melts and explodes in blood revealing the bone form; eyes burst ghostly cyan with lens flares; gore and blood splashing onto the ground. The bone/Berserk gameplay becomes the 'Ascendancy' after it.
