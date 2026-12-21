@@ -25,7 +25,7 @@ function mats() {
     straw: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0 }),
     iron: new THREE.MeshStandardMaterial({ color: 0x2a2724, roughness: 0.62, metalness: 0.85 }),
     shield: set('dwood', { color: 0x9a8f86 }),
-    patch: set('burlap', { color: 0x9c8466 }),   // a darker, older piece of sacking sewn on as a patch (same program)   // shield planks: the same oak, older and greyer
+    patch: set('burlap', { color: 0x7e6a52 }),   // a darker, older piece of sacking sewn on as a patch (same program)   // shield planks: the same oak, older and greyer
   };
   return MATS;
 }
@@ -154,7 +154,7 @@ export function buildDummy(variant = 0, seed = 1) {
   const S = (g) => { g.translate(0, -0.14, 0); return g; };   // build in grp space, shift into sway space
   const lean = (R() - 0.5) * 0.04;   // each post stands a touch off plumb
   sway.rotation.z = lean; sway.userData.lean = lean;
-  const woodParts = [S(timber(1.78, 0.155, 0.155, V(0, 0.95, 0), null, 0.5 + R()))];   // the post (runs up into the head)
+  const woodParts = [S(timber(1.5, 0.155, 0.155, V(0, 0.85, 0), null, 0.5 + R()))];   // the post (ends inside the torso's shoulders: never through the narrow neck tie)
   // crossbar through the shoulders
   const armY = 1.47 + (R() - 0.5) * 0.03; const armL = 1.22;
   woodParts.push(S(timber(armL, 0.085, 0.08, V(0, armY, 0.0), qZ, 0.7 + R())));
@@ -166,7 +166,7 @@ export function buildDummy(variant = 0, seed = 1) {
   const tProf = [[0.86, 0.05], [0.9, 0.14], [0.96, 0.235], [1.04, 0.255], [1.14, 0.245], [1.26, 0.26], [1.37, 0.3], [1.45, 0.315], [1.52, 0.3], [1.575, 0.25], [1.615, 0.16], [1.65, 0.09], [1.69, 0.07]];
   const TSZ = 0.7, sxf = (y) => 1 + 0.16 * Math.exp(-(((y - 1.49) / 0.09) ** 2)) - 0.05 * Math.exp(-(((y - 1.15) / 0.12) ** 2));   // shoulders, waist
   const bands = [1.19, 1.4];
-  const torsoG = sack(tProf, { seed: seed * 3 + 1, sz: TSZ, sxf, lump: 0.03, lump2: 0.07, sag: [[0.93, 1.18, 0.05], [1.2, 1.39, 0.045], [1.41, 1.6, 0.03]], folds: [[0.9, 0.05, 0.18, 11], [1.655, 0.04, 0.22, 9], ...bands.map((b) => [b, 0.025, 0.07, 14])], uRep: 7 });
+  const torsoG = sack(tProf, { seed: seed * 3 + 1, sz: TSZ, sxf, lump: 0.034, lump2: 0.12, sag: [[0.93, 1.18, 0.09], [1.2, 1.39, 0.08], [1.41, 1.6, 0.05]], folds: [[0.9, 0.06, 0.3, 11], [1.655, 0.04, 0.22, 9], ...bands.map((b) => [b, 0.025, 0.07, 14])], uRep: 7 });
   const burlapParts = [S(torsoG)];
   // sack head (its own pivot at the neck so it lags the post)
   const head = new THREE.Group(); head.position.set(0, 1.68 - 0.14, 0); sway.add(head);
@@ -215,14 +215,14 @@ export function buildDummy(variant = 0, seed = 1) {
   {
     const aS = Math.PI + (R() - 0.5) * 0.3, pts = [];
     for (let y = 0.95; y <= 1.6; y += 0.025) pts.push(surf(aS + Math.sin(y * 9 + seed) * 0.03, y, 0.002));
-    const welt = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 60, 0.0055, 5, false); { const U = welt.attributes.uv; for (let i = 0; i < U.count; i++) U.setXY(i, U.getY(i) * 0.15, U.getX(i) * 2.6); }
+    const welt = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 60, 0.008, 5, false); { const U = welt.attributes.uv; for (let i = 0; i < U.count; i++) U.setXY(i, U.getY(i) * 0.15, U.getX(i) * 2.6); }
     burlapParts.push(S(welt));
     for (let y = 0.98; y < 1.58; y += 0.032 + R() * 0.008) {
       const a0 = aS + Math.sin(y * 9 + seed) * 0.03, c = new THREE.LineCurve3(surf(a0 - 0.05, y, 0.004), surf(a0 + 0.05, y + 0.014, 0.004));
       ropes.push(ropeAlong(c, 0.0018, 2));
     }
     // the patch: a frayed-edged rectangle of older sacking on the chest, its weave turned against the sack's
-    const aP = Math.PI / 2 + (R() < 0.5 ? -1 : 1) * (0.45 + R() * 0.25), yP = 1.25 + R() * 0.04, hw = 0.32, hh = 0.06, NU = 14, NV = 8, ppos = [], puv = [], pidx = [];
+    const aP = Math.PI / 2 + (R() < 0.5 ? -1 : 1) * (0.45 + R() * 0.25), yP = 1.25 + R() * 0.04, hw = 0.42, hh = 0.075, NU = 14, NV = 8, ppos = [], puv = [], pidx = [];
     const rot = 0.3 + R() * 0.4, cr = Math.cos(rot), sr = Math.sin(rot), edge = [];
     for (let j = 0; j <= NV; j++) for (let i = 0; i <= NU; i++) {
       let u = (i / NU) * 2 - 1, v = (j / NV) * 2 - 1;
@@ -292,6 +292,7 @@ function cleanUV(g) { for (const k of Object.keys(g.attributes)) if (!['position
 // ---- flying straw / fibres / splinters (instanced, physically tumbling; settle on the floor, wither away)
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(), _c = new THREE.Color(), _v = new THREE.Vector3(), _w = new THREE.Vector3();
 const rnd = (a = 1) => (Math.random() * 2 - 1) * a;
+const _tq = new THREE.Quaternion(), _ty = new THREE.Vector3(0, 1, 0), _ta = new THREE.Vector3(), _tb = new THREE.Vector3();
 class Bits {
   constructor(scene, geo, N, mat) {
     this.mesh = new THREE.InstancedMesh(geo, mat, N); this.mesh.frustumCulled = false; this.mesh.castShadow = true; this.mesh.receiveShadow = true;
@@ -303,7 +304,9 @@ class Bits {
   spawn(p, v, { size = 0.08, life = 7, gy = 0, drag = 3, col = [0.6, 0.5, 0.3], flat = 1 } = {}) {
     const q = this.P[this.i]; const id = this.i; this.i = (this.i + 1) % this.N;
     q.on = true; q.rest = false; q.t = 0; q.life = life * (0.75 + Math.random() * 0.5); q.gy = gy; q.drag = drag; q.p.copy(p); q.v.copy(v);
-    q.r.set(Math.random() * 6.28, Math.random() * 6.28, Math.random() * 6.28); q.w.set(rnd(7), rnd(7), rnd(7));   // a slow, lazy tumble (light stalks catch the air) q.s = size; q.sx = flat;
+    // pulled out of the stuffing lengthwise: the stalk starts aligned (loosely) with its flight, then tumbles slowly
+    _tq.setFromUnitVectors(_ty, _ta.copy(v).add(_tb.set(rnd(0.6), rnd(0.6), rnd(0.6)).multiplyScalar(v.length() + 0.5)).normalize()); q.r.setFromQuaternion(_tq, 'YXZ');
+    q.w.set(rnd(7), rnd(7), rnd(7));   // a slow, lazy tumble (light stalks catch the air) q.s = size; q.sx = flat;
     this.mesh.setColorAt(id, _c.setRGB(col[0], col[1], col[2])); this.mesh.instanceColor.needsUpdate = true; this.mesh.visible = true;
   }
   update(dt) {
@@ -361,14 +364,14 @@ export class DummyImpacts {
     const gy = W ? W.groundAt(grp.position.x, grp.position.z, base + 0.3).y : base;   // the floor under the dummy (not the top of its post's collider)
     // contact point on the dummy's surface, toward the attacker
     if (rH > 0.05) { const r = wood ? 0.09 : 0.29; p.x = grp.position.x + dx / rH * r; p.z = grp.position.z + dz / rH * r; }
-    const n = Math.round((wood ? 14 : 50) * power);
+    const n = Math.round((wood ? 12 : 44) * power);
     for (let i = 0; i < n; i++) {
             const v = new THREE.Vector3().addScaledVector(sd, 0.8 + Math.random() * 1.8).addScaledVector(out, -0.4 + Math.random() * 1.8).add(new THREE.Vector3(rnd(1.0), 0.6 + Math.random() * 1.6, rnd(1.0))).multiplyScalar((0.6 + 0.4 * power) * 0.7);   // sprayed out of the struck face (mostly back toward the attacker) and along the swing
       if (wood) this.splinters.spawn(p.clone().add(new THREE.Vector3(rnd(0.03), rnd(0.04), rnd(0.03))), v.multiplyScalar(1.2), { size: 0.05 + Math.random() * 0.07, life: 10, gy, drag: 0.9, col: [0.3 + rnd(0.04), 0.22 + rnd(0.03), 0.14], flat: 1 });
       else {
         const fibre = Math.random() < 0.3;   // burlap fibres: thinner, darker, lighter (float longer)
         const c = fibre ? [0.36, 0.27, 0.15] : STRAW_COLS[(Math.random() * STRAW_COLS.length) | 0];
-        this.straw.spawn(p.clone().add(new THREE.Vector3(rnd(0.04), rnd(0.05), rnd(0.04))), v, { size: fibre ? 0.08 + Math.random() * 0.07 : 0.13 + Math.random() * 0.13, life: 12, gy, drag: fibre ? 4.5 : 3.2, col: c, flat: fibre ? 0.45 : 1 });
+        this.straw.spawn(p.clone().add(new THREE.Vector3(rnd(0.09), rnd(0.1), rnd(0.09))), v, { size: fibre ? 0.07 + Math.random() * 0.06 : 0.1 + Math.random() * 0.12, life: 12, gy, drag: fibre ? 4.5 : 3.2, col: c, flat: fibre ? 0.45 : 1 });
       }
     }
     if (wood && Math.random() < 0.6) for (let i = 0; i < 3; i++) this.straw.spawn(p.clone(), new THREE.Vector3(rnd(0.8), 0.5 + Math.random(), rnd(0.8)), { size: 0.05, life: 5, gy, drag: 4, col: [0.34, 0.26, 0.15], flat: 0.5 });   // a few loose fibres off a padded end
