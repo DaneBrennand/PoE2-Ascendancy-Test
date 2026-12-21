@@ -43,7 +43,7 @@ export function installAudioHooks(audio, g) {
   wrap(cx, 'markBurst', (r, pos, radius = 0.5, o = {}) => { if (!pos || !once('mark', 0.08)) return; A.play('crater', { pos: pos.clone(), gain: Math.min(1.1, 0.5 + radius * 0.6) }); if (o.frost) A.play('frost', { pos: pos.clone(), gain: 0.6 }); });
   if (cx && cx.scorchField) {
     wrap(cx.scorchField, 'add', (r, origin, gy, dir, speed, hw, h, frost) => { if (origin && once('scorch', 0.08)) A.play(frost ? 'frost' : 'scorch', { pos: origin.clone() }); });
-    wrap(cx.scorchField, 'addBurst', (r, pos, o = {}) => { if (pos && once('mark', 0.08)) { A.play('crater', { pos: pos.clone(), gain: 0.8 }); A.play(o.frost ? 'frost' : 'scorch', { pos: pos.clone(), gain: 0.6 }); } });
+    wrap(cx.scorchField, 'addBurst', (r, pos, o = {}) => { if (pos && once('mark', 0.08)) { A.play('crater', { pos: pos.clone(), gain: 0.8 }); if (!o.phys) A.play(o.frost ? 'frost' : 'scorch', { pos: pos.clone(), gain: 0.6 }); } });
   }
   // Berserk: the transform (enter / leave) and the unlock
   wrap(bz, 'toggle', (on) => {
