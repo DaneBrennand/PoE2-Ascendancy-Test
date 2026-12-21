@@ -96,7 +96,15 @@ export class BladeContact {
       // 2) still on the surface: the edge grinding along it - follow it with the scuff and a thin stream of sparks
       if (st.on) {
         let cp = null, so = null;
-        for (let i = 2; i < n; i++) { const s0 = this._inside(pts[i]); if (s0 && !this._inside(pts[i - 1])) { so = s0; cp = this._surface(s0, pts[i - 1], pts[i], new THREE.Vector3()); this._normal(s0, pts[i], pts[i - 1], _n); break; } }
+        // where the edge crosses the surface now (entering or leaving it along the blade): the crossing nearest the last
+        // contact point, so the stroke follows the edge continuously instead of jumping along the blade
+        let bd = 0.3 * 0.3, ins = pts.map((p, i) => i < 1 ? null : this._inside(p));
+        for (let i = 2; i < n; i++) {
+          const a0 = ins[i - 1], a1 = ins[i]; if (!a0 === !a1) continue;
+          const sIn = a1 || a0, pin = a1 ? pts[i] : pts[i - 1], pout = a1 ? pts[i - 1] : pts[i];
+          const q = this._surface(sIn, pout, pin, _c.clone()); const d2 = q.distanceToSquared(st.last);
+          if (d2 < bd) { bd = d2; cp = q; so = sIn; this._normal(sIn, pin, pout, _n); }
+        }
         if (!cp) { st.on = false; continue; }
         const vel = _v.subVectors(cp, st.last).divideScalar(dt), sp = vel.length();
         if (sp > 0.6 && cp.distanceTo(st.last) > 0.005) {

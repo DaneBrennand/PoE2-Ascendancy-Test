@@ -156,7 +156,7 @@ const GLSL = /* glsl */`
         float band = 1.0 - smoothstep(0.5, 1.0, abs(lc) / max(wv, 1e-3) + (nE - 0.5) * 0.7);
         float aaS = 1.0 - smoothstep(0.0015, 0.004, px);   // striations fade out (to their mean) before they can alias
         float s1 = scN1(lc * 380.0 + sdd * 7.0) * 0.6 + scN1(lc * 150.0 + al * 2.0 + sdd) * 0.4;
-        float stri = mix(0.7, 0.4 + 0.6 * smoothstep(0.3, 0.7, s1), aaS);
+        float stri = mix(0.8, 0.6 + 0.4 * smoothstep(0.3, 0.7, s1), aaS);
         float skip = mix(1.0, smoothstep(0.18, 0.5, scN1(al * 13.0 + sdd * 5.0) * 0.7 + nE * 0.3), 0.55);           // the edge skips where it hopped
         float scr = band * stri * skip;
         // the gouge: a thin dark groove (widened to at least a pixel and faded to match, so it never shimmers)
@@ -164,8 +164,10 @@ const GLSL = /* glsl */`
         float gc = lc - (scN1(al * 4.0 + sdd * 2.0) - 0.5) * wv * 0.6;
         float g = (1.0 - smoothstep(gwE * 0.35, gwE, abs(gc))) * (gw / gwE) * smoothstep(0.25, 0.45, scN1(al * 11.0 + sdd * 9.0) * 0.8 + nE * 0.2);
         // chipped pits where it first struck (a hard hit chips more)
-        vec3 pc = floor(w * 70.0); float ph = scH3(pc + sdd);
-        float pit = step(0.86 - 0.12 * st, ph) * (1.0 - smoothstep(0.0, 0.06 + 1.5 * hw, al)) * band * (1.0 - smoothstep(0.004, 0.01, px));
+        vec3 pw = w * 70.0 + vec3(sdd); vec3 pc = floor(pw); float ph = scH3(pc);   // (round jittered chips, never cell-shaped blocks)
+        vec3 pj = vec3(scH3(pc + 1.7), scH3(pc + 5.3), scH3(pc + 9.1)) - 0.5;
+        float pd = length(fract(pw) - 0.5 - pj * 0.4) * (0.8 + 0.5 * nE);
+        float pit = step(0.86 - 0.12 * st, ph) * (1.0 - smoothstep(0.1, 0.24, pd)) * (1.0 - smoothstep(0.0, 0.06 + 1.5 * hw, al)) * band * (1.0 - smoothstep(0.004, 0.01, px));
         float keep = (1.0 - smoothstep(40.0 * Ls, 52.0 * Ls, age)) * (1.0 - smoothstep(0.04, 0.1, abs(dn)));
         sk.x = max(sk.x, scr * keep * (0.55 + 0.45 * st));
         sk.y = max(sk.y, max(g, pit * 0.8) * keep);
