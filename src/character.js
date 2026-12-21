@@ -202,10 +202,13 @@ export function cutoutFor(overrideMat, src) {
 }
 
 export { tex as loadTex };
-export function addDissolve(material) {
+// plain: the human (base form) weapons - same dissolve / phase-in, but no magic in the light: the authored glow map
+// (Worldcutter) keeps its own colour, the dissolve edge is a pale bone-white seam, no blood grade, no ghost tint
+export function addDissolve(material, opts = {}) {
+  const plain = !!opts.plain;
   const m = material.clone();
   m.userData.dissolve = { value: 0 };
-  m.userData.edge = { value: new THREE.Color(3.0, 0.45, 0.15) };
+  m.userData.edge = { value: plain ? new THREE.Color(1.2, 1.1, 0.95) : new THREE.Color(3.0, 0.45, 0.15) };
   m.userData.glow = { value: 0 };
   const base = material.onBeforeCompile;
   m.onBeforeCompile = (sh, r) => {
@@ -221,7 +224,10 @@ export function addDissolve(material) {
         float dn = fbm3(vObjPos*9.0) * 0.85 + (vObjPos.y*0.25+0.5)*0.15;
         float dEdge = dn - uDissolve;
         if (dEdge < 0.0) discard;`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      .replace('#include <emissivemap_fragment>', plain ? `#include <emissivemap_fragment>
+        float edgeT = 1.0 - smoothstep(0.0, uEdgeWidth, dEdge);
+        totalEmissiveRadiance += uEdgeColor * edgeT * step(0.001, uDissolve) * 2.0;
+` : `#include <emissivemap_fragment>
         {   // blade glow grade: deep blood red, high contrast - mid tones sink, only the brightest veins run hot
           float eMax = max(max(emissive.r, emissive.g), emissive.b);
           if (eMax > 1e-4) {
@@ -236,7 +242,7 @@ export function addDissolve(material) {
         totalEmissiveRadiance = ghostify(totalEmissiveRadiance, 1.0 - uThemeRed);   // bone form: cold cyan ghost light in the blades
 `);
   };
-  m.customProgramCacheKey = () => 'dissolve_sss';
+  m.customProgramCacheKey = () => (plain ? 'dissolve_plain' : 'dissolve_sss');
   return m;
 }
 
