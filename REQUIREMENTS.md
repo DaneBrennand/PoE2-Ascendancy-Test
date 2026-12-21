@@ -529,3 +529,5 @@ UI
 - ❌ (10:18) Scabbards are upside down: rotate 180° (opening at the belt, tip down), swords re-seated to match. (branch scabbard2)
 - ❌ (10:22) Scabbards attached firmly at one pivot, swinging/bouncing with movement via physics with real weight - nothing spazzy. (branch scabbard2)
 - ❌ (10:25) Scabbard rotation limits so it can't bend into the body, plus collision with the legs and anything that bumps it during all movement. (branch scabbard2)
+- ❌ (10:32) Basic sword swing sounds are too special/deep/semi-magical: make them crisp, sharp sword slash/slice sounds with a slight weighty oomph behind. (branch swings)
+- ❌ (10:32) Hip scabbards sit a little too low: slide them up along their axis (user markup) so the buckle lines up with the upper leg. (branch scabbard2)
