@@ -40,7 +40,9 @@ export const TR_GLSL = /* glsl */`
   // burned away; bone not yet revealed). 9.0 = idle (no transformation running for this layer)
   float trEdge(){
     float th = uTrLayer < 0.5 ? uTrFront.x : uTrLayer < 1.5 ? uTrFront.y : uTrLayer < 2.5 ? uTrFront.z : uTrFront.w;
+#ifndef TR_RIGID
     if (uTrLayer < 0.5 && th > -0.5) th = mix(th, min(th, uTrBrief), trBriefK(vTrP));   // the outfit over the groin outlasts the bone reveal there
+#endif
     if (uTrLayer > 2.5) return th > 8.0 ? 9.0 : th - trField(vTrP);
     return th < -0.5 ? 9.0 : trField(vTrP) - th;
   }`;
@@ -132,7 +134,9 @@ const TR_VERT = /* glsl */`
 const VERT_DISP = /* glsl */`
   if (uTrLayer < 1.5) {
     float th = uTrLayer < 0.5 ? uTrFront.x : uTrFront.y;
+#ifndef TR_RIGID
     if (uTrLayer < 0.5 && th > -0.5) th = mix(th, min(th, uTrBrief), smoothstep(0.70, 0.76, vTrP.y) * (1.0 - smoothstep(1.0, 1.06, vTrP.y)) * (1.0 - smoothstep(0.17, 0.24, abs(vTrP.x))));
+#endif
     if (th > -0.5) { float e = trFieldV(vTrP) - th; float k = 1.0 - smoothstep(0.0, 0.07, e); k *= step(0.0, e);
       transformed += normalize(objectNormal) * k * k * 0.014 + vec3(0.0, 0.006, 0.0) * k; }   // the burning edge curls up and away
   } else if (uTrLayer < 2.5 && uTrHeat > 0.001) {
@@ -142,7 +146,7 @@ const VERT_DISP = /* glsl */`
 function inject(sh, layerU, rigid = false) {
   Object.assign(sh.uniforms, { uTrToLocal: TR.uTrToLocal, uTrFront: TR.uTrFront, uTrBrief: TR.uTrBrief, uTrTime: TR.uTrTime, uTrHeat: TR.uTrHeat, uTrWet: TR.uTrWet, uTrGlow: TR.uTrGlow, uTrCrack: TR.uTrCrack, uTrLayer: layerU });
   // skinned meshes: bind-pose position; rigid burnables (weapons, scabbards on bones): their world position in the character's root space
-  sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vTrP; uniform mat4 uTrToLocal;\n' + TR_VERT + '\nvoid main() {\n  vTrP = ' + (rigid ? '(uTrToLocal * modelMatrix * vec4(position, 1.0)).xyz' : 'position') + ';');
+  sh.vertexShader = sh.vertexShader.replace('void main() {', (rigid ? '#define TR_RIGID\n' : '') + 'varying vec3 vTrP; uniform mat4 uTrToLocal;\n' + TR_VERT + '\nvoid main() {\n  vTrP = ' + (rigid ? '(uTrToLocal * modelMatrix * vec4(position, 1.0)).xyz' : 'position') + ';');
   sh.fragmentShader = sh.fragmentShader.replace('void main() {', (rigid ? '#define TR_RIGID\n' : '') + TR_GLSL + '\nvoid main() {');
 }
 // shaded material: cut + burn / tear / wet shading. layer: TR_LAYER value. Call before the material first compiles.
