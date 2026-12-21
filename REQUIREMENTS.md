@@ -371,3 +371,7 @@ UI
 - ❌ (00:00, in progress, branch bladefire) Sword flames: too small, repetitive, don't stay with the sword (left floating in the air) - need a simulation/VDB-like look of soft particles with sharp flame licking that stays attached to the blade.
 - ❌ (00:11) Jump animation: legs swing behind - must be the idle leg shape with legs lifted up (tuck); find better clips / blend parts (jump-slash skill etc.). (branch moves)
 - ❌ (00:11) Audio: no weird musical sound effects anywhere; sword swings must be meaty heavy swings, not light puny slashes. (branch audio)
+- ❌ (00:15) Overnight standing order: keep working until visuals, sounds, animations and feel are top quality.
+  - Blade flames: tasteful, subtle, blended; ONLY while the blade buff is active; spawn along the blade core respecting its shape; caustic/perlin motion that drags and dissipates into particles. (branch bladefire)
+  - Human base: every material/texture working as the source material graphs define; skin SSS; eyes correct. (branch human)
+  - Sound: punchy, dark fantasy, impactful, morose, slick; no high-fantasy/whimsical/musical sounds. (branch audio)
