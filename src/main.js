@@ -447,7 +447,7 @@ function teleport(p, yaw) {
   // (rig.lockAim is an OFFSET from the pivot, not a world point: it used to get the teleport delta added - at load that
   // was the whole spawn position, so the camera swung ~140 degrees and pitched down while it decayed. snap() zeroes it)
   player.pos.copy(p); player.vel.set(0, 0, 0); player.yaw = yaw; player.action = null; player.lock = null;
-  player.group.position.copy(p); skirt.inited = false; rig.snap(player, yaw + Math.PI, 0.2);
+  player.group.position.copy(p); skirt.inited = false; weapons.resetSheaths(); rig.snap(player, yaw + Math.PI, 0.2);
   rig.update(0, player, input, fx);   // place the camera itself at the rest pose now (dt 0: no smoothing step)
   if (mblur.reset) mblur.reset();
 }

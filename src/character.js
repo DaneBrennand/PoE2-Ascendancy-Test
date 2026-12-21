@@ -225,8 +225,8 @@ export function addDissolve(material, opts = {}) {
     sh.uniforms.uEdgeColor = m.userData.edge;
     sh.uniforms.uEdgeWidth = { value: 0.08 };
     sh.uniforms.uGlowBoost = m.userData.glow; sh.uniforms.uThemeRed = THEME.uThemeRed;
-    sh.uniforms.uBuff = BUFF.uBuff; sh.uniforms.uBuffFrost = BUFF.uBuffFrost; sh.uniforms.uBuffTime = BUFF.uBuffTime;   // blade coat (bladebuff.js)
-    sh.uniforms.uBzW = BERSERK.uBerserk;   // Berserk on the blades: a dark blood-tempered steel, not a red mirror
+    sh.uniforms.uBuff = opts.noBuff ? { value: 0 } : BUFF.uBuff; sh.uniforms.uBuffFrost = BUFF.uBuffFrost; sh.uniforms.uBuffTime = BUFF.uBuffTime;   // blade coat (bladebuff.js); noBuff: scabbards (same program, their own zero uniform)
+    sh.uniforms.uBzW = opts.noBuff ? { value: 0 } : BERSERK.uBerserk;   // Berserk on the blades: a dark blood-tempered steel, not a red mirror
     sh.uniforms.uRevY = m.userData.rev;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObjPos;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjPos = position;');
