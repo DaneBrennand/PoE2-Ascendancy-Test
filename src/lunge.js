@@ -124,7 +124,7 @@ export class FrostLance {
 }
 
 const R = (s = 1) => (Math.random() * 2 - 1) * s;
-const FROST_FLASH = new THREE.Vector3(0.35, 1.25, 1.4);
+const FROST_FLASH = new THREE.Vector3(0.12, 0.55, 0.62);   // the impact's instant flash: frost cyan, moderate (was a near-white 0.35 / 1.25 / 1.4)
 export class LungeBeam {
   constructor(scene, gp, fieldScene = null) {
     this.beam = new FrostLance(scene, fieldScene, gp); this.gp = gp;
