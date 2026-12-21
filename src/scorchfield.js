@@ -127,10 +127,10 @@ const GLSL = /* glsl */`
     return mix(c, vec3(2.2, 3.6, 3.6), smoothstep(0.85, 1.15, T)); }
   // r: x burnt cover, y furrow depth, z max glow, w age     fr: x frozen cover
   // bx: x ash-grey / rime grit, y crack recess, z raised rim lip      emberE: glow emission (both palettes)
-  // sk: blade scuffs - x pale scraped stone, y dark gouge     px: world size of one pixel here (anti-aliasing; measured
+  // sk: blade scuffs - x pale scraped stone / lips, y dark gouged core, z relief height (m)     px: world size of one pixel here (anti-aliasing; measured
   // outside the loop: no derivatives in its divergent flow)
-  vec4 scorchAt(vec3 w, vec2 uv, float px, out vec3 emberE, out vec4 fr, out vec3 bx, out vec2 sk){
-    vec4 r = vec4(0.0, 0.0, 0.0, 99.0); emberE = vec3(0.0); fr = vec4(0.0); bx = vec3(0.0); sk = vec2(0.0);
+  vec4 scorchAt(vec3 w, vec2 uv, float px, out vec3 emberE, out vec4 fr, out vec3 bx, out vec3 sk){
+    vec4 r = vec4(0.0, 0.0, 0.0, 99.0); emberE = vec3(0.0); fr = vec4(0.0); bx = vec3(0.0); sk = vec3(0.0);
     // texture lookups stay outside the slot loop (no gradient ops inside runtime-length loops on D3D)
     vec4 cm = texture2D(tChar, uv);
     vec4 cm2 = texture2D(tChar, uv * 2.7 + vec2(0.37, 0.61));
@@ -138,42 +138,53 @@ const GLSL = /* glsl */`
       vec4 O = uScO[i], D = uScD[i], P = uScP[i], E = uScE[i];
       if (P.w < 0.5) continue;
       if (E.x > 1.5) {
-        // ---- SCUFF: where a blade struck / scraped a surface (any orientation: floor, wall, column, step). A straight
-        // segment on the surface's plane (origin O, direction D.xyz, length D.w, normal uScX.xyz): a pale band of
-        // scraped-off weathering, striated along the stroke, with a dark gouge where the edge bit in and chipped pits
-        // where it first struck. Physical (no glow) unless a coated blade made it (faint, quickly fading tint).
-        vec3 rel = w - O.xyz; vec4 X = uScX[i];
-        float al = dot(rel, D.xyz), L = D.w;
+        // ---- SCUFF: where a blade struck / scraped a surface (floor, wall, step, column). One stroke in the surface's
+        // own 2D coordinates - a plane (normal uScX.xyz) or, on a round shaft, the unrolled cylinder (E.x 3: centre O.xz,
+        // radius uScX.x, start angle uScX.y) - from O along D (length D.w), bending sideways by P.z * along^2 so a long
+        // grind stays ONE continuous curved stroke. Across it: a sunk, dark gouged core with chipped pits where it bit,
+        // raised pale lips of freshly broken stone either side, a fainter striated scraped band beyond. Physical (no
+        // glow) unless a coated blade made it (faint, quickly fading tint).
+        vec4 X = uScX[i]; float al, lt, dn;
+        if (E.x > 2.5) {
+          vec2 q = w.xz - O.xz; float ang = atan(q.y, q.x) - X.y; ang -= 6.2831853 * floor((ang + 3.1415927) / 6.2831853);
+          vec2 u2 = vec2(ang * X.x, w.y - O.y); al = dot(u2, D.xy); lt = D.x * u2.y - D.y * u2.x; dn = length(q) - X.x;
+        } else { vec3 rel = w - O.xyz; al = dot(rel, D.xyz); dn = dot(rel, X.xyz); lt = dot(rel, cross(X.xyz, D.xyz)); }
+        float L = D.w;
         if (al < -0.2 || al > L + 0.2) continue;
-        float dn = dot(rel, X.xyz);
-        if (abs(dn) > 0.1) continue;   // only the struck surface (a curved column stays within this over a short stroke)
-        float lt = dot(rel, cross(X.xyz, D.xyz)), hw = P.y;
+        if (abs(dn) > 0.1) continue;   // only the struck surface
+        lt -= P.z * al * al;
+        float hw = P.y;
         if (abs(lt) > hw * 2.5 + 0.03) continue;
         float age = uScTime - P.x; if (age < 0.0) continue;
         float Ls = E.z, sdd = E.w, st = E.y;
         float tap = smoothstep(-0.015, 0.04 + 0.6 * hw, al) * (1.0 - smoothstep(L - 0.03 - 0.8 * hw, L + 0.02, al));   // bites in, lifts out
-        float lc = lt - (scN1(al * 5.0 + sdd) - 0.5) * hw * 0.6;                                                       // the stroke wavers a little
-        float wv = hw * (0.5 + 0.5 * scN1(al * 8.0 + sdd * 3.0)) * (0.3 + 0.7 * tap);
+        float lc = lt - (scN1(al * 5.0 + sdd) - 0.5) * hw * 0.5;                                                       // the stroke wavers a little
+        float wv = hw * (0.6 + 0.4 * scN1(al * 8.0 + sdd * 3.0)) * (0.3 + 0.7 * tap);
         float nE = scN3(SC_ROT * w * 41.0 + sdd);
-        float band = 1.0 - smoothstep(0.5, 1.0, abs(lc) / max(wv, 1e-3) + (nE - 0.5) * 0.7);
+        float x = abs(lc) / max(wv, 1e-3);
+        float skip = mix(1.0, smoothstep(0.18, 0.5, scN1(al * 13.0 + sdd * 5.0) * 0.7 + nE * 0.3), 0.45);   // the edge skips where it hopped
+        float core = (1.0 - smoothstep(0.12, 0.36, x + (nE - 0.5) * 0.22)) * tap * mix(1.0, skip, 0.6);
+        float lip = smoothstep(0.2, 0.42, x + (nE - 0.5) * 0.15) * (1.0 - smoothstep(0.55, 0.95, x + (nE - 0.5) * 0.5)) * tap;
+        float band = 1.0 - smoothstep(0.5, 1.0, x * 0.75 + (nE - 0.5) * 0.7);
         float aaS = 1.0 - smoothstep(0.0015, 0.004, px);   // striations fade out (to their mean) before they can alias
         float s1 = scN1(lc * 380.0 + sdd * 7.0) * 0.6 + scN1(lc * 150.0 + al * 2.0 + sdd) * 0.4;
         float stri = mix(0.8, 0.6 + 0.4 * smoothstep(0.3, 0.7, s1), aaS);
-        float skip = mix(1.0, smoothstep(0.18, 0.5, scN1(al * 13.0 + sdd * 5.0) * 0.7 + nE * 0.3), 0.55);           // the edge skips where it hopped
-        float scr = band * stri * skip;
-        // the gouge: a thin dark groove (widened to at least a pixel and faded to match, so it never shimmers)
+        float scr = max(lip * 0.95, band * stri * 0.6) * skip;
+        // the fine gouge where the edge itself cut (widened to at least a pixel and faded to match: never shimmers)
         float gw = (0.0025 + 0.005 * st) * (0.4 + 0.9 * scN1(al * 19.0 + sdd)) * tap, gwE = max(gw, px * 0.9);
-        float gc = lc - (scN1(al * 4.0 + sdd * 2.0) - 0.5) * wv * 0.6;
-        float g = (1.0 - smoothstep(gwE * 0.35, gwE, abs(gc))) * (gw / gwE) * smoothstep(0.25, 0.45, scN1(al * 11.0 + sdd * 9.0) * 0.8 + nE * 0.2);
+        float g = (1.0 - smoothstep(gwE * 0.35, gwE, abs(lc))) * (gw / gwE) * smoothstep(0.25, 0.45, scN1(al * 11.0 + sdd * 9.0) * 0.8 + nE * 0.2);
         // chipped pits where it first struck (a hard hit chips more)
         vec3 pw = w * 70.0 + vec3(sdd); vec3 pc = floor(pw); float ph = scH3(pc);   // (round jittered chips, never cell-shaped blocks)
         vec3 pj = vec3(scH3(pc + 1.7), scH3(pc + 5.3), scH3(pc + 9.1)) - 0.5;
         float pd = length(fract(pw) - 0.5 - pj * 0.4) * (0.8 + 0.5 * nE);
         float pit = step(0.86 - 0.12 * st, ph) * (1.0 - smoothstep(0.1, 0.24, pd)) * (1.0 - smoothstep(0.0, 0.06 + 1.5 * hw, al)) * band * (1.0 - smoothstep(0.004, 0.01, px));
         float keep = (1.0 - smoothstep(40.0 * Ls, 52.0 * Ls, age)) * (1.0 - smoothstep(0.04, 0.1, abs(dn)));
-        sk.x = max(sk.x, scr * keep * (0.55 + 0.45 * st));
-        sk.y = max(sk.y, max(g, pit * 0.8) * keep);
-        if (X.w > 0.5) { float T = (g * 0.8 + scr * 0.15) * st * exp(-age / (2.0 * Ls)) * 0.5 * keep; emberE += X.w > 1.5 ? scCold(T) : scHot(T); }   // a coated blade's mark: a faint element tint that cools away
+        float sS = 0.6 + 0.4 * st;
+        sk.x = max(sk.x, scr * keep * sS);
+        sk.y = max(sk.y, max(max(core * 0.62 * sS, g), pit * 0.8) * keep);
+        float ht = (-core * 0.0055 + lip * 0.0016 - g * 0.002) * keep * sS;   // sunk core, raised lips: the moon / torch light rakes it
+        if (abs(ht) > abs(sk.z)) sk.z = ht;
+        if (X.w > 0.5) { float T = (g * 0.8 + core * 0.4 + scr * 0.1) * st * exp(-age / (2.0 * Ls)) * 0.5 * keep; emberE += X.w > 1.5 ? scCold(T) : scHot(T); }   // a coated blade's mark: a faint element tint that cools away
         continue;
       }
       bool rad = E.x > 0.5;
@@ -324,7 +335,7 @@ export function applyScorchToMaterial(mat) {
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + GLSL)
       .replace('#include <map_fragment>', `#include <map_fragment>
       vec2 scUV = scUVof(vScW);
-      vec3 scEm; vec4 scF; vec3 scB; vec2 scK; vec4 scS = scorchAt(vScW, scUV, length(fwidth(vScW)) * 0.7071, scEm, scF, scB, scK);
+      vec3 scEm; vec4 scF; vec3 scB; vec3 scK; vec4 scS = scorchAt(vScW, scUV, length(fwidth(vScW)) * 0.7071, scEm, scF, scB, scK);
       vec4 scMk = texture2D(tChar, scUV);
       vec3 charC = vec3(0.022, 0.018, 0.016) * (0.55 + 0.9 * scMk.b) * (1.0 - 0.75 * scMk.r) + vec3(0.05, 0.048, 0.045) * smoothstep(0.62, 0.9, scMk.g);   // soot tone per plate, black fractures, grey ash grit
       charC = mix(charC, vec3(0.16, 0.15, 0.14) * (0.6 + 0.7 * scMk.g), scB.x);   // pale ash on the outer char
@@ -346,8 +357,8 @@ export function applyScorchToMaterial(mat) {
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       vec4 scNt = texture2D(tCharN, scUV);   // sampled in uniform control flow
       float scC = max(max(scS.x, scF.x), scF.z);
-      if (scS.y + scC + scK.x + scK.y > 0.001) {   // bump: the furrow / crater (sunken floor, raised lip, recessed cracks) + grain (surface-gradient bump)
-        float scHt = -scS.y * 0.05 + scB.z * 0.012 - scB.y * 0.018 + scF.y * 0.028 + (scN3(vScW * 30.0) - 0.5) * 0.0015 * scC - scK.y * 0.003 - scK.x * 0.0005;
+      if (scS.y + scC + scK.x + scK.y + abs(scK.z) * 100.0 > 0.001) {   // bump: the furrow / crater (sunken floor, raised lip, recessed cracks) + grain (surface-gradient bump)
+        float scHt = -scS.y * 0.05 + scB.z * 0.012 - scB.y * 0.018 + scF.y * 0.028 + (scN3(vScW * 30.0) - 0.5) * 0.0015 * scC + scK.z;
         vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition);
         vec3 R1 = cross(dpy, normal), R2 = cross(normal, dpx); float det = dot(dpx, R1);
         vec3 grad = sign(det) * (dFdx(scHt) * R1 + dFdy(scHt) * R2);
@@ -426,27 +437,67 @@ export class ScorchField {
   // a blade's scuff on any surface: p = where the edge met it, n = the surface normal, dir = the blade's travel (projected
   // onto the surface here). strength 0..1 (how hard it bit), elem 0 physical / 1 burn / 2 frost (coated blade only).
   // The stroke lengthens with extendScuff() while the blade keeps sliding along the surface.
-  addScuff(p, n, dir, { halfWidth = 0.03, strength = 0.6, life = 1, elem = 0, length = 0.04 } = {}) {
-    const nn = n.clone().normalize(); const d = dir.clone().addScaledVector(nn, -dir.dot(nn));
-    if (d.lengthSq() < 1e-8) { d.set(1, 0, 0).addScaledVector(nn, -nn.x); if (d.lengthSq() < 1e-6) d.set(0, 0, 1).addScaledVector(nn, -nn.z); }
-    d.normalize();
-    const k = this._slot(), back = Math.min(0.03, length * 0.5);
-    SCORCH.uScO.value[k].set(p.x - d.x * back, p.y - d.y * back, p.z - d.z * back, 0);
-    SCORCH.uScD.value[k].set(d.x, d.y, d.z, length + back);
+  addScuff(p, n, dir, { halfWidth = 0.03, strength = 0.6, life = 1, elem = 0, length = 0.04, cyl = null } = {}) {
+    const k = this._slot(), sd = Math.random() * 50;
+    const s = { id: ++this.gen, t0: this.time, life, scuff: true, hw: halfWidth, heat: 0, bend: 0, cyl: null, pts: 0 };
+    if (cyl) {   // a round shaft: the stroke lives on the unrolled cylinder (u = angle * r, v = height)
+      const a0 = Math.atan2(p.z - cyl.z, p.x - cyl.x);
+      s.cyl = { x: cyl.x, z: cyl.z, r: cyl.r, a0, y0: p.y };
+      const t = new THREE.Vector2(-Math.sin(a0), Math.cos(a0)); let du = dir.x * t.x + dir.z * t.y, dv = dir.y; const l = Math.hypot(du, dv) || 1; du /= l; dv /= l; if (l < 1e-6) { du = 1; dv = 0; }
+      s.d2 = new THREE.Vector2(du, dv);
+      const back = Math.min(0.03, length * 0.5); s.o2 = new THREE.Vector2(-du * back, -dv * back);   // (start, in unrolled coords relative to a0 / y0)
+      s.cyl.a0 += s.o2.x / cyl.r; s.cyl.y0 += s.o2.y; s.o2.set(0, 0);
+      SCORCH.uScO.value[k].set(cyl.x, s.cyl.y0, cyl.z, 0);
+      SCORCH.uScD.value[k].set(du, dv, 0, length + back);
+      SCORCH.uScE.value[k].set(3, strength, life, sd);
+      SCORCH.uScX.value[k].set(cyl.r, s.cyl.a0, 0, elem);
+    } else {
+      const nn = n.clone().normalize(); const d = dir.clone().addScaledVector(nn, -dir.dot(nn));
+      if (d.lengthSq() < 1e-8) { d.set(1, 0, 0).addScaledVector(nn, -nn.x); if (d.lengthSq() < 1e-6) d.set(0, 0, 1).addScaledVector(nn, -nn.z); }
+      d.normalize();
+      const back = Math.min(0.03, length * 0.5);
+      s.o = new THREE.Vector3(p.x - d.x * back, p.y - d.y * back, p.z - d.z * back); s.d = d; s.n = nn;
+      SCORCH.uScO.value[k].set(s.o.x, s.o.y, s.o.z, 0);
+      SCORCH.uScD.value[k].set(d.x, d.y, d.z, length + back);
+      SCORCH.uScE.value[k].set(2, strength, life, sd);
+      SCORCH.uScX.value[k].set(nn.x, nn.y, nn.z, elem);
+    }
     SCORCH.uScP.value[k].set(this.time, halfWidth, 0, 4);
-    SCORCH.uScE.value[k].set(2, strength, life, Math.random() * 50);
-    SCORCH.uScX.value[k].set(nn.x, nn.y, nn.z, elem);
-    this.slots[k] = { id: ++this.gen, o: new THREE.Vector3(p.x - d.x * back, p.y - d.y * back, p.z - d.z * back), d: d.clone(), n: nn, t0: this.time, life, scuff: true, hw: halfWidth, heat: 0 };
+    this.slots[k] = s;
     return { k, id: this.gen };
   }
-  // the blade slid on to p: lengthen the stroke. Returns false when p no longer lies on the stroke's line (it curved
-  // away, left the surface, or doubled back) - the caller starts a new stroke from there.
-  extendScuff(h, p, maxLen = 2.5) {
+  // a point in a stroke's own surface coordinates: { al (along), lt (sideways), off (off the surface) }
+  _scuffCoords(s, p, out) {
+    if (s.cyl) {
+      const C = s.cyl, qx = p.x - C.x, qz = p.z - C.z; let a = Math.atan2(qz, qx) - C.a0; a -= 2 * Math.PI * Math.floor((a + Math.PI) / (2 * Math.PI));
+      const u = a * C.r, v = p.y - C.y0; out.al = u * s.d2.x + v * s.d2.y; out.lt = s.d2.x * v - s.d2.y * u; out.off = Math.abs(Math.hypot(qx, qz) - C.r);
+    } else {
+      _p.subVectors(p, s.o); out.al = _p.dot(s.d); out.off = Math.abs(_p.dot(s.n)); _v.crossVectors(s.n, s.d); out.lt = _p.dot(_v);
+    }
+    return out;
+  }
+  // the blade slid on to p: lengthen the stroke, letting it bend (one continuous curve: lateral = bend * along^2, the
+  // bend refitted to where the edge actually went, as long as that barely moves what is already drawn; a stroke still
+  // only a few cm long is re-aimed instead). Returns false when p can't continue it (left the surface, doubled back,
+  // turned too sharply) - the caller starts a new stroke from there.
+  extendScuff(h, p, maxLen = 3.0) {
     const s = this._live(h); if (!s || !s.scuff) return false;
-    _p.subVectors(p, s.o); const al = _p.dot(s.d), off = Math.abs(_p.dot(s.n)), lat = Math.sqrt(Math.max(0, _p.lengthSq() - al * al - off * off));
-    const L = SCORCH.uScD.value[h.k].w;
-    if (al < L - 0.05 || off > 0.05 || lat > Math.max(0.04, s.hw * 1.2) + al * 0.06 || al > maxLen) return false;
-    SCORCH.uScD.value[h.k].w = Math.max(L, al); return true;
+    const c = this._scuffCoords(s, p, this._sc || (this._sc = {}));
+    const D = SCORCH.uScD.value[h.k], P = SCORCH.uScP.value[h.k], L = D.w;
+    if (c.off > 0.06 || c.al < L - 0.05 || c.al > maxLen) return false;
+    if (L < 0.12 && c.al > 0.03 && Math.abs(c.lt) > 0.01) {   // young stroke: re-aim it at where the edge went
+      if (s.cyl) { const u = c.al * s.d2.x - c.lt * s.d2.y, v = c.al * s.d2.y + c.lt * s.d2.x, l = Math.hypot(u, v); s.d2.set(u / l, v / l); D.x = s.d2.x; D.y = s.d2.y; }
+      else { _v.crossVectors(s.n, s.d); s.d.multiplyScalar(c.al).addScaledVector(_v, c.lt).normalize(); D.x = s.d.x; D.y = s.d.y; D.z = s.d.z; }
+      P.z = 0; s.bend = 0; D.w = Math.max(L, this._scuffCoords(s, p, c).al); return true;
+    }
+    const err = c.lt - s.bend * c.al * c.al, tol = Math.max(0.012, s.hw * 0.5);
+    if (Math.abs(err) > tol) {
+      if (c.al < 0.08) return false;
+      const nb = c.lt / (c.al * c.al);
+      if (Math.abs(nb) > 2.5 || Math.abs(nb - s.bend) * L * L > tol) return false;   // too tight, or it would visibly move the drawn part
+      s.bend = nb; P.z = nb;
+    }
+    D.w = Math.max(L, c.al); return true;
   }
   // World Splitter rend (legacy signature)
   add(origin, groundY, dir, speed, halfWidth, height, frost = false) {
