@@ -267,7 +267,7 @@ export class Corruption {
     // the swept slab is burned into the surfaces it passes (scorchfield.js): register it once, then advance its front
     const g = world.groundAt(m.position.x, m.position.z, m.position.y + 0.5).y;
     if (this.scorchField && w.scSlot === undefined) {   // anchored at the impact point (not wherever the blade is on its first update: at low frame rates that is metres ahead)
-      const p0 = w.p0 || m.position; w.scOrigin = p0.clone().setY(world.groundAt(p0.x, p0.z, m.position.y + 0.5).y); w.scSlot = this.scorchField.add(w.scOrigin, w.scOrigin.y, w.fwd, w.vel.length(), 0.32 + sc * 0.1, (m.position.y - g) + sc * 1.05, !(w.player && w.player.berserk));
+      const p0 = w.p0 || m.position; w.scOrigin = p0.clone().setY(world.groundAt(p0.x, p0.z, m.position.y + 0.5).y); w.scSlot = this.scorchField.add(w.scOrigin, w.scOrigin.y, w.fwd, w.vel.length(), 0.32 + sc * 0.1, (m.position.y - g) + sc * 1.05, !w.red);
     }
     // where the blade actually cuts the ground: the crescent's arc meets the floor ahead of its centre
     const sy = Math.max(-1, Math.min(1, (g - m.position.y) / Math.max(sc, 1e-3))); const cutAhead = sc * Math.sqrt(1 - sy * sy);
@@ -319,7 +319,7 @@ export class Corruption {
     if (!W.length) return;
     const cam = this.camera.position, T = this.time;
     const nz = (x, y) => Math.sin(x * 1.7 + y * 1.3) * 0.5 + Math.sin(x * 0.63 - y * 2.1 + 1.7) * 0.3 + Math.sin(x * 3.9 + y * 3.3 + 4.1) * 0.2;
-    let budget = 420;   // particles per frame for the whole wall
+    let budget = 200;   // flame sprites per frame for the whole wall (flipbook flames: fewer, each a whole tongue)
     const lit = [];
     for (let i = W.length - 1; i >= 0; i--) {
       const q = W[i]; const age = T - q.t;
@@ -338,7 +338,7 @@ export class Corruption {
       if (q.red) {
         // BERSERK - a WALL OF FIRE: dense roots hugging the cut, tall licking tongues (clumped by moving noise) that rise
         // 1.5-3 m, burning hot white-red at the base through blood red to black smoke at the crests, embers spat upward
-        q.acc += dt * 150 * env * (0.35 + clump) * near;
+        q.acc += dt * 95 * env * (0.35 + clump) * near;
         let n = Math.floor(q.acc); q.acc -= n; n = Math.min(n, budget); budget -= n;
         for (let k = 0; k < n; k++) {
           const s = (Math.random() - 0.5) * 0.5, a = (Math.random() - 0.5) * 0.34, root = Math.random() < 0.35;
@@ -531,6 +531,7 @@ export class Corruption {
   nova(center, player) {
     const gp = this.fx.gp; const g = player.world ? player.world.groundAt(center.x, center.z, center.y).y : center.y - 1.1;
     this.novaRing(new THREE.Vector3(center.x, g + 0.95, center.z), player, g);
+    if (this.scorchField) this.scorchField.addBurst(new THREE.Vector3(center.x, g, center.z), { radius: 3.4, frost: !this.novaS.red, heat: 1.0, life: 0.7, speed: 17 });   // a radial cracked burst
     this.release(center, 1.0, player);
     this.fx.post.flash = 0.3;   // not the transformation white-out: the nova itself is the event
     this.fx.post.burst = { p: center.clone(), I: 1.0 };
@@ -595,6 +596,7 @@ export class Corruption {
   // ---- energy EXPELLED: a ring blast + pillar of sparks, shockwave, light, aberration, slow-mo
   release(center, power = 1, player = null) {
     const gp = this.fx.gp; const P = power;
+    this.markBurst(center, 0.8 + 0.6 * P, { heat: 0.8 + 0.2 * P, life: 0.5 + 0.2 * P, speed: 18 });   // the blade's ground impact
     if (false) for (let i = 0; i < 36 * P; i++) {   // (removed)
       const ang = (i / (36 * P)) * Math.PI * 2 + rnd(0.1);
       const v = new THREE.Vector3(Math.cos(ang), 0.1 + Math.random() * 0.25, Math.sin(ang)).multiplyScalar((4 + Math.random() * 3) * P);
@@ -610,9 +612,19 @@ export class Corruption {
       for (const d of player.world.dummies) { const dist = d.pos.distanceTo(center); const R = 7 * P; if (dist < R) { player.world.hitTarget(d, 120 * P * (1 - dist / R), d.pos, 'release'); const k = (1 - dist / R) * 14 * P; d.wobV.x += (d.pos.x - center.x) / (dist + 0.1) * k; d.wobV.y += (d.pos.z - center.z) / (dist + 0.1) * k; d.flash = 1.5; d.corrupt = 1.5; } }
     }
   }
+  // ---- damage marks (scorchfield.js): the element a mark is made in (the wave being updated stamps gp.forceRed)
+  markRed() { const gp = this.fx.gp; return gp && gp.forceRed != null ? !!gp.forceRed : THEME_RED(); }
+  // a cracked crater where an impact lands: on the ground under it when it is low, else on the surface it struck
+  markBurst(pos, radius, opts = {}) {
+    const S = this.scorchField; if (!S) return;
+    const g = S.world ? S.world.groundAt(pos.x, pos.z, pos.y + 0.5).y : pos.y;
+    const c = pos.y - g < 1.0 + radius * 0.5 ? new THREE.Vector3(pos.x, g, pos.z) : pos.clone();
+    S.addBurst(c, { radius, frost: !this.markRed(), ...opts });
+  }
   // ---- explosion of corruption energy
   explode(pos, power = 1, player = null, normal = null) {
     const P = Math.min(2.5, power);
+    this.markBurst(pos, 0.45 + 0.3 * P, { heat: 0.55 + 0.2 * P, life: 0.3 + 0.1 * P });   // scorched / frozen crater
     // detonation: blinding flash, a violent short fireball torn into jets, a refracting force ring, and a tight
     // crackle sizzling around the core
     if (this.fx.blast) this.fx.blast.shockOnly(pos);   // force: refraction shock only (no volumetric fireball)
@@ -690,6 +702,13 @@ export class Corruption {
         this.fx.gp.emit(p, w.vel.clone().multiplyScalar(0.04).add(new THREE.Vector3(rnd(0.3), Math.random() * 0.3, rnd(0.3))), 0.8 + Math.random() * 0.7, 10, 0.014 + Math.random() * 0.012);
       }
       if (w.rend) { this.rendUpdate(w, sc, dt, world); continue; }   // full-charge splitter: grinds through everything
+      if (w.groundRun && this.scorchField) {   // a ground-running wave (lower-tier splitter) carves its furrow as it goes
+        const g0 = world.groundAt(m.position.x, m.position.z, m.position.y + 0.5).y;
+        if (!w.scH) { const p0 = w.p0 || m.position; const gy = world.groundAt(p0.x, p0.z, m.position.y + 0.5).y; w.scO = new THREE.Vector3(p0.x, gy, p0.z);
+          w.scH = this.scorchField.addLine(w.scO, gy, w.fwd, { speed: w.vel.length(), halfWidth: 0.16 + 0.17 * w.s, height: (m.position.y - gy) + sc, frost: !w.red, heat: 0.85, life: 0.5 }); }
+        const sy = Math.max(-1, Math.min(1, (g0 - m.position.y) / Math.max(sc, 1e-3)));
+        this.scorchField.front(w.scH, (m.position.x - w.scO.x) * w.fwd.x + (m.position.z - w.scO.z) * w.fwd.z + sc * Math.sqrt(1 - sy * sy));
+      }
       // collision, per section: each of the 12 sections of the crescent is consumed where IT cuts into something
       // (wall, block, dummy, or the floor for flying waves) and detonates there; the rest of the wave keeps going
       let lastHit = null, coreHit = null;
@@ -699,7 +718,9 @@ export class Corruption {
         const g = world.groundAt(p.x, p.z, p.y + 0.3);
         let hit = false;
         if (w.t > 0.04 && world.hitSolid(p)) hit = true;
-        else if (!w.groundRun && w.t > 0.12 && p.y < g.y + 0.04) { hit = true; p.y = g.y + 0.05; }
+        else if (!w.groundRun && w.t > 0.12 && p.y < g.y + 0.04) { hit = true; p.y = g.y + 0.05;
+          if (!w.floorMark && this.scorchField) { w.floorMark = true;   // the blade slices into the ground: a short glowing slice
+            this.scorchField.addLine(new THREE.Vector3(p.x, g.y, p.z).addScaledVector(w.fwd, -0.3), g.y, w.fwd, { speed: 40, halfWidth: 0.1 + 0.08 * w.s, height: 1.2, frost: !w.red, heat: 0.75, life: 0.3, length: 1.0 + 1.1 * w.s }); } }
         else for (const d of world.dummies) {
           const dx = d.pos.x - p.x, dz = d.pos.z - p.z;
           if (Math.hypot(dx, dz) < 0.45 + (d.extra || 0) && p.y > d.pos.y - 1.2 && p.y < d.pos.y + 1.0 + (d.extraH || 0)) {
