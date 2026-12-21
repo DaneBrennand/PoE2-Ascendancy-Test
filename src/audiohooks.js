@@ -57,11 +57,11 @@ export function installAudioHooks(audio, g) {
     if (kind === 'melee') {
       const heavy = dmg >= 110;
       if (d.isBoss) { A.play('hit_armor', { pos: p }); if (heavy) A.play('hit_bone', { pos: p, gain: 0.7 }); }   // holy plate; heavy blows crack what is under it
-      else { A.play('hit_dummy', { pos: p }); if (heavy) A.play('hit_heavy', { pos: p, gain: 0.7 }); }   // padded leather dummies on wooden posts
+      else { A.play(A.has('dummy_hit') ? 'dummy_hit' : 'hit_dummy', { pos: p }); if (heavy) A.play('hit_heavy', { pos: p, gain: 0.7 }); }   // straw-stuffed burlap pells on oak posts ('dummy_hit' when the audio set provides it)
       if (heavy && once('hduck', 0.2)) A.duckFor(0.2, 0.05, 0.3);
     } else if (kind === 'wave') { if (once('wh' + world.dummies.indexOf(d), 0.05)) A.play('wave_hit', { pos: p }); }
     else if (kind === 'beam') { lungeCheck(); if (once('lxh', 0.1)) A.play('ice_impact', { pos: p, delay: 0.02 }); }   // + the lance's own detonation (below)
-    else if (kind === 'impact' || kind === 'slash' || kind === 'nova') { if (once('imp', 0.05)) A.play(d.isBoss ? 'hit_armor' : 'hit_dummy', { pos: p, gain: 0.8 }); }
+    else if (kind === 'impact' || kind === 'slash' || kind === 'nova') { if (once('imp', 0.05)) A.play(d.isBoss ? 'hit_armor' : A.has('dummy_hit') ? 'dummy_hit' : 'hit_dummy', { pos: p, gain: 0.8 }); }
   });
   // the player is struck
   wrap(combat, 'playerHit', function (r, dmg, from, o = {}) {

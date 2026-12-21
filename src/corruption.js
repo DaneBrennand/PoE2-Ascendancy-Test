@@ -327,7 +327,7 @@ export class Corruption {
     let inside = false, entry = null;
     for (let i = 0; i <= 8; i++) {
       const a = -1.1 + 2.2 * i / 8; const p = _v.set(Math.cos(a), Math.sin(a), 0).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position);
-      if (p.y > g + 0.1 && world.hitSolid(p)) { inside = true; if (!entry) entry = p.clone(); }
+      if (p.y > g + 0.1) { const hs = world.hitSolid(p); if (!hs || hs.dummy) continue; inside = true; if (!entry) entry = p.clone(); }
     }
     if (inside && !w.inside && entry && gp) { gp.flowBurst(entry, 1400, 2.4, 0.8, { radius: 0.05, size: 0.0016, kind: 7, per: 14 }); this.fx.flashLight(entry.clone(), 0xff2a10, 24, 7, 0.25); }
     w.inside = inside;
@@ -336,7 +336,7 @@ export class Corruption {
       const dx = d.pos.x - m.position.x, dz = d.pos.z - m.position.z;
       if (Math.hypot(dx, dz) < 0.6 + 0.4 * sc + (d.extra || 0)) {
         w.hit.add(d); world.hitTarget(d, (w.rend ? 160 : 70) * w.power, d.pos, 'wave'); d.flash = 1.8; d.corrupt = 1.5; d.wobV.x += w.fwd.x * 9 * w.power; d.wobV.y += w.fwd.z * 9 * w.power;   // the full-charge rend is devastating
-        if (gp) gp.flowBurst(d.pos.clone().setY(1.1), 1400, 2.4, 0.8, { radius: 0.05, size: 0.0016, kind: 7, per: 14 });
+        if (gp && !d.training) gp.flowBurst(d.pos.clone().setY(1.1), 1400, 2.4, 0.8, { radius: 0.05, size: 0.0016, kind: 7, per: 14 });   // (training dummies: straw, not crackle)
       }
     }
     if (w.t >= w.life) this.endWave(w, false);
@@ -697,7 +697,7 @@ export class Corruption {
     mk.m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(dir, al, n)); mk.m.position.copy(pos).addScaledVector(dir, -0.3);
     mk.m.scale.set(0.55, 0.12, 1).multiplyScalar(1 + power * 0.4); mk.t = 0; mk.dur = 0.22; mk.m.visible = true;
     if (target) target.corrupt = Math.min(1.5, (target.corrupt || 0) + 0.5 * power);
-    if (this.fx.blood && target) for (let i = 0; i < 3; i++) this.fx.blood.splat(target.pos.x + dir.x * (0.3 + i * 0.25) + rnd(0.15), target.pos.z + dir.z * (0.3 + i * 0.25) + rnd(0.15), 0.06 + Math.random() * 0.07, 0.05, dir.x, dir.z, 1.2);   // corrupted blood spatters below the target
+    if (this.fx.blood && target && !target.training) for (let i = 0; i < 3; i++) this.fx.blood.splat(target.pos.x + dir.x * (0.3 + i * 0.25) + rnd(0.15), target.pos.z + dir.z * (0.3 + i * 0.25) + rnd(0.15), 0.06 + Math.random() * 0.07, 0.05, dir.x, dir.z, 1.2);   // corrupted blood spatters below the target
   }
 
   // ---- ambient corruption crackle on the blade (skills / charging)

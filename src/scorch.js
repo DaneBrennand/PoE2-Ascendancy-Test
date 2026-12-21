@@ -4,7 +4,8 @@
 import * as THREE from 'three';
 
 const NOISE = /* glsl */`
-  float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
+  // (integer hash: stable across GPU shader variants - see limestone.js lh1)
+  float h(vec2 p){ uvec2 q = uvec2(ivec2(floor(p * 64.0 + 0.5))); uint h = (q.x * 0x9E3779B1u) ^ ((q.y + 0x7F4A7C15u) * 0x85EBCA77u); h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; h *= 0x297A2D39u; h ^= h >> 15; return float(h >> 8) * (1.0 / 16777216.0); }
   float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
   float fbm(vec2 p){ return n2(p)*0.5 + n2(p*2.03+7.1)*0.27 + n2(p*4.1+3.7)*0.15 + n2(p*8.3+1.3)*0.08; }
   vec4 scorch(float across, float along, float age, float seed){

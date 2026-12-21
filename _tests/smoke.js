@@ -3,6 +3,7 @@ export default async function (T) {
   const { G, sleep, cap, lum, perf, log, key } = T;
   await log('loadT', JSON.stringify(window.__loadT || {}));
   await log('canvas', G.renderer.domElement.width + 'x' + G.renderer.domElement.height, 'dpr', devicePixelRatio, 'pr', G.renderer.getPixelRatio(), 'window', innerWidth + 'x' + innerHeight);
+  await log('programs start', G.renderer.info.programs.length);
   await sleep(1.5); await cap('00_spawn');
   await log('perf idle', await perf(3));
   const L = [];
@@ -10,4 +11,5 @@ export default async function (T) {
   await log('orbit lum (7.5 deg steps)', L);
   key('KeyW'); await sleep(2.5); await cap('10_walk'); key('KeyW', false);
   await log('perf walk', await perf(2));
+  await log('programs end', G.renderer.info.programs.length);
 }
