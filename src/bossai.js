@@ -615,12 +615,15 @@ export class Arbiter {
         // (tiny outward drift), dense and longer-lived so the blurred field fills in; a few short crisp filaments aligned
         // with the swing; ~5% sparks flung along it. Nothing rises.
         const tan = vt.clone(); const sp = tan.length(); if (sp > 1e-3) tan.divideScalar(sp);
-        for (let i = 0, n = Math.min(700, Math.floor(dt * 11000 * k + Math.random())); i < n; i++) {
-          const f = 0.4 + Math.random() * (reach - 0.4);
-          q.copy(p0).addScaledVector(ax, f).addScaledVector(tan, -Math.random() * sp * dt);   // fill the gap swept since the last frame
+        // positions are spread continuously over the whole surface swept since the last frame (the quad between the previous
+        // and the current spear pose), so the band fills in at any frame rate - never one line of particles per frame
+        const P0 = this._seg0 || p0, P1 = this._seg1 || p1, bq = V(), tq = V();
+        for (let i = 0, n = Math.min(900, Math.floor(dt * 14000 * k + Math.random())); i < n; i++) {
+          const f = 0.4 + Math.random() * (reach - 0.4), u = Math.random();
+          bq.lerpVectors(P0, p0, u); tq.lerpVectors(P1, p1, u); q.copy(bq).addScaledVector(tq.sub(bq), f);
           out.set(q.x - this.pos.x, 0, q.z - this.pos.z).normalize();
           const r = Math.random();
-          if (r < 0.85) this.gp.emit(q.clone(), out.clone().multiplyScalar(0.15 + Math.random() * 0.35).addScaledVector(tan, sp * 0.02), 0.25 + Math.random() * 0.2, 19, 0.009 + Math.random() * 0.008);
+          if (r < 0.85) this.gp.emit(q.clone(), out.clone().multiplyScalar(0.1 + Math.random() * 0.3).addScaledVector(tan, sp * 0.02), 0.25 + Math.random() * 0.2, 19, 0.014 + Math.random() * 0.012);
           else if (r < 0.95) this.gp.emit(q.clone(), tan.clone().multiplyScalar(sp * (0.12 + 0.1 * Math.random())), 0.12 + Math.random() * 0.1, 18, 0.003 + Math.random() * 0.002);   // short filament along the arc
           else this.gp.emit(q.clone(), tan.clone().multiplyScalar(sp * (0.5 + 0.4 * Math.random())).addScaledVector(out, 1 + Math.random() * 2), 0.1 + Math.random() * 0.12, 18, 0.0025);   // a few sparks, flung along the swing
         }
@@ -657,5 +660,6 @@ export class Arbiter {
       if (low) this._cut = { a: p1.clone(), b: p1.clone() };
     }
     this.trail.prevTip = (this.trail.prevTip || V()).copy(p1);
+    this._seg0 = (this._seg0 || V()).copy(p0); this._seg1 = (this._seg1 || V()).copy(p1);
   }
 }

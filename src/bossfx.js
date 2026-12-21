@@ -371,7 +371,12 @@ export class SpearTrail {
           // hugging the newest edge and the outer half, gone within ~0.1 s - no lines
           float brk = n(vec2(a * 5.0 - uT * 7.0, wy * 7.0)) * 0.6 + n(vec2(a * 11.0, wy * 19.0 + 3.0)) * 0.4;
           float edge = smoothstep(0.35, 0.8, y) * smoothstep(0.0, 0.03, a);
-          float k = vA * edge * exp(-a * 7.0) * smoothstep(0.25, 0.65, brk) * (0.5 + 0.6 * vH);
+          float core = edge * exp(-a * 14.0) * smoothstep(0.4, 0.8, brk) * 0.45;   // thin, broken: never a flat white sheet
+          // soft glow underlay over the whole swept band: large-scale noise-broken, brightest just behind the leading edge,
+          // dying toward the tail (it ties the particle stream into one blazing sheet; no lines, no surface)
+          float gn = n(vec2(a * 2.2 - uT * 1.5, y * 2.3 + 1.0)) * 0.65 + n(vec2(a * 4.7, y * 5.1 + 8.0)) * 0.35;
+          float glow = smoothstep(0.05, 0.4, y) * (1.0 - smoothstep(0.9, 1.0, y)) * smoothstep(0.0, 0.05, a) * pow(1.0 - a, 2.0) * smoothstep(0.3, 0.75, gn) * 0.32;
+          float k = vA * (core + glow) * (0.5 + 0.6 * vH);
           vec3 c = mix(vec3(3.2, 2.8, 2.1), vec3(2.6, 1.3, 0.3), smoothstep(0.0, 0.25, a));
           vec3 col = c * k;
           float soot = vH * vA * smoothstep(0.72, 0.86, n(vec2(a * 11.0 + 2.0, wy * 30.0))) * smoothstep(0.2, 0.5, a) * (1.0 - smoothstep(0.7, 0.95, a)) * edge * 0.5;   // dark flecks peel off a heavy cut
@@ -382,7 +387,7 @@ export class SpearTrail {
   push(base, tip, t, on, heavy = 0) {
     this.on += ((on ? 1 : 0) - this.on) * 0.35;
     this.heavy += ((on ? heavy : this.heavy) - this.heavy) * 0.5;
-    const ext = 0.1 + 0.3 * this.heavy;
+    const ext = 0.1 + 1.6 * this.heavy;   // the glow spans the particle band (to ~0.9 spear-lengths past the tip)
     const b0 = base.clone().lerp(tip, 0.45);
     const p = tip.clone().addScaledVector(tip.clone().sub(base), ext);
     this.hist.unshift({ b: b0, p, t, e: this.on, hv: this.heavy }); if (this.hist.length > this.N) this.hist.pop();
@@ -402,7 +407,7 @@ export class SpearTrail {
       for (let k = 0; k < (i + 1 < H.length ? S : 1) && n < M; k++) {
         const u = k / S;
         const tt = h.t + (h1.t - h.t) * u, hv = h.hv + (h1.hv - h.hv) * u, e = h.e + (h1.e - h.e) * u;
-        const life = 0.08 + 0.04 * hv; /* short: a full spin never closes into a ring */ const age = t - tt; if (age > life) { stop = true; break; }
+        const life = 0.1 + 0.12 * hv; /* short: a full spin never closes into a ring */ const age = t - tt; if (age > life) { stop = true; break; }
         cr(h0.b, h.b, h1.b, h2.b, u, vb); cr(h0.p, h.p, h1.p, h2.p, u, vp);
         { const ang = Math.atan2(vp.z - vb.z, vp.x - vb.x); if (n > 0) { let d = ang - this._pa; d -= Math.round(d / 6.2832) * 6.2832; sweep += Math.abs(d); } this._pa = ang; if (sweep > 3.6) { stop = true; break; } }   // never more than ~200 degrees of arc: a spin can't close into a ring
         const a = age / life, f = (1 - a) * e;
