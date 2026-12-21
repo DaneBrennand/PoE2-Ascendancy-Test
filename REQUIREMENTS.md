@@ -493,8 +493,8 @@ UI
 - ❌ Transformation clothes burn stops too abruptly at the thigh and mid-torso. It must continue smoothly right up to the buttock/groin, leaving only that area covered until the bone armour replaces it. (branch transform4)
 
 ## 22 Dec 08:49 (user)
-- ❌ Human hair shader: anisotropic hair (better specular/sheen etc.). (branch hair)
-- ❌ Human hair physics on the strands (use the hair attachment's bones if rigged). (branch hair)
+- ✅ Human hair shader: anisotropic hair (better specular/sheen etc.). (branch hair) src/hair.js hairShade on the long hair, brows/lashes and scalp stubble: Marschner-style fibre lobes (the Unreal hair BSDF shape) along the strand tangent - per-vertex tangents (computeTangents, never screen derivatives) turned by the authored flow map (Hair.fxgraph Anisotropic_TEX); R (white, narrow, toward the root), TRT (pigment-tinted, broader, toward the tip), TT forward scatter when backlit (warm); per-strand shift jitter from the albedo strand pattern; Kajiya-Kay diffuse + soft wrap; card-depth AO on diffuse and specular; spec anti-aliasing (lobe width widened by normal/tangent screen variance, bounded peaks, NaN-safe). Alpha-to-coverage cut-out unchanged. Parameters from Hair_STRDEX_Cc.mat. PC (RTX): game light + neutral key, front/side/back/backlit close-ups; 0 extra programs vs the baseline build, frame time unchanged (10.4 vs 10.5 ms). User: 'hair shading looks good'.
+- ❌ Human hair physics on the strands (use the hair attachment's bones if rigged). (branch hair2, in progress) Found: Gladiator_armour.mb had the hair's physics joints stripped; the Duelist HairDefault attachment rig (attachments/Duelist/Hairstyles/HairDefault/rig.mb, tools/hair_maya1.py audit) carries 18 authored phys_tri joints (L/R side locks 2x2, L/R back locks 3, fringe 1+3) with skin weights that match the Gladiator hair vertex-for-vertex.
 - ❌ Use the linked weapons' sheath/scabbard models on the hip/back attachment points so the swords slot perfectly into them; stowed scabbard+sword get slight rigid sway physics while moving, never clipping the body. (branch human4)
 
 ## 22 Dec 08:50 (user)
