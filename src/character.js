@@ -130,6 +130,16 @@ export const dissolveChunk = {
   `,
 };
 
+// DEPTH LAYERING (armour layers never visibly interpenetrate): legs < skirt cloth < hip plates. A material with
+// DEPTH_LAYER (metres) moves each vertex that far toward the camera ALONG THE VIEW RAY, scaled by the per-vertex aLayer
+// weight: the projected screen position is identical (no swelling, nothing shifts), only depth changes, so the outer
+// layer always wins the depth test against the one under it by up to that distance. The cloth/plate sim keeps real
+// penetration shallow; this hides what remains.
+if (!THREE.ShaderChunk.project_vertex.includes('DEPTH_LAYER')) {
+  THREE.ShaderChunk.uv_pars_vertex += '\n#ifdef DEPTH_LAYER\nattribute float aLayer;\n#endif\n';
+  THREE.ShaderChunk.project_vertex += '\n#ifdef DEPTH_LAYER\n{ float dl = length( mvPosition.xyz ); gl_Position = projectionMatrix * vec4( mvPosition.xyz * ( 1.0 - ( DEPTH_LAYER ) * aLayer / max( dl, 0.25 ) ), mvPosition.w ); }\n#endif\n';
+}
+export const DEPTH_LAYERS = { BeastShellBody_Double: 0.04, BeastShellBody_Opaque: 0.08 };   // skirt 4 cm over legs, plates 8 cm (over the skirt)
 function makeMaterial(matName, renderer) {
   const isDouble = matName === 'BeastShellBody_Double';
   const m = new THREE.MeshStandardMaterial({
@@ -156,6 +166,7 @@ function makeMaterial(matName, renderer) {
   }
   if (HAS_GLOW.has(matName)) m.userData.glowBase = 4.0;   // Berserk body/skull glow: HDR emission (blooms and reads as light without swamping the silhouette), scaled by Berserk k   // body glow: Berserk only (scaled at runtime)
   m.userData.skirtDissolve = isDouble;
+  if (DEPTH_LAYERS[matName]) m.defines = Object.assign({}, m.defines, { DEPTH_LAYER: DEPTH_LAYERS[matName].toFixed(3) });
   addSSS(m, matName, renderer);
   m.name = matName;
   return m;
@@ -256,6 +267,11 @@ export async function loadCharacter(renderer) {
     mesh.castShadow = true;
     weapons[n] = o;
   }
+  // aLayer weights: every skirt-cloth vertex; on the body only the hip/pelvis plate pieces (plates.json plateVerts)
+  { const dbl = root.getObjectByName('BodyDouble'), opq = root.getObjectByName('BodyOpaque');
+    const setW = (o, f) => { const m = o && (o.isMesh ? o : o.children.find((c) => c.isMesh)); if (!m) return; const n = m.geometry.attributes.position.count; const a = new Float32Array(n); f(a, n); m.geometry.setAttribute('aLayer', new THREE.BufferAttribute(a, 1)); };
+    setW(dbl, (a) => a.fill(1));
+    setW(opq, (a, n) => { for (const i of (meta.plates && meta.plates.plateVerts) || []) if (i < n) a[i] = 1; }); }
   const skeleton = skinned.skeleton;
   const bones = meta.joints.map((n) => skeleton.bones.find((b) => b.name === n));
   return { root, skeleton, bones, meta, weapons, materials: mats, makeWeaponMat: () => addDissolve(getMat('BeastEdge')) };
