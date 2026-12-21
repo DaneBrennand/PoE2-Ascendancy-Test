@@ -368,16 +368,28 @@ export class SpearTrail {
         void main(){ float a = vUv.x; float y = vUv.y;   // a: 0 newest -> 1 oldest, y: 0 inner edge -> 1 outer edge
           // a broken, sparky arc - never a surface: many thin anisotropic streaks (noise stretched along the arc, scrolling
           // with the swing), gated into runs, a hot white leading edge cooling to gold and amber, a ragged eroded tail
-          float wy = y + (n(vec2(a * 3.0, y * 2.0 + 7.0)) - 0.5) * 0.1;
-          float s1 = n(vec2(a * 2.5 - uT * 6.0, wy * 95.0)), s2 = n(vec2(a * 4.0 - uT * 9.0 + 5.0, wy * 170.0));
-          float streak = pow(s1, 5.0) * 1.6 + pow(s2, 7.0) * 1.1;
+          float wy = y + (n(vec2(a * 3.0, y * 2.0 + 7.0)) - 0.5) * 0.16 + (n(vec2(a * 9.0 + 4.0, y * 5.0)) - 0.5) * 0.05;   // warped: no regular stripes
+          // streaks: one candidate line per cell across the band, each with a random offset, width, brightness and its own
+          // run along the arc (present or not) - irregular spacing, never regular stripes
+          float streak = 0.0, s1 = 0.0;
+          for (int L = 0; L < 2; L++) {
+            float K = L == 0 ? 38.0 : 83.0, cy = wy * K + float(L) * 17.0; float id = floor(cy);
+            float hx = h(vec2(id, 3.1 + float(L))), hw = h(vec2(id, 7.7)), hb = h(vec2(id, 1.3 + float(L)));
+            float off = fract(cy) - 0.5 - (hx - 0.5) * 0.7;
+            float line = exp(-off * off / (0.004 + 0.02 * hw * hw));
+            float run = smoothstep(0.45, 0.7, n(vec2(a * (2.0 + 3.0 * hw) - uT * 5.0 + id * 3.7, id * 1.9)));
+            float on = step(L == 0 ? 0.35 : 0.55, hb);
+            float v = line * run * on * (0.35 + 1.3 * hx);
+            streak += v * (L == 0 ? 1.0 : 0.7); s1 = max(s1, v);
+          }
           float gate = smoothstep(0.5, 0.78, n(vec2(a * 6.0 - uT * 3.0, wy * 12.0 + 3.0))) * smoothstep(0.3, 0.6, n(vec2(a * 2.0 + 9.0, wy * 4.0)));
           float tailN = n(vec2(wy * 40.0, 2.0));
           float alive = 1.0 - smoothstep(0.15 + 0.6 * tailN, 0.25 + 0.65 * tailN, a);                 // each streak dies at its own age
           float edge = smoothstep(0.0, 0.35, y) * smoothstep(0.0, 0.03, a);
           float lead = exp(-a * 12.0);
-          vec3 c = mix(vec3(3.2, 2.8, 2.1), vec3(2.4, 1.15, 0.25), smoothstep(0.02, 0.3, a)); c = mix(c, vec3(1.1, 0.25, 0.04), smoothstep(0.35, 0.9, a));
-          float k = vA * edge * alive * (streak * gate * (0.4 + 0.9 * y) + lead * 0.3 * (0.4 + 0.6 * s1)) * (0.6 + 0.5 * vH);
+          vec3 c = mix(vec3(3.2, 2.7, 1.9), vec3(2.6, 1.3, 0.3), smoothstep(0.0, 0.12, a)); c = mix(c, vec3(1.2, 0.32, 0.05), smoothstep(0.3, 0.85, a));   // white-hot only right at the leading edge, then gold -> amber
+          float body = smoothstep(0.45, 0.85, n(vec2(a * 3.0 - uT * 2.0, wy * 9.0))) * (1.0 - a) * 0.22;   // a broken glow between the streaks (dense, never a flat sheet)
+          float k = vA * edge * alive * ((streak * 1.7 + body) * (gate * 0.7 + 0.3) * (0.5 + 1.0 * y) + lead * streak * 0.8) * (0.7 + 1.0 * vH);   // the leading edge is streaks too, never a flat sheet
           vec3 col = c * k;
           float soot = vH * vA * smoothstep(0.72, 0.86, n(vec2(a * 11.0 + 2.0, wy * 30.0))) * smoothstep(0.2, 0.5, a) * (1.0 - smoothstep(0.7, 0.95, a)) * edge * 0.5;   // dark flecks peel off a heavy cut
           gl_FragColor = vec4(col * (1.0 - soot), soot); }` });
@@ -387,8 +399,8 @@ export class SpearTrail {
   push(base, tip, t, on, heavy = 0) {
     this.on += ((on ? 1 : 0) - this.on) * 0.35;
     this.heavy += ((on ? heavy : this.heavy) - this.heavy) * 0.5;
-    const ext = 0.12 + 0.6 * this.heavy;
-    const b0 = base.clone().lerp(tip, 0.3 * this.heavy);   // a band over the outer part of the sweep
+    const ext = 0.12 + 1.3 * this.heavy;   // a big sweep throws the crescent well past the tip: a 2+ m band
+    const b0 = base.clone().lerp(tip, -0.15 * this.heavy);
     const p = tip.clone().addScaledVector(tip.clone().sub(base), ext);
     this.hist.unshift({ b: b0, p, t, e: this.on, hv: this.heavy }); if (this.hist.length > this.N) this.hist.pop();
     const H = this.hist, S = this.SUB, M = this.M;
@@ -400,15 +412,16 @@ export class SpearTrail {
         0.5 * (2 * b.z + (-a.z + c.z) * u + (2 * a.z - 5 * b.z + 4 * c.z - d.z) * u2 + (-a.z + 3 * b.z - 3 * c.z + d.z) * u3));
     };
     const vb = this._vb || (this._vb = new THREE.Vector3()), vp = this._vp || (this._vp = new THREE.Vector3());
-    let n = 0;
+    let n = 0, sweep = 0;
     for (let i = 0; i < H.length && n < M; i++) {
       const h = H[i], h1 = H[Math.min(H.length - 1, i + 1)], h0 = H[Math.max(0, i - 1)], h2 = H[Math.min(H.length - 1, i + 2)];
       let stop = false;
       for (let k = 0; k < (i + 1 < H.length ? S : 1) && n < M; k++) {
         const u = k / S;
         const tt = h.t + (h1.t - h.t) * u, hv = h.hv + (h1.hv - h.hv) * u, e = h.e + (h1.e - h.e) * u;
-        const life = 0.12 + 0.07 * hv; /* short: a full spin never closes into a ring */ const age = t - tt; if (age > life) { stop = true; break; }
+        const life = 0.13 + 0.25 * hv; /* short: a full spin never closes into a ring */ const age = t - tt; if (age > life) { stop = true; break; }
         cr(h0.b, h.b, h1.b, h2.b, u, vb); cr(h0.p, h.p, h1.p, h2.p, u, vp);
+        { const ang = Math.atan2(vp.z - vb.z, vp.x - vb.x); if (n > 0) { let d = ang - this._pa; d -= Math.round(d / 6.2832) * 6.2832; sweep += Math.abs(d); } this._pa = ang; if (sweep > 3.6) { stop = true; break; } }   // never more than ~200 degrees of arc: a spin can't close into a ring
         const a = age / life, f = (1 - a) * e;
         this.pos.set([vb.x, vb.y, vb.z, vp.x, vp.y, vp.z], n * 6); this.uv.set([a, 0, a, 1], n * 4); this.al.set([f, f], n * 2); this.hv.set([hv, hv], n * 2); n++;
       }

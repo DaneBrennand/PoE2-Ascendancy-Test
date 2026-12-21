@@ -604,9 +604,9 @@ export class Arbiter {
     if (on && heavy > 0.25 && this.trail.prevTip) {   // sparks and embers peel off the edge of a heavy cut
       const v = p1.clone().sub(this.trail.prevTip).divideScalar(Math.max(dt, 1e-3)); if (v.length() > 16) v.setLength(16);
       const ax = p1.clone().sub(p0);
-      for (let i = 0, n = Math.floor(dt * 420 * heavy + Math.random()); i < n; i++) {
-        const p = p0.clone().lerp(p1, 0.55 + Math.random() * 0.45).addScaledVector(ax, Math.random() * 0.6 * heavy);   // anywhere along the burning band
-        this.gp.emit(p, v.clone().multiplyScalar(0.3 + Math.random() * 0.4).add(new THREE.Vector3((Math.random() - 0.5) * 2.5, Math.random() * 2, (Math.random() - 0.5) * 2.5)), 0.2 + Math.random() * 0.35, Math.random() < 0.6 ? 18 : 22, 0.0025 + Math.random() * 0.002);
+      for (let i = 0, n = Math.floor(dt * 900 * heavy + Math.random()); i < n; i++) {
+        const p = p0.clone().lerp(p1, 0.55 + Math.random() * 0.45).addScaledVector(ax, Math.random() * 1.3 * heavy);   // anywhere along the burning band
+        this.gp.emit(p, v.clone().multiplyScalar(0.5 + Math.random() * 0.6).add(new THREE.Vector3((Math.random() - 0.5) * 2.5, Math.random() * 2, (Math.random() - 0.5) * 2.5)), 0.2 + Math.random() * 0.35, Math.random() < 0.6 ? 18 : 22, 0.0025 + Math.random() * 0.002);
       }
     }
     // the burning blade: flares on every strike; through the grand combo it never goes out; planted, the whole spear
