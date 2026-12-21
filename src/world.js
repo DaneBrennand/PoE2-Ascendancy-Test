@@ -223,7 +223,7 @@ export class World {
       box(x - 1.2, x + 1.2, colZ - 1.2, colZ + 1.2, 0, 0.45, DK, false);
       this.addMesh(shaft, CO, new THREE.Vector3(x, 0.45 + (CH - 0.45) / 2, colZ), 0, new THREE.Vector3(1, CH - 0.45, 1));
       box(x - 1.25, x + 1.25, colZ - 1.25, colZ + 1.25, CH, CH + 0.6, DK, false);
-      this.addCollider({ x, z: colZ, y: 0, w: 2.4, d: 2.4, h: CH + 0.6 });
+      this.addCollider({ x, z: colZ, y: 0, w: 2.4, d: 2.4, h: CH + 0.6 }).cyl = { y0: 0.45, y1: CH, r: 0.92 };   // (blade contact: the shaft is round)
     }
     const eT = CH + 0.6, eB = eT + 1.6;
     box(X0 - S.hw - 0.4, X0 + S.hw + 0.4, I.z1 + T - 0.4, S.z1 - 1.4, eT, eB, W, false);            // entablature + porch roof (0.4 m into the wall)
@@ -251,7 +251,7 @@ export class World {
       box(x - 1.05, x + 1.05, z - 1.05, z + 1.05, F, F + 0.5, DK, false);
       this.addMesh(avShaft, CO, new THREE.Vector3(x, F + 0.5 + H / 2, z), 0, new THREE.Vector3(1, H, 1));
       box(x - 1.1, x + 1.1, z - 1.1, z + 1.1, F + 0.5 + H, F + 1.1 + H, DK, false);
-      this.addCollider({ x, z, y: F, w: 2.1, d: 2.1, h: 1.1 + H });
+      this.addCollider({ x, z, y: F, w: 2.1, d: 2.1, h: 1.1 + H }).cyl = { y0: F + 0.5, y1: F + 0.5 + H, r: 0.78 };
     };
     // the terrace colonnade: tall columns standing 2.4 m in front of the walls (west, south, east), ~8.3 m bays
     {
@@ -265,14 +265,14 @@ export class World {
       if (!broken) { column(x, z, H); continue; }
       box(x - 1.05, x + 1.05, z - 1.05, z + 1.05, F, F + 0.5, DK, false);
       this.addMesh(avShaft, CO, new THREE.Vector3(x, F + 0.5 + H / 2, z), 0, new THREE.Vector3(1, H, 1));
-      this.addCollider({ x, z, y: F, w: 2.1, d: 2.1, h: 0.5 + H });
+      this.addCollider({ x, z, y: F, w: 2.1, d: 2.1, h: 0.5 + H }).cyl = { y0: F + 0.5, y1: F + 0.5 + H, r: 0.78 };
       // the fallen drums: lying on the paving (their curved sides touch it only along a line)
       for (let k = 0; k < 2; k++) {
         const a = 0.6 + k * 1.9 + sx, len = 1.45, dx = x + sx * (2.6 + k * 1.6), dz = z + (k ? 1.8 : -1.4);
         const m4 = new THREE.Matrix4().makeRotationY(a).multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2));
         const g = new THREE.CylinderGeometry(0.76, 0.76, len, 40); g.applyMatrix4(m4);
         this.addMesh(g, CO, new THREE.Vector3(dx, F + 0.76, dz)); g.dispose();
-        this.addCollider({ x: dx, z: dz, y: F, w: 1.5, d: len, h: 1.52, yaw: a });
+        this.addCollider({ x: dx, z: dz, y: F, w: 1.5, d: len, h: 1.52, yaw: a }).hcyl = { cy: F + 0.76, r: 0.76 };   // a drum lying along its local z
       }
     }
     // west: foot-IK test pieces (all stand on the paving; every top at its own height)
@@ -317,7 +317,7 @@ export class World {
     pivot.add(body, head, arm);
     for (const m of [post, body, head, arm]) { m.castShadow = true; m.receiveShadow = true; }
     grp.add(post); this.scene.add(grp);
-    this.solids.push(new Solid({ x, z, y, w: 0.22, d: 0.22, h: 1.0 }));
+    const ds = new Solid({ x, z, y, w: 0.22, d: 0.22, h: 1.0 }); ds.noContact = true; this.solids.push(ds);   // (a target: blade hits on it are hits, not world contact)
     const d = { group: grp, pivot, pos: new THREE.Vector3(x, y + 1.25, z), radius: 0.38, wob: new THREE.Vector2(), wobV: new THREE.Vector2(), flash: 0, mat, hitCooldown: 0 };
     this.dummies.push(d);
     return d;
@@ -399,6 +399,31 @@ export class World {
       if (p.y <= s.topAt(Math.max(-s.d / 2, Math.min(s.d / 2, lz)))) return true;
     }
     return false;
+  }
+  // ---- blade contact (contact.js): the VISIBLE surfaces of the solids (round shafts, lying drums, the low walls that
+  // stand under taller invisible colliders). The open floor (no solid) counts too.
+  contactInside(s, p) {
+    if (s.noContact || p.x < s.bounds[0] || p.x > s.bounds[1] || p.z < s.bounds[2] || p.z > s.bounds[3] || p.y < s.y || p.y > Math.min(s.top, s.vTop ?? 1e9)) return false;
+    const [lx, lz] = s.local(p.x, p.z);
+    if (s.cyl && p.y >= s.cyl.y0 && p.y <= s.cyl.y1) { const r = s.cylBase && p.y < s.cylBase.y1 ? s.cylBase.r : s.cyl.r; return lx * lx + lz * lz < r * r; }
+    if (s.hcyl) { const dy = p.y - s.hcyl.cy; return Math.abs(lz) <= s.d / 2 && lx * lx + dy * dy < s.hcyl.r * s.hcyl.r; }
+    if (!s.inside2D(lx, lz, 0)) return false;
+    return p.y <= Math.min(s.topAt(Math.max(-s.d / 2, Math.min(s.d / 2, lz))), s.vTop ?? 1e9);
+  }
+  // outward surface normal of solid s where a point came in from pOut (outside) to pIn
+  contactNormal(s, pIn, pOut, out) {
+    const [lx, lz] = s.local(pIn.x, pIn.z);
+    if (s.cyl && pIn.y >= s.cyl.y0 && pIn.y <= s.cyl.y1) { const l = Math.hypot(lx, lz) || 1; const [wx, wz] = s.toWorldDir(lx / l, lz / l); return out.set(wx, 0, wz); }
+    if (s.hcyl) { const dy = pIn.y - s.hcyl.cy, l = Math.hypot(lx, dy) || 1; const [wx, wz] = s.toWorldDir(lx / l, 0); return out.set(wx, dy / l, wz).normalize(); }
+    const [ox, oz] = s.local(pOut.x, pOut.z);
+    const top = Math.min(s.topAt(Math.max(-s.d / 2, Math.min(s.d / 2, oz))), s.vTop ?? 1e9);
+    const ex = Math.abs(ox) - s.w / 2, ez = Math.abs(oz) - s.d / 2, ey = pOut.y - top;
+    if (ey > -0.005 && ey * 3 >= Math.max(ex, ez)) {   // came in through the top (ramps: their sloped normal)
+      if (s.rise && !(s.vTop < top)) { const sl = s.rise / s.d; const [wx, wz] = s.toWorldDir(0, -sl); return out.set(wx, 1, wz).normalize(); }
+      return out.set(0, 1, 0);
+    }
+    if (ex >= ez) { const [wx, wz] = s.toWorldDir(Math.sign(ox) || 1, 0); return out.set(wx, 0, wz); }
+    const [wx, wz] = s.toWorldDir(0, Math.sign(oz) || 1); return out.set(wx, 0, wz);
   }
   collidePoint(p, r) {
     let contact = false;

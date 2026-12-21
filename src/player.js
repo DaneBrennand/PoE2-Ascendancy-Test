@@ -614,7 +614,7 @@ export class Player {
     }
     if (mv.jump) { this.updateJump(a, dt, rate); return; }
     if (mv.buffAt !== undefined && !a.buffDone && a.t >= mv.buffAt) { a.buffDone = true; if (this.bladeBuff) this.bladeBuff.start(this); }
-    a.t += dt * rate;
+    a.t += dt * rate * (this.clipDrag ?? 1);   // clipDrag (contact.js): the swing drags for a moment where the blade bit into stone
     // ---- press-per-swing segments
     if (mv.segments) {
       const segEnd = mv.segments[a.seg];

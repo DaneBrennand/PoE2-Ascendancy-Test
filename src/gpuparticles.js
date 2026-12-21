@@ -83,7 +83,7 @@ const COMMON = /* glsl */`
     else if (kind > 6.5)  { sc = 2.6; ts = 0.9; amp = 7.0; drag = 3.0; off = vec3(5.3); }                                                   // crackle
     else if (kind > 5.5)  { sc = 3.2; ts = 0.5; amp = 3.6; drag = 5.5; off = vec3(1.7); }                                                   // flow filament
     else if (kind > 3.5 && kind < 4.5) { sc = 0.9; ts = 0.4; amp = 1.0 + age * 1.4; drag = 2.6; off = vec3(21.1); extra = vec3(0.0, -0.4, 0.0); }   // dust: heavy, hugging the floor
-    else if (kind > 2.5 && kind < 3.5) { v += vec3(0.0, -9.8, 0.0) * dt; v *= exp(-0.4 * dt); return v; }                                  // blood
+    else if (kind > 2.5 && kind < 3.5) { v += vec3(0.0, -9.8, 0.0) * dt; v *= exp(-(fract(kind) > 0.1 ? 1.1 : 0.4) * dt); return v; }   // blood; 3.25 hot metal spark (ballistic, a little air drag)
     if (kind > 8.5 && kind < 9.5) {   // liquid inflow: damped spring toward the nearest blade point, turbulence strongest far out
       vec3 to = nearestOnBlades(P.xyz) - P.xyz; float d = length(to);
       v += to * (14.0 / (0.25 + d)) * dt; amp += d * 2.0; drag += 6.0 / (0.3 + d);
@@ -118,7 +118,7 @@ export class GPUParticles {
         vec4 P = texelFetch(tPos, c, 0); if (P.w <= 0.0) { gl_FragColor = vec4(0.0, -999.0, 0.0, 0.0); return; }
         vec4 V = texelFetch(tVel, c, 0); vec4 A = texelFetch(tAttr, c, 0);
         vec3 p = P.xyz + V.xyz * uDt;   // integrate with the velocity solved last pass (curl evaluated once per particle)
-        if (A.y > 2.5 && A.y < 3.5 && p.y < uFloor + 0.02) p.y = uFloor + 0.02;
+        if (A.y > 2.5 && A.y < 3.5 && p.y < uFloor + 0.02) p.y = uFloor + 0.02;   // (3.25 sparks: bounce in the velocity pass)
         if (A.y > 17.5 && A.y < 18.5 && p.y < uFloor + 0.01) p.y = uFloor + 0.01;
         gl_FragColor = vec4(p, P.w - uDt); }` }));
     this.velQ = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: uni(), vertexShader: QUAD_VS, fragmentShader: COMMON + `
@@ -126,7 +126,9 @@ export class GPUParticles {
         if (k >= 0) { gl_FragColor = texelFetch(tSpawn, ivec2(k, 1), 0); return; }
         vec4 P = texelFetch(tPos, c, 0); if (P.w <= 0.0) { gl_FragColor = vec4(0.0); return; }
         vec4 V = texelFetch(tVel, c, 0); vec4 A = texelFetch(tAttr, c, 0);
-        vec3 v = newVel(P, V, A); if (A.y > 2.5 && A.y < 3.5 && P.y < uFloor + 0.03) v = vec3(0.0);
+        vec3 v = newVel(P, V, A); bool hotSpark = A.y > 3.1 && A.y < 3.4;
+        if (A.y > 2.5 && A.y < 3.5 && !hotSpark && P.y < uFloor + 0.03) v = vec3(0.0);
+        if (hotSpark && P.y < uFloor + 0.025 && v.y < 0.0) v = vec3(v.x * 0.5, -v.y * 0.3, v.z * 0.5);   // hot sparks skip off the floor
         if (A.y > 17.5 && A.y < 18.5 && P.y < uFloor + 0.015 && v.y < 0.0) v = vec3(v.x * 0.55, -v.y * 0.35, v.z * 0.55);   // sparks bounce off the floor
         gl_FragColor = vec4(v, V.w); }` }));
     this.attrQ = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: uni(), vertexShader: QUAD_VS, fragmentShader: COMMON + `
@@ -181,7 +183,7 @@ export class GPUParticles {
           if (P.w <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
           float age = clamp(1.0 - P.w / max(A.x, 1e-3), 0.0, 1.0); float kind = A.y; float formRed = step(0.5, A.w); float seed = fract(A.w * 2.0);
           if ((kind > 11.5 && kind < 12.5) || (kind > 13.5 && kind < 14.5) || (kind > 15.5 && kind < 16.5) || (kind > 17.5 && kind < 18.5) || kind > 21.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vCol = vec4(0.0); return; }   // flames + embers: FLAME_VS
-          if ((kind > 7.5 && kind < 8.5) != (uSharp > 0.5)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vCol = vec4(0.0); return; }   // streak kind 8 renders in the crisp pass
+          if (((kind > 7.5 && kind < 8.5) || (kind > 3.1 && kind < 3.4)) != (uSharp > 0.5)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vCol = vec4(0.0); return; }   // streak kind 8 and the hot metal sparks render in the crisp pass
           float fadeIn = smoothstep(0.0, 0.08, age), fadeOut = 1.0 - smoothstep(0.5, 1.0, age);
           float size = A.z; float stretch; vec3 c; float a;
           if (kind < 0.5) {        // ember: tiny glowing mote, twinkles, cools from hot crimson to deep red as it drifts
@@ -191,6 +193,12 @@ export class GPUParticles {
             c = vec3(0.02, 0.0, 0.003); a = 0.4 * fadeIn * fadeOut; stretch = 0.45;
           } else if (kind < 2.5) { // spark: razor-thin hot streak, bright head, motion-stretched tail
             c = mix(vec3(1.9, 0.32, 0.1), vec3(1.0, 0.0, 0.02), smoothstep(0.0, 0.6, age)); a = 0.9 * fadeOut; stretch = 0.07;
+          } else if (kind < 3.5 && fract(kind) > 0.1) { // 3.25 hot metal spark (blade on stone): white-yellow -> orange -> dull red,
+            // a short shutter-length streak (one 1/90 s of travel), dying out fast; physical, the same in every form
+            float tw = 0.75 + 0.25 * fract(sin(seed * 71.0 + floor(age * 30.0)) * 4375.5);
+            c = mix(vec3(2.6, 1.7, 0.75), vec3(2.0, 0.6, 0.12), smoothstep(0.0, 0.35, age));
+            c = mix(c, vec3(0.6, 0.08, 0.02), smoothstep(0.35, 0.9, age)) * tw;
+            a = (1.0 - smoothstep(0.55, 1.0, age)); stretch = 0.011;
           } else if (kind < 3.5) { // blood
             c = vec3(0.45, 0.0, 0.02) + vec3(0.4, 0.01, 0.02) * (1.0 - age); a = 0.85 * fadeOut; stretch = 0.05;
           } else if (kind < 4.5) { // dust / rock smoke: pale warm grey, billowing out and thinning (reads on a dark floor)
@@ -251,6 +259,7 @@ export class GPUParticles {
             a = fadeIn * (1.0 - smoothstep(0.4, 1.0, age)); stretch = 0.02;
           }
           vCol = ((kind > 5.5 && kind < 9.5) || (kind > 16.5 && kind < 19.5) || (kind > 20.5 && kind < 21.5)) ? vec4(c * a, a * 0.06) : (kind > 15.5 && kind < 16.5) || kind > 19.5 ? vec4(c * a, a * mix(0.18, 0.8, smoothstep(0.45, 0.8, age))) : kind > 11.5 ? vec4(c * a, a * mix(0.22, 0.85, smoothstep(0.45, 0.8, age))) : kind > 10.5 ? vec4(c * a, a * 0.1) : vec4(c * a, a);   // filaments are (almost) purely additive
+          if (kind > 3.1 && kind < 3.4) vCol.a *= 0.08;   // hot sparks add light (almost no occlusion)
           vKind = kind; vAgeK = age; vSeed = seed; vAge = age;
           if ((kind < 2.5 || kind > 4.5) && kind < 13.5) vCol.rgb = ghostify(vCol.rgb, 1.0 - formRed);   // per-particle element (stamped at birth); kind 14/15 = always red   // bone form: ghostfire cyan (blood stays blood)
           float vl = length(V.xyz); vec3 vdir = vl > 0.05 ? V.xyz / vl : vec3(0.0, 1.0, 0.0);
@@ -333,6 +342,7 @@ export class GPUParticles {
           }
           // distort across the strand with flowing noise so strands wobble like fluid instead of reading as blobs
           float wob = (n2(vec2(y * 3.0 + vSeed * 17.0, uTime * (vKind > 3.5 ? 7.0 : 2.0) + vSeed * 5.0)) - 0.5) * (vKind > 5.5 ? 0.06 : vKind > 0.5 && vKind < 1.5 ? 0.9 : vKind > 3.5 ? 1.1 : 0.5);
+          if (vKind > 3.1 && vKind < 3.4) wob = 0.0;   // hot sparks: crisp straight streaks
           float xx = x + wob;
           float across = exp(-xx * xx * (vKind > 0.5 && vKind < 1.5 ? 2.2 : 3.0)) * (0.6 + 0.4 * n2(vec2(y * 6.0 - uTime * 3.0, vSeed * 31.0)));
           float head = smoothstep(0.0, 0.18, y);                  // y = 0 is the head (current position)

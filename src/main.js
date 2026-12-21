@@ -25,6 +25,7 @@ import { Berserk } from './berserk.js';
 import { Afterimages } from './afterimage.js';
 import { BladeBuff } from './bladebuff.js';
 import { ScorchField, applyScorchToMaterial, loadCharTextures, CHAR_TEX } from './scorchfield.js';
+import { BladeContact } from './contact.js';
 import { VolumeFire, VolumePass } from './volume.js';
 import { BloodField, applyBloodToMaterial } from './blood.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
@@ -366,9 +367,10 @@ bz.onReady = () => { player.input.rumble(0.8, 0.5, 260); };   // no banner: the 
 const ghosts = new Afterimages(char, scene);
 const scorch = new ScorchField(); fx.cx.scorchField = scorch; loadCharTextures(); scorch.gp = fx.gp; scorch.world = world; scorch.cam = camera;   // rising embers / smoke off a fresh burn
 const bladeBuff = new BladeBuff(fx, weapons); bladeBuff.scorch = scorch; player.bladeBuff = bladeBuff;   // Blade Buff (X / R)
+const contact = new BladeContact({ scene, world, weapons, fx, player, audio });   // blade striking / scraping stone (contact.js)
 for (const m of world.limeMats) applyScorchToMaterial(m);   // body surface samples (used by the dash streak)
 // ---- the Sanctum of the Arbiter (boss arena), combat (health / stamina / death), the boss
-const arena = new Arena(scene, world, fx.gp); applyScorchToMaterial(arena.floorMat);
+const arena = new Arena(scene, world, fx.gp); applyScorchToMaterial(arena.floorMat); for (const m of arena.stoneMats) applyScorchToMaterial(m);   // (pillars / walls / plinths take blade scuffs)
 // ---- ONE lighting setup for the whole map (test area, temple, Sanctum): the moon, the fill, the rim, the key light,
 // fog, sky, environment and exposure are set once here and NEVER change with where you stand or where the camera
 // looks (there used to be a per-zone profile blended across the doorway: the moon swung overhead and dimmed as you
@@ -483,7 +485,7 @@ function scanContactShadows() { scene.traverse((o) => { if (o.isMesh && o.materi
 const debugView = new DebugViews(renderer, scene, camera);
 player.pos.set(0, 0, 0); teleport(HUB_SPAWN, Math.PI); updateZone(0, true);   // start in the temple (facing the great staircase): test rules, temple light
 const sfx = installAudioHooks(audio, { player, fx, combat, bz, world, hud, photo, arena, MAP, getLunge: () => lunge, getZone: () => zone, getBoss: () => boss });   // sound: observes the systems, no gameplay changes
-window.GAME = { hud, spirit, MAP, updateZone, get zone() { return zone; }, debugView, sscsPass, SSCS, photo, combat, arena, applyZone, startWarp, sssPass, fire, blood, bz, mblur, player, skirt, world, weapons, fx, rig, lib, char, renderer, scene, camera, input, composer, gradePass, blast, audio, sfx, bladeBuff };
+window.GAME = { contact, hud, spirit, MAP, updateZone, get zone() { return zone; }, debugView, sscsPass, SSCS, photo, combat, arena, applyZone, startWarp, sssPass, fire, blood, bz, mblur, player, skirt, world, weapons, fx, rig, lib, char, renderer, scene, camera, input, composer, gradePass, blast, audio, sfx, bladeBuff };
 if (params.has('human')) player.human = true;   // dev hook: ?human / GAME.setHumanFx(bool) - vanilla physical attacks (the human agent owns the real default)
 window.GAME.setHumanFx = (v) => { player.human = !!v; };
 
@@ -543,7 +545,7 @@ function frame(now) {
   player.berserk = bz.active;
   weapons.setBaseTier(bz.active || (player.morphEarly && player.action && player.action.mv.transformAt !== undefined && player.action.mv.clip !== 'calm') ? 1 : 0);   // Berserk: the greatsword rests in its 2nd phase
   fx.gp.setGridCenter(player.pos); fx.gp.floorY = player.ground ? player.ground.y : MAP.F;
-  if (!combat.dead) { player.update(gdt * (bz.active ? 1.15 : 1), camera); combat.postPose(); }
+  if (!combat.dead) { player.update(gdt * (bz.active ? 1.15 : 1), camera); combat.postPose(); contact.update(gdt * (bz.active ? 1.15 : 1), dt); }   // blade vs world: sparks, scuffs, recoil
   if (lunge) { _lungeT += gdt; lunge.update(player, gdt, _lungeT); }
   world.artsMul = bz.active ? 1.5 : 1;   // Berserk: everything about you runs ~15% faster
   combat.update(gdt, dt);
