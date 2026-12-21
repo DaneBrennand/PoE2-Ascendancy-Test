@@ -26,7 +26,7 @@ const FREE_GAITS = [[0, 'idle'], [1.6, 'walk_f'], [3.1, 'jog_f'], [4.5, 'run'], 
 const STRAFE_GAITS = [[0, 'idle'], [1.6, 'walk'], [3.1, 'jog']];
 const DIRS = ['f', 'l', 'bl', 'b', 'br', 'r'];
 
-const _fdA = new THREE.Vector3(), _fdB = new THREE.Vector3(), _fdC = new THREE.Vector3(), _fqY = new THREE.Quaternion();
+const _hv0 = new THREE.Vector3(0, -0.085, 0), _fdA = new THREE.Vector3(), _fdB = new THREE.Vector3(), _fdC = new THREE.Vector3(), _fqY = new THREE.Quaternion();
 export class Player {
   constructor({ char, lib, world, input, fx, weapons, scene, hud }) {
     Object.assign(this, { char, lib, world, input, fx, weapons, scene, hud });
@@ -284,10 +284,21 @@ export class Player {
     // launch speed (horizontal): the run's own speed, or a hop toward the stick from a stand / walk
     if (!run) { this.vel.x = 0; this.vel.z = 0; }   // a standing / walking jump plants for its crouch (the launch speed is applied at take-off)
     this.planterW = 1;   // the crouch plants the feet where they are at once (no ramp-in under a moving body)
-    for (const side of ['L', 'R']) {   // a foot on the ground locks on the spot right now (a swinging foot plants when it comes down)
-      const F = this.feet[side], A = worldPos(this.b[side].ankle, new THREE.Vector3()), T = worldPos(this.b[side].toe, new THREE.Vector3());
-      const gy = this.world.groundAt(A.x, A.z, A.y + 0.3).y;
-      if (T.y - gy < 0.05 || A.y - gy < 0.12) { F.lock = true; F.w = 1; F.step = null; F.rstep = null; F.pos.set(A.x, A.y, A.z); this.b[side].ankle.getWorldQuaternion(F.quat); }
+    // A foot on the ground locks right now, pinned by the part of it that is actually touching: the ball if it is down
+    // (mid-stride the back foot is already on its toes; pinning the ankle instead swung the ball ~5 cm as the crouch
+    // rolled the foot), else the heel. It stays on that spot until it genuinely pushes off at take-off. A foot that is
+    // mid-swing (or mid re-placing step) at the press never comes down: it carries on through the crouch clear of the
+    // ground into the flight pose (a one-foot take-off from the planted foot) - no shuffle, no pop.
+    for (const side of ['L', 'R']) {
+      const F = this.feet[side], leg = this.b[side], A = worldPos(leg.ankle, new THREE.Vector3()), T = worldPos(leg.toe, new THREE.Vector3());
+      const gy = this.world.groundAt(A.x, A.z, A.y + 0.3).y, gt = this.world.groundAt(T.x, T.z, T.y + 0.3).y;
+      const q = leg.ankle.getWorldQuaternion(new THREE.Quaternion()), H = (F.hv ? F.hv.clone() : new THREE.Vector3(0, -0.085, 0)).applyQuaternion(q).add(A);
+      const ballDown = T.y - gt < 0.045, heelDown = H.y - this.world.groundAt(H.x, H.z, H.y + 0.3).y < 0.035;
+      F.jSwing = false; F.jAnc = null;
+      if (ballDown || heelDown || A.y - gy < 0.1) {
+        F.lock = true; F.w = 1; F.step = null; F.rstep = null; F.phase = null; F.pos.set(A.x, A.y, A.z); F.quat.copy(q);
+        F.jAnc = ballDown ? { k: 'toe', p: T.clone() } : { k: 'heel', p: H.clone() };
+      } else { F.jSwing = true; F.lock = false; F.step = null; F.rstep = null; F.phase = null; F.jH0 = A.y - gy; }
       F.dir0 = new THREE.Vector3(T.x - A.x, 0, T.z - A.z); if (F.dir0.lengthSq() < 1e-6) this.facingVec(F.dir0); F.dir0.normalize();
     }
     this.action.launch = run ? null : (d ? d.clone().multiplyScalar(Math.max(sp, 2.6 * Math.min(1, mag / 0.55))) : new THREE.Vector3());
@@ -318,6 +329,7 @@ export class Player {
       a.t += dt * rate;
       if (a.t >= J.to) {   // take-off: the feet leave the ground on the authored frame
         a.t = J.to; a.air = true; this.jumpAir = true; this.grounded = false; this.vy = J.v0; this.jumpG = J.g; a.airT = 0;
+        for (const sd of ['L', 'R']) { this.feet[sd].jAnc = null; this.feet[sd].jSwing = false; }   // the crouch pins / swing hold end at push-off
         // each foot's spot at take-off, relative to the pelvis in the facing frame: the legs leave from where they were and
         // converge under the body; the BACK foot (pushing off last) leaves a beat later and swings further
         { const f = this.facingVec(new THREE.Vector3()), hw = worldPos(this.b.hip, new THREE.Vector3()); a.foot0 = {};
@@ -1179,6 +1191,9 @@ export class Player {
       if ((F.contact ?? 1) < 0.6) { const ga = this.world.groundAt(ank.x + this.vel.x * 0.14, ank.z + this.vel.z * 0.14, this.pos.y + 0.55); if (ga.y > gy) gy = ga.y; }
       if (F.gy === undefined || Math.abs(F.gy - gy) > 0.9 || this.jumpAir) F.gy = gy; else F.gy = damp(F.gy, gy, gy > F.gy ? 20 : 11, dt);
       const tgt = ank.clone(); tgt.y = Math.max(F.gy, g.y - 0.01) + Math.max(animH, 0.07);
+      // jump crouch: a foot that was mid-swing at the press stays clear of the ground (never scuffs down for a frame or two
+      // before the take-off) - it carries on in the air into the flight pose
+      if (F.jSwing && a && a.mv.jump && !a.air) tgt.y = Math.max(tgt.y, Math.max(F.gy, g.y) + Math.max(0.13, Math.min(F.jH0 ?? 0.13, 0.18)));
       const airW = this.jumpAir && a && a.mv.jump ? (a.airW || 0) : 0;
       if (airW > 0.001 && a.foot0) {
         // airborne, per leg: each foot leaves from its own take-off spot (the back foot pushes off a beat later and swings
@@ -1208,6 +1223,7 @@ export class Player {
       else if (contactClip) contact = contactClip.contactAt(side, ct);
       else if ((a && a.mv.legs ? this.locoSpeed : this.speed) < 0.3) contact = 1;
       else { let c = 0, w = 0; for (const [clip, ww] of this.locoClips) { c += (clip.loop && clip.contact ? (clip === this.clip('idle') ? 1 : clip.contact[side][Math.floor(((this.phase + clip.phaseOffset) % 1 + 1) % 1 * clip.frames) % clip.frames]) : 1) * ww; w += ww; } contact = w ? c / w : 1; }
+      if (a && a.mv.jump && !a.air && (F.jSwing || F.jAnc)) contact = F.jSwing ? 0 : 1;   // crouch: pinned feet hold until the push-off, a swinging foot never plants
       F.contact = damp(F.contact, contact, 20, dt);
       F.swingW = damp(F.swingW ?? 0, contact > 0.5 ? 0 : 1, contact > 0.5 ? 30 : 7, dt);   // eases in over the early swing (no pop at lift-off)
       // planter (the animated foot: ankle->ball vector and ball height, for the heel-roll / toe-off pivot)
@@ -1220,7 +1236,7 @@ export class Player {
       if (inLoco && this.planterMode === 'loco') {
         const sw = !F.lock && !(contact > 0.5 && F.armed);   // from lift-off until the animation brings the foot down to land again
         F.swEnv = damp(F.swEnv ?? 0, sw ? 1 : 0, sw ? 25 : 30, dt);
-      } else F.swEnv = 0;   // (applied after the leg solve, below, against the foot as actually posed)
+      } else F.swEnv = F.jSwing && a && a.mv.jump && !a.air ? 1 : 0;   // (applied after the leg solve, below, against the foot as actually posed; jump crouch: a foot swinging at the press keeps its ball clear - the trailing foot is toe-down)
       const final = tgt.clone().lerp(F.pos, this.planterW * F.w);
       if (this.planterMode === 'loco' && F.liftNow > 0) final.y += F.liftNow * this.planterW;
       targets[side] = final;
@@ -1277,7 +1293,7 @@ export class Player {
           }
           const qw = this.planterW * (F.lock ? 1 : Math.min(1, F.w * 4));
           if (qw > 0.001) wq.slerp(F.quat, qw);
-        } else if (this.planterW * F.w > 0.01 && F.lock) wq.slerp(F.quat, landHoldP ? 1 : this.planterW * F.w * 0.85);
+        } else if (this.planterW * F.w > 0.01 && F.lock) wq.slerp(F.quat, landHoldP ? 1 : this.planterW * F.w * (!a || a.mv.landing ? 1 : 0.85));   // standing / landing: the planted boot is held fully (a 15% leak of the idle's foot turn swung the toe ~3 cm about the held ankle)
         if (this.jumpAir && a && a.mv.jump && a.airW > 0 && F.quatTO) wq.slerp(F.quatTO, a.airW);   // airborne: the take-off heading (the clip's flight points the toes backwards)
         const align = new THREE.Quaternion().setFromUnitVectors(UP, F.normal);
         const gw = Math.min(1, Math.max(0, 1 - (F.animH - 0.08) / 0.12)) * F.contact;
@@ -1299,10 +1315,11 @@ export class Player {
       orient(true);
       // ball-of-foot plant (toe-off): the ankle was placed from the authored foot vector; correct the small remainder so
       // the ball itself is exactly where it was planted, then re-solve
-      const heelAnch = this.planterMode === 'loco' && F.lock && F.phase === 'heel' && F.hv && F.heelSet;
-      if (this.planterMode === 'loco' && (heelAnch || (F.lock && F.phase === 'toe') || (!F.lock && F.relToe)) && this.planterW * F.w > 0.01) {
-        const toe = heelAnch ? worldPos(leg.ankle, new THREE.Vector3()).add(F.hv.clone().applyQuaternion(leg.ankle.getWorldQuaternion(new THREE.Quaternion()))) : worldPos(leg.toe, new THREE.Vector3());
-        const anc = heelAnch ? F.heel : F.toe;
+      const jA = F.lock && F.jAnc && a && a.mv.jump && !a.air ? F.jAnc : null;   // jump crouch pin (ball or heel)
+      const heelAnch = (this.planterMode === 'loco' && F.lock && F.phase === 'heel' && F.hv && F.heelSet) || (jA && jA.k === 'heel');
+      if ((jA || (this.planterMode === 'loco' && (heelAnch || (F.lock && F.phase === 'toe') || (!F.lock && F.relToe)))) && this.planterW * F.w > 0.01) {
+        const toe = heelAnch ? worldPos(leg.ankle, new THREE.Vector3()).add((F.hv || _hv0).clone().applyQuaternion(leg.ankle.getWorldQuaternion(new THREE.Quaternion()))) : worldPos(leg.toe, new THREE.Vector3());
+        const anc = jA ? jA.p : heelAnch ? F.heel : F.toe;
         const k = this.planterW * F.w, dx = (anc.x - toe.x) * k, dz = (anc.z - toe.z) * k;
         if (dx * dx + dz * dz > 1e-6 && dx * dx + dz * dz < 0.01) {
           solveTwoBone(leg.thigh, leg.knee, leg.ankle, targets[side].clone().add(new THREE.Vector3(dx, 0, dz)), pole, legW);
@@ -1321,6 +1338,7 @@ export class Player {
         if (need > 0.001) { solveTwoBone(leg.thigh, leg.knee, leg.ankle, worldPos(leg.ankle, new THREE.Vector3()).add(new THREE.Vector3(0, Math.min(need, 0.15), 0)), pole, 1); orient(); }
       }
       (F.ballOut || (F.ballOut = new THREE.Vector3())).setFromMatrixPosition(leg.toe.matrixWorld);
+      leg.ankle.getWorldQuaternion(F.qShown || (F.qShown = new THREE.Quaternion()));
       // heel sole point, measured once from the standing pose (foot flat): offset ankle -> ground under it, in the ankle's frame
       if (!F.hv && this.planterMode === 'stand' && !a && this.speed < 0.05 && F.lock && (F.toeH ?? 1) < 0.03 && (F.animHNow ?? 1) < 0.09) {
         const A = worldPos(leg.ankle, new THREE.Vector3()), gy = this.world.groundAt(A.x, A.z, A.y + 0.3).y;
@@ -1372,10 +1390,12 @@ export class Player {
   updatePlanter(F, desired, contact, dt, side) {
     const other = this.feet[side === 'L' ? 'R' : 'L'];
     const ankleQ = new THREE.Quaternion(); this.b[side].ankle.getWorldQuaternion(ankleQ);
-    if (this.planterW < 0.02) { F.lock = false; F.phase = null; F.rstep = null; F.step = null; F.pos.copy(desired); F.quat.copy(ankleQ); F.w = 0; return; }
+    if (this.planterW < 0.02) { F.yawHold = false; F.qcW = 0; F.lock = false; F.phase = null; F.rstep = null; F.step = null; F.pos.copy(desired); F.quat.copy(ankleQ); F.w = 0; return; }
     if (F.step) {
       F.step.t += dt / F.step.dur;
-      const t = Math.min(1, F.step.t); const e = t * t * (3 - 2 * t);
+      // a real lifted step: the foot leaves the ground before it travels and arrives above its spot before it sets down
+      // (lift-off and touchdown are vertical - no scuff across the floor at either end)
+      const t = Math.min(1, F.step.t), th = Math.min(1, Math.max(0, (t - 0.1) / 0.75)), e = th * th * (3 - 2 * th);
       F.step.to.copy(desired);
       F.pos.lerpVectors(F.step.from, F.step.to, e); F.pos.y += Math.sin(Math.PI * t) * F.step.h;
       F.quat.slerpQuaternions(F.step.q0, ankleQ, e);
@@ -1405,20 +1425,24 @@ export class Player {
       }
       if (!F.lock && down && F.armed && !F.rstep) {
         F.armed = false;   // touchdown (continuous with whatever the foot is still blending out of)
-        F.relToe = false; F.lock = true; F.phase = 'heel'; F.heelSet = false; F.pos.lerpVectors(desired, F.pos, F.w); F.aMin = aH; F.toeMin = tH; (F.dir || (F.dir = new THREE.Vector3())).copy(animDir);
+        F.relToe = false; F.lock = true; F.phase = 'heel'; F.yawHold = false; F.heelSet = false; F.pos.lerpVectors(desired, F.pos, F.w); F.aMin = aH; F.toeMin = tH; (F.dir || (F.dir = new THREE.Vector3())).copy(animDir);
         // ball-first landing (side / back steps): plant the ball where it is touching down and let the heel come down about it
         if (tH < 0.045 && aH > 0.1 && F.ballOut) { F.phase = 'toe'; (F.toe || (F.toe = new THREE.Vector3())).copy(F.ballOut); F.ballFirst = true; } else F.ballFirst = false;
       }
       if (F.lock && !F.phase) {   // a foot already planted by the standing planter: carry it over as a heel plant
         F.phase = 'heel'; F.heelSet = false; F.aMin = aH; F.toeMin = tH; (F.dir || (F.dir = new THREE.Vector3())).copy(animDir);
+        // ...keeping the boot as it is shown (e.g. walking on out of a planted landing): the held standing orientation eases
+        // over to the gait's heel roll instead of switching in one frame (that swung the toe ~7 cm about the planted heel)
+        if (F.qShown) { (F.qCarry || (F.qCarry = new THREE.Quaternion())).copy(F.qShown); F.qcW = 1; F.dir.copy(V).applyQuaternion(_fqY.copy(ankleQ).invert().premultiply(F.qShown)).setY(0); if (F.dir.lengthSq() > 1e-6) F.dir.normalize(); else F.dir.copy(animDir); F.yawHold = true; }   // its heading stays until it lifts (re-yawing a planted foot sweeps the toe)
       }
       if (F.lock) {
         F.aMin = Math.min(F.aMin, aH); F.toeMin = Math.min(F.toeMin, tH);
         // yaw lock, pivoting with the body: on the ball (toe phase: the ankle swings round the planted ball) at the old rate;
         // a flat foot (heel phase, pivot = ankle) barely turns - a sharp turn re-places it with a step instead of sweeping the toe
-        F.dir.lerp(animDir, 1 - Math.exp(-dt * (F.phase === 'toe' ? 3 + turn * 2.5 : 1 + turn * 0.5))).normalize();
+        if (!F.yawHold) F.dir.lerp(animDir, 1 - Math.exp(-dt * (F.phase === 'toe' ? 3 + turn * 2.5 : 1 + turn * 0.5))).normalize();
         const qYaw = _fqY.setFromUnitVectors(animDir, F.dir);
         F.quat.copy(ankleQ).premultiply(qYaw);
+        if (F.qcW > 0) { F.quat.slerp(F.qCarry, F.qcW * F.qcW * (3 - 2 * F.qcW)); F.qcW = Math.max(0, F.qcW - dt / 0.3); }
         const Vr = _fdB.copy(V).applyQuaternion(qYaw);
         const ballDown = tH < 0.045;
         // heel -> ball: the heel rises off its lowest point while the ball is on the ground
@@ -1441,12 +1465,12 @@ export class Player {
         if (err > 0.2 && !lifted) {
           // a sharp change of direction swings the body round over a planted foot faster than the stride can follow:
           // instead of dragging it, the foot is picked up and re-placed with a quick step (then plants again)
-          F.lock = false; F.phase = null; F.relToe = false; F.relLift = 0;
+          F.lock = false; F.phase = null; F.relToe = false; F.relLift = 0; F.yawHold = false;
           F.rstep = { from: F.pos.clone(), t: 0, dur: Math.min(0.24, 0.13 + err * 0.3), h: Math.min(0.07, 0.03 + err * 0.15) };
         } else if (lifted || (contact < 0.3 && (tH > F.toeMin + 0.008 || aH > F.aMin + 0.08)) || err > 0.3) {
           F.relBase = F.toeMin; F.relMax = tH;
           F.relToe = F.phase === 'toe';   // leaving from the ball: it peels off from where it is (no jump back to the ankle pin)
-          F.lock = false; F.phase = null;
+          F.lock = false; F.phase = null; F.yawHold = false;
           F.relLift = Math.min(0.08, err * 0.45);   // any offset left from the plant is caught up with a little lift, not a skid
         }
         else F.w = 1;   // on the ground: the plant takes over at once (F.pos started at the foot's current spot, so no jump)
@@ -1495,7 +1519,14 @@ export class Player {
     // orientation captured mid-air or mid-swing swung the toe ~5 cm around the locked ankle
     if (la && la.mv.jump && !la.air) {   // jump crouch: the boot follows the clip's heel roll but keeps the heading it was planted with
       F.quat.copy(ankleQ);
-      if (F.dir0 && F.animV) { const va = _fdA.set(F.animV.x, 0, F.animV.z); if (va.lengthSq() > 1e-6) { va.normalize(); F.quat.premultiply(_fqY.setFromUnitVectors(va, F.dir0)); } }
+      _fqY.identity(); if (F.dir0 && F.animV) { const va = _fdA.set(F.animV.x, 0, F.animV.z); if (va.lengthSq() > 1e-6) { va.normalize(); F.quat.premultiply(_fqY.setFromUnitVectors(va, F.dir0)); } }
+      // pinned by the touching part (see tryJump): the ankle is placed from it through the foot as the clip rolls it, so the
+      // ball (or heel) stays exactly on its spot through the crouch and the heel rise of the push-off
+      if (F.lock && F.jAnc && F.animV) {
+        if (F.jAnc.k === 'heel' && (F.toeH ?? 1) < 0.03 && F.ballOut) F.jAnc = { k: 'toe', p: F.ballOut.clone() };   // the ball has come down: it takes over
+        if (F.jAnc.k === 'toe') F.pos.copy(F.jAnc.p).sub(_fdB.copy(F.animV).applyQuaternion(_fqY));
+        else F.pos.copy(F.jAnc.p).sub(_fdB.copy(F.hv || _hv0).applyQuaternion(F.quat));
+      }
     }   // (landing: F.quat is the boot as it touched down - set in jumpLand)
     if (landHold || (contact > 0.5 && ((F.animH ?? 0) < 0.13 || (F.toeH ?? 1) < 0.045))) {   // only plant a foot that is actually down (heel, or the ball on the ground) - never freeze one mid-air
       if (!F.lock) { F.lock = true; F.pos.lerpVectors(desired, F.pos, F.w); F.quat.slerpQuaternions(ankleQ, F.quat, F.w); }   // from wherever the foot is shown now (no jump)
