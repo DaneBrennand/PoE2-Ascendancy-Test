@@ -111,12 +111,17 @@ const HG_GLSL = /* glsl */`
           float rimN = hgN(vec2(ang * 18.0 + seed, d * 1.5 - uHgTime * 2.0));
           float rimF = exp(-pow((rw - 0.95) / 0.04, 2.0)) * (0.15 + 1.1 * rimN) * smoothstep(0.3, 0.6, hgN(vec2(ang * 6.0 + seed * 2.0, 4.0)) + rimN * 0.3);   // broken into burning runs
           float sl = (1.0 - smoothstep(0.004, 0.016, abs(rw - 0.9 - (hgN(vec2(ang * 5.0, seed)) - 0.5) * 0.08))) * smoothstep(0.68, 0.85, hgN(vec2(ang * 7.0 + seed * 3.0, 1.0)));   // sparse short gold slash lines, never a ring
-          float flash = exp(-age / 0.09) * (1.0 - smoothstep(0.5, 1.05, rw));
+          // the flash: a blinding core and spiky rays shooting out along the floor (two angular octaves, sharpened), racing
+          // outward and gone in ~0.25 s
+          float rayN = hgN(vec2(ang * 30.0 + seed * 5.0, 0.5)) * 0.65 + hgN(vec2(ang * 83.0 + seed, 2.5)) * 0.35;
+          float reach = min(0.35 + 1.0 * rayN + age * 3.0, 1.45);
+          float rays = pow(rayN, 3.0) * (1.0 - smoothstep(reach - 0.35, reach, rr)) * smoothstep(0.0, 0.1, rr);
+          float flash = (rays * 1.7 * (1.0 - smoothstep(1.1, 1.5, rr)) + exp(-rr * rr / 0.05) * 1.1 + exp(-rr * rr / 0.25) * 0.25) * exp(-age / 0.09) * (1.0 - smoothstep(0.3, 0.45, age));
           vec3 e = hgHot(T * 1.1) * molten * inside * 1.2
                  + hgHot(0.55 + 0.4 * exp(-age / 0.6)) * ember * inside * smoothstep(0.0, 0.08, age) * 0.9
                  + vec3(3.0, 1.2, 0.25) * core
                  + vec3(3.0, 2.3, 1.2) * fis * fisT
-                 + hgHot(0.6 + 0.5 * exp(-age / 0.5)) * rimF * exp(-age / 0.45) * 0.9
+                 + hgHot(0.55 + 0.4 * exp(-age / 0.4)) * rimF * exp(-age / 0.45) * 0.9
                  + vec3(2.4, 1.6, 0.6) * sl * smoothstep(0.6, 1.5, age) * exp(-age / 2.0) * fade
                  + vec3(3.2, 2.7, 1.9) * flash;
           E += e * B.z;
@@ -360,16 +365,21 @@ export class SpearTrail {
         float h(vec2 p){ return fract(sin(dot(p, vec2(12.9, 78.2))) * 43758.5); }
         float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1,0)), f.x), mix(h(i + vec2(0,1)), h(i + vec2(1,1)), f.x), f.y); }
         void main(){ float a = vUv.x; float y = vUv.y;   // a: 0 newest -> 1 oldest, y: 0 inner edge -> 1 outer edge
-          float wy = y + (n(vec2(a * 6.0, y * 3.0 + 7.0)) - 0.5) * 0.25;                             // warped: streaks wander, never ruled lines
-          float streak = n(vec2(a * 2.2 - uT * 0.7, wy * 26.0)) * 0.6 + n(vec2(a * 5.0, wy * 61.0 + 3.0)) * 0.4;   // motion-blur streaks along the arc
-          float edge = smoothstep(0.0, 0.3, y) * (0.3 + 0.7 * y) * smoothstep(0.0, 0.06, a);        // soft inner side, brightest at the outer rim
-          float lead = exp(-a * 9.0);                                                                // white-hot leading edge
-          float body = (1.0 - smoothstep(0.35, 1.0, a + (streak - 0.5) * 0.4));                      // the tail eats away along the streaks
-          float rim = exp(-pow((y - 0.93) / 0.07, 2.0)) * (1.0 - a);
-          vec3 c = mix(vec3(3.4, 3.0, 2.3), vec3(2.6, 1.35, 0.32), smoothstep(0.0, 0.3, a)); c = mix(c, vec3(1.2, 0.28, 0.05), smoothstep(0.35, 0.85, a));
-          float k = vA * edge * body * (0.25 + 0.95 * smoothstep(0.25, 0.75, streak)) * (0.55 + 0.6 * vH);
-          vec3 col = c * k * (0.55 + 0.9 * lead) + vec3(3.0, 2.4, 1.5) * rim * vA * (0.4 + 0.6 * vH) * smoothstep(0.0, 0.06, a);
-          float soot = vH * vA * smoothstep(0.62, 0.8, n(vec2(a * 9.0 + 2.0, wy * 13.0))) * smoothstep(0.25, 0.6, a) * (1.0 - smoothstep(0.75, 1.0, a)) * edge * 0.75;   // dark flecks in the tail of a heavy cut
+          // not a surface: a sheaf of thin streak filaments along the arc (ridged noise across the ribbon), each breaking
+          // into runs with gaps, a hot white core thread near the outer edge, gold -> amber falloff, a ragged trailing edge
+          float wy = y + (n(vec2(a * 5.0, y * 3.0 + 7.0)) - 0.5) * 0.18;
+          float f1 = 1.0 - abs(n(vec2(a * 1.6, wy * 34.0)) * 2.0 - 1.0), f2 = 1.0 - abs(n(vec2(a * 2.4 + 3.0, wy * 71.0)) * 2.0 - 1.0);
+          float fil = pow(f1, 6.0) + pow(f2, 9.0) * 0.8;                                          // thin bright threads
+          float runs = smoothstep(0.25, 0.55, n(vec2(a * 7.0 - wy * 2.0, wy * 9.0 + 1.0)));           // threads break into runs
+          float tailN = n(vec2(wy * 23.0, 4.0));
+          float alive = 1.0 - smoothstep(0.25 + 0.55 * tailN, 0.35 + 0.6 * tailN, a);               // ragged trailing edge, per thread
+          float edge = smoothstep(0.05, 0.35, y) * smoothstep(0.0, 0.04, a);
+          float core = exp(-pow((y - 0.88 - (n(vec2(a * 4.0, 2.0)) - 0.5) * 0.06) / 0.025, 2.0)) * (1.0 - smoothstep(0.0, 0.45, a));   // the white-hot core thread
+          float haze = exp(-pow((y - 0.75) / 0.3, 2.0)) * (1.0 - a) * 0.16;
+          vec3 c = mix(vec3(3.0, 2.3, 1.3), vec3(2.2, 1.0, 0.22), smoothstep(0.0, 0.3, a)); c = mix(c, vec3(1.0, 0.22, 0.04), smoothstep(0.35, 0.85, a));
+          float k = vA * edge * alive * (fil * runs * (1.0 + 1.2 * y) + haze) * (0.8 + 0.8 * vH);
+          vec3 col = c * k + vec3(3.2, 2.9, 2.4) * core * vA * (0.5 + 0.7 * vH);
+          float soot = vH * vA * smoothstep(0.7, 0.85, n(vec2(a * 11.0 + 2.0, wy * 17.0))) * smoothstep(0.2, 0.5, a) * (1.0 - smoothstep(0.7, 0.95, a)) * edge * 0.6;   // dark flecks peel off a heavy cut
           gl_FragColor = vec4(col * (1.0 - soot), soot); }` });
     this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.userData.noVelocity = true; this.mesh.renderOrder = 6; scene.add(this.mesh);
   }
@@ -418,8 +428,9 @@ export class BladeFire {
           float x = abs(vS + (fl - 0.5) * 0.5);
           float core = exp(-x * x / 0.012), body = exp(-x * x / 0.09) * (0.5 + 0.7 * fl), haze = exp(-x * x / 0.4) * 0.25;
           float ends = smoothstep(0.0, 0.18, vAl) * (1.0 - smoothstep(0.7, 1.0, vAl + (fl - 0.5) * 0.3));
-          vec3 c = vec3(3.2, 2.8, 2.1) * core + vec3(2.4, 1.3, 0.3) * body + vec3(1.0, 0.35, 0.06) * haze;
-          gl_FragColor = vec4(c * ends * uI, 1.0); }` });
+          float tongues = smoothstep(0.3, 0.7, n(vec2(vAl * 11.0 - uT * 13.0, vS * 2.0 + 9.0)));   // the sheath breaks into licking tongues
+          vec3 c = vec3(2.6, 2.1, 1.4) * core * (0.5 + 0.5 * tongues) + vec3(2.2, 1.1, 0.22) * body * tongues + vec3(0.9, 0.3, 0.05) * haze;
+          gl_FragColor = vec4(c * ends * uI * 0.7, 1.0); }` });
     this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 7; this.mesh.userData.noVelocity = true; this.mesh.visible = false; scene.add(this.mesh);
   }
   set(a, b, w, I, t) { this.mesh.visible = I > 0.01; this.U.uA.value.copy(a); this.U.uB.value.copy(b); this.U.uW.value = w; this.U.uI.value = I; this.U.uT.value = t; }
@@ -595,7 +606,7 @@ export class DivineBeam {
     const asp = innerWidth / innerHeight;
     this.src.U.uP.value.copy(from); this.src.U.uI.value = I * 0.9 * this.flareK; this.src.U.uS.value = (0.09 + 0.05 * Math.min(1, I)) * Math.sqrt(this.flareK); this.src.U.uAspect.value = asp; this.src.U.uT.value = t;
     this.hit.U.uP.value.copy(to); this.hit.U.uI.value = I * 0.4 * this.hitK; this.hit.U.uS.value = 0.07; this.hit.U.uAspect.value = asp; this.hit.U.uT.value = t + 3.0;
-    this.light.position.copy(from).lerp(to, 0.25); this.light.intensity = 6 * I;
+    this.light.position.copy(from).lerp(to, Math.min(0.25, 4 / Math.max(L, 1e-3))); this.light.intensity = 6 * I;   // near the source (a very long beam must not light a spot 40 m away)
     this.hitLight.position.copy(to).y += 0.4; this.hitLight.intensity = 6 * I * this.hitK * (0.85 + 0.15 * Math.sin(t * 37));
     // streaming particles: motes and filaments racing down the beam, sparks spraying off the impact, wisps shed sideways
     const gp = this.gp; if (!gp || L < 1) return;
