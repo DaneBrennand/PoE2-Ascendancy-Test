@@ -57,8 +57,8 @@ lum = (s2l(e[..., :3]) @ np.array([0.3, 0.55, 0.15]))[..., None]
 # the material's Eye Colour as a hue only: its chroma at the texture's own iris luminance (keeps the iris dark and
 # fibrous, never an amber glow), blended 75 % over the authored grey-blue iris
 tint = np.array([0.279, 0.144, 0.077]); tint = tint / float(tint @ np.array([0.3, 0.55, 0.15]))
-iris = s2l(e[..., :3]) * 0.25 + lum * tint * 0.75 * 0.8
-alb = s2l(e[..., :3]) * (1 - ring[..., None]) + iris * ring[..., None]
+iris = s2l(e[..., :3]) * 0.15 + lum * tint * 0.85 * 0.5
+alb = s2l(e[..., :3]) * 0.88 * (1 - ring[..., None]) + iris * ring[..., None]   # sclera a touch below white (never glowing)
 save(l2s(alb), 'HumanEyes_albedo.webp', 92)
 save(np.stack([e[..., 3] * 0.6 + 0.4, np.full(e.shape[:2], 0.12, np.float32), np.zeros(e.shape[:2], np.float32)], -1), 'HumanEyes_orm.webp', 90)
 # ---- hair family: greyscale strand albedo x the material's Hair Colour (linear), alpha kept
