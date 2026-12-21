@@ -48,7 +48,7 @@ export class Vanilla {
     const W = this.fx.world || (target && target.world) || null;
     const gy = target && target.pos ? target.pos.y - 1.1 : pos.y - 1.2;
     this.chips(pos, Math.round(3 + 3 * power), dir, W ? this.groundY(W, pos, 0.2) : gy, { speed: 2.2, up: 1.5, size: 0.022 });
-    if (this.fx.blood && target) for (let i = 0; i < 3; i++) this.fx.blood.splat(target.pos.x + dir.x * (0.3 + i * 0.25) + rnd(0.15), target.pos.z + dir.z * (0.3 + i * 0.25) + rnd(0.15), 0.06 + Math.random() * 0.07, 0.05, dir.x, dir.z, 1.2);
+    if (this.fx.blood && target && !target.training) for (let i = 0; i < 3; i++) this.fx.blood.splat(target.pos.x + dir.x * (0.3 + i * 0.25) + rnd(0.15), target.pos.z + dir.z * (0.3 + i * 0.25) + rnd(0.15), 0.06 + Math.random() * 0.07, 0.05, dir.x, dir.z, 1.2);
   }
 
   // ---- a magical wave/projectile in the bone form becomes the swing's air pressure: a short gust of dust driven
