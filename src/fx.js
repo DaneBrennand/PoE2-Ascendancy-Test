@@ -70,7 +70,7 @@ const TRAIL_FS = TRAIL_SHAPE + 'uniform float uThemeRed, uReady, uHuman;' + GHOS
       float I = min(uIntensity, 1.0);
       vec3 dustC = mix(vec3(0.20, 0.18, 0.15), vec3(0.34, 0.31, 0.26), smoothstep(0.2, 0.8, st));     // beige dust toward the hilt / tail
       vec3 steelC = vec3(0.56, 0.56, 0.54);                                                            // pale steel along the arc
-      vec3 cB = mix(dustC, steelC, smoothstep(0.55, 0.95, u) * (1.0 - smoothstep(0.1, 0.55, age))) * (0.8 + 0.3 * stri);
+      vec3 cB = mix(dustC, steelC, smoothstep(0.55, 0.95, u) * (1.0 - smoothstep(0.1, 0.55, age))) * (0.92 + 0.12 * stri);
       float aB = body * (0.22 + 0.3 * smoothstep(0.6, 0.95, u)) * (1.0 - 0.5 * smoothstep(0.2, 0.8, age)) * I;
       float g = s.y; float aE = clamp(g * g * 0.75, 0.0, 1.0) * I;                                      // thin white edge
       vec3 cE = vec3(0.78, 0.77, 0.74);
