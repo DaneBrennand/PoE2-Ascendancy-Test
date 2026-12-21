@@ -131,7 +131,7 @@ export function limestone(mat, opts = {}) {
     tLimeA: { value: T.a }, tLimeN: { value: T.n }, tLimeR: { value: T.r },
     uLimeTint: { value: new THREE.Vector3(...(opts.tint || [1, 1, 1])) },
     uLimeSeam: { value: new THREE.Vector4(s.course || 0, s.len || 0, s.y0 || 0, s.jw ?? 0.012) },
-    uLimeTop: { value: new THREE.Vector4(...(opts.top || [0, 0]), opts.normal ?? 0.55, opts.macro ?? 1.0) },
+    uLimeTop: { value: new THREE.Vector4(...(opts.top || [0, 0]), (opts.normal ?? 0.55) * 0.55, opts.macro ?? 1.0) },   // normal relief softened: at full strength the grazing key light read as sponge
     uLimeRough: { value: opts.rough ?? 0 },
   };
   const ex = opts.extra || {};
