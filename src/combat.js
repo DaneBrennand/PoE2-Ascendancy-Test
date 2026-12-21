@@ -95,7 +95,7 @@ export class Combat {
     if (this.dead) return;
     this.dead = true; this.deathT = 0; this.hp = 0;
     const P = this.player; P.action = null; P.lock = null;
-    this.ragdoll.start(impulse.add(P.vel.clone().setY(0).multiplyScalar(0.5)));
+    this.ragdoll.start(impulse);   // the body's own momentum (running, lunging) comes from the tracked bone motion
     this.fx.post.slow = 1.2; this.fx.addShake(0.5);
     if (this.bz.active) this.bz.reset();
   }

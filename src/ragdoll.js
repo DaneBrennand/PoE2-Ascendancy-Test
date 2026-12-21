@@ -28,8 +28,8 @@ const SEG = [
   { k: 'spine1', bone: 'spine_1_jntBnd', p: 'pelvis', m: 0.07, tip: 'spine_2_jntBnd', axis: 'lat', j: { fl: 'F', flex: [-0.22, 0.38], side: [0.2, 0.2], twist: [-0.2, 0.2] } },
   { k: 'spine2', bone: 'spine_2_jntBnd', p: 'spine1', m: 0.08, tip: 'chest_jntBnd', axis: 'lat', j: { fl: 'F', flex: [-0.22, 0.38], side: [0.2, 0.2], twist: [-0.22, 0.22] } },
   { k: 'chest', bone: 'chest_jntBnd', p: 'spine2', m: 0.15, tip: 'neck_jntBnd', axis: 'lat', j: { fl: 'F', flex: [-0.18, 0.3], side: [0.18, 0.18], twist: [-0.22, 0.22] } },
-  { k: 'neck', bone: 'neck_jntBnd', p: 'chest', m: 0.015, tip: 'head_jntBnd', axis: 'bone', j: { fl: 'F', flex: [-0.35, 0.5], side: [0.3, 0.3], twist: [-0.45, 0.45] } },
-  { k: 'head', bone: 'head_jntBnd', p: 'neck', m: 0.075, tip: 'UP', axis: 'pca', j: { fl: 'F', flex: [-0.45, 0.4], side: [0.3, 0.3], twist: [-0.5, 0.5] } },
+  { k: 'neck', bone: 'neck_jntBnd', p: 'chest', m: 0.025, tip: 'head_jntBnd', axis: 'bone', j: { fl: 'F', flex: [-0.35, 0.5], side: [0.3, 0.3], twist: [-0.45, 0.45] } },
+  { k: 'head', bone: 'head_jntBnd', p: 'neck', m: 0.07, tip: 'UP', axis: 'pca', j: { fl: 'F', flex: [-0.45, 0.4], side: [0.3, 0.3], twist: [-0.5, 0.5] } },
 ];
 for (const S of ['L', 'R']) SEG.push(
   { k: S + 'arm', bone: S + '_shoulder_jntBnd', p: 'chest', m: 0.028, tip: S + '_elbow_jntBnd', axis: 'bone', side: S, j: { fl: 'F', flex: [-0.75, 1.85], side: [1.75, 1.1], twist: [-1.1, 1.1] } },
@@ -46,6 +46,7 @@ const BLOW = { pelvis: 0.55, spine1: 0.7, spine2: 0.8, chest: 1, neck: 1, head: 
 
 const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _v4 = new THREE.Vector3(), _v5 = new THREE.Vector3(), _v6 = new THREE.Vector3();
 const _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion(), _q4 = new THREE.Quaternion();
+const _v7 = new THREE.Vector3(), _q5 = new THREE.Quaternion();
 const _m = new THREE.Matrix4(), _s = new THREE.Vector3(), _ga = { y: 0, nx: 0, ny: 1, nz: 0, solid: null };
 const fin = (v) => Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z);
 
@@ -242,8 +243,15 @@ export class Ragdoll {
       if (TORSO.has(a.k) && TORSO.has(b.k)) continue;   // the trunk is one column: its own limits keep it apart
       const [s, t] = segSeg(bindCaps[i][0], bindCaps[i][1], bindCaps[j][0], bindCaps[j][1]);
       const pa = bindCaps[i][0].clone().lerp(bindCaps[i][1], s), pb = bindCaps[j][0].clone().lerp(bindCaps[j][1], t);
-      if (pa.distanceTo(pb) < bindCaps[i][2] + bindCaps[j][2] + 0.03) continue;   // overlapping in bind pose: neighbours
-      this.pairs.push([a, b]);
+      const d0 = pa.distanceTo(pb), rr = bindCaps[i][2] + bindCaps[j][2];
+      if (d0 < rr + 0.03) {
+        // touching in the bind pose. Limb against limb (thigh vs thigh, ...): still collide, with the radii shrunk to
+        // the bind clearance, so the limbs can come as close as they are modelled but never pass through each other
+        if (TORSO.has(a.k) || TORSO.has(b.k) || d0 < 0.35 * rr) continue;
+        this.pairs.push([a, b, Math.max(0.35, (d0 - 0.01) / rr)]);
+        continue;
+      }
+      this.pairs.push([a, b, 1]);
     }
     this.fitted = true;
   }
@@ -283,7 +291,12 @@ export class Ragdoll {
       // mass + capsule inertia
       const m = MASS * b.m / MSUM, r = b.r, L = b.c0.distanceTo(b.c1) + r;
       b.mass = m; b.im = 1 / m;
-      const Ia = 0.5 * m * r * r, Ip = Math.max(m * (3 * r * r + L * L) / 12, 0.4 * m * r * r);
+      // inertia scaling (standard ragdoll stabilisation): the light end segments (neck, head, hands, feet) get extra
+      // rotational inertia and a floor, so contacts and limits acting on them through short lever arms can't set them
+      // buzzing; the helmet / gauntlets / sabatons are heavy shells anyway (mass sits far from the axis)
+      const ext = /neck|head|hand|foot/.test(b.k) ? 1.8 : 1.15;
+      const Ip = Math.max(ext * Math.max(m * (3 * r * r + L * L) / 12, 0.4 * m * r * r), 0.006), Ia = Math.max(ext * 0.5 * m * r * r, 0.5 * Ip, 0.004);
+      b.jf = ext > 1.5 ? 1.8 : 1;   // joint friction multiplier
       b.iA = 1 / Math.max(Ia, 1e-4); b.iP = 1 / Math.max(Ip, 1e-4);
       // velocities from the tracked motion (capped: teleports/respawns never fling the body)
       const dt = Math.max(1e-3, this.tdt);
@@ -310,7 +323,7 @@ export class Ragdoll {
       b.slack = { aMin: Math.min(0, d.a - L.aMin), aMax: Math.max(0, d.a - L.aMax), bMin: Math.min(0, d.b - L.bMin), bMax: Math.max(0, d.b - L.bMax), tMin: Math.min(0, d.t - L.tMin), tMax: Math.max(0, d.t - L.tMax), e: L.hinge ? 1 : Math.max(1, this.ellNorm(d.a, d.b, L)) };
     }
     this.weaponColliders();
-    this.live = this.pairs.map(([a, b]) => this.capDist(a, b) > 0);   // pairs already interpenetrating in the death pose wait until they separate
+    this.live = this.pairs.map(([a, b, k]) => this.capDist(a, b, k) > 0);   // pairs already interpenetrating in the death pose wait until they separate
     this.pose();
   }
   stop() { this.on = false; this.asleep = false; }
@@ -383,12 +396,19 @@ export class Ragdoll {
       b.xp.copy(b.x); b.qp.copy(b.q);
       b.v.y += G * h;
       b.v.multiplyScalar(Math.exp(-0.08 * h) * damp); b.w.multiplyScalar(Math.exp(-1.6 * h) * damp);   // air drag + angular damping
+      // coming to rest: a segment that has (nearly) stopped is held by extra damping, so contact / limit micro-corrections
+      // can't build up into late twitches; a real push (another segment falling on it) still moves it
+      if (this.t > 0.9) { const sv = b.v.length(), sw = b.w.length(); if (sv < 0.06 && sw < 0.5) { const k = Math.exp(-12 * h); b.v.multiplyScalar(k); b.w.multiplyScalar(k); } }
       b.x.addScaledVector(b.v, h); b.rotate(b.w, h);
     }
     // --- positions
     this.contacts = [];
     for (const b of B) if (b.par) this.solveJoint(b, h);
-    for (let i = 0; i < this.pairs.length; i++) { const [a, b] = this.pairs[i]; if (this.live[i]) this.selfCollide(a, b); else if (this.capDist(a, b) > 0.01) this.live[i] = true; }
+    for (let i = 0; i < this.pairs.length; i++) { const [a, b, k] = this.pairs[i]; if (this.live[i]) this.selfCollide(a, b, k); else if (this.capDist(a, b, k) > 0.01) this.live[i] = true; }
+    for (const b of B) { b.cacc = b.cacc || new Float32Array(32); b.cacc.fill(0); this.worldCollide(b); }
+    // second relaxation pass: impacts (contacts / self-contacts) push segments apart; re-close the joints and limits
+    // right away and re-project onto the world last, so a hard landing never shows a gap or a joint past its limit
+    for (const b of B) if (b.par) this.solveJoint(b, h, true);
     for (const b of B) this.worldCollide(b);
     // --- velocities
     for (const b of B) {
@@ -403,13 +423,13 @@ export class Ragdoll {
       if (!b.par) continue; const p = b.par;
       const dw = _v1.subVectors(b.w, p.w), l = dw.length(); if (l < 1e-6) continue;
       const n = dw.divideScalar(l), wsum = n.dot(b.iinv(n, _v2)) + n.dot(p.iinv(n, _v2));
-      const L = l * kj / wsum, Ln = _v3.copy(n).multiplyScalar(L);
+      const L = l * Math.min(1, kj * b.jf) / wsum, Ln = _v3.copy(n).multiplyScalar(L);
       b.w.sub(b.iinv(Ln, _v2)); p.w.add(p.iinv(Ln, _v2));
     }
     // safety: never let a non-finite value through
     for (const b of B) if (!fin(b.x) || !fin(b.v) || !fin(b.w) || !Number.isFinite(b.q.w)) { b.x.copy(b.xp); b.q.copy(b.qp); b.v.set(0, 0, 0); b.w.set(0, 0, 0); this.nanFix++; }
   }
-  solveJoint(b, h) {
+  solveJoint(b, h, second = false) {
     const p = b.par;
     // 1) ball attachment (hard)
     const r1 = _v1.copy(b.aP).applyQuaternion(p.q), r2 = _v2.copy(b.aC).applyQuaternion(b.q);
@@ -421,7 +441,7 @@ export class Ragdoll {
     }
     // 2) muscle tone: decaying drive toward the death pose (animation -> physics hand-off)
     const tone = TONE_K * Math.exp(-this.t / TONE_TAU);
-    if (tone > 0.05) this.angTo(b, b.R0, 1 - Math.exp(-tone * h));
+    if (tone > 0.05 && !second) this.angTo(b, b.R0, 1 - Math.exp(-tone * h));
     // 3) swing / twist limits
     const R = this.rel(b, _q1), D = this.decomp(R), L = this.limitsAt(b);
     let a = D.a, bb = D.b, t = Math.min(L.tMax, Math.max(L.tMin, D.t)), hit = t !== D.t;
@@ -447,25 +467,25 @@ export class Ragdoll {
     const lam = th * k / w, Ln = n.multiplyScalar(lam);
     b.rotate(b.iinv(Ln, new THREE.Vector3())); p.rotate(p.iinv(Ln, new THREE.Vector3()), -1);
   }
-  capDist(a, b) {   // surface distance between two capsules
+  capDist(a, b, k = 1) {   // surface distance between two capsules (radii scaled by k)
     const a0 = a.c0.clone().applyQuaternion(a.q).add(a.x), a1 = a.c1.clone().applyQuaternion(a.q).add(a.x), b0 = b.c0.clone().applyQuaternion(b.q).add(b.x), b1 = b.c1.clone().applyQuaternion(b.q).add(b.x);
-    const [s, t] = segSeg(a0, a1, b0, b1); return a0.lerp(a1, s).distanceTo(b0.lerp(b1, t)) - a.r - b.r;
+    const [s, t] = segSeg(a0, a1, b0, b1); return a0.lerp(a1, s).distanceTo(b0.lerp(b1, t)) - (a.r + b.r) * k;
   }
-  selfCollide(a, b) {
+  selfCollide(a, b, k = 1) {
     const a0 = _v1.copy(a.c0).applyQuaternion(a.q).add(a.x).clone(), a1 = _v1.copy(a.c1).applyQuaternion(a.q).add(a.x).clone();
     const b0 = _v1.copy(b.c0).applyQuaternion(b.q).add(b.x).clone(), b1 = _v1.copy(b.c1).applyQuaternion(b.q).add(b.x).clone();
     const [s, t] = segSeg(a0, a1, b0, b1);
-    const pa = a0.lerp(a1, s), pb = b0.lerp(b1, t), d = pb.clone().sub(pa), dist = d.length(), rr = a.r + b.r;
+    const pa = a0.lerp(a1, s), pb = b0.lerp(b1, t), d = pb.clone().sub(pa), dist = d.length(), rr = (a.r + b.r) * k;
     if (dist >= rr || dist < 1e-7) return;
     const n = d.divideScalar(dist), C = rr - dist;
-    const ra = pa.addScaledVector(n, a.r).sub(a.x), rb = pb.addScaledVector(n, -b.r).sub(b.x);
+    const ra = pa.addScaledVector(n, a.r * k).sub(a.x), rb = pb.addScaledVector(n, -b.r * k).sub(b.x);
     const w = a.wAt(ra, n) + b.wAt(rb, n), P = n.multiplyScalar(C / w);
     a.impulse(P, ra, -1); b.impulse(P, rb, 1);
   }
   // deepest contact of a sphere with the world (ground plane + collider boxes / ramps): {n, d} or null
   sphereWorld(c, r, out) {
     let best = null, bd = 0;
-    if (c.y < r) { bd = r - c.y; best = out.n.set(0, 1, 0); }
+    { const fy = this.world.floorY || 0; if (c.y < fy + r) { bd = fy + r - c.y; best = out.n.set(0, 1, 0); } }
     for (const s of this.solids) {
       if (c.x < s.bounds[0] - r || c.x > s.bounds[1] + r || c.z < s.bounds[2] - r || c.z > s.bounds[3] + r) continue;
       if (c.y > s.top + r || c.y < s.y - r) continue;
@@ -495,10 +515,12 @@ export class Ragdoll {
     out.d = bd; return out;
   }
   worldCollide(b) {
-    this.worldCapsule(b, b.c0, b.c1, b.r, 4);
-    if (b.extra) for (const e of b.extra) this.worldCapsule(b, e.c0, e.c1, e.r, 7);
+    let k = this.worldCapsule(b, b.c0, b.c1, b.r, 4, 0, 1);
+    // a steel blade on stone: slides (low friction), so a dragged sword can't catch its tip and pole-vault the arm
+    if (b.extra) for (const e of b.extra) k = this.worldCapsule(b, e.c0, e.c1, e.r, 7, k, 0.3);
   }
-  worldCapsule(b, c0, c1, rad, maxN) {
+  // returns the next contact-sample slot (b.cacc: normal correction accumulated over the substep's passes per sample)
+  worldCapsule(b, c0, c1, rad, maxN, k0, mu) {
     const len = c0.distanceTo(c1), ns = len < 1e-3 ? 1 : Math.min(maxN, 2 + Math.floor(len / (rad * 1.5)));
     for (let i = 0; i < ns; i++) {
       const f = ns === 1 ? 0.5 : i / (ns - 1);
@@ -506,24 +528,34 @@ export class Ragdoll {
       const c = lc.clone().applyQuaternion(b.q).add(b.x);
       const hit = this.sphereWorld(c, rad, this.qc || (this.qc = { n: new THREE.Vector3(), d: 0 }));
       if (!hit) continue;
-      const n = hit.n.clone(), C = Math.min(hit.d, MAX_DEPEN * H);   // seed overlaps (a foot through the floor in the death pose) ease out, never pop
-      if (C > this.maxPen && this.t > 0.2) this.maxPen = C;
+      // the contact is always fully resolved, but only up to MAX_DEPEN * h of it may turn into velocity: the rest (seed
+      // overlaps such as a foot through the floor in the death pose, deep pushes from joints) moves the body without
+      // launching it - the previous pose moves along, XPBD derives no speed from it
+      const n = hit.n.clone(), C = Math.min(hit.d, MAX_DEPEN * H), Cx = hit.d - C;
+      if (hit.d > this.maxPen && this.t > 0.2) this.maxPen = hit.d;
       // contact point on the body surface
       const r = c.addScaledVector(n, -rad).sub(b.x), lp = r.clone().applyQuaternion(_q1.copy(b.q).invert());
       const w = b.wAt(r, n), lam = C / w;
       b.impulse(_v2.copy(n).multiplyScalar(lam), r, 1);
+      if (Cx > 1e-6) {
+        const x0 = _v7.copy(b.x), q0 = _q5.copy(b.q).invert();
+        b.impulse(_v2.copy(n).multiplyScalar(Cx / w), r, 1);
+        b.xp.add(x0.subVectors(b.x, x0)); b.qp.premultiply(q0.premultiply(b.q)).normalize();
+      }
       // static friction: undo tangential slip of the contact point this substep
       const pNow = _v3.copy(lp).applyQuaternion(b.q).add(b.x), pPrev = _v4.copy(lp).applyQuaternion(b.qp).add(b.xp);
       const dp = pNow.sub(pPrev); dp.addScaledVector(n, -dp.dot(n));
       const dl = dp.length();
-      if (dl > 1e-9 && dl < MU_S * C) {
+      const cTot = (b.cacc[Math.min(31, k0 + i)] += C);   // static friction holds the substep's whole slip against its whole normal push
+      if (dl > 1e-9 && dl < MU_S * mu * cTot) {
         const t = dp.divideScalar(dl).clone(), r2 = _v3.copy(lp).applyQuaternion(b.q);
         const wt = b.wAt(r2, t); b.impulse(t.multiplyScalar(-dl / wt), r2.clone(), 1);
       }
       // pre-solve normal velocity for restitution
       const r0 = lp.clone().applyQuaternion(b.qp), vn0 = n.dot(_v5.crossVectors(b.w0, r0).add(b.v0));
-      this.contacts.push({ b, lp, n, C, vn0 });
+      this.contacts.push({ b, lp, n, C, vn0, mu });
     }
+    return k0 + ns;
   }
   contactVel(c, h) {
     const b = c.b, n = c.n, r = c.lp.clone().applyQuaternion(b.q);
@@ -532,7 +564,7 @@ export class Ragdoll {
     const vc = _v1.crossVectors(b.w, r).add(b.v), vn = n.dot(vc), vt = vc.clone().addScaledVector(n, -vn), vtl = vt.length();
     // dynamic Coulomb friction (bounded by the normal correction this substep)
     if (vtl > 1e-6) {
-      const dv = Math.min(MU_D * c.C / h, vtl), t = vt.divideScalar(vtl), wt = b.wAt(r, t);
+      const dv = Math.min(MU_D * c.mu * c.C / h, vtl), t = vt.divideScalar(vtl), wt = b.wAt(r, t);
       b.velImpulse(t.multiplyScalar(-dv / wt), r);
     }
     // restitution: tiny bounce for hard impacts, never a depenetration pop
@@ -598,5 +630,6 @@ export class Ragdoll {
     return { t: +this.t.toFixed(2), asleep: this.asleep, settleT: this.settleT, maxV: +(this.maxV || 0).toFixed(3), maxW: +(this.maxW || 0).toFixed(3), maxS: +(this.maxS || 0).toFixed(3), fast: this.fast, minClear: +minClear.toFixed(3), lowest: this.lowest, pen: +pen.toFixed(4), maxPen: +this.maxPen.toFixed(4), gap: +gap.toFixed(4), nan, nanFix: this.nanFix, J };
   }
   weapons() { return ['Lhand', 'Rhand'].map((k) => (this.by[k].extra || []).map((e) => +e.c0.distanceTo(e.c1).toFixed(2))); }
+  pairList() { return this.pairs.map(([a, b, k]) => a.k + '-' + b.k + (k < 1 ? '@' + k.toFixed(2) : '')); }
   capsules() { return this.bodies.map((b) => ({ k: b.k, r: +b.fitR.toFixed(3), len: +b.fitC0.distanceTo(b.fitC1).toFixed(3), c: b.fitC0.clone().add(b.fitC1).multiplyScalar(0.5).toArray().map((x) => +x.toFixed(3)), unit: b.unit, m: +(MASS * b.m / MSUM).toFixed(1), n: b.nfit })); }
 }
