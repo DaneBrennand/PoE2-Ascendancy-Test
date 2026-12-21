@@ -306,7 +306,7 @@ class Bits {
     q.on = true; q.rest = false; q.t = 0; q.life = life * (0.75 + Math.random() * 0.5); q.gy = gy; q.drag = drag; q.p.copy(p); q.v.copy(v);
     // pulled out of the stuffing lengthwise: the stalk starts aligned (loosely) with its flight, then tumbles slowly
     _tq.setFromUnitVectors(_ty, _ta.copy(v).add(_tb.set(rnd(0.6), rnd(0.6), rnd(0.6)).multiplyScalar(v.length() + 0.5)).normalize()); q.r.setFromQuaternion(_tq, 'YXZ');
-    q.w.set(rnd(7), rnd(7), rnd(7));   // a slow, lazy tumble (light stalks catch the air) q.s = size; q.sx = flat;
+    q.w.set(rnd(7), rnd(7), rnd(7)); q.s = size; q.sx = flat;   // a slow, lazy tumble (light stalks catch the air)
     this.mesh.setColorAt(id, _c.setRGB(col[0], col[1], col[2])); this.mesh.instanceColor.needsUpdate = true; this.mesh.visible = true;
   }
   update(dt) {
