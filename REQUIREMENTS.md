@@ -538,5 +538,5 @@ UI
 - 🟡 (10:33) Human-form weapon swap needs sounds: basic gear shuffling (plus sheathe/draw slides). (branch swings) Built: gear shuffle at swap start, sheathe slide as each blade is let go, draw slide as each is gripped (weapon_swap_*; audiohooks.js). Verified firing on the PC (swings_run_1); not yet listened to by anyone.
 
 ## 22 Dec 10:47 (user)
-- ❌ Character voice per form, occasional on attacks (random, not every swing) plus effort grunts/breathing on actions: human "hyah"; bone form a sinister inhuman "hurh"; Berserk a demonic, scary heavy gasping breath. (branch voices)
-- ❌ Sword swings must not sound like whips: sharp slice/"shwing" plus the air whoosh. (branch voices)
+- 🟡 Character voice per form, occasional on attacks (random, not every swing) plus effort grunts/breathing on actions: human "hyah"; bone form a sinister inhuman "hurh"; Berserk a demonic, scary heavy gasping breath. (branch voices) Built (tools/audio/gen_voices.py, sfx_vo.ogg; audiohooks.js voice()): chance + cooldown per attack / action, per-form lines, breaths, hurt, death. Human voice has only 5 short Oculus takes. Not listened to by anyone.
+- 🟡 Sword swings must not sound like whips: sharp slice/"shwing" plus the air whoosh. (branch voices) Rebuilt: swelled steel shwing + broad air + low thump, no sharp onset. Not listened to by anyone.
