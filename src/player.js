@@ -1485,7 +1485,7 @@ export class Player {
       F.step.t += dt / F.step.dur;
       // a real lifted step: the foot leaves the ground before it travels and arrives above its spot before it sets down
       // (lift-off and touchdown are vertical - no scuff across the floor at either end)
-      const t = Math.min(1, F.step.t), th = Math.min(1, Math.max(0, (t - 0.1) / 0.75)), e = th * th * (3 - 2 * th);
+      const t = Math.min(1, F.step.t), th = Math.min(1, Math.max(0, (t - 0.18) / 0.67)), e = th * th * (3 - 2 * th);
       if (t < 0.6) F.step.to.copy(desired);   // the landing spot is fixed for the last part (it sets down on a still point, not a moving one)
       F.pos.lerpVectors(F.step.from, F.step.to, e); F.pos.y += Math.sin(Math.PI * t) * F.step.h;
       F.quat.slerpQuaternions(F.step.q0, ankleQ, e);
