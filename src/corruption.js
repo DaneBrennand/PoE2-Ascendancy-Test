@@ -288,7 +288,7 @@ export class Corruption {
     this.impactBurst(p, null, 0.45 * P, false);   // the element's own small burst where this edge cut in
     this.fx.flashLight(p.clone(), 0xff3014, 14 * P, 5, 0.2);
     this.fx.post.burst = { p: p.clone(), I: Math.max(this.fx.post.burst ? this.fx.post.burst.I : 0, 0.3) };
-    if (this.time - w.lastBlast > 0.2) { w.lastBlast = this.time; if (this.fx.gp) this.fx.gp.flowBurst(p, Math.round(700 * P), 0.9 * P, 0.45, { radius: 0.06, size: 0.002, kind: 7, per: 10, tail: 1.6 }); this.fx.addShake(0.08 * P); }
+    if (this.time - w.lastBlast > 0.2) { w.lastBlast = this.time; this.fx.addShake(0.08 * P); }   // (no fizzling crackle per section: a crescent strikes along its whole length, and a crackle burst at every section scattered specks over the whole wall)
   }
   // ---- World Splitter rend: the wave never stops. It burns a trench into the ground, cuts through walls (crackle +
   // scorch patch on each face it enters), passes through dummies, darkens the world while it travels, and streams a
@@ -702,10 +702,10 @@ export class Corruption {
     // a haze rolling off the struck face; only a handful of slow embers / glints (never a spray of specks)
     const gp = this.fx.gp; if (!gp) return;
     const n = (normal ? normal.clone() : new THREE.Vector3(0, 1, 0)); n.y = Math.max(n.y, 0.2); n.normalize();
-    const k = big ? 1.25 : 0.4;
+    const k = big ? 1.25 : 0.3;
     if (elementRed()) {
       gp.flowBurst(pos, Math.round(2600 * P * k), 1.3 * P, 0.45, { radius: 0.12, size: 0.0026, kind: 6, per: 14, tail: 1.6 });                                  // a knot of glowing threads
-      gp.flowBurst(pos, Math.round(900 * P * k), 0.5, 0.3, { radius: 0.08, size: 0.003, kind: 7, per: 10 });                                                    // its fizzling crimson heart
+      if (big) gp.flowBurst(pos, Math.round(900 * P * k), 0.5, 0.3, { radius: 0.08, size: 0.003, kind: 7, per: 10 });                                                    // its fizzling crimson heart
       gp.flowBurst(pos.clone().addScaledVector(n, 0.1), Math.round(320 * P * k), 0.8, 1.1, { dir: n, spread: 0.9, radius: 0.22, size: 0.034, kind: 20.25, per: 10, tail: 1.3, delay: 0.02 });   // dark red smoke haze
       if (big) for (let i = 0; i < Math.round(8 * P); i++) gp.emit(pos.clone().add(_w.set(rnd(0.15), rnd(0.15), rnd(0.15))), _u.set(rnd(), Math.random() * 0.6 + 0.3, rnd()).normalize().multiplyScalar(0.4 + Math.random() * 0.8).addScaledVector(n, 0.4), 0.4 + Math.random() * 0.4, 11.25, 0.004 + Math.random() * 0.003);   // a few slow embers
     } else {
