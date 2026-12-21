@@ -473,3 +473,6 @@ UI
 - ❌ Human weapon swap animation: no snapping apart / transforming blades; use the original clips: D:\4.0\art\Models\CharactersFour\Animations\Base2hsword\weapon_swap_2hsword_01 once.mb and ...\BaseSword\weapon_swap_sword_sword_01 once.mb. (branch human3)
 - ❌ Small bright white flash when energy beams/waves hit things. Berserk should be a red energy explosion on hit, bone form an icy explosion - these used to be better, something changed them. (branch hitfx)
 - ❌ Transformation: character must NOT go fully naked - clothes burn away while the skin explodes at the same time; remove the blue shimmer on the body; instead cyan sizzle explosions from the eyes with a big lens-flare burst matching bone form's eye colour. (branch transform3)
+
+## 22 Dec 08:21 (user)
+- ❌ Jump is poor and now too low. Use D:\4.0\art\Models\CharactersFour\Animations\JumpShot as the basis: LOWER BODY ONLY (base leg jump), no upper body from it, blended into the rest. (branch jumpfix)
