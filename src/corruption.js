@@ -8,6 +8,7 @@ const THEME_RED = () => elementRed();
 // AgX desaturates very bright reds toward pink/white, so corruption colours stay deep and saturated; bloom carries the glow
 const C_HOT = new THREE.Color(1.9, 0.14, 0.14), C_CORE = new THREE.Color(1.5, 0.0, 0.11), C_DEEP = new THREE.Color(0.45, 0.0, 0.04);
 const rnd = (a = 1) => (Math.random() * 2 - 1) * a;
+const SHOCK_RED = new THREE.Vector3(0.9, 0.08, 0.04), SHOCK_FROST = new THREE.Vector3(0.12, 0.55, 0.62);   // an impact's instant flash: the element's colour, moderate (the default was a 3.0 / 1.6 / 1.2 white-hot core)
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _u = new THREE.Vector3();
 
 // ------------------------------------------------------------------ lightning: camera-facing jagged ribbons
@@ -284,10 +285,10 @@ export class Corruption {
       this.fx.flashLight(p.clone(), 0xff3014, 7 * P, 3.2, 0.16);
       return;
     }
-    if (this.fx.gp) this.fx.gp.flowBurst(p, Math.round(520 * P), 1.4 * P, 0.55, { radius: 0.04, size: 0.0017, kind: 7, per: 12 });
-    this.fx.flashLight(p.clone(), 0xff3014, 40 * P, 7, 0.22);
-    this.fx.post.burst = { p: p.clone(), I: Math.max(this.fx.post.burst ? this.fx.post.burst.I : 0, 0.6) };
-    if (this.time - w.lastBlast > 0.2) { w.lastBlast = this.time; if (this.fx.gp) this.fx.gp.flowBurst(p, Math.round(900 * P), 1.4 * P, 0.6, { radius: 0.06, size: 0.002, kind: 7, per: 10, tail: 2.2 }); this.fx.addShake(0.08 * P); }
+    this.impactBurst(p, null, 0.45 * P, false);   // the element's own small burst where this edge cut in
+    this.fx.flashLight(p.clone(), 0xff3014, 14 * P, 5, 0.2);
+    this.fx.post.burst = { p: p.clone(), I: Math.max(this.fx.post.burst ? this.fx.post.burst.I : 0, 0.3) };
+    if (this.time - w.lastBlast > 0.2) { w.lastBlast = this.time; if (this.fx.gp) this.fx.gp.flowBurst(p, Math.round(700 * P), 1.4 * P, 0.6, { radius: 0.06, size: 0.002, kind: 7, per: 10, tail: 2.2 }); this.fx.addShake(0.08 * P); }
   }
   // ---- World Splitter rend: the wave never stops. It burns a trench into the ground, cuts through walls (crackle +
   // scorch patch on each face it enters), passes through dummies, darkens the world while it travels, and streams a
@@ -669,7 +670,9 @@ export class Corruption {
     this.markBurst(pos, 0.45 + 0.3 * P, { heat: 0.55 + 0.2 * P, life: 0.3 + 0.1 * P });   // scorched / frozen crater
     // detonation: blinding flash, a violent short fireball torn into jets, a refracting force ring, and a tight
     // crackle sizzling around the core
-    if (this.fx.blast) this.fx.blast.shockOnly(pos);   // force: refraction shock only (no volumetric fireball)
+    const red = elementRed();
+    if (this.fx.blast) this.fx.blast.shockOnly(pos, red ? SHOCK_RED : SHOCK_FROST);   // force: refraction shock (no volumetric fireball); its instant flash in the element's colour, never a white core
+    this.impactBurst(pos, normal, P, true);   // the element's own explosion: red energy (Berserk) / an icy blast (bone form)
     if (this.fx.gp) {   // crackling abyssal energy: a dense fizzling core of deep red energy that clusters and threads
       const gp = this.fx.gp; const n = (normal ? normal.clone() : new THREE.Vector3(0, 1, 0)).normalize();
       gp.flowBurst(pos, Math.round(4200 * P), 2.0 * P, 0.85, { radius: 0.12, size: 0.0022, kind: 7, per: 12, tail: 2.2 });                       // crackle mass
@@ -685,6 +688,28 @@ export class Corruption {
     if (player) for (const d of player.world.dummies) {   // blast pushes dummies
       const dist = d.pos.distanceTo(pos); const R = 2.6 * P;
       if (dist < R) { player.world.hitTarget(d, 50 * P * (1 - dist / R), d.pos, 'explode'); const k = (1 - dist / R) * 9 * P; d.wobV.x += (d.pos.x - pos.x) / (dist + 0.1) * k; d.wobV.y += (d.pos.z - pos.z) / (dist + 0.1) * k; d.flash = 1.4; d.corrupt = Math.min(1.5, (d.corrupt || 0) + 0.8); }
+    }
+  }
+
+  // ---- an energy impact's own explosion, by element (soft accumulated particle fields; no sprites, no white core):
+  //  Berserk  - red energy: a hot crimson knot of fizzling crackle, glowing filament threads flung out and curling, dark
+  //             red smoke with a dying ember glint rolling off it
+  //  bone     - ice: frost filaments burst out in curling strands (white-cyan cooling to glacial cyan), freezing vapour
+  //             rolling off the struck face, rime glitter thrown out and settling
+  // big: a whole wave detonating (else a single section cutting in)
+  impactBurst(pos, normal, P, big) {
+    const gp = this.fx.gp; if (!gp) return;
+    const n = (normal ? normal.clone() : new THREE.Vector3(0, 1, 0)); n.y = Math.max(n.y, 0.2); n.normalize();
+    const k = big ? 1 : 0.35;
+    if (elementRed()) {
+      gp.flowBurst(pos, Math.round(1600 * P * k), 2.4 * P, 0.7, { radius: 0.1, size: 0.0024, kind: 6, per: 12, tail: 2.0 });                                   // glowing threads flung out
+      gp.flowBurst(pos.clone().addScaledVector(n, 0.12), Math.round(220 * P * k), 1.1, 1.3, { dir: n, spread: 0.8, radius: 0.18, size: 0.03, kind: 20.25, per: 10, tail: 1.5, delay: 0.03 });   // dark red smoke
+      for (let i = 0; i < Math.round(60 * P * k); i++) gp.emit(pos.clone().add(_w.set(rnd(0.12), rnd(0.12), rnd(0.12))), _u.set(rnd(), rnd() * 0.6 + 0.4, rnd()).normalize().multiplyScalar(1 + Math.random() * 3 * P).addScaledVector(n, 0.8), 0.5 + Math.random() * 0.8, 11.25, 0.0035 + Math.random() * 0.003);   // embers
+    } else {
+      gp.flowBurst(pos, Math.round(2200 * P * k), 3.0 * P, 0.7, { radius: 0.12, size: 0.0026, kind: 19.25, per: 14, tail: 2.2 });                               // frost filaments in curling strands
+      gp.flowBurst(pos.clone().addScaledVector(n, 0.12), Math.round(900 * P * k), 2.0, 0.75, { dir: n, spread: 0.55, radius: 0.15, size: 0.0026, kind: 19.25, per: 12, tail: 1.8 });   // thrown back out of the struck face
+      gp.flowBurst(pos.clone().addScaledVector(n, 0.1), Math.round(200 * P * k), 1.3, 1.5, { dir: n, spread: 0.85, radius: 0.25, size: 0.026, kind: 20.4, per: 10, tail: 1.5, delay: 0.03 });   // freezing vapour
+      for (let i = 0; i < Math.round(150 * P * k); i++) gp.emit(pos.clone().add(_w.set(rnd(0.2), rnd(0.2), rnd(0.2))), _u.set(rnd(), rnd() * 0.8 + 0.35, rnd()).normalize().multiplyScalar(1.2 + Math.random() * 3).addScaledVector(n, 1.2), 0.9 + Math.random() * 1.1, 21, 0.003 + Math.random() * 0.003);   // rime glitter
     }
   }
 
