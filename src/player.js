@@ -26,6 +26,7 @@ const FREE_GAITS = [[0, 'idle'], [1.6, 'walk_f'], [3.1, 'jog_f'], [4.5, 'run'], 
 const STRAFE_GAITS = [[0, 'idle'], [1.6, 'walk'], [3.1, 'jog']];
 const DIRS = ['f', 'l', 'bl', 'b', 'br', 'r'];
 
+const HIPYAW_SIGN = (typeof location !== 'undefined' && /[?&]hyneg/.test(location.search)) ? -1 : 1;
 const _hv0 = new THREE.Vector3(0, -0.085, 0), _fdA = new THREE.Vector3(), _fdB = new THREE.Vector3(), _fdC = new THREE.Vector3(), _fqY = new THREE.Quaternion();
 export class Player {
   constructor({ char, lib, world, input, fx, weapons, scene, hud }) {
@@ -357,7 +358,7 @@ export class Player {
     // the authored body lift is replaced by physics: on the ground (crouch / landing) the clip's own foot lift is taken out
     // of the pelvis; in the air the pelvis is held at J.hipAir above the physics position (the legs are posed by the tuck IK)
     const tc = Math.min(a.t, clip.dur), sole = clip.sole ? clip.curveAt(clip.sole, tc) : 0, hipY = clip.hipY ? clip.curveAt(clip.hipY, tc) : 0.93;
-    this.jumpArc = sole * (1 - a.airW) + (hipY - (a.mv.jump.hipAir || 0.95)) * a.airW;
+    this.jumpArc = J.clipLegs ? sole : sole * (1 - a.airW) + (hipY - (a.mv.jump.hipAir || 0.95)) * a.airW;   // clip legs: the clip's own foot lift is swapped for the physics height all the way (its legs, tuck and pelvis-over-feet as authored)
     // knee tuck over the flight (0 at take-off / touchdown, most around the apex): both feet drawn up under the body
     if (a.air) { const J = a.mv.jump, u = Math.min(1, Math.max(0, (J.v0 - this.vy) / (2 * J.v0))); this.jumpTuck = Math.pow(Math.sin(Math.PI * Math.min(1, u * 1.06)), 0.8); }
     else this.jumpTuck = 0;
@@ -1008,6 +1009,8 @@ export class Player {
         const I = P.calm || (P.calm = new Pose(P.act.n)); this.clip('idle').sample(this.idleT, I);
         if (!this._upperMask) { this._upperMask = new Float32Array(this.nj); for (let j = 0; j < this.nj; j++) this._upperMask[j] = 1 - this.lowerMask[j]; }
         blendPose(P.act, P.act, I, 1 - a.mv.upperCalm, this._upperMask);
+        // the clip's hips are turned (bow stance): counter-twist the spine so the idle torso faces forward
+        if (a.mv.hipYawFix && a.clip.hipYaw) { const hy = a.clip.curveAt(a.clip.hipYaw, Math.min(a.t, a.clip.dur)); this.yawHips(P.act, 0, hy * a.mv.hipYawFix * HIPYAW_SIGN); }
       }
       let lowerW;
       if (a.moving) { lowerW = 1; this.legW = 1; }   // running attack: legs are pure locomotion
@@ -1203,7 +1206,7 @@ export class Player {
       // before the take-off) - it carries on in the air into the flight pose
       if (F.jSwing && a && a.mv.jump && !a.air) tgt.y = Math.max(tgt.y, Math.max(F.gy, g.y) + Math.max(0.13, Math.min(F.jH0 ?? 0.13, 0.18)));
       const airW = this.jumpAir && a && a.mv.jump ? (a.airW || 0) : 0;
-      if (airW > 0.001 && a.foot0) {
+      if (airW > 0.001 && a.foot0 && !a.mv.jump.clipLegs) {
         // airborne, per leg, clearly asymmetric (keyed on the flight phase u: 0 take-off, 0.5 apex, 1 back at take-off level):
         //  LEAD foot: leaves at once and drives up and forward (highest early), comes in under the body at the apex, then
         //    reaches down first and touches down first, a little ahead;
@@ -1236,7 +1239,7 @@ export class Player {
       else if (contactClip) contact = contactClip.contactAt(side, ct);
       else if ((a && a.mv.legs ? this.locoSpeed : this.speed) < 0.3) contact = 1;
       else { let c = 0, w = 0; for (const [clip, ww] of this.locoClips) { c += (clip.loop && clip.contact ? (clip === this.clip('idle') ? 1 : clip.contact[side][Math.floor(((this.phase + clip.phaseOffset) % 1 + 1) % 1 * clip.frames) % clip.frames]) : 1) * ww; w += ww; } contact = w ? c / w : 1; }
-      if (a && a.mv.jump && !a.air && (F.jSwing || F.jAnc)) contact = F.jSwing ? 0 : 1;   // crouch: pinned feet hold until the push-off, a swinging foot never plants
+      if (a && a.mv.jump && !a.air && (F.jSwing || F.jAnc)) contact = F.jSwing ? 0 : a.mv.jump.clipLegs ? contact : 1;   // (clip legs: a pinned foot leaves when the clip lifts it - the back foot drives up before the push-off)   // crouch: pinned feet hold until the push-off, a swinging foot never plants
       F.contact = damp(F.contact, contact, 20, dt);
       F.swingW = damp(F.swingW ?? 0, contact > 0.5 ? 0 : 1, contact > 0.5 ? 30 : 7, dt);   // eases in over the early swing (no pop at lift-off)
       // planter (the animated foot: ankle->ball vector and ball height, for the heel-roll / toe-off pivot)
@@ -1282,7 +1285,7 @@ export class Player {
       const mid = th.clone().add(an).multiplyScalar(0.5); const pole = knee.sub(mid);
       if (pole.lengthSq() < 1e-5) pole.copy(this.facingVec());
       pole.addScaledVector(this.facingVec(), 0.02).normalize();
-      if (this.jumpAir && a && a.mv.jump && a.airW > 0) pole.lerp(this.facingVec(), a.airW).normalize();   // tucked knees point forward
+      if (this.jumpAir && a && a.mv.jump && !a.mv.jump.clipLegs && a.airW > 0) pole.lerp(this.facingVec(), a.airW).normalize();   // tucked knees point forward
       const Fw = this.feet[side];
       // at a run: the swing leg is solved too (so the tucked foot target is honoured); the knee keeps its authored aim
       const runK = (inLoco && msp > 1.8) ? smooth(1.8, 3.4, msp) : 0;
@@ -1307,7 +1310,7 @@ export class Player {
           const qw = this.planterW * (F.lock ? 1 : Math.min(1, F.w * 4));
           if (qw > 0.001) wq.slerp(F.quat, qw);
         } else if (this.planterW * F.w > 0.01 && F.lock) wq.slerp(F.quat, landHoldP ? 1 : this.planterW * F.w * (!a || a.mv.landing || (a.mv.jump && !a.air) ? 1 : 0.85));   // standing / landing: the planted boot is held fully (a 15% leak of the idle's foot turn swung the toe ~3 cm about the held ankle)
-        if (this.jumpAir && a && a.mv.jump && a.airW > 0 && F.quatTO) wq.slerp(F.quatTO, a.airW);   // airborne: the take-off heading (the clip's flight points the toes backwards)
+        if (this.jumpAir && a && a.mv.jump && !a.mv.jump.clipLegs && a.airW > 0 && F.quatTO) wq.slerp(F.quatTO, a.airW);   // airborne: the take-off heading (the clip's flight points the toes backwards)
         const align = new THREE.Quaternion().setFromUnitVectors(UP, F.normal);
         const gw = Math.min(1, Math.max(0, 1 - (F.animH - 0.08) / 0.12)) * F.contact;
         if (gw > 0.01) wq.premultiply(new THREE.Quaternion().slerp(align, gw));

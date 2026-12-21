@@ -10,7 +10,10 @@ export default async function (T) {
   const tp = (x, y, z, yaw, behind = true) => { const p = new THREE.Vector3(x, y, z); const dp = new THREE.Vector3().subVectors(p, P.pos); rig.pivot.add(dp); rig.anchor.add(dp); if (rig.lockAim) rig.lockAim.add(dp);
     P.pos.copy(p); P.visualY = y; P.vel.set(0, 0, 0); P.yaw = yaw; P.action = null; P.lock = null; P.group.position.copy(p); G.skirt.inited = false; rig.yaw = yaw + (behind ? Math.PI : Math.PI / 2); rig.pitch = 0.12; };
   let rec = null; const v = new THREE.Vector3(), q = new THREE.Quaternion(), hv0 = new THREE.Vector3(0, -0.085, 0);
-  const tick = () => { if (rec) { const r = { y: P.pos.y, key: P.action ? P.action.key.split('/').pop() : '-', at: P.action ? +P.action.t.toFixed(2) : 0, air: P.jumpAir ? 1 : 0, pm: (P.planterMode || '-')[0] };
+  const shL = P.J ? P.J('L_shoulder_jntBnd') : null, shR = P.J ? P.J('R_shoulder_jntBnd') : null, thL = P.J ? P.J('L_thigh_jntBnd') : null, thR = P.J ? P.J('R_thigh_jntBnd') : null;
+  const yawOf = (a, b) => { const p = a.getWorldPosition(new THREE.Vector3()).sub(b.getWorldPosition(new THREE.Vector3())); const f = new THREE.Vector3(Math.sin(P.yaw), 0, Math.cos(P.yaw)); const r = new THREE.Vector3(-f.z, 0, f.x); return Math.atan2(p.dot(f), p.dot(r)) * 57.3; };
+  const tick = () => { if (rec && shL) { rec.tw = rec.tw || []; rec.tw.push(Math.round(yawOf(shL, shR)) + '/' + Math.round(yawOf(thL, thR))); }
+    if (rec) { const r = { y: P.pos.y, key: P.action ? P.action.key.split('/').pop() : '-', at: P.action ? +P.action.t.toFixed(2) : 0, air: P.jumpAir ? 1 : 0, pm: (P.planterMode || '-')[0] };
       for (const s of ['L', 'R']) { const b = P.b[s], F = P.feet[s];
         b.toe.getWorldPosition(v); r['t' + s] = [v.x, v.y, v.z, W.groundAt(v.x, v.z, v.y + 0.3).y];
         b.ankle.getWorldPosition(v); b.ankle.getWorldQuaternion(q); const h = (F.hv || hv0).clone().applyQuaternion(q).add(v); r['h' + s] = [h.x, h.y, h.z, W.groundAt(h.x, h.z, h.y + 0.3).y];
@@ -37,7 +40,7 @@ export default async function (T) {
         else if (seg) { segs.push('@' + (seg.i0 - iLand) + ' lift' + (seg.pk * 100).toFixed(1) + ' move' + (Math.hypot(seg.x1 - seg.x0, seg.z1 - seg.z0) * 100).toFixed(1)); seg = null; } }
       if (seg) segs.push('@' + (seg.i0 - iLand) + ' lift' + (seg.pk * 100).toFixed(1) + ' (open)');
       out['steps' + s] = segs.join(' '); }
-    out.keys = [...new Set(rec.map((r) => r.key))].join('>');
+    out.keys = [...new Set(rec.map((r) => r.key))].join('>'); if (rec.tw) out.twist = rec.tw.filter((_, i) => i % 6 === 0).join(' ');
     return out;
   };
   // waits (max secs) until exactly `side` is planted and the other foot is mid-swing (planter lock)
