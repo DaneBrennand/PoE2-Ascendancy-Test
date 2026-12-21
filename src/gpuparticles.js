@@ -201,7 +201,7 @@ export class GPUParticles {
             c = mix(vec3(2.7, 3.2, 3.3), vec3(0.25, 1.45, 1.6), smoothstep(0.0, 0.5, age)) * 0.24 * tw;   // bone-form cyan
             a = smoothstep(0.0, 0.1, age) * (1.0 - smoothstep(0.45, 1.0, age)); stretch = 0.02;
           } else if (kind > 19.5) { // corrupted ash: the holy fire's residue - dark umber-red smoke with a dying ember glint
-            c = mix(vec3(1.6, 0.42, 0.08), vec3(0.06, 0.012, 0.006), smoothstep(0.0, 0.3, age)) * 0.3; a = smoothstep(0.0, 0.12, age) * (1.0 - smoothstep(0.45, 1.0, age)); stretch = 0.02; size *= 0.9 + age * 2.6;
+            c = mix(fract(kind) > 0.1 ? vec3(1.6, 0.07, 0.05) : vec3(1.6, 0.42, 0.08), vec3(0.06, 0.012, 0.006), smoothstep(0.0, 0.3, age)) * 0.3;   // 20.25: a Berserk burn mark's smoke - its glint is the Berserk red a = smoothstep(0.0, 0.12, age) * (1.0 - smoothstep(0.45, 1.0, age)); stretch = 0.02; size *= 0.9 + age * 2.6;
           } else if (kind > 18.5) { // divine filament: white-gold thread of light (dense streams add up into searing beams)
             float flick = 0.75 + 0.5 * fract(sin(seed * 131.0) * 4375.5);
             c = mix(vec3(3.2, 2.8, 2.2), vec3(2.2, 1.25, 0.32), smoothstep(0.0, 0.4, age)) * flick * 0.24; c = mix(c, vec3(0.6, 0.12, 0.04), smoothstep(0.6, 1.0, age));
@@ -226,6 +226,7 @@ export class GPUParticles {
             c *= 0.42; a = smoothstep(0.0, 0.06, age) * (1.0 - smoothstep(0.62, 1.0, age)); stretch = 0.03; size *= 0.9 + age * 3.0;   // a real wall of fire: bright, full-bodied
           } else if (kind > 10.5) { // flame: white-hot core -> orange -> deep blood red, swelling as it burns out
             vec3 hot = vec3(5.0, 3.0, 1.4), orange = vec3(3.2, 0.75, 0.12), red = vec3(1.3, 0.04, 0.02), ember = vec3(0.25, 0.0, 0.01);
+            if (fract(kind) > 0.1) { hot = vec3(5.0, 1.1, 0.9); orange = vec3(3.0, 0.14, 0.1); }   // 11.25: a Berserk burn mark's ember - red-based, never orange
             c = mix(hot, orange, smoothstep(0.0, 0.18, age)); c = mix(c, red, smoothstep(0.18, 0.5, age)); c = mix(c, ember, smoothstep(0.5, 1.0, age));
             c *= 0.16; a = smoothstep(0.0, 0.06, age) * (1.0 - smoothstep(0.45, 1.0, age)); stretch = 0.03; size *= 0.7 + age * 2.6;
           } else if (kind > 9.5) { // abyssal shadow: near-black with a faint blood undertone; it darkens what's behind

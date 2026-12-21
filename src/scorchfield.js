@@ -162,10 +162,10 @@ const GLSL = /* glsl */`
         cen = 1.0 - smoothstep(0.0, 1.0, rr / max(Wb, 0.05) + (n3 - 0.5) * 0.3);
         sA = s * 0.8976 * rr; sB = rr;
         // the branching fracture network: 5-8 primaries at uneven spacing (per-mark seed), domain-warped sideways
-        fq = rr / max(Wb, 0.05); ang2 = ang;
+        fq = rr / max(Wb, 0.05); ang2 = atan(rel3.z, rel3.x + 1e-4);   // horizontal angle: on a wall / column the fractures climb straight up from where they meet it
         float Kp = 5.0 + floor(3.999 * scH1(sd * 1.7 + 0.3));
         float dl = (n1 - 0.5) * 0.07 + (n3 - 0.5) * 0.04;
-        frc = scFract(fq, ang / 6.2832 * Kp + dl * Kp / (6.2832 * max(fq, 0.05)), Kp, sd, (n4 - 0.5) * 1.1 + (cm2.g - 0.5) * 0.7, fdm);
+        frc = scFract(fq, ang2 / 6.2832 * Kp + dl * Kp / (6.2832 * max(fq, 0.05)), Kp, sd, (n4 - 0.5) * 1.1 + (cm2.g - 0.5) * 0.7, fdm);
       } else {
         // the furrow starts with a ragged, burst-open end and runs to the blade's advancing front
         float endN = (n1 - 0.5) * 1.1 + (n2 - 0.5) * 0.3;
@@ -247,9 +247,11 @@ const GLSL = /* glsl */`
                   * exp(-age / elife) * (1.0 - smoothstep(elife, elife * 1.5, age)) * (0.7 + 0.45 * sin(uScTime * (3.0 + eh * 9.0) + eh * 50.0));
       float T = max(max(Tc, Ts), glint * 1.05) * E.y * (1.0 - smoothstep(14.0 * Ls, 24.0 * Ls, age));
       // burn: no glow outside the damaged ground, and the reveal front is noise-warped and feathered (never a circle)
-      float ageW = age - (0.45 + (n1 - 0.5) * 0.6 + (n2 - 0.5) * 0.2) * Wb / max(D.w, 0.1);
-      float rev = mix(1.0, smoothstep(0.0, 0.12, ageW), bz);
-      T *= rev * mix(1.0, 1.0 - smoothstep(0.75, 1.1, u), bz);
+      // (radial marks, both palettes: the fractures run out ahead and the damage follows them - never a disc)
+      float rb = rad ? 1.0 : bz;
+      float ageW = age - (0.45 + (n1 - 0.5) * 0.6 + (n2 - 0.5) * 0.2 - (rad ? cracks * 0.4 + heart * 0.25 : 0.0)) * Wb / max(D.w, 0.1);
+      float rev = mix(1.0, smoothstep(0.0, 0.12, ageW), rb);
+      T *= rev * mix(1.0, 1.0 - smoothstep(0.75, 1.1, u), rb);
       float k = inA * keep * rev;
       bool frost = P.w > 1.5;
       if (frost) fr.x = max(fr.x, ch * k); else r.x = max(r.x, ch * k);
@@ -361,8 +363,10 @@ export class ScorchField {
   // (soft field particles, modest counts scaled by the mark's size and heat; spent only near the camera)
   emitHeat(dt) {
     const gp = this.gp; if (!gp) return;
+    const fr0 = gp.forceRed;   // what a mark sheds keeps the mark's own element (a burn mark's embers stay red in bone form)
     for (let k = 0; k < N; k++) {
       const s = this.slots[k], P = SCORCH.uScP.value[k]; if (!s || P.w < 0.5) continue;
+      gp.forceRed = !s.frost;
       const age0 = this.time - s.t0; if (age0 > 24 * s.life) continue;
       let span, a0 = 0, a1 = 0;
       if (s.radial) {
@@ -397,10 +401,11 @@ export class ScorchField {
           if (Math.abs(y - s.o.y) > 2.5) continue;
           _p.set(x, y + 0.03, z);
           if (s.frost) gp.emit(_p, _v.set((Math.random() - 0.5) * 0.3, 0.3 + Math.random() * 0.6, (Math.random() - 0.5) * 0.3), 1.0 + Math.random() * 1.4, 21, 0.003 + Math.random() * 0.003);
-          else if (smoke) gp.emit(_p, _v.set((Math.random() - 0.5) * 0.25, 0.25 + Math.random() * 0.45, (Math.random() - 0.5) * 0.25), 2.4 + Math.random() * 1.8, 20, 0.022 + Math.random() * 0.026);
-          else gp.emit(_p, _v.set((Math.random() - 0.5) * 0.5, 0.5 + Math.random() * 1.3, (Math.random() - 0.5) * 0.5), 0.9 + Math.random() * 1.3, 0, 0.0035 + Math.random() * 0.004);   // kind 0: the Berserk crimson ember (never orange flame)
+          else if (smoke) gp.emit(_p, _v.set((Math.random() - 0.5) * 0.25, 0.25 + Math.random() * 0.45, (Math.random() - 0.5) * 0.25), 2.4 + Math.random() * 1.8, 20.25, 0.022 + Math.random() * 0.026);
+          else gp.emit(_p, _v.set((Math.random() - 0.5) * 0.5, 0.5 + Math.random() * 1.3, (Math.random() - 0.5) * 0.5), 0.9 + Math.random() * 1.3, 11.25, 0.0035 + Math.random() * 0.004);   // kind 11.25: the flame ember in the Berserk red (kind 0 is no longer emitted)
         }
       }
     }
+    gp.forceRed = fr0;
   }
 }
