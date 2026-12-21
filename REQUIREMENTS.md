@@ -476,3 +476,5 @@ UI
 
 ## 22 Dec 08:21 (user)
 - ❌ Jump is poor and now too low. Use D:\4.0\art\Models\CharactersFour\Animations\JumpShot as the basis: LOWER BODY ONLY (base leg jump), no upper body from it, blended into the rest. (branch jumpfix)
+- ❌ (08:22) Jump apex may go a little higher than the JumpShot clip's default (it's a little low). (branch jumpfix)
+- ❌ (08:25) Transformation burn order: clothes (and skin) burn from face/hands/feet toward the pelvis; groin stays covered the whole time until the bone armour replaces it there - mask/time the pelvis transition so the human groin is never visible. (branch transform3)
