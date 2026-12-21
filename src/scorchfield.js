@@ -136,7 +136,7 @@ const GLSL = /* glsl */`
       float branch = max(rid, net * 0.8) * smoothstep(0.0, 0.7, cen);
       float cracks = clamp(max(max(rift, fork * 0.85), branch * 0.85), 0.0, 1.0);
       float depth = clamp(max(rift, fork * 0.8) * (0.55 + 0.45 * cen) + branch * (0.45 + 0.5 * cen), 0.0, 1.0);
-      if (rad) depth = max(depth, core * (1.0 - smoothstep(0.0, 0.55, u)) * 0.75);   // the crater's heart
+      if (rad) depth = max(depth, (1.0 - smoothstep(0.0, 0.32, u)) * 0.65 * smoothstep(0.4, 0.72, n2 * 0.6 + cm.r * 0.6));   // the crater's heart: broken molten pockets, never a solid blob
       // ---- glow: the surface flashes and darkens within a second; the cracks hold it much longer, the deepest
       // (central rift) longest: (burn) yellow-orange -> red-orange (~5 s) -> deep red (~12 s) -> dark (~20 s);
       // smaller marks (life scale) cool proportionally faster
@@ -276,7 +276,7 @@ export class ScorchField {
         span = (a1 - a0) / 30 * Math.min(1, s.hw / 0.8);
       }
       span *= s.heat;
-      s.acE += dt * 70 * span; s.acS += dt * (s.frost ? 0 : 26) * span;
+      s.acE += dt * 70 * span; s.acS += dt * (s.frost ? 0 : s.radial ? 10 : 26) * span;
       for (let pass = 0; pass < 2; pass++) {
         const smoke = pass === 1;
         let n = Math.floor(smoke ? s.acS : s.acE); if (smoke) s.acS -= n; else s.acE -= n; n = Math.min(n, 12);
