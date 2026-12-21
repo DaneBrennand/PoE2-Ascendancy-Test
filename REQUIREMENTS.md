@@ -534,3 +534,4 @@ UI
 - ❌ (10:32) Hip scabbards sit a little too low: slide them up along their axis (user markup) so the buckle lines up with the upper leg. (branch scabbard2)
 - ❌ (10:33) Human-form weapon swap needs sounds: basic gear shuffling (plus sheathe/draw slides). (branch swings)
 - ❌ (10:35) Human one-handed swords (Commander + Falchion) and their scabbards scaled to ~80% from their origins, kept matched (blade still seats). (branch scabbard2)
+- ❌ (10:41) On death, weapons drop from the hands and physically clang/bounce on the ground. (branch deathdrop)
