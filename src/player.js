@@ -1304,6 +1304,37 @@ export class Player {
         let d = this.jTorso0 - this.torsoYaw(); d = Math.atan2(Math.sin(d), Math.cos(d));
         const q = _fqY.setFromAxisAngle(UP, d * 0.5 * this.jTwW); rotateBoneWorld(b.spine1, q); rotateBoneWorld(b.spine2, q);
       } }
+    // jump: elastic secondary motion of the upper body (damped springs, so it lags and settles): the shoulders counter-turn a
+    // few degrees against the leading knee, the spine leans into the push-off and the landing, the arms dip with the push and
+    // the impact and float up a touch over the apex. Small amplitudes; follows the facing, never fights it.
+    if (this.jTwW > 0.002 || this.jSpr) {
+      const S = this.jSpr || (this.jSpr = { lean: 0, vl: 0, tw: 0, vt: 0, arm: 0, va: 0 });
+      let tLean = 0, tTw = 0, tArm = 0;
+      if (a && a.mv.jump) {
+        const J = a.mv.jump;
+        if (!a.air) { const k = smooth(J.to - 0.25, J.to, a.t); tLean = 0.1 * k; tArm = 0.16 * k; }   // loading the push-off
+        else { const u = Math.min(1, Math.max(0, (J.v0 - this.vy) / (2 * J.v0))); tLean = 0.03 * (1 - u); tArm = -0.12 * Math.sin(Math.PI * Math.min(1, u * 1.1)); }   // arms float up over the apex
+        const f = this.facingVec(this.tmpv[3]); const kL = this._knL || (this._knL = this.J('L_knee_jntBnd')), kR = this._knR || (this._knR = this.J('R_knee_jntBnd'));
+        if (kL && kR) { const dk = worldPos(kL, _fdA).sub(worldPos(kR, _fdB)).dot(f); tTw = Math.max(-0.14, Math.min(0.14, 0.35 * dk)); }   // left knee forward -> right shoulder forward (+ about world up)
+      } else if (a && a.mv.landing) { const k = 1 - smooth(a.mv.t0 ?? 0, (a.mv.end ?? a.t + 0.3), a.t) * 0.6; tLean = 0.14 * k; tArm = 0.24 * k; }   // impact
+      const spring = (x, v, t, k, z) => { const c = 2 * Math.sqrt(k) * z; const acc = k * (t - x) - c * v; v += acc * dt; x += v * dt; return [x, v]; };
+      const st = Math.min(dt, 1 / 30);
+      [S.lean, S.vl] = spring(S.lean, S.vl, tLean * this.jTwW, 140, 0.45, st);
+      [S.tw, S.vt] = spring(S.tw, S.vt, tTw * this.jTwW, 90, 0.5, st);
+      [S.arm, S.va] = spring(S.arm, S.va, tArm * this.jTwW, 160, 0.38, st);
+      if (this.jTwW <= 0.002 && Math.abs(S.lean) + Math.abs(S.tw) + Math.abs(S.arm) + Math.abs(S.vl) + Math.abs(S.va) + Math.abs(S.vt) < 1e-3) this.jSpr = null;
+      else {
+        const f = this.facingVec(this.tmpv[3]), r = _fdC.set(f.z, 0, -f.x);   // lean axis: across the body
+        const qL = new THREE.Quaternion().setFromAxisAngle(r, S.lean * 0.5), qT = new THREE.Quaternion().setFromAxisAngle(UP, S.tw * 0.5);
+        rotateBoneWorld(b.spine1, qL.clone().multiply(qT)); rotateBoneWorld(b.spine2, qL.multiply(qT));
+        for (const sd of ['L', 'R']) {   // arms: swing the upper arm toward straight down (dip) or away from it (float)
+          const sh = this.J(sd + '_shoulder_jntBnd'), el = this.J(sd + '_elbow_jntBnd'); if (!sh || !el) continue;
+          const av = worldPos(el, new THREE.Vector3()).sub(worldPos(sh, new THREE.Vector3())).normalize();
+          const ax = new THREE.Vector3().crossVectors(av, _fdA.set(0, -1, 0)); if (ax.lengthSq() < 1e-4) continue;
+          rotateBoneWorld(sh, new THREE.Quaternion().setFromAxisAngle(ax.normalize(), S.arm));
+        }
+      }
+    }
     const qHipLeanInv = qHipLean.clone().invert();
     // pelvis drop: only for genuinely lower ground (stairs/ramps), plus a very small allowance for a planted foot
     // left behind - soft IK absorbs the rest, so the character never walks in a squat
