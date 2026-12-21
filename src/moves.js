@@ -123,6 +123,21 @@ export const MOVES = {
 for (const S of ['dual', 'gs']) MOVES[S + '/calm'] = { clip: 'calm', warp: [[0, 1.2]], blendIn: 0.2, blendOut: 0.35, transformAt: 0.18, ik: 'plant', cancel: { attack: 0.6, dodge: 0.4, move: 0.6, swap: 0.6 } };
 for (const S of ['dual', 'gs']) MOVES[S + '/berserk'] = { clip: 'cast', warp: [[0, 1.35], [0.55, 1.3], [0.84, 0.85], [1.15, 1.4]], blendIn: 0.15, blendOut: 0.35, end: 1.85,   // snaps up into the thrust, holds the apex a beat
   transformAt: 0.82, skill: true, ik: 'plant', cancel: { attack: 1.35, dodge: 1.0, move: 1.4, swap: 1.4 } };   // transformAt = the blade apex (measured): swap, nova, flare, red all land here
+// Jump (A / X key): the Squire Leap clips (weapons in hand), driven by a real ballistic arc (player.js jump*). The authored
+// leap is an in-place 3 m super-leap: its crouch + take-off play as authored, the flight is time-remapped onto the physics
+// arc (rising half -> apex -> falling half by vertical speed), the authored body lift is replaced by the physics height
+// (anims.json 'sole': the clip's own foot lift), and touchdown starts a landing move on the frame the feet reach the ground.
+// jump: { to: take-off (source s), td: authored touchdown, v0: launch speed m/s, g: gravity m/s^2 }
+for (const S of ['dual', 'gs']) {
+  MOVES[S + '/jump'] = { clip: 'jump', t0: 8 / 30, warp: [[0, 1.6]], blendIn: 0.12, ik: 'jump', upperCalm: 0.2, jump: { to: 18 / 30, td: 62 / 30, v0: 8.0, g: 21 } };
+  MOVES[S + '/jump_run'] = { clip: 'jump_run', t0: 17 / 30, warp: [[0, 1.6]], blendIn: 0.1, ik: 'jump', upperCalm: 0.2, jump: { to: 20 / 30, td: 72 / 30, v0: 8.0, g: 21, run: true } };
+  // landing in place: the deep authored landing crouch, feet planted, rising back into the stance (cancellable early)
+  MOVES[S + '/jump_land'] = { clip: 'jump', t0: 62 / 30, warp: [[0, 1.35]], blendIn: 0.08, blendOut: 0.3, end: 93 / 30, ik: 'plant', landing: true, upperCalm: 0.3,
+    cancel: { attack: 66 / 30, dodge: 65 / 30, move: 69 / 30, swap: 70 / 30 } };
+  // landing with momentum: legs hand straight back to the gait (phase-matched), the upper body absorbs the impact
+  MOVES[S + '/jump_land_run'] = { clip: 'jump', t0: 62 / 30, warp: [[0, 1.35]], blendIn: 0.1, blendOut: 0.3, end: 80 / 30, legs: true, turn: true, dip: 0.1, landing: true, upperCalm: 0.3,
+    cancel: { attack: 64 / 30, dodge: 63 / 30, move: 68 / 30, swap: 68 / 30 } };
+}
 export const SKILLS = {
   // hold L2 / E, then R1 / R2 (LMB / RMB): the big arts
   dual: { light: 'dual/execute', heavy: 'dual/leap' },

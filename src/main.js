@@ -23,6 +23,7 @@ import { ContactShadowPass, applyContactShadows, SSCS } from './sscs.js';
 import { GPUParticles } from './gpuparticles.js';
 import { Berserk } from './berserk.js';
 import { Afterimages } from './afterimage.js';
+import { BladeBuff } from './bladebuff.js';
 import { ScorchField, applyScorchToMaterial, loadCharTextures, CHAR_TEX } from './scorchfield.js';
 import { VolumeFire, VolumePass } from './volume.js';
 import { BloodField, applyBloodToMaterial } from './blood.js';
@@ -361,6 +362,7 @@ player.onSwing = () => bz.addSwing(); hud.bz = bz; hud.rig = rig;
 bz.onReady = () => { player.input.rumble(0.8, 0.5, 260); };   // no banner: the eyes, embers and red tracers say it
 const ghosts = new Afterimages(char, scene);
 const scorch = new ScorchField(); fx.cx.scorchField = scorch; loadCharTextures(); scorch.gp = fx.gp; scorch.world = world; scorch.cam = camera;   // rising embers / smoke off a fresh burn
+const bladeBuff = new BladeBuff(fx, weapons); bladeBuff.scorch = scorch; player.bladeBuff = bladeBuff;   // Blade Buff (X / R)
 for (const m of world.limeMats) applyScorchToMaterial(m);   // body surface samples (used by the dash streak)
 // ---- the Sanctum of the Arbiter (boss arena), combat (health / stamina / death), the boss
 const arena = new Arena(scene, world, fx.gp); applyScorchToMaterial(arena.floorMat);
@@ -475,7 +477,7 @@ let _sscsScan = 0;
 function scanContactShadows() { scene.traverse((o) => { if (o.isMesh && o.material && !Array.isArray(o.material) && o.receiveShadow !== false) applyContactShadows(o.material); }); }
 const debugView = new DebugViews(renderer, scene, camera);
 player.pos.set(0, 0, 0); teleport(HUB_SPAWN, Math.PI); updateZone(0, true);   // start in the temple (facing the great staircase): test rules, temple light
-window.GAME = { hud, spirit, MAP, updateZone, get zone() { return zone; }, debugView, sscsPass, SSCS, photo, combat, arena, applyZone, startWarp, sssPass, fire, blood, bz, mblur, player, skirt, world, weapons, fx, rig, lib, char, renderer, scene, camera, input, composer, gradePass, blast };
+window.GAME = { hud, spirit, MAP, updateZone, get zone() { return zone; }, debugView, sscsPass, SSCS, photo, combat, arena, applyZone, startWarp, sssPass, fire, blood, bz, mblur, player, skirt, world, weapons, fx, rig, lib, char, renderer, scene, camera, input, composer, gradePass, blast, bladeBuff };
 
 let slow = 1; let paused = false;
 const debugInfo = () => {
@@ -619,6 +621,7 @@ function frame(now) {
       u.value.set(q.x * 0.5 + 0.5, q.y * 0.5 + 0.5, q.z < 1 && dist > 0 ? dist : -1, q.z < 1 && dist > 0 ? e.I : 0); });
   }
   scorch.update(gdtF);
+  bladeBuff.update(gdtF, player);   // blade coat FX + rime/heat uniforms (after the pose: blades are where they are drawn)
   fx.post.dark = Math.max(0, (fx.post.dark || 0) - dt * 1.2); gradePass.uniforms.uDark.value = fx.post.dark;
   {   // impact lens flash: project and decay
     const B = fx.post.burst; const U = gradePass.uniforms.uBurst.value;

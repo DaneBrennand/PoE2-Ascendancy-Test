@@ -112,7 +112,7 @@ export class HUD {
       hp: C ? Math.max(0, C.hp / C.maxHp) : 1, hpGhost: C ? C.hpChip / C.maxHp : 1, stam: C ? Math.max(0, C.st) / C.maxSt : 1,
       low: !!(C && C.hp < C.maxHp * 0.25 && !C.dead), pr: this.pr,
       inArena: !!this.inArena, debugOn: this.showDebug, iso: !!(this.rig && this.rig.mode === 'iso'),
-      jumping: !!(a && /jump/.test(a.key)), buffed: !!(player.buffActive || (a && /buff/.test(a.key))),
+      jumping: !!(a && /jump/.test(a.key)), buffed: !!(player.buffActive || (a && /buff/.test(a.key))), buffFrac: player.buffActive && player.buffMax ? player.buffT / player.buffMax : 0,
     };
     this.frame.update(dt, st);
     const B = C && C.boss;
