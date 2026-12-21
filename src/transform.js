@@ -76,9 +76,9 @@ export class Ascension {
     for (const L of [0, 1, 2]) { const s = this.samples[L]; if (!s.length) { this.range[L] = [0, 1]; continue; }
       let a = 1e9, b = -1e9; for (const x of s) { a = Math.min(a, x.f); b = Math.max(b, x.f); } this.range[L] = [a - 0.01, b + 0.01]; s.sort((p, q) => p.f - q.f); }
     // ---- gore: droplets (the shared wet blood material) and a few torn wet bits, both splash into the blood field
-    this.drops = new BloodDrops(scene, 260);
+    this.drops = new BloodDrops(scene, 420);
     const lump = new THREE.IcosahedronGeometry(1, 2); { const p = lump.attributes.position; for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const k = 0.7 + 0.45 * Math.abs(Math.sin(v.x * 5.1 + v.y * 3.7) * Math.cos(v.z * 4.3 - v.y * 2.2)); p.setXYZ(i, v.x * k, v.y * k * 0.75, v.z * k); } lump.computeVertexNormals(); }
-    this.chunks = new BloodDrops(scene, 48, { geo: lump, mat: new THREE.MeshPhysicalMaterial({ color: 0x3a0606, roughness: 0.32, metalness: 0, clearcoat: 0.8, clearcoatRoughness: 0.12, sheen: 0.4, sheenColor: new THREE.Color(0x601010) }) });
+    this.chunks = new BloodDrops(scene, 80, { geo: lump, mat: new THREE.MeshPhysicalMaterial({ color: 0x3a0606, roughness: 0.32, metalness: 0, clearcoat: 0.8, clearcoatRoughness: 0.12, sheen: 0.4, sheenColor: new THREE.Color(0x601010) }) });
     // ---- lights (virtual: main.js' light pool carries them) and the eyes' glow
     this.fireLight = new THREE.PointLight(0xff7a2a, 0, 4.5, 2); scene.add(this.fireLight);
     this.burstLight = new THREE.PointLight(0x7ff4ff, 0, 4, 2); scene.add(this.burstLight);
@@ -161,7 +161,7 @@ export class Ascension {
     const P = this.player, gp = this.fx.gp; TR.uTrTime.value += dt; this.eyeBurst = Math.max(0, this.eyeBurst - dt * 0.9);
     this.drops.update(dt, this.world, this.blood); this.chunks.update(dt, this.world, this.blood);
     // form crossfade for the bone-form ambience (spirit eyes, wisps, ghostfire) - nothing of it in human form
-    this.formK += ((P.human && !this.burst ? 0 : 1) - this.formK) * Math.min(1, dt * 3); if (this.spirit) this.spirit.formK = this.formK;
+    this.formK += ((P.human && !this.burst ? 0 : 1) - this.formK) * Math.min(1, dt * (this.active ? 0.9 : 3)); if (this.spirit) this.spirit.formK = this.formK;
     if (!this.active) {
       this.eyeI = Math.max(0, this.eyeI - dt * 1.5);
       TR.uTrWet.value = Math.max(0, TR.uTrWet.value - dt / TL.wetFade);
@@ -185,16 +185,21 @@ export class Ascension {
     ELEMENT.force = true;   // real fire: hellfire ramp (orange-white cores, deep red bodies, smoke)
     for (const L of [0, 1]) {
       const th = L === 0 ? F.x : F.y; if (th < -0.5) continue;
-      const band = this.samples[L].filter((s) => s.f >= th && s.f < th + 0.045);   // samples on the glowing rim
+      const band = this.samples[L].filter((s) => s.f >= th && s.f < th + 0.06);   // samples on the glowing rim
       if (!band.length) continue;
-      const k = L === 1 ? 0.7 : 1, nF = this.rate('fl' + L, 70 * k, dt), nE = this.rate('em' + L, 45 * k, dt), nS = this.rate('sm' + L, 26 * k, dt), nA = this.rate('as' + L, 30 * k, dt);
+      const k = L === 1 ? 0.7 : 1, nF = this.rate('fl' + L, 150 * k, dt), nE = this.rate('em' + L, 70 * k, dt), nS = this.rate('sm' + L, 26 * k, dt), nA = this.rate('as' + L, 30 * k, dt);
       for (let i = 0; i < nF + nE + nS + nA; i++) {
         const s = band[(Math.random() * band.length) | 0]; this.worldOf(s, w); this.outward(w, o);
-        if (i < nF) gp.emit(w, o.clone().multiplyScalar(0.15).add(new THREE.Vector3(0, 0.3 + Math.random() * 0.3, 0)), 0.32 + Math.random() * 0.25, 12, 0.0028 + Math.random() * 0.0022);     // flipbook flame licks
-        else if (i < nF + nE) gp.emit(w, o.clone().multiplyScalar(0.15 + Math.random() * 0.25).add(new THREE.Vector3((Math.random() - 0.5) * 0.2, 0.25 + Math.random() * 0.45, (Math.random() - 0.5) * 0.2)), 0.5 + Math.random() * 0.6, 17, 0.004 + Math.random() * 0.004);   // embers: soft glowing motes drifting up (no streaks)
+        if (i < nF) gp.emit(w.clone().addScaledVector(o, 0.015), o.clone().multiplyScalar(0.12).add(new THREE.Vector3(0, 0.35 + Math.random() * 0.35, 0)), 0.38 + Math.random() * 0.3, 12, 0.0045 + Math.random() * 0.0045);     // flipbook flame licks (18-36 cm tongues up the front)
+        else if (i < nF + nE) gp.emit(w.clone().addScaledVector(o, 0.01), o.clone().multiplyScalar(0.05 + Math.random() * 0.1).add(new THREE.Vector3((Math.random() - 0.5) * 0.08, 0.08 + Math.random() * 0.18, (Math.random() - 0.5) * 0.08)), 0.25 + Math.random() * 0.35, 17, 0.0035 + Math.random() * 0.0035);   // embers: soft glowing motes clinging to the body (no streaks)
         else if (i < nF + nE + nS) gp.emit(w, o.clone().multiplyScalar(0.2).add(new THREE.Vector3(0, 0.45 + Math.random() * 0.3, 0)), 1.4 + Math.random() * 1.2, 10, 0.03 + Math.random() * 0.03);   // smoke
         else gp.emit(w, o.clone().multiplyScalar(0.3).add(new THREE.Vector3((Math.random() - 0.5) * 0.3, 0.3 + Math.random() * 0.4, (Math.random() - 0.5) * 0.3)), 1.5 + Math.random() * 1.0, 20, 0.012 + Math.random() * 0.012);   // ash (smouldering)
       }
+    }
+    // melting skin: glossy molten drops swell on the body, cling as it moves and drip to the floor (blood field)
+    if (TR.uTrHeat.value > 0.25 && !this.burst) {
+      const S = this.samples[2]; for (let i = this.rate('melt', 45 * TR.uTrHeat.value, dt); i > 0 && S.length; i--) { const s = S[(Math.random() * S.length) | 0]; const v3 = new THREE.Vector3();
+        this.drops.hang(() => this.worldOf(s, v3), 0.004 + Math.random() * 0.006, 0.25 + Math.random() * 0.5); }
     }
     // searing skin: thin smoke / steam off the hottest areas before it tears
     if (TR.uTrHeat.value > 0.2 && !this.burst) {
@@ -209,12 +214,12 @@ export class Ascension {
       const th = F.z, prev = this.lastF[2]; this.lastF[2] = th;
       const S = this.samples[2];
       for (const s of S) { if (s.f <= prev) continue; if (s.f > th) break;
-        if (Math.random() > 0.55) continue;
+        if (Math.random() > 0.8) continue;
         this.worldOf(s, w); this.outward(w, o);
         const sp = 1.2 + Math.random() * 2.6;
-        if (Math.random() < 0.3) gp.emit(w.clone().addScaledVector(o, 0.02), o.clone().multiplyScalar(0.6 + Math.random() * 1.4).add(new THREE.Vector3(0, 0.2 + Math.random() * 0.5, 0)), 0.5 + Math.random() * 0.6, 23, 0.008 + Math.random() * 0.01);   // fine blood mist (soft field)
-        if (Math.random() < 0.5) this.drops.fling(w, o.clone().multiplyScalar(sp).add(new THREE.Vector3((Math.random() - 0.5) * 1.2, 0.6 + Math.random() * 2.2, (Math.random() - 0.5) * 1.2)), 0.004 + Math.random() * 0.011);
-        if (Math.random() < 0.06) this.chunks.fling(w, o.clone().multiplyScalar(sp * 0.8).add(new THREE.Vector3((Math.random() - 0.5), 0.8 + Math.random() * 1.6, (Math.random() - 0.5))), 0.008 + Math.random() * 0.01);
+        if (Math.random() < 0.55) gp.emit(w.clone().addScaledVector(o, 0.02), o.clone().multiplyScalar(0.6 + Math.random() * 1.4).add(new THREE.Vector3(0, 0.2 + Math.random() * 0.5, 0)), 0.5 + Math.random() * 0.6, 23, 0.008 + Math.random() * 0.01);   // fine blood mist (soft field)
+        if (Math.random() < 0.75) this.drops.fling(w, o.clone().multiplyScalar(sp).add(new THREE.Vector3((Math.random() - 0.5) * 1.2, 0.6 + Math.random() * 2.2, (Math.random() - 0.5) * 1.2)), 0.005 + Math.random() * 0.016);
+        if (Math.random() < 0.12) this.chunks.fling(w, o.clone().multiplyScalar(sp * 0.8).add(new THREE.Vector3((Math.random() - 0.5), 0.8 + Math.random() * 1.6, (Math.random() - 0.5))), 0.008 + Math.random() * 0.01);
       }
       // the bone body bleeds: drops run off it for a while after
       const wet = TR.uTrWet.value;
@@ -242,6 +247,15 @@ export class Ascension {
     this.blood.splat(c.x, c.z, 0.35, 0.12);
     for (let i = 0; i < 5; i++) { const a = Math.random() * 6.283, r = 0.3 + Math.random() * 0.8, dx = Math.cos(a), dz = Math.sin(a);   // a few irregular smears thrown outward
       this.blood.splat(c.x + dx * r, c.z + dz * r, 0.04 + Math.random() * 0.08, 0.04 + Math.random() * 0.05, dx, dz, 0.8 + Math.random() * 2.2); }
+    // the eruption itself: a thick spray out of the chest and back as the body bursts open
+    const ch = this.J.chest.getWorldPosition(new THREE.Vector3()), gp = this.fx.gp, o = new THREE.Vector3();
+    for (let i = 0; i < 70; i++) {
+      o.set(Math.random() - 0.5, Math.random() * 0.7 - 0.15, Math.random() - 0.5).normalize();
+      const p = ch.clone().addScaledVector(o, 0.12 + Math.random() * 0.08).add(new THREE.Vector3(0, (Math.random() - 0.5) * 0.5, 0));
+      if (i < 45) gp.emit(p, o.clone().multiplyScalar(1.0 + Math.random() * 2.2).add(new THREE.Vector3(0, 0.4, 0)), 0.6 + Math.random() * 0.7, 23, 0.012 + Math.random() * 0.014);
+      this.drops.fling(p, o.clone().multiplyScalar(2 + Math.random() * 3.5).add(new THREE.Vector3(0, 1 + Math.random() * 2, 0)), 0.006 + Math.random() * 0.016);
+      if (i < 10) this.chunks.fling(p, o.clone().multiplyScalar(1.5 + Math.random() * 2.5).add(new THREE.Vector3(0, 1.2 + Math.random() * 1.5, 0)), 0.01 + Math.random() * 0.012);
+    }
     void g;
   }
   // sound beats (assets/audio transform_* layers, audio.js), placed on this timeline: the burn catches, the skin
@@ -272,8 +286,8 @@ export class Ascension {
   lights(dt, fire, flash) {
     const c = this.J.chest.getWorldPosition(this._c || (this._c = new THREE.Vector3()));
     const fl = 0.75 + 0.25 * Math.sin(TR.uTrTime.value * 23) * Math.sin(TR.uTrTime.value * 13.7 + 1);
-    this.fireLight.position.copy(c); this.fireLight.intensity = 7 * fire * fl;
-    this.burstLight.position.copy(c).add(new THREE.Vector3(0, 0.25, 0)); this.burstLight.intensity = 9 * flash;   // local: lights the body and the floor around it, never the whole view
+    this.fireLight.position.copy(c); this.fireLight.intensity = 12 * fire * fl;
+    this.burstLight.position.copy(c).add(new THREE.Vector3(0, 0.25, 0)); this.burstLight.intensity = 5 * flash;   // local: lights the body and the floor around it, never the whole view
   }
   updateEyes(dt) {
     const I = this.eyeI;
@@ -282,13 +296,13 @@ export class Ascension {
     for (let i = 0; i < 2; i++) {
       const e = this.eyes[i]; this.eyePos(i, e.p);
       for (const m of [e.a, e.b]) { m.position.copy(e.p); m.visible = I > 0.01; }
-      e.a.material.uniforms.uI.value = 1.6 * I + this.eyeBurst * 0.8; e.b.material.uniforms.uI.value = 5 * I + this.eyeBurst * 2.5;
+      e.a.material.uniforms.uI.value = 1.4 * I + this.eyeBurst * 0.4; e.b.material.uniforms.uI.value = 4.5 * I + this.eyeBurst * 1.5;
       // lens flare intensity: facing the camera (the glow streams forward out of the eyes)
       const toCam = cam.position.clone().sub(e.p).normalize(); const fwd = this.player.facingVec(new THREE.Vector3());
       const vis = THREE.MathUtils.smoothstep(fwd.dot(toCam), -0.1, 0.35);
       // the flare: a strong burst on the roar that settles within ~1.5 s; afterwards the skull's own soft glow (spirit.js) carries the eyes
       const settle = this.active ? Math.max(0, 1 - Math.max(0, this.t - TL.BURST - 0.4) / 1.2) : 0;
-      this.eyeData.push({ p: e.p.clone(), I: (I * 0.25 * (this.burst ? settle : 1) + this.eyeBurst * 0.55) * vis });
+      this.eyeData.push({ p: e.p.clone(), I: (I * 0.25 * (this.burst ? settle : 1) + this.eyeBurst * 0.42) * vis });
     }
   }
 }

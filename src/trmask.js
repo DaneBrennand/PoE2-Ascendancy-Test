@@ -48,12 +48,13 @@ const FRAG_ALBEDO = /* glsl */`
     float grain = trN(tp * 61.0) * 0.6 + trN(tp * 143.0) * 0.4;   // fibre / pore scale break-up of the bands
     if (uTrLayer < 1.5) {
       // outfit / hair: scorch (browning) ahead of the front -> charring to black -> a thin glowing ember rim -> gone
-      float wS = uTrLayer > 0.5 ? 0.09 : 0.15, wC = uTrLayer > 0.5 ? 0.035 : 0.06, wE = uTrLayer > 0.5 ? 0.02 : 0.026;
+      float wS = uTrLayer > 0.5 ? 0.11 : 0.17, wC = uTrLayer > 0.5 ? 0.05 : 0.08, wE = uTrLayer > 0.5 ? 0.03 : 0.045;
       float e = trE - (grain - 0.5) * 0.02;
       float scorch = 1.0 - smoothstep(wC, wS, e), chr = 1.0 - smoothstep(wE * 0.6, wC, e);
       diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.42, 0.27, 0.15), scorch * 0.85);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.018, 0.014, 0.012), chr);
       trEmb = (1.0 - smoothstep(0.0, wE, e)) * (0.55 + 0.9 * grain);
+      trEmb += chr * smoothstep(0.62, 0.9, grain) * 0.35;   // the char smoulders: embers glowing in the cracks of the burnt crust
       trBump = chr * 0.5;
     } else if (uTrLayer < 2.5) {
       // skin: heat sears it (darkening, raw red blotches, blisters swelling), glowing cyan fissures open as the bone
@@ -70,10 +71,12 @@ const FRAG_ALBEDO = /* glsl */`
       trCrackK = smoothstep(0.93, 0.985, rid) * crackZone * smoothstep(0.35, 0.9, h) * uTrCrack;
       diffuseColor.rgb *= 1.0 - trCrackK * 0.85;
       // melting: glossy wet streaks running down the burned skin, a torn red rim at the front
-      float run = smoothstep(0.6, 0.9, trN(vec3(tp.x * 40.0 + tp.z * 31.0, tp.y * 3.0 + uTrTime * 0.6, 0.0))) * smoothstep(0.4, 1.0, h);
+      float run = smoothstep(0.5, 0.85, trN(vec3(tp.x * 40.0 + tp.z * 31.0, tp.y * 3.0 + uTrTime * 0.6, 0.0))) * smoothstep(0.3, 0.9, h);
+      // molten: the seared flesh turns glossy and liquid (a wet film over everything hot, thickest in the blotches)
+      trWetK = smoothstep(0.3, 0.9, h) * (0.45 + 0.4 * blot);
       float rim = 1.0 - smoothstep(0.0, 0.07, trE);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.004, 0.008), max(rim, run * 0.7));
-      trWetK = max(rim, run * 0.8) + bl * h * 0.4;
+      trWetK = max(trWetK, max(rim, run * 0.9) + bl * h * 0.4);
     } else {
       // revealed bone: wet with fresh blood where the skin just tore away, drying / sliding off over a few seconds
       float edge = trE < 8.0 ? 1.0 - smoothstep(0.0, 0.09, trE) : 0.0;
@@ -97,14 +100,38 @@ const FRAG_NORMAL = /* glsl */`
 const FRAG_EMIT = /* glsl */`
   if (trEmb > 0.0 || trCrackK > 0.0) {
     float fl = 0.65 + 0.35 * trN(vec3(vTrP.xy * 30.0, uTrTime * 6.0));
-    vec3 ember = uTrLayer > 2.5 ? vec3(0.08, 0.7, 0.8) * 0.6 : mix(vec3(2.2, 0.32, 0.05), vec3(5.0, 2.1, 0.6), smoothstep(0.6, 1.2, trEmb));   // blackbody rim (bone: a cold ghost-light seam)
+    vec3 ember = uTrLayer > 2.5 ? vec3(0.08, 0.7, 0.8) * 0.6 : mix(vec3(3.4, 0.5, 0.08), vec3(8.0, 3.4, 1.0), smoothstep(0.6, 1.2, trEmb));   // blackbody rim (bone: a cold ghost-light seam)
     totalEmissiveRadiance += ember * trEmb * fl * uTrGlow;
     totalEmissiveRadiance += vec3(0.1, 1.25, 1.35) * trCrackK * (0.45 + 0.4 * fl) * uTrGlow;   // bone light through the fissures (cyan)
   }`;
 
+// vertex: the burning edge curls up and away (peels) and the melting skin sags (same field, same fronts)
+const TR_VERT = /* glsl */`
+  uniform vec4 uTrFront; uniform float uTrHeat, uTrLayer;
+  float trHv(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+  float trNv(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(trHv(i), trHv(i + vec3(1,0,0)), f.x), mix(trHv(i + vec3(0,1,0)), trHv(i + vec3(1,1,0)), f.x), f.y),
+               mix(mix(trHv(i + vec3(0,0,1)), trHv(i + vec3(1,0,1)), f.x), mix(trHv(i + vec3(0,1,1)), trHv(i + vec3(1,1,1)), f.x), f.y), f.z); }
+  float trFieldV(vec3 p){
+    vec3 q = p * 4.0;
+    vec3 w = vec3(trNv(q * 0.6 + vec3(1.3, 7.1, 3.7)), trNv(q * 0.6 + vec3(5.2, 2.9, 8.4)), trNv(q * 0.6 + vec3(9.1, 4.4, 1.6)));
+    q += (w - 0.5) * 2.2;
+    float n = trNv(q) * 0.5 + trNv(q * 2.07 + 5.3) * 0.3 + trNv(q * 4.31 + 1.7) * 0.2;
+    float d = length((p - vec3(0.0, 1.32, 0.05)) * vec3(1.0, 0.8, 1.0));
+    return d * 0.6 + n * 0.55;
+  }`;
+const VERT_DISP = /* glsl */`
+  if (uTrLayer < 1.5) {
+    float th = uTrLayer < 0.5 ? uTrFront.x : uTrFront.y;
+    if (th > -0.5) { float e = trFieldV(position) - th; float k = 1.0 - smoothstep(0.0, 0.07, e); k *= step(0.0, e);
+      transformed += normalize(objectNormal) * k * k * 0.014 + vec3(0.0, 0.006, 0.0) * k; }   // the burning edge curls up and away
+  } else if (uTrLayer < 2.5 && uTrHeat > 0.001) {
+    float sag = uTrHeat * uTrHeat * (0.006 + 0.016 * trNv(position * 7.0));
+    transformed.y -= sag; transformed -= normalize(objectNormal) * sag * 0.25;   // the melting flesh slumps
+  }`;
 function inject(sh, layerU) {
   Object.assign(sh.uniforms, { uTrFront: TR.uTrFront, uTrTime: TR.uTrTime, uTrHeat: TR.uTrHeat, uTrWet: TR.uTrWet, uTrGlow: TR.uTrGlow, uTrCrack: TR.uTrCrack, uTrLayer: layerU });
-  sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vTrP;\nvoid main() {\n  vTrP = position;');
+  sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vTrP;\n' + TR_VERT + '\nvoid main() {\n  vTrP = position;');
   sh.fragmentShader = sh.fragmentShader.replace('void main() {', TR_GLSL + '\nvoid main() {');
 }
 // shaded material: cut + burn / tear / wet shading. layer: TR_LAYER value. Call before the material first compiles.
@@ -115,6 +142,7 @@ export function applyTrMask(m, layer) {
   m.onBeforeCompile = (sh, r) => {
     if (prev) prev(sh, r);
     inject(sh, layerU);
+    sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + VERT_DISP);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + FRAG_CUT)
       .replace('#include <map_fragment>', '#include <map_fragment>\n' + FRAG_ALBEDO)

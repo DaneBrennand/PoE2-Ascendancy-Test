@@ -5,14 +5,16 @@ export default async function (T) {
   const A = G.ascend, P = G.player, R = G.rig;
   await log('human', P.human, 'proxy', A.proxy, 'real', A.real, 'clip', !!P.clip('ascend'), 'programs', G.renderer.info.programs.length);
   const progs0 = new Set(G.renderer.info.programs.map((p) => p.cacheKey));
-  const view = (yo, d, pt) => { R.yaw = P.yaw + yo; R.dist = d; R.pitch = pt; };
-  async function run(tag, yo, d, pt, step, maxN = 40, slow = 0.25) {
-    for (let i = 0; i < 40; i++) { view(yo, d, pt); await frame(); }
+  let adj = 0, gain = 0.2, px = null; const hv = new T.THREE.Vector3();
+  const view = (yo, d, pt, center = false) => { if (center) { A.J.head.getWorldPosition(hv); hv.project(G.camera); if (Math.abs(hv.x) < 1.5) { if (px !== null && Math.abs(hv.x) > Math.abs(px) + 0.03) gain = -gain; px = hv.x; adj += hv.x * gain; } } R.yaw = P.yaw + yo + adj; R.dist = d; R.pitch = pt; R.recenterT = 0; };
+  async function run(tag, yo, d, pt, step, maxN = 40, slow = 0.25, center = false) {
+    adj = 0; px = null;
+    for (let i = 0; i < 40; i++) { view(yo, d, pt, center); await frame(); }
     await cap(tag + '_pre');
     window.__timeScale = slow; await frame();
     const ok = A.start(); await log(tag, 'start', ok);
     let next = 0, n = 0;
-    while (A.active && n < maxN) { view(yo, d, pt); await frame(); if (A.t >= next) { await cap(`${tag}_${String(n).padStart(2, '0')}_t${A.t.toFixed(2)}`); n++; next += step; } }
+    while (A.active && n < maxN) { view(yo, d, pt, center); await frame(); if (A.t >= next) { await cap(`${tag}_${String(n).padStart(2, '0')}_t${A.t.toFixed(2)}`); n++; next += step; } }
     window.__timeScale = 1;
     for (let i = 0; i < 30; i++) { view(yo, d, pt); await frame(); }
     await cap(tag + '_after'); await log(tag, 'frames', n, 'human now', P.human);
