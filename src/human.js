@@ -7,13 +7,14 @@
 //   char.humanMats     the human body materials (skin, eyes, brows, scalp stubble, hair, tunic, sandals, gloves)
 //   char.humanMeshes   { HumanSkin, HumanEyes, ... } skinned meshes
 //   char.humanEyes     { bone (head joint), local: [eye x<0, eye x>0] in head space, radius, world(out?) -> [Vector3, Vector3] }
+//   char.hair          HairSim (hair.js): strand physics, char.hair.update(dt) per frame, .reset()
 //   char.humanScabbards { R1, L1, GS0 } sheath meshes (mounted by weapons.js on the hips / back, with sway physics)
 //   char.humanBurnables () -> the scabbard meshes (for the Ascension burn; with char.humanWeapons = every rigid human mesh)
 //   char.humanK        1 = human, 0 = BeastShell (drives the skin subsurface profile in main.js; a transition may animate it)
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { addSSS, loadTex, cutoutVariant, addDissolve } from './character.js';
-import { hairShade, hairTangents } from './hair.js';
+import { hairShade, hairTangents, HairSim } from './hair.js';
 
 const HAIRY = new Set(['HumanHair', 'HumanBrows', 'HumanScalp']);
 const T = (n, srgb, r) => loadTex('human/' + n, srgb, r);
@@ -159,6 +160,11 @@ export async function loadHuman(char, renderer) {
       weapons[node.name] = mesh;
     }
   }
+  // hair strand physics on the authored PoE hair chains (hair.js; tools/build_hair_rig.py). main.js steps it each frame.
+  try {
+    const rig = await (await fetch('assets/human/hair_rig.json')).json();
+    const sim = new HairSim(char, meshes.HumanHair, rig); if (sim.ok) char.hair = sim;
+  } catch (e) { console.warn('hair rig', e); }
   // scabbards: one mesh per stowable slot (R1 Commander Sword sheath, L1 Falchion sheath, GS0 Montante back scabbard), with
   // their own material instances (same programs as the blades); weapons.js mounts them on the hips / back
   const scabbards = {};
