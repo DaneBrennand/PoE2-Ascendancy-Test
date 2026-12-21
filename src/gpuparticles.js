@@ -414,6 +414,9 @@ export class GPUParticles {
             if (vKind > 17.5 && vKind < 18.5) {   // holy lightning spark: blue-white crackle cooling to gold, flickering
               tw = 0.3 + 0.7 * step(0.3, fract(sin(vSeed * 51.3 + floor(vAge * 50.0 + vSeed * 7.0) * 17.7) * 43758.5));
               c = mix(vec3(3.0, 3.2, 3.8), vec3(2.6, 1.6, 0.45), smoothstep(0.0, 0.45, vAge)) * 1.4; }
+            if (vKind > 13.5 && vKind < 14.5 && fract(vKind) > 0.1) {   // 14.25: a smouldering eye / blade ember (bone form, Berserk ready): deep blood red, never white-hot, a slow glow instead of a strobing twinkle
+              tw = 0.8 + 0.2 * sin(vSeed * 91.0 + vAge * 9.0);
+              c = mix(vec3(1.15, 0.06, 0.03), vec3(0.42, 0.0, 0.012), smoothstep(0.0, 0.8, vAge)) * 0.7; }
             gl_FragColor = vec4(c * f * tw * soft * vEnergy, 0.0); return;
           }
           vec2 uv = vUv; if (fract(vSeed * 3.17) > 0.5) uv.x = 1.0 - uv.x;

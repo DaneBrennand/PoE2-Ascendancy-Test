@@ -46,7 +46,10 @@ const TRAIL_SHAPE = /* glsl */`
     float body = inner * crest * lead * life * ends * sw;
     // the white-hot edge tapers to a needle at both ends rather than stopping: thinner AND dimmer as the envelope drops
     float swE = smoothstep(0.05, 0.9, vW); float endE = smoothstep(0.0, 0.5, vTail);
-    float e = exp(-pow(tipD / ((0.016 + age * 0.012) * (0.25 + 0.75 * swE * endE)), 2.0))
+    // never thinner than ~1.5 px on screen: a sub-pixel gleam crawls and sparkles from frame to frame (and bloom turns
+    // that into flickering slashes); widened, it keeps the same energy instead of brightening
+    float ew = (0.016 + age * 0.012) * (0.25 + 0.75 * swE * endE); float ewp = max(ew, fwidth(u) * 1.5);
+    float e = exp(-pow(tipD / ewp, 2.0)) * (ew / ewp)
             * (1.0 - smoothstep(0.0, 0.85, age)) * smoothstep(0.0, 0.06, age) * swE * swE * endE;
     return vec3(body, e, n);
   }`;
@@ -79,7 +82,7 @@ const TRAIL_FS = TRAIL_SHAPE + 'uniform float uThemeRed, uReady, uHuman;' + GHOS
       return;
     }
     // palette: black demonic smoke and deep arterial red, with a flash of hotter red that burns out quickly.
-    // No broad white/orange: the only white is the thin gleam on the cutting edge.
+    // No white/orange anywhere: even the gleam on the cutting edge is red-hot.
     float flash = (1.0 - smoothstep(0.0, 0.3, age));                                  // brief red flash right behind the blade
     vec3 col = mix(vec3(0.16, 0.0, 0.008), vec3(0.78, 0.012, 0.02), smoothstep(0.3, 0.85, st + (u - 0.55) * 0.7));
     col += vec3(1.1, 0.04, 0.03) * flash * smoothstep(0.55, 0.95, u) * smoothstep(0.4, 0.7, st);
@@ -92,9 +95,11 @@ const TRAIL_FS = TRAIL_SHAPE + 'uniform float uThemeRed, uReady, uHuman;' + GHOS
     col = mix(col, vec3(0.012, 0.0, 0.003), dark * 0.92);
     col *= 0.6 + 0.6 * stri;
     vec3 outc = col * body * uIntensity;
-    // thin sharp gleam: white-hot centre line, red halo
+    // thin sharp gleam on the cutting edge: a red-hot centre line in a blood-red halo (bone form: ghost cyan via
+    // ghostify). It used to be white-hot (2.6, 2.1, 2.0): bloomed, those thin white arcs swept past the head on every
+    // swing as flickering white slashes.
     float g = s.y; float gc = g * g * g;
-    outc += vec3(2.6, 2.1, 2.0) * gc * 0.75 + vec3(2.2, 0.06, 0.04) * g * 0.55;
+    outc += vec3(1.5, 0.3, 0.2) * gc * 0.75 + vec3(1.6, 0.05, 0.03) * g * 0.5;
     float cov = clamp(body * (0.55 + dark * 0.4) + g * 0.25, 0.0, 0.96);
     outc = ghostify(outc, gk);
     // Berserk unlocked (bone form only): a thin blood-red tracer threads through the ghostfire just inside the edge,
