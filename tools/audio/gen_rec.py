@@ -920,6 +920,269 @@ def F(key):
     return _F4(key)
 
 
+# ================================================================== v6 (05:40): premium sources from the sourcing pass (/home/claude/sfx_candidates)
+# Swings: EminYILDIRIM "Combat Whoosh 2021" + "Swooshes (Bass)" (CC BY 4.0), Oculus Audio Pack swooshes (CC BY 4.0),
+# magnuswaker "Hard Swing 1" + nekoninja "samurai slash" (CC0). Bodies / thumps: Oculus kicks + hardest punch, Emin
+# "Impact Hit & Drop", qubodup "Dramatic Hit", 150-combat explosion crunches (CC0). Gore: Oculus bones breaking / skull
+# cracking / blood squish. Voices: Oculus male effort / hurt / death (real, dark - no fantasy vocals). Stone / earth:
+# uagadugu cracking earthquake, zatar earthquake, Squirrel_404 / iwanPlays / AlanCat debris, TRP close thunder (CC0).
+EMIN = ['unsung__swing_%d' % i for i in (1, 2, 3, 4, 5)]
+EMIN_H = ['unsung__swing_heavy_%d' % i for i in (1, 2, 3)]
+EMIN_B = ['unsung__enemy_swing_1', 'unsung__enemy_swing_2']
+OSW = ['oculus__SWSH_Swoosh_OS_%02d' % i for i in range(1, 7)]
+HARD = 'issen__whoosh_fast__freesound_523230'; SAMURAI = 'issen__sword_slash__freesound_370204'
+KICK = ['oculus__FGHTImpt_Kick_OS_%02d' % i for i in range(1, 6)] + ['oculus__FGHTImpt_PunchHardest_OS_01']
+EHIT = ['unsung__hit_heavy_1', 'unsung__hit_heavy_2', 'unsung__hit_heavy_3']
+BONES = ['oculus__GOREBone_BonesBreaking_OS_%02d' % i for i in (1, 2, 3)] + ['oculus__GOREBone_SkullCracking_OS_01', 'oculus__GOREBone_SkullCracking_OS_02']
+SQUISH = ['oculus__GORESqsh_BloodSquishSlimy_OS_%02d' % i for i in (1, 2, 3, 4)]
+CLOTHS = ['oculus__CLOTHMvmt_ClothingMovement_OS_%02d' % i for i in (1, 2, 3, 4)] + ['oculus__CLOTHMvmt_MovementWithGear_OS_%02d' % i for i in (1, 3, 4)]
+MLAND = ['oculus__FEETHmn_ShoeMetalLand_OS_01', 'oculus__FEETHmn_ShoeMetalLand_OS_02']
+VHURT = ['oculus__VOXMale_Male01Hurt_OS_%02d' % i for i in (1, 2, 3)] + ['oculus__VOXMale_Male02Hurt_OS_%02d' % i for i in (1, 2, 3)]
+VEFF = ['oculus__VOXEfrt_Male01Effort_OS_%02d' % i for i in (1, 2, 3)] + ['oculus__VOXEfrt_Male02Effort_OS_%02d' % i for i in (1, 2, 3)]
+VDEATH = ['oculus__VOXMale_Male01Death_OS_01', 'oculus__VOXMale_Male02Death_OS_01']
+VSCREAM = ['oculus__VOXMale_Male01DeathScream_OS_01', 'oculus__VOXMale_Male02DeathScream_OS_01']
+GIANT = ['oculus__CREAHmn_GiantHurt_OS_%02d' % i for i in (1, 2, 3)]
+GDEATH = ['oculus__CREAHmn_GiantDeath_OS_%02d' % i for i in (1, 2, 3)]
+DRAMATIC = 'issen__impact_big__freesound_222517'
+CRUNCHX = ['150-combat-sound-effects__explosion_crunch_%03d' % i for i in (0, 1, 3, 4)]
+DEBRIS = ['issen__debris__freesound_829103', 'issen__debris__freesound_567249', 'issen__debris__freesound_389303']
+EQUAKE = ['issen__rumble__freesound_222521', 'issen__rumble__freesound_514381']
+TCRACK = 'issen__thunder_crack__freesound_616992'
+LOWSRC = KICK + EHIT + [DRAMATIC] + CRUNCHX[:2] + DEEPBR[:3]
+EXPL_S = CRUNCHX + ['chunky-explosion__Chunky_Explosion', 'cannon-hit__cannon_hit_0']
+def _exists(k): return os.path.exists(os.path.join(SRC, k + '.wav'))
+for _L in (VHURT, VEFF, VDEATH, VSCREAM, GIANT, GDEATH, CLOTHS): _L[:] = [k for k in _L if _exists(k)]
+
+
+def cloth(): return nrm(take(pick(CLOTHS))[:N(0.45)])
+def ring(at, db):   # the steel edge: the samurai slash's bite, darkened and cut short
+    x = lp(hp(take(SAMURAI), 1800), 6500); x = align(x, at)[:N(at + 0.1)]
+    return (fade(nrm(x), 0.002, 0.07), 0, db)
+def whoosh(src, semis, at): return align(pitch(take(src), semis), at)
+
+
+def sw_dual():
+    a = whoosh(pick(EMIN), R(-3, -1), 0.16); b = whoosh(pick(OSW), R(-4, -2), 0.16 + R(0.03, 0.05))
+    c = whoosh(pick(EMIN_B), R(1, 3), 0.16)   # the bass swoosh, tightened: weight under the twin blades
+    return fade(mix(0.5, (nrm(body(a, 220, 9)), 0, 0), (nrm(b), 0, -5), (nrm(c[:N(0.32)]), 0, -6), ring(0.16, -14), (cloth(), 0.04, -15), (align(thump(0.3, 0.06), 0.17), 0, -9)), 0.002, 0.08)
+
+
+def sw_dual_heavy():
+    a = whoosh(pick(EMIN_H), R(-3, -1), 0.22); b = whoosh(HARD, R(-2, 0), 0.22 + R(0.03, 0.05))
+    return fade(mix(0.65, (nrm(body(a, 220, 7)), 0, 0), (nrm(b), 0, -3), ring(0.22, -13), (cloth(), 0.06, -14), (align(thump(0.4, 0.08), 0.23), 0, -9)), 0.002, 0.1)
+
+
+def sw_gs():
+    a = whoosh(pick(EMIN_B), R(-2, 0), 0.27); b = whoosh(pick(EMIN_H), R(-5, -3), 0.27)
+    return fade(mix(0.8, (nrm(body(a, 200, 6)), 0, 0), (nrm(b), 0, -3), ring(0.27, -15), (nrm(take(pick(ARMOR))), 0.12, -14), (cloth(), 0.08, -13),
+                    (align(thump(0.5, 0.1), 0.28), 0, -7)), 0.002, 0.12)
+
+
+def sw_gs_heavy():
+    a = whoosh(pick(EMIN_B), R(-4, -2), 0.36); b = whoosh(HARD, R(-5, -3), 0.36); c = whoosh(pick(EMIN_H), R(-6, -4), 0.36)
+    return fade(mix(1.0, (nrm(body(a, 180, 7)), 0, 0), (nrm(b), 0, -2), (nrm(c), 0, -5), ring(0.36, -16), (nrm(take(pick(ARMOR))), 0.15, -12), (cloth(), 0.1, -12),
+                    (align(thump(0.6, 0.14), 0.37), 0, -5)), 0.002, 0.15)
+
+
+def boss_swing():
+    return fade(mix(0.9, (nrm(body(whoosh(pick(EMIN_B), R(-6, -4), 0.3), 180, 8)), 0, 0), (nrm(whoosh(HARD, R(-7, -5), 0.3)), 0, -3), (align(thump(0.5, 0.12), 0.31), 0, -7)), 0.002, 0.15)
+def boss_thrust(): return fade(mix(0.7, (nrm(body(whoosh(pick(EMIN_H), R(-6, -4), 0.25), 200, 8)), 0, 0), (nrm(whoosh(pick(EMIN_B), -4, 0.25)), 0, -4), (align(thump(0.4, 0.1), 0.26), 0, -8)), 0.002, 0.12)
+
+
+def hit_flesh():
+    return fade(mix(0.75, (nrm(take(pick(FLESH_BIG))), 0, 0), (nrm(take(pick(KICK))), 0, -2), (nrm(lp(take(pick(EHIT)), 5000)), 0, -5), (nrm(lp(take(pick(SQUISH))[:N(0.35)], 6000)), 0.01, -10),
+                    (nrm(hp(cut(take(pick(WETBR)), 0.22), 300)), 0.004, -9)), 0.001, 0.12)
+
+
+def hit_dummy():   # blade biting into a straw / leather dummy on its post
+    return fade(mix(0.65, (nrm(take(pick(KICK))), 0, 0), (nrm(take(pick(TOWEL))), 0, -3), (nrm(take(pick(FLESH_SM))), 0, -6), (nrm(lp(cut(take(pick(WOOD)), 0.2), 2500)), 0.004, -10),
+                    (nrm(take(pick(['thwack-sounds__thwack-03', 'thwack-sounds__thwack-05', 'thwack-sounds__thwack-08']))), 0, -7)), 0.001, 0.1)
+
+
+def hit_armor():
+    c = lp(cut(take(pick(CLASH), post=0.1), 0.16), 5500); s = cut(take(pick(SHIELD)), 0.25)
+    return fade(mix(0.7, (nrm(take(pick(EHIT))), 0, 0), (nrm(s), 0, -3), (nrm(c), 0, -6), (nrm(take(pick(KICK))), 0, -4), (nrm(take(pick(MLAND))), 0.002, -8)), 0.001, 0.12)
+
+
+def hit_heavy():
+    return fade(mix(0.95, (nrm(take(pick(FLESH_BIG))), 0, 0), (nrm(take(pick(EHIT))), 0, -2), (nrm(take(pick(KICK))), 0, -2), (nrm(lp(take(pick(BONES))[:N(0.5)], 7000)), 0.01, -7),
+                    (thump(0.7, 0.15, DRAMATIC), 0, -4)), 0.001, 0.2)
+
+
+def hit_bone(): return fade(mix(0.8, (nrm(lp(take(pick(BONES))[:N(0.6)], 7000)), 0, 0), (nrm(take(pick(DEEPBR))[:N(0.5)]), 0, -3), (nrm(take(pick(KICK))), 0, -4)), 0.001, 0.15)
+
+
+def hurt(heavy=False):
+    L = [(nrm(take(pick(KICK))), 0, 0), (nrm(take(pick(TOWEL))), 0, -4), (nrm(take(pick(ARMOR))), 0.01, -6), (cloth(), 0.02, -10)]
+    if VHURT: L += [(nrm(lp(take(pick(VHURT)), 7000)), 0.03, -6 if heavy else -9)]
+    if heavy: L += [(nrm(take(pick(EHIT))), 0, -3), (nrm(hp(cut(take(pick(WETBR)), 0.22), 300)), 0.005, -8)]
+    return fade(mix(0.9, *L), 0.001, 0.2)
+
+
+def player_death():
+    L = [(hurt(True), 0, 0), (nrm(take(pick(MLAND))), 0.55, 0), (nrm(take(pick(ARMOR))), 0.57, -4), (nrm(take(pick(TFLOOR))), 0.6, -3), (thump(0.5, 0.12), 0.55, -6)]
+    if VDEATH: L += [(nrm(lp(take(pick(VDEATH)), 6000)), 0.05, -6)]
+    return fade(mix(2.2, *L), 0.001, 0.4)
+
+
+def land(): return fade(mix(0.6, (nrm(take(pick(MLAND))), 0, 0), (nrm(take(pick(STONE))), 0.01, -4), (nrm(take(pick(ARMOR))), 0.015, -7), (cloth(), 0.0, -12)), 0.001, 0.1)
+def body_fall(): return fade(mix(0.7, (nrm(take(pick(TFLOOR))), 0, -1), (nrm(take(pick(MLAND))), 0.004, 0), (nrm(take(pick(ARMOR))), 0.01, -4), (nrm(take(pick(KICK))), 0, -6)), 0.001, 0.15)
+def roll():
+    return fade(mix(1.0, (nrm(whoosh(pick(OSW), -3, 0.1)), 0, -6), (cloth(), 0.05, -3), (nrm(take(pick(MLAND))), 0.18, -2), (nrm(take(pick(ARMOR))), 0.2, -5), (nrm(take(pick(TFLOOR))), 0.25, -8),
+                    (nrm(take(pick(STONE))), 0.62, -3), (nrm(take(pick(STONE))), 0.74, -5)), 0.002, 0.1)
+def jump():
+    L = [(nrm(take(pick(BOOTJ))), 0, 0), (nrm(take(pick(STONE))), 0.0, -4), (nrm(take(pick(ARMOR))), 0.02, -7), (cloth(), 0.03, -8), (nrm(whoosh(pick(OSW), -4, 0.12)), 0.03, -10)]
+    if VEFF and R() < 0.5: L += [(nrm(lp(take(pick(VEFF)), 6000)), 0.0, -14)]
+    return fade(mix(0.8, *L), 0.001, 0.12)
+
+
+def thunder_crack(): x = F(TCRACK); i = int(R(0, max(1, len(x) - N(3)))); return lp(x[i:i + N(3)], 9000)
+def THUNDER(): return lp(seg(TCRACK, R(2, 20), 34.0)[:N(6.5)], 6000)
+
+
+def debris():
+    x = F(pick(DEBRIS)); i = int(R(0, max(1, len(x) - N(1.6)))); d = x[i:i + N(1.6)]
+    return fade(mix(1.6, (nrm(d), 0, 0), (nrm(pitch(take(pick(CRUNCH)), R(0, 3))), 0, -5), (nrm(take('different-steps-on-wood-stone-leaves-gravel-and-mud__gravel')), 0.15, -8)), 0.01, 0.4)
+
+
+def rumble(dur, lo=0.0):
+    x = F(pick(EQUAKE)) if R() < 0.7 else F(RUMBLE); i = int(R(0, max(1, len(x) - N(dur) - 1))); y = x[i:i + N(dur)]
+    if len(y) < N(dur): y = np.resize(y, N(dur))
+    return nrm(lp(y, 900))
+
+
+def tf_scream():   # the agony: a real male death scream under deep tearing and groaning earth
+    L = [(nrm(rumble(3.4)), 0, -3), (nrm(pitch(cut(take(pick(DEEPBR)), 0.6), -5)), 0.4, -6), (nrm(seg('heartbeat-sounds__heartbeat_fast_0', 0, 1.6)), 0, -8)]
+    if VSCREAM: L += [(nrm(lp(pitch(take(pick(VSCREAM)), -2), 6000)), 0.15, 0)]
+    return fade(mix(3.4, *L), 0.02, 0.8)
+
+
+def tf_bone(): return fade(mix(0.7, (nrm(lp(take(pick(BONES))[:N(0.55)], 8000)), 0, 0), (nrm(take(pick(DEEPBR))[:N(0.45)]), 0.01, -4)), 0.001, 0.15)
+def tf_tear():
+    return fade(mix(1.4, (nrm(lp(take(pick(SQUISH))[:N(1.2)], 7000)), 0, 0), (nrm(pitch(cut(take(pick(WETBR)), 0.5), R(-5, -3))), 0.05, -3), (nrm(take(pick(FLESH_BIG))), R(0.2, 0.4), -4)), 0.002, 0.3)
+def tf_gore():
+    L = [(nrm(take(pick(SPLAT))), 0, 0), (nrm(take(pick(FLESH_BIG))), 0, -2), (nrm(lp(take(pick(SQUISH))[:N(1.2)], 7000)), 0.05, -4), (nrm(take(pick(KICK))), 0, -3)]
+    L += [(nrm(take(pick(TFLOOR))), 0.25 + i * R(0.08, 0.15), -5 - i * 2) for i in range(4)]
+    return fade(mix(1.6, *L), 0.001, 0.3)
+
+
+def boss_knockdown():
+    L = [(boss_flinch(), 0, -2), (nrm(lp(cut(take('hit-sounds__Hard_Metal_Hits'), 0.5), 5000)), 0.5, -2), (nrm(take(pick(MLAND))), 0.52, 0), (thump(1.0, 0.25, DRAMATIC), 0.5, -3)]
+    if GIANT: L += [(nrm(lp(pitch(take(pick(GIANT)), -3), 5000)), 0.05, -8)]
+    return fade(mix(2.4, *L), 0.001, 0.5)
+
+
+def boss_death():
+    L = [(boss_knockdown(), 0, -2), (nrm(take('cave-in__cave_in_-_starninjas_0')), 0.4, -4), (nrm(rumble(6.0)), 0.3, -5), (nrm(take(DRAMATIC)), 0.3, -3)]
+    if GDEATH: L += [(nrm(lp(pitch(take(pick(GDEATH)), -4), 4500)), 0.1, -6)]
+    return fade(mix(7.0, *L), 0.001, 1.0)
+
+
+def boss_step(run=False):
+    return fade(mix(0.8, (nrm(take(pick(MLAND))), 0, 0), (nrm(pitch(take(pick(STONE)), R(-6, -4))), 0, -3), (nrm(pitch(take(pick(ARMOR)), -3)), 0.01, -6 if run else -9), (thump(0.4, 0.08), 0, -5)), 0.001, 0.15)
+
+
+for _k, _v in {
+    'sw_dual': (sw_dual, 8, -1), 'sw_dual_heavy': (sw_dual_heavy, 5, -0.8), 'sw_gs': (sw_gs, 6, -0.8), 'sw_gs_heavy': (sw_gs_heavy, 4, -0.5),
+    'boss_swing': (boss_swing, 5, -1), 'boss_thrust': (boss_thrust, 4, -1), 'hit_flesh': (hit_flesh, 6, -0.5), 'hit_dummy': (hit_dummy, 6, -0.5), 'hit_armor': (hit_armor, 6, -0.5),
+    'hit_heavy': (hit_heavy, 4, -0.3), 'hit_bone': (hit_bone, 5, -0.8), 'hurt': (lambda: hurt(False), 4, -1.5), 'hurt_heavy': (lambda: hurt(True), 3, -0.5), 'player_death': (player_death, 1, -0.5),
+    'land': (land, 3, -3), 'body_fall': (body_fall, 5, -2), 'roll': (roll, 3, -3), 'jump': (jump, 4, -3), 'debris': (debris, 4, -3),
+    'transform_scream': (tf_scream, 1, -2), 'transform_bone': (tf_bone, 6, -1), 'transform_tear': (tf_tear, 4, -1), 'transform_gore': (tf_gore, 3, -0.5),
+    'boss_knockdown': (boss_knockdown, 1, -0.5), 'boss_death': (boss_death, 1, -0.5), 'boss_step': (lambda: boss_step(False), 6, -3), 'boss_step_run': (lambda: boss_step(True), 4, -2),
+}.items(): SOUNDS[_k] = _v
+
+
+# ================================================================== v7 (sourcing catalogue picks, /home/claude/sfx_candidates/CATALOG.md)
+KN = 'kneel-'
+MOOGY = ['moogy73__4257%02d__moogy73__woosh_%s' % p for p in [(3, 'medium_01'), (4, 'low_short_01'), (6, 'medium_short_01'), (0, 'low_01')]]
+MOOGY[3] = 'moogy73__425693__moogy73__woosh_low_01'
+HEAVYW = [KN + 'PlayerSwingHeavy__fs475135_FX_Swoosh_Low_Pitch', KN + 'MasterSwing__fs877977_Whoosh_Deep_Heavy', KN + 'ColossusSwing__fs178886_red_whoosh_gladiator_04', KN + 'BruteSwing__fs390360_Swing_de_hacha']
+OSW = ['oculus__SWSH_Swoosh_OS_%02d' % i for i in (1, 2, 3, 6)]
+MEATY = [KN + 'HitFlesh__fs779805_Meaty_Damage_Impact', KN + 'HitFlesh__fs323525_Bloody_Blade_wav']
+KICK = ['oculus__FGHTImpt_Kick_OS_%02d' % i for i in range(1, 6)] + ['oculus__FGHTImpt_PunchHardest_OS_01', 'oculus__FGHTImpt_PunchHarder_OS_01', 'oculus__FGHTImpt_PunchHarder_OS_04']
+SNAP = KN + 'BodyFall__fs447922_Thud_Falling_on_wooden_floor_Snapping_br'
+PLATE = ['oculus__METLImpt_MetalHitSurface_OS_01', 'oculus__METLImpt_MetalHitSurface_OS_05'] + ['kenney-impact__impactPlate_heavy_%03d' % i for i in range(5)]
+BFALL = [KN + 'BodyFall__fs346694_Body_fall_02_wav', KN + 'BodyFall__fs504626_BODY_FALL_V_HVY_DIRT', KN + 'Land__fs364690_Human_Impact_on_Ground', KN + 'Land__fs172960_Jump_Landing_remix_MentalSanityOff_s_jum']
+SLAM = [KN + 'MasterSlam__fs513694_impact_stone_heavy', KN + 'MasterSlam__fs812593_Collision']
+DEBRIS = [KN + 'MasterCracks__fs703248_Fall_debris_crash', KN + 'MasterCracks__fs426318_Rocks_Falling'] + DEBRIS
+FIREX = [KN + 'MasterBurst__fs186932_fire_explosion', KN + 'MasterBurst__fs750251_Explosion_6', KN + 'MasterBoltSmall__fs855898_Fire_Explosion']
+EXPL_S = FIREX + CRUNCHX[:2] + ['chunky-explosion__Chunky_Explosion']
+TSTRIKE = [KN + 'MasterThunderStrike__fs840628_Closeup_Thunder_Strike_01', KN + 'MasterThunderStrike__fs567945_200817_Thunder_pretty_close_crack_4p', TCRACK]
+COMBUST = KN + 'MasterThreads__fs412558_Combust'
+FSICE = ['fsice__fs342546_timbreknight_ice_cracking', 'fsice__fs422669_Lynx_5969_ice_break_with_hand', 'fsice__fs422633_Aurelon_break_ice_glass', 'fsice__fs554046_jaku5_ICEImpt_small_ice_piece_on_ice']
+ICE = ICE + FSICE
+ROLLC = [KN + 'Roll__fs496188_Whoosh_Clothing_Drag', KN + 'Roll__fs494797_Jacket_Cloth_Rustle_9']
+for _L in (MOOGY, HEAVYW, MEATY, PLATE, BFALL, SLAM, DEBRIS, FIREX, TSTRIKE, FSICE, ICE, EXPL_S): _L[:] = [k for k in _L if _exists(k)]
+LOWSRC = KICK + EHIT + [DRAMATIC] + SLAM + CRUNCHX[:2]
+
+
+def sw_dual():
+    a = whoosh(pick(EMIN), R(-3, -1), 0.16); b = whoosh(pick(OSW), R(-4, -2), 0.16 + R(0.03, 0.05)); c = whoosh(pick(EMIN_B), R(1, 3), 0.16)
+    return fade(mix(0.5, (nrm(body(a, 220, 9)), 0, 0), (nrm(b), 0, -5), (nrm(c[:N(0.32)]), 0, -6), ring(0.16, -14), (cloth(), 0.04, -15), (align(thump(0.3, 0.06), 0.17), 0, -9)), 0.002, 0.08)
+
+
+def sw_dual_heavy():
+    a = whoosh(pick(EMIN_H), R(-3, -1), 0.22); b = whoosh(HARD, R(-2, 0), 0.22 + R(0.03, 0.05)); c = whoosh(pick(HEAVYW), R(-2, 0), 0.22)
+    return fade(mix(0.65, (nrm(body(a, 220, 7)), 0, 0), (nrm(b), 0, -3), (nrm(c[:N(0.5)]), 0, -5), ring(0.22, -13), (cloth(), 0.06, -14), (align(thump(0.4, 0.08), 0.23), 0, -8)), 0.002, 0.1)
+
+
+def sw_gs():
+    a = whoosh(pick(EMIN_B), R(-2, 0), 0.27); b = whoosh(pick(HEAVYW), R(-3, -1), 0.27); m = whoosh(pick(MOOGY), R(-2, 0), 0.27)
+    return fade(mix(0.8, (nrm(body(a, 200, 6)), 0, 0), (nrm(b[:N(0.75)]), 0, -3), (nrm(m[:N(0.7)]), 0, -7), ring(0.27, -15), (nrm(take(pick(ARMOR))), 0.12, -14), (cloth(), 0.08, -13),
+                    (align(thump(0.5, 0.1), 0.28), 0, -6)), 0.002, 0.12)
+
+
+def sw_gs_heavy():
+    a = whoosh(pick(EMIN_B), R(-4, -2), 0.36); b = whoosh(HARD, R(-5, -3), 0.36); c = whoosh(pick(HEAVYW), R(-4, -2), 0.36); m = whoosh(pick(MOOGY), R(-3, -1), 0.36)
+    return fade(mix(1.0, (nrm(body(a, 180, 7)), 0, 0), (nrm(b), 0, -2), (nrm(c[:N(0.9)]), 0, -4), (nrm(m[:N(0.9)]), 0, -7), ring(0.36, -16), (nrm(take(pick(ARMOR))), 0.15, -12), (cloth(), 0.1, -12),
+                    (align(thump(0.6, 0.14), 0.37), 0, -5)), 0.002, 0.15)
+
+
+def hit_flesh():
+    return fade(mix(0.8, (nrm(take(pick(MEATY))), 0, 0), (nrm(take(pick(FLESH_BIG))), 0, -2), (nrm(take(pick(KICK))), 0, -3), (nrm(lp(take(pick(EHIT)), 5000)), 0, -7),
+                    (nrm(lp(take(pick(SQUISH))[:N(0.35)], 6000)), 0.01, -11)), 0.001, 0.12)
+
+
+def hit_armor():
+    s = cut(take(pick(SHIELD)), 0.25); p = lp(cut(take(pick(PLATE)), 0.3), 7000)
+    return fade(mix(0.7, (nrm(take(pick(EHIT))), 0, 0), (nrm(p), 0, -2), (nrm(s), 0, -6), (nrm(take(pick(KICK))), 0, -4)), 0.001, 0.12)
+
+
+def hit_heavy():
+    return fade(mix(0.95, (nrm(take(pick(MEATY))), 0, 0), (nrm(take(pick(EHIT))), 0, -2), (nrm(take(pick(KICK))), 0, -2), (nrm(take(SNAP)), 0.01, -6), (nrm(lp(take(pick(BONES))[:N(0.5)], 7000)), 0.02, -9),
+                    (thump(0.7, 0.15, DRAMATIC), 0, -4)), 0.001, 0.2)
+
+
+def body_fall(): return fade(mix(0.9, (nrm(take(pick(BFALL))), 0, 0), (nrm(take(pick(MLAND))), 0.004, -3), (nrm(take(pick(ARMOR))), 0.01, -6)), 0.001, 0.2)
+def land(): return fade(mix(0.6, (nrm(take(pick(MLAND))), 0, 0), (nrm(take(pick(BFALL[2:] or BFALL))), 0.0, -5), (nrm(take(pick(STONE))), 0.01, -6), (cloth(), 0.0, -12)), 0.001, 0.1)
+def cloth(): return nrm(take(pick(CLOTHS + ROLLC))[:N(0.45)])
+
+
+def crater(): return fade(mix(0.8, (nrm(take(pick(SLAM))[:N(0.7)]), 0, 0), (nrm(take('breaking-rock__rock_break_0')), 0, -4), (thump(0.3, 0.06), 0, -8)), 0.001, 0.2)
+def rift_break(): return fade(mix(1.4, (nrm(take(pick(SLAM))), 0, 0), (nrm(take('breaking-rock__rock_break_0')), 0.01, -3), (nrm(take(COMBUST)[:N(1.0)]), 0.03, -8), (thump(0.5, 0.12), 0, -6)), 0.001, 0.35)
+
+
+def boss_slam():
+    return fade(mix(3.0, (nrm(take(pick(SLAM))), 0, 0), (nrm(take('cannon-hit__cannon_hit_0')[:N(2.8)]), 0, -2), (nrm(take(pick(FIREX))), 0, -5), (thump(1.0, 0.25, DRAMATIC), 0, -2)), 0.001, 0.5)
+
+
+def thunder_crack(): x = F(pick(TSTRIKE)); i = int(R(0, max(1, len(x) - N(3.5)))); return lp(x[i:i + N(3.5)], 9000)
+
+
+def frost(): return fade(mix(1.3, (nrm(lp(take(pick(FSICE)), 6000)), 0, 0), (nrm(lp(take(pick(ICE)), 5000)), 0.1, -6)), 0.01, 0.4)
+def ice_impact(): return fade(mix(1.0, (nrm(lp(take(pick(FSICE)), 6500)), 0, 0), (nrm(take(pick(KICK))), 0, -5), (thump(0.4, 0.08), 0, -7)), 0.001, 0.25)
+
+
+def sw_fire(): return fade(mix(0.65, (nrm(lp(take(COMBUST)[:N(0.6)], 4000)), 0.0, 0), (nrm(lp(take(FB), 2500)[:N(0.6)]), 0.03, -5)), 0.005, 0.12)
+
+
+for _k, _v in {
+    'sw_dual': (sw_dual, 8, -1), 'sw_dual_heavy': (sw_dual_heavy, 5, -0.8), 'sw_gs': (sw_gs, 6, -0.8), 'sw_gs_heavy': (sw_gs_heavy, 4, -0.5),
+    'hit_flesh': (hit_flesh, 6, -0.5), 'hit_armor': (hit_armor, 6, -0.5), 'hit_heavy': (hit_heavy, 4, -0.3), 'body_fall': (body_fall, 5, -2), 'land': (land, 3, -3),
+    'crater': (crater, 4, -2), 'rift_break': (rift_break, 3, -1), 'boss_slam': (boss_slam, 2, -0.5), 'frost': (frost, 2, -8), 'ice_impact': (ice_impact, 2, -2), 'sw_fire': (sw_fire, 4, -4),
+}.items(): SOUNDS[_k] = _v
+
+
 if __name__ == '__main__':
     import shutil
     man = {}
