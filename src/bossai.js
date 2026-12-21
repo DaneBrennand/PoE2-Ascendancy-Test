@@ -600,13 +600,26 @@ export class Arbiter {
       const d = A.def; const hits = d.hits || d._hits || (d.auto && d.clip ? this.model.meta.clips[d.clip].hits : []) || [];
       for (const h of hits) if (A.t > h[0] - 0.12 && A.t < h[1] + 0.06) { on = true; const o = h[3] || {}; heavy = Math.max(heavy, o.heavy ? 1 : THREE.MathUtils.clamp(((o.spd ?? h[2] ?? 30) - 30) / 40, 0, 1)); }
     }
-    this.trail.push(p0.clone().lerp(p1, 0.45), p1, this.t, on, heavy);
-    if (on && heavy > 0.25 && this.trail.prevTip) {   // sparks and embers peel off the edge of a heavy cut
-      const v = p1.clone().sub(this.trail.prevTip).divideScalar(Math.max(dt, 1e-3)); if (v.length() > 16) v.setLength(16);
-      const ax = p1.clone().sub(p0);
-      for (let i = 0, n = Math.floor(dt * 900 * heavy + Math.random()); i < n; i++) {
-        const p = p0.clone().lerp(p1, 0.55 + Math.random() * 0.45).addScaledVector(ax, Math.random() * 1.3 * heavy);   // anywhere along the burning band
-        this.gp.emit(p, v.clone().multiplyScalar(0.5 + Math.random() * 0.6).add(new THREE.Vector3((Math.random() - 0.5) * 2.5, Math.random() * 2, (Math.random() - 0.5) * 2.5)), 0.2 + Math.random() * 0.35, Math.random() < 0.6 ? 18 : 22, 0.0025 + Math.random() * 0.002);
+    // grand combo spin (ct 9.85-10.7): a low sweep - seared slash lines on the floor and a low particle sweep, no ribbon
+    const gs = A && A.def && A.def.grand && A.t > 9.85 && A.t < 10.7;
+    this.trail.push(p0.clone().lerp(p1, 0.45), p1, this.t, on && !gs, heavy);   // the ribbon is only a thin white-hot leading core now
+    if (on && heavy > 0.12 && this.trail.prevTip && dt > 0) {
+      // THE SLASH BODY: a dense stream of holy-fire particles emitted along the whole swept spear segment each frame,
+      // moving with the swing (local speed grows toward the tip), flung outward, sheared by the curl field - the soft
+      // field accumulates them into the luminous fan; crisp spark streaks tear through it; embers peel away
+      const vt = p1.clone().sub(this.trail.prevTip).divideScalar(dt); if (vt.length() > 22) vt.setLength(22);
+      const ax = p1.clone().sub(p0), out = V(), q = V(), v = V();
+      const reach = 1 + 0.9 * heavy, k = heavy * (gs ? 0.6 : 1);
+      for (let i = 0, n = Math.min(600, Math.floor(dt * 9000 * k + Math.random())); i < n; i++) {
+        const f = 0.4 + Math.random() * (reach - 0.4);                       // along the spear and beyond its point
+        q.copy(p0).addScaledVector(ax, f); if (gs) q.y = Math.min(q.y, this.pos.y + 0.15 + Math.random() * 0.4);
+        out.set(q.x - this.pos.x, 0, q.z - this.pos.z).normalize();
+        const r = Math.random();
+        v.copy(vt).multiplyScalar(f * (r < 0.8 ? 0.06 + 0.18 * Math.random() : 0.35 + 0.5 * Math.random())).addScaledVector(out, r < 0.8 ? 0.4 + Math.random() * 1.4 : 1.5 + Math.random() * 3.5).add(new THREE.Vector3((Math.random() - 0.5) * 1.6, (Math.random() - 0.3) * 1.4, (Math.random() - 0.5) * 1.6));
+        if (r < 0.62) this.gp.emit(q.clone(), v.clone(), 0.22 + Math.random() * 0.3, 19, 0.006 + Math.random() * 0.009);          // luminous mass (field)
+        else if (r < 0.8) this.gp.emit(q.clone(), v.clone().multiplyScalar(0.7), 0.3 + Math.random() * 0.4, 17, 0.005 + Math.random() * 0.006);   // softer gold haze
+        else if (r < 0.95) this.gp.emit(q.clone(), v.clone().multiplyScalar(1.3), 0.15 + Math.random() * 0.25, 18, 0.0025 + Math.random() * 0.002);   // tearing filaments (crisp)
+        else this.gp.emit(q.clone(), v.clone().multiplyScalar(0.8).add(new THREE.Vector3(0, 1.5, 0)), 0.6 + Math.random() * 0.8, 22, 0.002 + Math.random() * 0.002);   // embers
       }
     }
     // the burning blade: flares on every strike; through the grand combo it never goes out; planted, the whole spear
@@ -619,14 +632,14 @@ export class Arbiter {
     else this.blade.set(p0.clone().lerp(p1, 0.68), p1.clone().addScaledVector(ax, 0.35 + 0.4 * this.trail.heavy), 0.11 + 0.06 * this.trail.on, this._bladeI, this.t);
     if (this._bladeI > 0.3 && Math.random() < dt * 25 * this._bladeI) this.gp.emit(p0.clone().lerp(p1, 0.7 + Math.random() * 0.35), new THREE.Vector3((Math.random() - 0.5) * 0.5, 0.6 + Math.random() * 0.8, (Math.random() - 0.5) * 0.5), 0.4 + Math.random() * 0.5, 17, 0.003 + Math.random() * 0.003);
     // the blade cutting the floor: a seared slash mark along the stretch the tip skimmed (and a spit of sparks)
-    const gy = this.pos.y, low = on && !planted && p1.y < gy + 0.45 && p1.y > gy - 0.6;
+    const gy = this.pos.y, low = on && !planted && ((p1.y < gy + 0.45 && p1.y > gy - 0.6) || gs);
     if (low) {
       if (!this._cut) this._cut = { a: p1.clone(), b: p1.clone() }; else this._cut.b.copy(p1);
       if (Math.random() < dt * 40) this.gp.emit(p1.clone().setY(gy + 0.05), new THREE.Vector3((Math.random() - 0.5) * 3, 1 + Math.random() * 2, (Math.random() - 0.5) * 3), 0.25 + Math.random() * 0.3, 18, 0.003);
     }
-    if (this._cut && (!low || this._cut.a.distanceTo(this._cut.b) > 3)) {
+    if (this._cut && (!low || this._cut.a.distanceTo(this._cut.b) > (gs ? 0.7 : 3))) {   // (short pieces follow the spin's curve)
       const C = this._cut; this._cut = null; const L = Math.hypot(C.b.x - C.a.x, C.b.z - C.a.z);
-      if (L > 0.5) { const m = C.a.clone().lerp(C.b, 0.5); this.ground.slashMark(m, L * 0.5 + 0.25, Math.atan2(C.b.z - C.a.z, C.b.x - C.a.x), 6, 1); }
+      if (L > 0.5 && !(gs && Math.random() < 0.4)) { const m = C.a.clone().lerp(C.b, 0.5); this.ground.slashMark(m, L * 0.5 + (gs ? 0.05 : 0.25), Math.atan2(C.b.z - C.a.z, C.b.x - C.a.x), gs ? 4 : 6, gs ? 0.45 : 1); }   // the spin: broken, dimmer seared pieces
       if (low) this._cut = { a: p1.clone(), b: p1.clone() };
     }
     this.trail.prevTip = (this.trail.prevTip || V()).copy(p1);
