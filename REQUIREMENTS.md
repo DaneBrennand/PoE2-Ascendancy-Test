@@ -329,3 +329,4 @@ UI
 - ❌ (in progress, branch inputs) Use every HUD input: give the unbound shortcuts real uses and icons (from D:\4.0\art\2DArt\SkillIcons\4K): warp to test area / boss arena, debug panel, camera switch on D-pad down, etc.
 - ❌ (in progress, branch moves) New moves to fill slots: a jump (animations from Interactions or similar) and a sword spell buff (SpellBuff anim) that coats the blades in extra flame (Berserk) / frost (bone) depending on form.
 - ❌ (23:04, in progress, branch lunge2) Lunging Strike beam (bone form) is a sprite that clips through things: must be a proper particle beam like the boss's, frost themed; hitting a target causes an explosion and leaves marks like other attacks.
+- ❌ (23:05, in progress, branch split2) World Splitter: the ground slice/flames appear far too late and are not aligned to where the blade hits the ground - tighten timing and position.
