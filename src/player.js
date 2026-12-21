@@ -159,6 +159,7 @@ export class Player {
     const clip = this.clip(mv.clip);
     if (!clip) return false;
     const prev = this.action;
+    if (prev && prev.hswap) this.finishHumanSwap(prev);   // a human swap cut short still completes (weapons glide to place)
     if (prev && prev.swapAt !== undefined && !prev.swapDone) { prev.swapDone = true; this.weapons.setStance(prev.mv.morphSwap.to, true, this, true); this.fx.swapJoin(this, prev.mv.morphSwap.to); }   // swap interrupted: finish it now
     if (prev && prev.charge && !prev.charge.done) this.weapons.collapseTiers(0.4);
     this.snapshot(Math.max(0.1, opts.blendIn ?? mv.blendIn ?? 0.12));   // never a hard cut: every transition crossfades at least 0.1 s
@@ -181,6 +182,7 @@ export class Player {
     return true;
   }
   endAction() {
+    { const a0 = this.action; if (a0 && a0.hswap) this.finishHumanSwap(a0); }
     { const a0 = this.action; if (a0 && a0.swapAt !== undefined && !a0.swapDone) { a0.swapDone = true; this.weapons.setStance(a0.mv.morphSwap.to, true, this, true); this.fx.swapJoin(this, a0.mv.morphSwap.to); } }   // a cancelled swap still completes
     const a = this.action; if (!a) return;
     if (a.charge) this.weapons.collapseTiers(a.charge.done ? 0.05 : 0.35);
@@ -232,9 +234,27 @@ export class Player {
     if (Math.abs(ang) > 0.8) return this.startSide('bz_side_', d);   // side dash, facing kept
     return this.startAction(F, { dir: d, blendIn: 0.06, t0: MOVES[F].t0 });
   }
+  // human swap hand-offs (timed on the clips: release at the end of the reversed outgoing draw, grab at the first
+  // frame of the incoming draw; both weapons glide hand <-> socket during the short pose blend between them)
+  humanSwapTiming(a) {
+    const hs = a.mv.humanSwap, out = this.clip('swap', hs.from), inc = this.clip('swap', hs.to);
+    const D1 = out.dur / hs.r1, D2 = inc.dur / hs.r2; return { hs, out, inc, D1, D2, X: hs.x };
+  }
+  updateHumanSwap(a) {
+    const T = this.humanSwapTiming(a), h = a.hswap, W = this.weapons;
+    if (!h.released && a.el >= T.D1) { h.released = true; for (const k of (T.hs.from === 'dual' ? ['R1', 'L1'] : ['GS0'])) W.humanStow(k, true, T.X); for (const k of (T.hs.to === 'dual' ? ['R1', 'L1'] : ['GS0'])) W.humanStow(k, false, T.X); }
+    if (!h.grabbed && a.el >= T.D1 + T.X) { h.grabbed = true; W.setStance(T.hs.to, false); W.humanStance(T.hs.to, 0); }
+  }
+  finishHumanSwap(a) { const h = a.hswap; if (!h || h.grabbed) return; h.grabbed = h.released = true; const to = a.mv.humanSwap.to; this.weapons.setStance(to, false); this.weapons.humanStance(to, 0.15); }
   trySwap() {
     const to = this.stance === 'dual' ? 'gs' : 'dual';
     this.stance = to;
+    if (this.human) {   // standard character: stow / draw with the real swap clips (moves.js */hswap), no blade morphing
+      if (!this.startAction(to + '/hswap', { blendIn: 0.12 })) return false;
+      this.action.hswap = { released: false, grabbed: false };
+      this.input.rumble(0.35, 0.2, 90);
+      return true;
+    }
     this.startAction(to + '/swap', { blendIn: 0.04 });
     // the weapons change at the instant of the tear / the join (updateAction), not on the button press
     if (this.action) this.action.swapAt = to === 'dual' ? 0.06 : 0.14;   // snap: the instant the hands reach the grip
@@ -622,6 +642,7 @@ export class Player {
     this._dt = dt;
     const a = this.action; const mv = a.mv; const inp = this.input;
     a.el += dt;
+    if (a.hswap) this.updateHumanSwap(a);
     let rate = this.rateAt(mv, a.t);
     // ---- World Splitter (charged_chop start -> hold loop -> end chop): the charge animation plays while the
     // button is held, tiers materialise on the authored pulses, release cuts to the downward chop.
@@ -995,6 +1016,13 @@ export class Player {
     if (a) {
       const t = Math.min(a.t, a.clip.dur);
       a.clip.sample(a.mv.loop ? a.t : t, P.act);
+      if (a.mv.humanSwap) {
+        // phase 1: outgoing draw clip reversed (stow) / pose blend between the two grips / phase 2: incoming draw clip
+        const T = this.humanSwapTiming(a), e = a.el;
+        if (e < T.D1) T.out.sample(Math.max(0, T.out.dur - e * T.hs.r1), P.act);
+        else if (e < T.D1 + T.X) { const B = P.swA || (P.swA = new Pose(P.act.n)); T.out.sample(0, B); T.inc.sample(0, P.act); const u = (e - T.D1) / T.X; blendPose(P.act, B, P.act, u * u * (3 - 2 * u)); }
+        else T.inc.sample(Math.min(T.inc.dur, (e - T.D1 - T.X) * T.hs.r2), P.act);
+      }
       if (a.mv.morphSwap) {
         // procedural swap: from-stance grip -> to-stance grip with a punchy curve (rip: tear outward with overshoot;
         // snap: accelerate in and clap together with a small overshoot), extrapolated slerp gives the overshoot

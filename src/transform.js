@@ -39,7 +39,9 @@ const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
 // timeline (seconds of the action, at the clip's own pacing). BURST is matched to the animation's release beat.
 // timeline in real (game) seconds from the press; BURST lands on the roar's release
 const B0 = realAt(SRC_BURST);
-export const TL = { glow: 0.2, ignite: [0.35, B0 - 0.12], hair: [0.42, B0 - 0.75], heat: [B0 - 1.0, B0], crack: [B0 - 0.55, B0], BURST: B0, tear: 0.5, wetFade: 6, END: realAt(1.5) };
+// the outfit and hair burn CONCURRENTLY with the skin searing and tearing (never a naked human phase): at the burst about
+// half the outfit is still on the body, burning, and its remnants burn off over the tearing skin and the revealed bone
+export const TL = { glow: 0.2, ignite: [B0 - 1.3, B0 + 0.55], hair: [B0 - 1.1, B0 + 0.1], heat: [B0 - 1.1, B0], crack: [B0 - 0.55, B0], BURST: B0, tear: 0.5, wetFade: 6, END: realAt(1.5) };
 const GLOW_VS = 'varying vec3 vN; varying vec3 vV; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vN = normalize(mat3(modelMatrix) * normal); vV = cameraPosition - w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }';
 const GLOW_FS = 'uniform vec3 uCol; uniform float uI, uPow; varying vec3 vN; varying vec3 vV; void main(){ float mu = max(dot(normalize(vN), normalize(vV)), 0.0); gl_FragColor = vec4(uCol * pow(mu, uPow) * uI, 0.0); }';
 
@@ -75,6 +77,11 @@ export class Ascension {
     }
     for (const L of [0, 1, 2]) { const s = this.samples[L]; if (!s.length) { this.range[L] = [0, 1]; continue; }
       let a = 1e9, b = -1e9; for (const x of s) { a = Math.min(a, x.f); b = Math.max(b, x.f); } this.range[L] = [a - 0.01, b + 0.01]; s.sort((p, q) => p.f - q.f); }
+    // the outfit over the pelvis must outlast the bone reveal there: its front is capped below the lowest field value of
+    // any outfit point near the pelvis until the burst, then never passes the bone front (minus a margin)
+    { let m = 9; const c = new THREE.Vector3(0, 0.93, 0.02);
+      for (const s of this.samples[0]) { v.fromBufferAttribute(s.o.geometry.attributes.position, s.i); if (v.distanceTo(c) < 0.32 && s.f < m) m = s.f; }
+      this.pelvisF = m < 9 ? m - 0.02 : 9; }
     // ---- gore: droplets (the shared wet blood material) and a few torn wet bits, both splash into the blood field
     // (a little less mirror-like than the Berserk drips: dozens of tiny highlights under the burst light read as glitter)
     // wet blood, not glass: an opaque arterial red with a soft wet sheen (clear-coated spheres read as bubbles with rim glints)
@@ -164,7 +171,7 @@ export class Ascension {
     if (this.rig) {   // camera assist: during the deep hunch the framing eases down with the head (subtle, damped, never a snap)
       const hunch = this.active && !this.burst ? ss(0.15, 0.7, this.t) * (1 - ss(TL.BURST - 0.4, TL.BURST, this.t)) : 0;
       this.rig.assistY = (this.rig.assistY || 0) + (-0.3 * hunch - (this.rig.assistY || 0)) * Math.min(1, dt * 2.5);
-    } this.eyeBurst = Math.max(0, this.eyeBurst - dt * 0.9);
+    } this.eyeBurst = Math.max(0, this.eyeBurst - dt * 1.5);
     this.drops.update(dt, this.world, this.blood); this.chunks.update(dt, this.world, this.blood);
     // form crossfade for the bone-form ambience (spirit eyes, wisps, ghostfire) - nothing of it in human form
     this.formK += ((P.human && !this.burst ? 0 : 1) - this.formK) * Math.min(1, dt * (this.active ? 0.9 : 3)); if (this.spirit) this.spirit.formK = this.formK;
@@ -185,6 +192,8 @@ export class Ascension {
     // bone shows only where the skin has just gone; once the skin is gone the front keeps sweeping out (anything of the
     // bone body beyond the human's extent - horns, plate rims - is revealed the same way, never popped in)
     F.w = t >= TL.BURST ? this.front(2, ps) - 0.012 + Math.max(0, t - TL.BURST - TL.tear) * 1.5 : -1;
+    if (F.x > -0.5) F.x = Math.min(F.x, Math.max(this.pelvisF, F.w > -0.5 ? F.w - 0.03 : -1));   // the groin stays covered until the bone there is revealed
+    if (F.x > -0.5 && pc >= 1 && F.w >= 8) F.x = 9;
     TR.uTrHeat.value = ss(TL.heat[0], TL.heat[1], t); TR.uTrCrack.value = ss(TL.crack[0], TL.crack[1], t); TR.uTrGlow.value = 1;
     // ---- burning front: flames, embers, ash, smoke shed exactly where the outfit / hair is burning (CPU twin of the mask)
     const w = new THREE.Vector3(), o = new THREE.Vector3();
@@ -245,7 +254,7 @@ export class Ascension {
     this.setHuman(false);
     for (const o of this.humanMeshes) o.visible = true;   // the burning human layers stay until their fronts finish
     if (this.char.humanSet) this.char.humanSet.visible = true;   // (human.js shows / hides the whole set as a group)
-    this.eyeBurst = 1.1;
+    this.eyeBurst = 1.6; this.sizzleT = 0;   // the big flare burst + the sizzle spitting from the sockets (updateEyes)
     this.fx.addShake(0.5); this.fx.hitstop = Math.max(this.fx.hitstop || 0, 0.05); this.input.rumble(1, 0.8, 420);
     TR.uTrWet.value = 1;
     // blood hits the floor around the feet: a pool under the body and smears flung outward
@@ -279,7 +288,7 @@ export class Ascension {
     A.duckFor(0.35, B + 0.8, 1.5);
   }
   // test / debug helper: back to the human base form (the blood already on the floor stays)
-  reset() { this.finish(); this.player.human = true; this.setHuman(true); TR.uTrWet.value = 0; TR.uTrFront.value.set(-1, -1, -1, 9); this.eyeBurst = 0; this.eyeI = 0; this.formK = 0; if (this.spirit) this.spirit.formK = 0; }
+  reset() { this.finish(); this.player.human = true; this.setHuman(true); TR.uTrWet.value = 0; TR.uTrFront.value.set(-1, -1, -1, 9); this.eyeBurst = 0; this.eyeI = 0; this.sizzleT = undefined; this.formK = 0; if (this.spirit) this.spirit.formK = 0; }
   finish() {
     if (!this.active) return;
     this.active = false;
@@ -310,6 +319,21 @@ export class Ascension {
       // the flare: a strong burst on the roar that settles within ~1.5 s; afterwards the skull's own soft glow (spirit.js) carries the eyes
       const settle = this.active ? Math.max(0, 1 - Math.max(0, this.t - TL.BURST - 0.4) / 1.2) : 0;
       this.eyeData.push({ p: e.p.clone(), I: (I * 0.25 * (this.burst ? settle : 1) + this.eyeBurst * 0.42) * vis });
+    }
+    // the cyan sizzle explosion: ghostfire spitting and crackling out of both sockets on the burst, dying down over ~1 s
+    // (soft accumulated particles: ghostfire flipbook licks, ectoplasm wisps, frost glints - bone form's own eye cyan)
+    if (this.sizzleT !== undefined && this.sizzleT < 1.0) {
+      this.sizzleT += dt; const k = Math.pow(Math.max(0, 1 - this.sizzleT / 1.0), 1.5), gp = this.fx.gp;
+      const fwd = this.player.facingVec(new THREE.Vector3()), v = new THREE.Vector3();
+      ELEMENT.force = false;   // bone element: ghost cyan
+      for (let i = 0; i < 2; i++) {
+        const p = this.eyes[i].p, side = new THREE.Vector3(fwd.z, 0, -fwd.x).multiplyScalar(i ? 1 : -1);
+        const dir = () => v.copy(fwd).addScaledVector(side, 0.35 + Math.random() * 0.5).add(new THREE.Vector3((Math.random() - 0.5) * 0.6, Math.random() * 0.7, (Math.random() - 0.5) * 0.6)).normalize();
+        for (let n = this.rate('szF' + i, 160 * k, dt); n > 0; n--) gp.emit(p.clone().addScaledVector(fwd, 0.02), dir().clone().multiplyScalar(0.4 + Math.random() * 1.0), 0.18 + Math.random() * 0.2, 12, 0.0012 + Math.random() * 0.0016);   // spitting ghostfire licks
+        for (let n = this.rate('szW' + i, 70 * k, dt); n > 0; n--) gp.emit(p.clone().addScaledVector(fwd, 0.02), dir().clone().multiplyScalar(0.3 + Math.random() * 0.6), 0.5 + Math.random() * 0.5, 13, 0.0016 + Math.random() * 0.0016);   // ectoplasm wisps streaming out
+        for (let n = this.rate('szG' + i, 110 * k, dt); n > 0; n--) gp.emit(p.clone().addScaledVector(fwd, 0.02), dir().clone().multiplyScalar(1.0 + Math.random() * 2.2), 0.25 + Math.random() * 0.35, 21, 0.0022 + Math.random() * 0.002);   // crackling glints flung out (soft round glows)
+      }
+      ELEMENT.force = null;
     }
   }
 }

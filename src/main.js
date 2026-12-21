@@ -337,7 +337,7 @@ const gradePass = new ShaderPass({ uniforms: { uThemeRed: { value: 0 }, uGlow0: 
         float core = exp(-br * br / 0.0012) * 4.0 + exp(-br / 0.05) * 0.9 + exp(-br / 0.22) * 0.25;
         float streak = exp(-abs(bd.y) / 0.004) * exp(-abs(bd.x) / 0.55) * 1.6 + exp(-abs(bd.y) / 0.02) * exp(-abs(bd.x) / 0.25) * 0.35;
         vec2 cc = vec2(0.5); float gh = exp(-length((vUv - (cc - (uBurst.xy - cc) * 0.7)) * vec2(uAspect, 1.0)) / 0.05) * 0.25 + exp(-length((vUv - (cc - (uBurst.xy - cc) * 1.3)) * vec2(uAspect, 1.0)) / 0.09) * 0.12;
-        c.rgb += ghostify((vec3(1.0, 0.75, 0.62) * core + vec3(1.0, 0.12, 0.05) * streak + vec3(0.9, 0.05, 0.03) * gh) * I + vec3(0.35, 0.06, 0.04) * I * 0.6 * bv, 1.0 - uThemeRed);   // + exposure flash; bone form: ghost cyan
+        c.rgb += ghostify((vec3(0.9, 0.2, 0.12) * core * 0.55 + vec3(1.0, 0.12, 0.05) * streak + vec3(0.9, 0.05, 0.03) * gh) * I + vec3(0.35, 0.06, 0.04) * I * 0.6 * bv, 1.0 - uThemeRed);   // + exposure flash; bone form: ghost cyan
       }   // lens response happens in the lens: after the scene, unaffected by vignette
       c.rgb += (h(gl_FragCoord.xy) - 0.5) / 255.0; gl_FragColor = c; }` });
 composer.addPass(gradePass);
@@ -373,6 +373,7 @@ if (world.dummyFx) world.dummyFx.fx = fx;   // training-dummy chaff dust (GPU du
 const weapons = new Weapons(char, scene);
 const hud = new HUD(document.getElementById('hud'));
 const player = new Player({ char, lib, world, input, fx, weapons, scene, hud });
+weapons.initHumanStow(lib, char.meta);   // human weapon stow sockets (hips / back) from the swap clips' first frames
 const photo = new PhotoMode({ camera, dom: renderer.domElement, player, char, weapons, input });
 const skirt = new Skirt(char, world);
 const rig = new CameraRig(camera, world);
@@ -660,7 +661,7 @@ function frame(now) {
       const q = e.p.clone().project(camera); const dist = -e.p.clone().applyMatrix4(camera.matrixWorldInverse).z;
       u.value.set(q.x * 0.5 + 0.5, q.y * 0.5 + 0.5, q.z < 1 && dist > 0 ? dist : -1, q.z < 1 && dist > 0 ? e.I : 0); });
     // the ascension (transform.js) drives the same eye flare while its eyes burn: its eyes, its burst, a tighter streak, ghost cyan
-    const asc = ascend.eyeData.some((e) => e.I > 0.001); U.uEyeLen.value = asc ? THREE.MathUtils.clamp(0.24 * camera.projectionMatrix.elements[5] / Math.max(0.3, camera.position.distanceTo(ascend.eyeData[0].p)), 0.05, 0.3) : 1; U.uEyeCyan.value = asc ? 1 : 0;   // the streak scales with the head on screen: tight at gameplay distance
+    const asc = ascend.eyeData.some((e) => e.I > 0.001); U.uEyeLen.value = asc ? THREE.MathUtils.clamp(0.24 * camera.projectionMatrix.elements[5] / Math.max(0.3, camera.position.distanceTo(ascend.eyeData[0].p)), 0.05, 0.3) * (1 + 2.2 * Math.max(0, ascend.eyeBurst - 1.0)) : 1;   /* only the first instants of the burst throw the long streak */ U.uEyeCyan.value = asc ? 1 : 0;   // the streak scales with the head on screen: tight at gameplay distance
     if (asc) { U.uEyeBurst.value = ascend.eyeBurst; U.uEyeCore.value = 1;
       [U.uEye0, U.uEye1].forEach((u, i) => { const e = ascend.eyeData[i]; if (!e || e.I <= 0.001) { u.value.set(0, 0, 0, 0); return; }
         const q = e.p.clone().project(camera); const dist = -e.p.clone().applyMatrix4(camera.matrixWorldInverse).z;
