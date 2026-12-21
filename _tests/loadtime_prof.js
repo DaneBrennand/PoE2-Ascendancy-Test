@@ -1,7 +1,8 @@
 // loadtime: boot stage timings, program census (why N programs), resource timing, then play (walk, attack, Berserk,
 // warp, boss fight) checking that no program is created after the load.
 export default async function (T) {
-  const { G, sleep, frame, perf, log, key } = T; const R = G.renderer;
+  const { G, sleep, frame, perf, log, key, cap } = T; const R = G.renderer;
+  await cap('00_spawn');
   await log('loadT', JSON.stringify(window.__loadT || {}));
   if (window.__loadInfo) { await log('stages', JSON.stringify(window.__loadInfo.stages)); await log('late programs', JSON.stringify(window.__loadInfo.late)); }
   const res = performance.getEntriesByType('resource'); let last = 0, bytes = 0; const big = [];
@@ -24,9 +25,10 @@ export default async function (T) {
   const n0 = progs.length; const ids0 = new Set(progs.map((p) => p.id));
   const chk = async (tag) => { const nn = R.info.programs.filter((p) => !ids0.has(p.id)); await log('step', tag, 'programs', R.info.programs.length, 'new', nn.length, JSON.stringify(nn.map((p) => p.name))); };
   await log('perf idle', await perf(2));
+  { const P = G.player, d = G.world.dummies && G.world.dummies[0]; if (d) { P.pos.set(d.pos.x, P.pos.y, d.pos.z - 2.5); P.group.position.copy(P.pos); } await sleep(1.5); await cap('01_dummy'); }
   key('KeyW'); await sleep(2); key('KeyW', false); await chk('walk');
   for (let i = 0; i < 3; i++) { G.input.mlatch.add(0); await sleep(0.7); } await chk('attack');
-  G.bz.ready = true; key('KeyV'); await frame(); await frame(); key('KeyV', false); await sleep(4); await chk('berserk ' + G.bz.active);
+  G.bz.ready = true; key('KeyV'); await frame(); await frame(); key('KeyV', false); await sleep(4); await chk('berserk ' + G.bz.active); await cap('02_berserk');
   for (let i = 0; i < 3; i++) { G.input.mlatch.add(0); await sleep(0.7); } await chk('bz attack');
   await log('perf bz', await perf(2));
   G.startWarp(); for (let i = 0; i < 40; i++) { await sleep(0.5); if (G.arena.active && +document.getElementById('veil').style.opacity < 0.05) break; } await chk('arena');
@@ -34,5 +36,5 @@ export default async function (T) {
   await sleep(6); await chk('boss intro');
   if (G.boss && G.boss.force) for (const k of ['lightning', 'ire', 'fire', 'heaven']) { try { G.boss.force(k); } catch (e) {} await sleep(3.5); }
   await chk('boss attacks');
-  await log('perf arena', await perf(2));
+  await cap('03_arena'); await log('perf arena', await perf(2));
 }

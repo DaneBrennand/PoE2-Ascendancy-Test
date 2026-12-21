@@ -7,29 +7,42 @@
 // material had at that moment) instead of drawn. Each record is then handed to renderer.compile() under the same
 // state, so three builds the identical program (same cache key - it is the one the real frame will look up) without
 // using it, and KHR_parallel_shader_compile links all of them at once on the driver's worker threads.
-//   discoverFrame(renderer, frameFn) -> records       (frameFn renders one full frame)
+//   discoverFrame(renderer, frameFn, scenes, frames = 3) -> records   (frameFn renders one full frame)
 //   compileRecords(renderer, records) -> number of records compiled
 //   programsReady(renderer, timeoutMs) -> resolves when every program reports COMPLETION_STATUS (or the timeout)
-export function discoverFrame(R, frameFn) {
+const ST = ['side', 'map', 'alphaMap', 'alphaTest', 'displacementMap', 'wireframe'];
+export function discoverFrame(R, frameFn, scenes = [], frames = 3) {
+  // what three's first draw of a skinned mesh would create (onBeforeRender hooks still run and may read it)
+  for (const sc of scenes) sc.traverse((o) => { if (o.isSkinnedMesh && o.skeleton && !o.skeleton.boneTexture) o.skeleton.computeBoneTexture(); });
   const recs = new Map(); const outer = [];
   const rbd = R.renderBufferDirect, render = R.render;
   R.render = function (scene, camera) { outer.push([scene, camera]); try { return render.call(this, scene, camera); } finally { outer.pop(); } };
   R.renderBufferDirect = function (camera, scene, geometry, material, object) {
-    const [s, c] = outer[0] || [scene, camera]; const rt = R.getRenderTarget();
-    const k = material.uuid + object.uuid + (rt ? 'r' : 's') + s.uuid + material.side;
-    if (!recs.has(k)) recs.set(k, { material, object, rt, scene: s, camera: c, side: material.side });
+    // the innermost render call: its scene's lights / fog / environment build the program
+    const [s, c] = outer[outer.length - 1] || [scene, camera]; const rt = R.getRenderTarget();
+    // the state three reads to build the program, as it is at THIS draw: the shadow pass re-uses one depth material
+    // and sets its side / map / alpha test per caster, passes may drop the scene's fog for a draw, and shadow draws
+    // pass no scene at all (no fog / environment)
+    const st = {}; for (const p of ST) if (p in material) st[p] = material[p];
+    const fog = scene ? scene.fog : null, env = scene ? scene.environment : null;
+    const k = [material.uuid, object.uuid, rt ? 'r' : 's', s.uuid, st.side, !!st.map, !!st.alphaMap, st.alphaTest > 0, !!st.displacementMap, st.wireframe, fog ? fog.uuid || 1 : 0, env ? env.uuid : 0].join();
+    if (!recs.has(k)) recs.set(k, { material, object, rt, scene: s, camera: c, st, fog, env });
   };
-  try { frameFn(); } finally { R.renderBufferDirect = rbd; R.render = render; }
+  // several frames, like the warm-up (motion blur, for one, treats its first frame differently)
+  try { for (let i = 0; i < frames; i++) frameFn(); } catch (e) { console.error('prewarm discovery', e); } finally { R.renderBufferDirect = rbd; R.render = render; }   // a failure only costs the parallel compile (the warm-up frames still compile serially)
   return [...recs.values()];
 }
-export function compileRecords(R, recs) {
+export function compileRecords(R, recs, dbg = null) {
   const rt0 = R.getRenderTarget(); let n = 0;
   for (const r of recs) {
-    const o = r.object, m0 = o.material, kids = o.children, side0 = r.material.side;
-    o.children = []; o.material = r.material; r.material.side = r.side;   // just this draw (no child meshes / lights)
-    try { R.setRenderTarget(r.rt); R.compile(o, r.camera, r.scene); n++; }
+    const o = r.object, m0 = o.material, kids = o.children, m = r.material, sc = r.scene;
+    const st0 = {}; for (const k in r.st) st0[k] = m[k]; const fog0 = sc.fog, env0 = sc.environment;
+    o.children = []; o.material = m; Object.assign(m, r.st); sc.fog = r.fog; sc.environment = r.env;   // just this draw, as it was made (lights still come from the scene)
+    const n0 = R.info.programs.length;
+    try { R.setRenderTarget(r.rt); R.compile(o, r.camera, sc); n++; }
     catch (e) { console.warn('precompile', e); }
-    finally { o.children = kids; o.material = m0; r.material.side = side0; }
+    finally { o.children = kids; o.material = m0; Object.assign(m, st0); sc.fog = fog0; sc.environment = env0; }
+    if (dbg) for (const q of R.info.programs.slice(n0)) dbg.push([m.type, o.name, r.st.side, !r.fog, q.cacheKey].join('|'));
   }
   R.setRenderTarget(rt0); return n;
 }
