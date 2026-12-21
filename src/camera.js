@@ -39,9 +39,9 @@ export class CameraRig {
     const dz = player.lock ? 0.08 : iso ? 0.45 : 0.18;
     const ox = p.x - this.anchor.x, oz = p.z - this.anchor.z; const ol = Math.hypot(ox, oz);
     if (ol > dz) { const k = (ol - dz) / ol; this.anchor.x += ox * k; this.anchor.z += oz * k; }
-    const oy = (p.y + 1.82) - this.anchor.y; if (Math.abs(oy) > 0.18) this.anchor.y += oy - Math.sign(oy) * 0.18;
+    const ydz = player.jumpAir ? 0.05 : 0.18; const oy = (p.y + 1.82) - this.anchor.y; if (Math.abs(oy) > ydz) this.anchor.y += oy - Math.sign(oy) * ydz;
     const fk = iso ? 6.5 : 10;
-    this.pivot.x = damp(this.pivot.x, this.anchor.x, fk, dt); this.pivot.z = damp(this.pivot.z, this.anchor.z, fk, dt); this.pivot.y = damp(this.pivot.y, this.anchor.y, 7, dt);
+    this.pivot.x = damp(this.pivot.x, this.anchor.x, fk, dt); this.pivot.z = damp(this.pivot.z, this.anchor.z, fk, dt); this.pivot.y = damp(this.pivot.y, this.anchor.y, player.jumpAir ? 12 : 7, dt);   // a jump: the camera rides up and down with you
     this.modeBlend = damp(this.modeBlend, iso ? 1 : 0, 4, dt);
     if (iso) {
       // isometric: fixed high angle, right stick / mouse rotates around the character

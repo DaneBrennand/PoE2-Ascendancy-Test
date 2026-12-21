@@ -123,6 +123,28 @@ export const MOVES = {
 for (const S of ['dual', 'gs']) MOVES[S + '/calm'] = { clip: 'calm', warp: [[0, 1.2]], blendIn: 0.2, blendOut: 0.35, transformAt: 0.18, ik: 'plant', cancel: { attack: 0.6, dodge: 0.4, move: 0.6, swap: 0.6 } };
 for (const S of ['dual', 'gs']) MOVES[S + '/berserk'] = { clip: 'cast', warp: [[0, 1.35], [0.55, 1.3], [0.84, 0.85], [1.15, 1.4]], blendIn: 0.15, blendOut: 0.35, end: 1.85,   // snaps up into the thrust, holds the apex a beat
   transformAt: 0.82, skill: true, ik: 'plant', cancel: { attack: 1.35, dodge: 1.0, move: 1.4, swap: 1.4 } };   // transformAt = the blade apex (measured): swap, nova, flare, red all land here
+// Jump (A / X key): the Squire Leap clips (weapons in hand), driven by a real ballistic arc (player.js jump*). The authored
+// leap is an in-place 3 m super-leap: its crouch + take-off play as authored, the flight is time-remapped onto the physics
+// arc (rising half -> apex -> falling half by vertical speed), the authored body lift is replaced by the physics height
+// (anims.json 'sole': the clip's own foot lift), and touchdown starts a landing move on the frame the feet reach the ground.
+// jump: { to: take-off (source s), td: authored touchdown, v0: launch speed m/s, g: gravity m/s^2 }
+for (const S of ['dual', 'gs']) {
+  // MaceLeapSlam leapslam_sword_sword_01_near (both stances): a two-footed crouch + push-off and a two-footed landing; the
+  // flight legs are posed procedurally (feet together under the pelvis, knees tucked) and the upper body is the stance idle
+  MOVES[S + '/jump'] = { clip: 'jump', t0: 9 / 30, warp: [[0, 1.6]], blendIn: 0.12, ik: 'jump', upperCalm: 0.1, jump: { to: 17 / 30, td: 67 / 30, v0: 8.0, g: 21, hipAir: 0.95 } };
+  MOVES[S + '/jump_run'] = { clip: 'jump', t0: 13 / 30, warp: [[0, 1.6]], blendIn: 0.1, ik: 'jump', upperCalm: 0.1, jump: { to: 17 / 30, td: 67 / 30, v0: 8.0, g: 21, run: true, hipAir: 0.95 } };
+  // landing in place: the two-footed landing crouch, feet planted, rising back toward the stance (cancellable early)
+  MOVES[S + '/jump_land'] = { clip: 'jump', t0: 67 / 30, warp: [[0, 1.35]], blendIn: 0.08, blendOut: 0.35, end: 82 / 30, ik: 'plant', landing: true, upperCalm: 0.15, holdTo: 76 / 30,
+    cancel: { attack: 71 / 30, dodge: 70 / 30, move: 73 / 30, swap: 74 / 30 } };
+  // landing with momentum: legs hand straight back to the gait (phase-matched), the upper body absorbs the impact
+  MOVES[S + '/jump_land_run'] = { clip: 'jump', t0: 67 / 30, warp: [[0, 1.35]], blendIn: 0.1, blendOut: 0.3, end: 80 / 30, legs: true, turn: true, dip: 0.1, landing: true, upperCalm: 0.15,
+    cancel: { attack: 69 / 30, dodge: 68 / 30, move: 72 / 30, swap: 72 / 30 } };
+}
+// Blade Buff (pad X / key R): WarCry warcry_{sword_sword,2hsword}_01 - the blades drawn in, then flung out; the coat forms
+// as they open (buffAt, bladebuff.js). Played through once, then crossfades back into whatever you were doing; the legs keep
+// walking (lower) so it can be cast on the move.
+for (const S of ['dual', 'gs']) MOVES[S + '/buff'] = { clip: 'buff', warp: [[0, 1.2]], blendIn: 0.15, blendOut: 0.4, end: 1.42, lower: true, turn: true, slowWalk: 1.6, buffAt: 0.68, ik: 'plant',
+  cancel: { attack: 0.95, dodge: 0.5, move: 1.1, swap: 1.0 } };
 export const SKILLS = {
   // hold L2 / E, then R1 / R2 (LMB / RMB): the big arts
   dual: { light: 'dual/execute', heavy: 'dual/leap' },
