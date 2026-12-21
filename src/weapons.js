@@ -1,6 +1,9 @@
 // Weapon visuals: dual 1H blades <-> greatsword (with the 1H blades embedded), charge tiers for the
 // World Splitter, dissolve/phase transitions, blade sample points for trails and hit tests.
 import * as THREE from 'three';
+import { Pose } from './anim.js';
+
+const STOWABLE = ['R1', 'L1', 'GS0'];   // human weapons that are never dissolved: in a hand or stowed on the body
 
 export class Weapons {
   constructor(char, scene) {
@@ -33,6 +36,15 @@ export class Weapons {
     for (const k of ['R1', 'GS0', 'GS1', 'GS2']) for (const o of this.hitems[k]) this.handR.add(o);
     for (const o of this.hitems.L1) this.handL.add(o);
     this.human = false; char.weaponSys = this;
+    // human stowing: twin swords on the hips (Commander Sword on the left hip for the right-hand cross draw, Falchion
+    // mirrored on the right hip), the Montante on the back (aux_Back_attachment). The stowed placement is the weapon's
+    // pose at the first frame of its own draw clip (weapon_swap_*: the frame the hand closes on the hilt), relative to
+    // the socket, so the hand-off between socket and hand is seamless (initHumanStow).
+    this.sockHip = J('hip_jntBnd'); this.sockBack = J('aux_Back_attachment');
+    this.hstow = { R1: { s: 0, from: 0, to: 0, t: 1, dur: 1 }, L1: { s: 0, from: 0, to: 0, t: 1, dur: 1 }, GS0: { s: 1, from: 1, to: 1, t: 1, dur: 1 } };
+    // grip: 180 deg about the blade axis for the twin swords (user 08:10: they were facing the wrong way in the hands)
+    this.hgrip = { R1: new THREE.Matrix4().makeRotationY(Math.PI), L1: new THREE.Matrix4().makeRotationY(Math.PI), GS0: new THREE.Matrix4() };
+    this._m = [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()]; this._p = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]; this._q = [new THREE.Quaternion(), new THREE.Quaternion()];
     this.state = {}; // key -> {target, value, speed}
     for (const k of Object.keys(this.items)) { this.state[k] = { v: 1, target: 1, speed: 4, glow: 0, glowT: 0 }; this.setDissolve(k, 1); this.items[k].visible = false; }
     this.stance = null; this.tier = 0; this.tierResetT = -1; this.baseTier = 0;   // baseTier: the resting form (Berserk greatsword = 1)
@@ -40,9 +52,62 @@ export class Weapons {
   mat(k) { const o = this.items[k]; return (o.isMesh ? o : o.children[0]).material; }
   setDissolve(k, v) {
     this.mat(k).userData.dissolve.value = v; this.items[k].visible = !this.human && v < 0.999;
-    for (const o of this.hitems[k]) { o.material.userData.dissolve.value = v; o.visible = this.human && v < 0.999; }
+    const keep = STOWABLE.includes(k);   // human Commander / Falchion / Montante: always solid, in a hand or stowed
+    for (const o of this.hitems[k]) { o.material.userData.dissolve.value = keep ? 0 : v; o.visible = this.human && (keep || v < 0.999); }
   }
-  setHuman(on) { this.human = !!on; for (const k of Object.keys(this.items)) this.setDissolve(k, this.state[k] ? this.state[k].v : 1); }
+  // ---- human weapon stowing ---------------------------------------------------------------------------------------
+  // stowed placement = the hand's pose at frame 0 of the weapon's draw clip, relative to the socket (FK on the clip).
+  initHumanStow(lib, meta) {
+    const J = lib.joints, par = J.map((n) => { const p = meta.parents[meta.joints.indexOf(n)]; return p >= 0 ? J.indexOf(meta.joints[p]) : -1; });
+    const fk = (pose) => { const W = []; const q = new THREE.Quaternion(), t = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+      for (let i = 0; i < J.length; i++) { q.fromArray(pose.q, i * 4); t.fromArray(pose.t, i * 3); const L = new THREE.Matrix4().compose(t, q, one); W.push(par[i] >= 0 ? W[par[i]].clone().multiply(L) : L); } return W; };
+    const rel = (W, sock, hand) => W[J.indexOf(sock)].clone().invert().multiply(W[J.indexOf(hand)]);
+    const P = new Pose(lib.nj);
+    lib.clips['dual/swap'].sample(0, P); const Wd = fk(P);
+    lib.clips['gs/swap'].sample(0, P); const Wg = fk(P);
+    const R1 = rel(Wd, 'hip_jntBnd', 'aux_R_Weapon_attachment_jntBnd');
+    // the clip grabs the hilt mid-draw (blade level, pointing back); sheathed, the sword hangs from the belt: grip at
+    // the left hip just above the belt, blade angled down and back (a scabbard's hang). The hand-off glide absorbs the
+    // ~10 cm / ~45 deg between this and the clip's first frame.
+    { const pos = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(); R1.decompose(pos, q, sc);
+      const d = new THREE.Vector3(0, 1, 0).applyQuaternion(q), t = new THREE.Vector3(0.22, -0.72, -0.62).normalize();
+      q.premultiply(new THREE.Quaternion().setFromUnitVectors(d, t)); pos.set(0.2, 0.07, 0.12); R1.compose(pos, q, sc); }
+    // Falchion: the right-hand stow mirrored across the pelvis (x is the body's left-right axis in the hip frame) and
+    // re-expressed in the left hand's (mirrored) weapon frame
+    const S = new THREE.Matrix4().makeScale(-1, 1, 1), Z = new THREE.Matrix4().makeScale(1, 1, -1);
+    const L1 = S.clone().multiply(R1).multiply(Z);
+    const GS0 = rel(Wg, 'aux_Back_attachment', 'aux_R_Weapon_attachment_jntBnd');
+    this.stowLocal = { R1: R1.multiply(this.hgrip.R1), L1: L1.multiply(this.hgrip.L1), GS0: GS0.multiply(this.hgrip.GS0) };
+    this.stowSock = { R1: this.sockHip, L1: this.sockHip, GS0: this.sockBack };
+    this.stowHand = { R1: this.handR, L1: this.handL, GS0: this.handR };
+  }
+  // move a human weapon between its hand (0) and its stow socket (1) over dur seconds (eased); dur 0 = instant
+  humanStow(k, stowed, dur = 0) { const h = this.hstow[k]; const to = stowed ? 1 : 0; h.from = dur > 0 ? h.s : to; h.to = to; h.t = 0; h.dur = Math.max(1e-4, dur); if (dur <= 0) { h.s = to; h.t = 1; } }
+  // stance change on the human: which weapons are in the hands (no dissolves); swap animation drives the timing
+  humanStance(stance, dur = 0) {
+    this.humanStow('R1', stance !== 'dual', dur); this.humanStow('L1', stance !== 'dual', dur); this.humanStow('GS0', stance !== 'gs', dur);
+  }
+  updateHumanStow(dt) {
+    if (!this.human || !this.stowLocal) return;
+    const [Mh, Ms, Mw, inv] = this._m, [p0, p1, sc] = this._p, [q0, q1] = this._q;
+    for (const k of STOWABLE) {
+      const h = this.hstow[k]; if (h.t < 1) { h.t = Math.min(1, h.t + dt / h.dur); const e = h.t * h.t * (3 - 2 * h.t); h.s = h.from + (h.to - h.from) * e; }
+      const hand = this.stowHand[k]; hand.updateWorldMatrix(true, false);
+      for (const o of this.hitems[k]) {
+        if (h.s <= 1e-4) { o.matrixAutoUpdate = false; o.matrix.copy(this.hgrip[k]); o.matrixWorldNeedsUpdate = true; continue; }
+        const sock = this.stowSock[k]; sock.updateWorldMatrix(true, false);
+        Ms.multiplyMatrices(sock.matrixWorld, this.stowLocal[k]);
+        if (h.s < 0.9999) {   // in transit: interpolate the world pose between the hand grip and the socket
+          Mh.multiplyMatrices(hand.matrixWorld, this.hgrip[k]);
+          Mh.decompose(p0, q0, sc); Ms.decompose(p1, q1, sc);
+          p0.lerp(p1, h.s); q0.slerp(q1, h.s); Mw.compose(p0, q0, sc.set(1, 1, 1));
+        } else Mw.copy(Ms);
+        // the mesh stays parented to the hand: local = hand^-1 * world (hand scale is unit on this rig)
+        inv.copy(hand.matrixWorld).invert(); o.matrixAutoUpdate = false; o.matrix.multiplyMatrices(inv, Mw); o.matrixWorldNeedsUpdate = true;
+      }
+    }
+  }
+  setHuman(on) { this.human = !!on; for (const k of Object.keys(this.items)) this.setDissolve(k, this.state[k] ? this.state[k].v : 1); if (this.human) this.humanStance(this.stance || 'dual'); }
   fade(k, target, speed) { const s = this.state[k]; s.target = target; s.speed = speed; }
   // Berserk: the greatsword's resting form becomes the 2nd phase (morphs up); leaving Berserk reduces it back
   setBaseTier(t) {
@@ -109,6 +174,7 @@ export class Weapons {
     return best;
   }
   update(dt) {
+    this.updateHumanStow(dt);
     if (this.tierResetT > 0) { this.tierResetT -= dt; if (this.tierResetT <= 0) {
       const bt = this.stance === 'gs' ? this.baseTier : 0;
       if (bt < 1) this.fade('GS1', 1, 6); this.fade('GS2', 1, 6); this.state.GS1.glow = 3; this.state.GS2.glow = 3; this.state.GS1.glowT = bt >= 1 ? 0.5 : 0; this.state.GS2.glowT = 0;
