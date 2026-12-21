@@ -9,6 +9,15 @@ class H(http.server.SimpleHTTPRequestHandler):
     def end_headers(self):
         self.send_header('Cache-Control', 'no-store, must-revalidate'); self.send_header('Expires', '0'); super().end_headers()
     def log_message(self, *a): pass
+    def translate_path(self, path):
+        # /wt/<name>/<file>: an agent's branch overlay (_wt/<name>/<file> if it exists, else the main build's file)
+        u = urllib.parse.urlparse(path).path
+        m = re.match(r'^/wt/([A-Za-z0-9_-]+)/(.*)$', u)
+        if m:
+            rel = urllib.parse.unquote(m.group(2)).replace('/', os.sep)
+            ov = os.path.join(ROOT, '_wt', m.group(1), rel)
+            return ov if os.path.exists(ov) else os.path.join(ROOT, rel)
+        return super().translate_path(path)
     def do_POST(self):
         u = urllib.parse.urlparse(self.path); q = urllib.parse.parse_qs(u.query)
         run = safe(q.get('run', ['run'])[0]); d = os.path.join(CAP, run); os.makedirs(d, exist_ok=True)

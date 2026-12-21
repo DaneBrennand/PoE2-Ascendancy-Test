@@ -19,12 +19,12 @@ def chrome_path():
               os.path.expandvars(r'%LocalAppData%\Google\Chrome\Application\chrome.exe'), os.path.expandvars(r'%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe')):
         if os.path.exists(p): return p
     raise RuntimeError('chrome not found')
-def run(test, run_id=None, timeout=300, w=1600, h=900, extra=''):
+def run(test, run_id=None, timeout=300, w=1600, h=900, extra='', wt=None):
     run_id = run_id or test + time.strftime('_%H%M%S')
     ensure_server()
     d = os.path.join(ROOT, '_captures', run_id); shutil.rmtree(d, ignore_errors=True); os.makedirs(d, exist_ok=True)
     prof = os.path.join(tempfile.gettempdir(), 'beastshell_autotest_profile')
-    url = 'http://127.0.0.1:8766/index.html?autotest=%s&run=%s%s' % (test, run_id, extra)
+    url = 'http://127.0.0.1:8766/%sindex.html?autotest=%s&run=%s%s' % (('wt/%s/' % wt) if wt else '', test, run_id, extra)
     p = subprocess.Popen([chrome_path(), '--user-data-dir=' + prof, '--app=' + url, '--window-size=%d,%d' % (w, h), '--window-position=40,40',
                           '--no-first-run', '--no-default-browser-check', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
                           '--disable-backgrounding-occluded-windows', '--autoplay-policy=no-user-gesture-required', '--disable-features=CalculateNativeWinOcclusion'])
