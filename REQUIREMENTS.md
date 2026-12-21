@@ -525,3 +525,5 @@ UI
 - ❌ (10:16) Weapon transitions must lag the body: the body transitions out/in first, then the swords burn away / burn in slightly later. (branch transform5)
 - ❌ (10:16) Weapons currently start burning first, which is wrong: they must burn after the body (the hands burn first). (branch transform5)
 - ❌ (10:17) Hair doesn't burn during the transformation; it snaps out after bone form has arrived. It must burn away with the head early on. (branch transform5)
+- ❌ (10:18) Scabbard physics is glitchy: snapping/stuttering angles while moving and angle-snapping constantly at idle. Must be smooth and still at rest. (branch scabbard2)
+- ❌ (10:18) Scabbards are upside down: rotate 180° (opening at the belt, tip down), swords re-seated to match. (branch scabbard2)
