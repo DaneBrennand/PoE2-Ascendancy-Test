@@ -109,6 +109,14 @@ export const MOVES = {
     travel: [[0.3, 0.85, 5.2, 'out']], cancel: { attack: 1.25, dodge: 1.15, move: 1.35, swap: 1.25 }, track: [0, 0.35, 480], hits: [[0.7, 0.9]], dmg: 3, shake: 0.6, skill: true },
   // weapon swap: a fast, punchy procedural upper-body move between the two stances' grips (player.js morphSwap).
   // dual -> gs: the twin blades are SNAPPED together into the greatsword grip; it forms at the joining point
+  // human (standard) weapon swap: the real PoE clips. Phase 1 plays the OUTGOING set's draw clip backwards (the hands
+  // carry the weapons back to the hip scabbards / onto the back and let go on its first frame), a short pose blend
+  // moves the hands to the incoming set's grip, phase 2 plays the INCOMING draw clip (the hands close on the hilts on
+  // its first frame). player.js humanSwapPose; weapons.js humanStow. Legs stay with locomotion (upperOnly).
+  'dual/hswap': { clip: 'swap', blendIn: 0.12, blendOut: 0.25, end: 1.156, lower: true, upperOnly: true, turn: true, humanSwap: { from: 'gs', to: 'dual', r1: 1.6, x: 0.16, r2: 1.15 },
+    cancel: { attack: 1.0, dodge: 0.1, move: 1.156, swap: 1.1 } },
+  'gs/hswap': { clip: 'swap', blendIn: 0.12, blendOut: 0.25, end: 1.156, lower: true, upperOnly: true, turn: true, humanSwap: { from: 'dual', to: 'gs', r1: 1.6, x: 0.16, r2: 1.15 },
+    cancel: { attack: 1.0, dodge: 0.1, move: 1.156, swap: 1.1 } },
   'gs/swap': { clip: 'idle', rate: 1, blendIn: 0.04, blendOut: 0.16, end: 0.44, lower: true, upperOnly: true, turn: true, morphSwap: { from: 'dual', to: 'gs', kind: 'snap' },
     cancel: { attack: 0.26, dodge: 0.08, move: 0.44, swap: 0.4 } },
   // stagger on taking a hit: the idle stance with a procedural recoil (combat.js) - short, cancelable into a dodge late

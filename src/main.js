@@ -372,6 +372,7 @@ if (world.dummyFx) world.dummyFx.fx = fx;   // training-dummy chaff dust (GPU du
 const weapons = new Weapons(char, scene);
 const hud = new HUD(document.getElementById('hud'));
 const player = new Player({ char, lib, world, input, fx, weapons, scene, hud });
+weapons.initHumanStow(lib, char.meta);   // human weapon stow sockets (hips / back) from the swap clips' first frames
 const photo = new PhotoMode({ camera, dom: renderer.domElement, player, char, weapons, input });
 const skirt = new Skirt(char, world);
 const rig = new CameraRig(camera, world);
