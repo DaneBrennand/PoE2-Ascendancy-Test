@@ -590,23 +590,49 @@ export class Player {
     a.swing = null;
     if (hits) for (let i = 0; i < hits.length; i++) { const h = hits[i]; if (a.t >= h[0] - 0.02 && a.t <= h[1] + 0.03) { a.swing = this.swingMask(a, i); break; } }
     if (hits) hits.forEach((h, i) => { if (a.t >= h[0] && a.t <= h[1] + 0.02) this.checkHits(a, i); });
-    if (mv.splitter && !a.impactDone && a.t >= mv.impactAt && a.charge && a.charge.released) {
-      a.impactDone = true; a.charge.done = true;
-      const tier = a.charge.tier;
-      const gp = this.weapons.tipGroundPoint(this.world);
-      this.fx.bladeImpact(this, gp, tier, true);
-      const sc = 1.3 + tier * 0.55; const fwd = this.facingVec(new THREE.Vector3());
-      const full = tier >= 2;   // full charge: the rend - travels to the horizon, grinding through everything
-      if (this.human) {   // vanilla: the ground splits - a physical crater + a fissure torn along the floor, rubble and dust
-        this.fx.van.impact(gp.clone().setY(gp.y + 0.2), 0.6 + tier * 0.4, this, tier);
-        this.fx.van.fissure(this, gp, fwd, tier, 1.2 + tier * 0.6);
-      } else {
-      this.fx.cx.release(gp.clone().setY(gp.y + 0.2), 0.6 + tier * 0.4, this);
-      this.fx.cx.wave(this, { scale: full ? sc * 1.25 : sc, power: 1.2 + tier * 0.6, speed: full ? 24 : 18, range: full ? 160 : 10 + tier * 5, dir: fwd, along: new THREE.Vector3(0, 1, 0),
-        origin: gp.clone().setY(gp.y + (full ? sc * 1.25 : sc) * 0.9), groundRun: true, rend: full });
+    // World Splitter: the impact fires on the frame the blade actually meets the ground (measured from the posed blade
+    // against the floor, not a fixed clip time), at the point it touches, aimed along the blade's own line
+    if (mv.splitter && !a.impactDone && a.charge && a.charge.released && a.t >= mv.impactAt - 0.25) {
+      const b = this.weapons.bladeSamples(9)[0], pts = b.pts, n = pts.length;
+      const dys = pts.map((p) => p.y - this.world.groundAt(p.x, p.z, p.y + 0.3).y);
+      const tip = pts[n - 1], tipDy = dys[n - 1];
+      const prev = a.splitPrev; const moved = !prev || a.t > prev.t + 1e-4;   // (frames that don't advance the clip - hitstop, a paused frame - prove nothing)
+      if (moved) a.splitPrev = { tip: tip.clone(), dy: tipDy, t: a.t };
+      const touched = Math.min(...dys) <= 0.02;
+      const bottomed = prev && moved && a.t >= mv.impactAt - 0.04 && tipDy > prev.dy + 0.01;   // a blade that never reaches the floor: rising again
+      if (touched || bottomed || a.t >= mv.impactAt + 0.12) {
+        a.impactDone = true; a.charge.done = true;
+        const tier = a.charge.tier; a.splitLen = [1.42, 2.05, 2.7][Math.min(2, this.weapons.tier | 0)];
+        // the touch point: where the tip crossed the floor between the last frame and this one
+        const contact = prev && prev.dy > 0 && tipDy < prev.dy ? prev.tip.clone().lerp(tip, Math.min(1, prev.dy / Math.max(prev.dy - tipDy, 1e-4))) : tip.clone();
+        contact.y = this.world.groundAt(contact.x, contact.z, contact.y + 0.5).y;
+        // the blade's line on the ground (hilt -> tip, flattened); the facing only if the blade is near vertical / off to the side
+        const face = this.facingVec(new THREE.Vector3());
+        const fwd = tip.clone().sub(pts[0]).setY(0); const fl = fwd.length();
+        if (fl > 0.25) fwd.divideScalar(fl); if (fl <= 0.25 || fwd.dot(face) < 0.77) fwd.copy(face);
+        this.fx.bladeImpact(this, contact, tier, true);
+        if (this.human) {   // vanilla: the ground splits - a physical crater + a fissure torn along the floor (rubble, dust), no energy
+          this.fx.van.impact(contact.clone().setY(contact.y + 0.2), 0.6 + tier * 0.4, this, tier);
+          a.splitFissure = this.fx.van.fissure(this, contact, fwd, tier, 1.2 + tier * 0.6);
+        } else {
+        this.fx.cx.release(contact.clone().setY(contact.y + 0.2), 0.6 + tier * 0.4, this);
+        const sc = 1.3 + tier * 0.55;
+        const full = tier >= 2;   // full charge: the rend - travels to the horizon, grinding through everything
+        a.splitWave = this.fx.cx.wave(this, { scale: full ? sc * 1.25 : sc, power: 1.2 + tier * 0.6, speed: full ? 24 : 18, range: full ? 160 : 10 + tier * 5, dir: fwd, along: new THREE.Vector3(0, 1, 0),
+          origin: contact.clone().setY(contact.y + (full ? sc * 1.25 : sc) * 0.9), groundRun: true, rend: full });
+        }
+        this.weapons.collapseTiers(0.05);
+        this.events.push({ type: 'impact', tier }); this.input.rumble(1, 1, 220 + 120 * tier);
       }
-      this.weapons.collapseTiers(0.05);
-      this.events.push({ type: 'impact', tier }); this.input.rumble(1, 1, 220 + 120 * tier);
+    }
+    // the blade sinks on after the touch: where it enters the floor slides back toward the hilt - the cut follows it
+    if (mv.splitter && a.splitWave && a.t <= mv.impactAt + 0.25) {
+      const pts = this.weapons.bladeSamples(9, a.splitLen)[0].pts;   // the blade it struck with (the big tiers dissolve from here)
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p = pts[i], q = pts[i + 1];
+        const dp = p.y - this.world.groundAt(p.x, p.z, p.y + 0.3).y, dq = q.y - this.world.groundAt(q.x, q.z, q.y + 0.3).y;
+        if (dp > 0 && dq <= 0) { this.fx.cx.extendCut(a.splitWave, p.clone().lerp(q, dp / (dp - dq))); break; }
+      }
     }
     if (mv.wave && !a.waveDone && a.t >= mv.wave && this.human) { a.waveDone = true; if (this.stance === 'dual') { this.fx.van.gust(this, 0, 1.0); this.fx.van.gust(this, 1, 1.0); } else this.fx.van.gust(this, 0, 1.3); this.input.rumble(0.5, 0.4, 120); }   // vanilla: the air of the swing, no projectile
     if (mv.wave && !a.waveDone && a.t >= mv.wave) { a.waveDone = true; if (this.stance === 'dual') { this.fx.waveSlash(this, 1.0, { power: 1.2, blade: 0 }); this.fx.waveSlash(this, 1.0, { power: 1.2, blade: 1 }); } else this.fx.waveSlash(this, 1.35, { power: 1.2 }); this.input.rumble(0.7, 0.6, 160); }

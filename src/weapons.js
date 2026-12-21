@@ -107,14 +107,14 @@ export class Weapons {
     }
   }
   // blade sample points (world) per active weapon: [hilt..tip]
-  bladeSamples(n = 7) {
+  bladeSamples(n = 7, gsLen = null) {   // gsLen: the greatsword's length at a given tier (it keeps the tier it struck with)
     const out = [];
     const add = (hand, len0, len1, key) => {
       const pts = []; for (let i = 0; i < n; i++) pts.push(new THREE.Vector3(0, len0 + (len1 - len0) * i / (n - 1), 0).applyMatrix4(hand.matrixWorld));
       out.push({ key, pts, width: key === 'gs' ? 1 : 0.7 });
     };
     if (this.stance === 'dual') { const L = this.baseTier >= 1 ? 1.42 : 1.16; add(this.handR, 0.12, L, 'r'); add(this.handL, 0.12, L, 'l'); }
-    else { const len = this.tier === 2 ? 2.7 : this.tier === 1 ? 2.05 : 1.42; add(this.handR, 0.15, len, 'gs'); }
+    else { const len = gsLen ?? (this.tier === 2 ? 2.7 : this.tier === 1 ? 2.05 : 1.42); add(this.handR, 0.15, len, 'gs'); }
     return out;
   }
   bladeSegments() { return this.bladeSamples(2).map((b) => [b.pts[0], b.pts[1]]); }
