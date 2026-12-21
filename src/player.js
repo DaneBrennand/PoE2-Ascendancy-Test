@@ -1301,7 +1301,8 @@ export class Player {
     rotateBoneWorld(b.hip, qHipLean); rotateBoneWorld(b.spine1, qSpLean); rotateBoneWorld(b.spine2, qSpLean);
     // jump: the clip's pelvis turns (JumpShot's bow stance ~45 deg) - the legs follow it, but the upper body keeps the heading
     // it had when the jump was pressed (no torso swing to one side while the legs go to the other); eased in / out with the move
-    { const jm = !!(a && (a.mv.jump || (a.mv.landing && a.mv.upperCalm !== undefined)));
+    this.camJumpW = damp(this.camJumpW || 0, a && a.mv.fullBody ? 1 : 0, a && a.mv.fullBody ? 8 : 3, dt);   // camera: frame the body itself through the flip (camera.js)
+    { const jm = !!(a && !a.mv.fullBody && (a.mv.jump || (a.mv.landing && a.mv.upperCalm !== undefined)));   // (fullBody moves - the front flip - play the whole clip)
       this.jTwW = damp(this.jTwW ?? 0, jm ? 1 : 0, jm ? 10 : 5, dt);
       if (this.jTwW > 0.002 && this.jTorso0 !== undefined) {
         let d = this.jTorso0 - this.torsoYaw(); d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -1488,7 +1489,7 @@ export class Player {
       F.step.t += dt / F.step.dur;
       // a real lifted step: the foot leaves the ground before it travels and arrives above its spot before it sets down
       // (lift-off and touchdown are vertical - no scuff across the floor at either end)
-      const t = Math.min(1, F.step.t), th = Math.min(1, Math.max(0, (t - 0.1) / 0.75)), e = th * th * (3 - 2 * th);
+      const t = Math.min(1, F.step.t), th = Math.min(1, Math.max(0, (t - 0.18) / 0.67)), e = th * th * (3 - 2 * th);
       if (t < 0.6) F.step.to.copy(desired);   // the landing spot is fixed for the last part (it sets down on a still point, not a moving one)
       F.pos.lerpVectors(F.step.from, F.step.to, e); F.pos.y += Math.sin(Math.PI * t) * F.step.h;
       F.quat.slerpQuaternions(F.step.q0, ankleQ, e);
