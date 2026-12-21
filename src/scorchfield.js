@@ -84,6 +84,7 @@ const GLSL = /* glsl */`
       float age = uScTime - (P.x + max(along, 0.0) / max(D.w, 0.1));
       if (age < 0.0) continue;
       float Ls = E.z, Wb = P.y, sd = E.w;
+      float bz = P.w > 1.5 ? 0.0 : 1.0;   // burn-only refinements (the bone-form marks are kept exactly as they are)
       // a handful of shared noises (few call sites: keeps the compiled shader small and the link fast)
       float n1 = scN3(w * 1.4 + sd), n2 = scN3(w * 4.7), n3 = scN3(w * 2.3 + 3.7), n4 = scN3(w * 9.0 + 1.3);
       float inA, lc, W, u, cen, wv, sA, sB;
@@ -120,8 +121,9 @@ const GLSL = /* glsl */`
       float ch = max(max(core, feather * 0.82), spray * 0.55);
       float ashA = smoothstep(0.3, 0.8, u) * feather * smoothstep(0.56, 0.74, cm.g + (n4 - 0.5) * 0.35);   // gritty specks, never a smooth haze
       // ---- crack network (never a straight line): main rift (jagged, pinching, broken into segments) ...
-      float rj = lc + (n3 - 0.5) * 0.26 * Wb + (n2 - 0.5) * 0.07 + (n4 - 0.5) * 0.03;
+      float rj = lc + (n3 - 0.5) * 0.26 * mix(Wb, min(Wb, 0.45), bz * (rad ? 1.0 : 0.0)) + (n2 - 0.5) * 0.07 + (n4 - 0.5) * 0.03;
       float rw = (0.008 + 0.04 * scN1(along * 0.9 + sd * 2.1)) * (0.3 + 1.4 * n2) * clamp(Wb * 1.4, 0.45, 1.0);
+      rw *= mix(1.0, 0.3 + 0.7 * inA, bz);   // burn: the fissure tapers into the ends
       float seg = smoothstep(0.4, 0.56, scN1(along * 0.62 + sd * 3.3 + 3.0) * 0.6 + n3 * 0.4);
       float rift = (1.0 - smoothstep(rw * 0.3, rw, abs(rj))) * seg;
       // ... a second rift that forks off, wanders and rejoins (lines only) ...
@@ -134,9 +136,11 @@ const GLSL = /* glsl */`
       float rid = (1.0 - smoothstep(0.0, 0.07, scCrack(wq * vec3(2.4, 2.0, 2.4)))) * smoothstep(0.36, 0.58, n3 * 0.6 + n1 * 0.4);
       float net = smoothstep(0.3, 0.75, max(cm.r, cm2.r * 0.85));
       float branch = max(rid, net * 0.8) * smoothstep(0.0, 0.7, cen);
+      // burn: a sparser, thinner network held near the centre (small slices are just the fissure + a few branches)
+      branch = mix(branch, max(rid * smoothstep(0.62, 0.75, n3 * 0.6 + n1 * 0.4), net * 0.75) * smoothstep(0.35, 0.9, cen) * smoothstep(0.3, 0.9, Wb), bz);
       float cracks = clamp(max(max(rift, fork * 0.85), branch * 0.85), 0.0, 1.0);
-      float depth = clamp(max(rift, fork * 0.8) * (0.55 + 0.45 * cen) + branch * (0.45 + 0.5 * cen), 0.0, 1.0);
-      if (rad) depth = max(depth, (1.0 - smoothstep(0.0, 0.32, u)) * 0.65 * smoothstep(0.4, 0.72, n2 * 0.6 + cm.r * 0.6));   // the crater's heart: broken molten pockets, never a solid blob
+      float depth = clamp(max(rift, fork * 0.8) * (0.55 + 0.45 * cen) + branch * mix(0.45 + 0.5 * cen, 0.2 + 0.45 * cen, bz), 0.0, 1.0);
+      if (rad) depth = max(depth, (1.0 - smoothstep(0.0, mix(0.32, 0.12, bz), u)) * 0.65 * smoothstep(0.4, 0.72, n2 * 0.6 + cm.r * 0.6));   // the crater's heart: broken molten pockets, never a solid blob
       // ---- glow: the surface flashes and darkens within a second; the cracks hold it much longer, the deepest
       // (central rift) longest: (burn) yellow-orange -> red-orange (~5 s) -> deep red (~12 s) -> dark (~20 s);
       // smaller marks (life scale) cool proportionally faster
@@ -151,7 +155,11 @@ const GLSL = /* glsl */`
       float glint = step(0.72, eh) * (1.0 - smoothstep(0.04, 0.2, ed)) * smoothstep(0.15, 0.5, depth + cracks * 0.3)
                   * exp(-age / elife) * (1.0 - smoothstep(elife, elife * 1.5, age)) * (0.7 + 0.45 * sin(uScTime * (3.0 + eh * 9.0) + eh * 50.0));
       float T = max(max(Tc, Ts), glint * 1.05) * E.y * (1.0 - smoothstep(14.0 * Ls, 24.0 * Ls, age));
-      float k = inA * keep;
+      // burn: no glow outside the damaged ground, and the reveal front is noise-warped and feathered (never a circle)
+      float ageW = age - (0.45 + (n1 - 0.5) * 0.6 + (n2 - 0.5) * 0.2) * Wb / max(D.w, 0.1);
+      float rev = mix(1.0, smoothstep(0.0, 0.12, ageW), bz);
+      T *= rev * mix(1.0, 1.0 - smoothstep(0.75, 1.1, u), bz);
+      float k = inA * keep * rev;
       bool frost = P.w > 1.5;
       if (frost) fr.x = max(fr.x, ch * k); else r.x = max(r.x, ch * k);
       r.y = max(r.y, (1.0 - smoothstep(0.0, 1.0, u)) * k * min(1.0, Wb * 1.5));
