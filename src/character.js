@@ -5,17 +5,15 @@ import { BUFF } from './bladebuff.js';
 import { BERSERK, BERSERK_GLSL } from './berserk.js';
 import { THEME, GHOST_GLSL } from './theme.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { bitmapTexture } from './texload.js';
 import { trCutChunks } from './trmask.js';
 
 const TEX = 'assets/tex/';
-const texLoader = new THREE.TextureLoader();
 const texCache = new Map();
 function tex(name, srgb, renderer) {
   const key = name + srgb;
   if (texCache.has(key)) return texCache.get(key);
-  const t = texLoader.load(TEX + name);
-  t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  t.flipY = false;
+  const t = bitmapTexture(TEX + name, { srgb, flipY: false });   // decoded off the main thread (texload.js)
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.anisotropy = renderer ? renderer.capabilities.getMaxAnisotropy() : 8;
   texCache.set(key, t);
