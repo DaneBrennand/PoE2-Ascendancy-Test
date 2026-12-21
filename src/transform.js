@@ -64,7 +64,18 @@ export class Ascension {
     });
     for (const m of humanMats) this.mask(m, this.layerOf(m));
     for (const o of this.boneMeshes) this.mask(o.material, TR_LAYER.bone);
-    for (const o of [...this.humanMeshes, ...this.boneMeshes]) {   // shadows lose the burned / unrevealed parts too
+    // rigid burnables: the human weapons and anything else the human set carries on bones (scabbards ...) burn with the outfit.
+    // Sources: char.humanWeapons, char.humanBurnables (array or function), any object flagged userData.humanBurn. Their
+    // masks follow their world position in the character's root space (TR.uTrToLocal), so a scabbard on the hip burns late
+    // (near the pelvis), one on the back with the torso. Must exist before the load-time warm-up (no play-time compiles).
+    this.rigidMeshes = [];
+    { const seen = new Set(), addR = (o) => { if (o && o.isMesh && !o.isSkinnedMesh && o.material && !Array.isArray(o.material) && !seen.has(o)) { seen.add(o); this.rigidMeshes.push(o); } };
+      const roots = [...Object.values(char.humanWeapons || {}), ...[].concat(typeof char.humanBurnables === 'function' ? char.humanBurnables() : (char.humanBurnables || []))];
+      for (const r of roots) if (r && r.traverse) r.traverse(addR);
+      char.root.traverse((o) => { if (o.userData && o.userData.humanBurn) o.traverse(addR); }); }
+    char.root.updateMatrixWorld(true); TR.uTrToLocal.value.copy(char.root.matrixWorld).invert();
+    for (const o of this.rigidMeshes) { applyTrMask(o.material, TR_LAYER.cloth, true); const tw = SSS_DIFFUSE.get(o.material); if (tw) applyTrMask(tw, TR_LAYER.cloth, true); }
+    for (const o of [...this.humanMeshes, ...this.boneMeshes, ...this.rigidMeshes]) {   // shadows lose the burned / unrevealed parts too
       if (!o.customDepthMaterial) o.customDepthMaterial = cutoutVariant(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), o.material);
     }
     // ---- CPU twin of the front: sample points over the human surfaces (bind pose) with their field value
@@ -74,6 +85,10 @@ export class Ascension {
       const L = o.material.userData.trLayer; if (!(L in this.samples)) continue;
       const pos = o.geometry.attributes.position, n = pos.count, want = Math.min(n, L === 2 ? 900 : 700);
       for (let k = 0; k < want; k++) { const i = Math.floor(Math.random() * n); v.fromBufferAttribute(pos, i); this.samples[L].push({ o, i, f: trFieldJS(v), bk: L === 0 ? trBriefKJS(v) : 0 }); }
+    }
+    for (const o of this.rigidMeshes) {   // rigid: field from the current root-space position (re-evaluated each frame while burning)
+      const n = o.geometry.attributes.position.count;
+      for (let k = 0; k < Math.min(n, 120); k++) { const s = { o, i: Math.floor(Math.random() * n), rigid: true }; this.worldOf(s, v).applyMatrix4(TR.uTrToLocal.value); s.f = trFieldJS(v); s.bk = trBriefKJS(v); this.samples[0].push(s); }
     }
     for (const L of [0, 1, 2]) { const s = this.samples[L]; if (!s.length) { this.range[L] = [0, 1]; continue; }
       let a = 1e9, b = -1e9; for (const x of s) { a = Math.min(a, x.f); b = Math.max(b, x.f); } this.range[L] = [a - 0.01, b + 0.01]; s.sort((p, q) => p.f - q.f); }
@@ -163,6 +178,7 @@ export class Ascension {
 
   update(dt) {
     const P = this.player, gp = this.fx.gp; TR.uTrTime.value += dt;
+    this.char.root.updateMatrixWorld(); TR.uTrToLocal.value.copy(this.char.root.matrixWorld).invert();   // rigid burnables' mask space
     if (this.rig) {   // camera assist: during the deep hunch the framing eases down with the head (subtle, damped, never a snap)
       const hunch = this.active && !this.burst ? ss(0.15, 0.7, this.t) * (1 - ss(TL.BURST - 0.4, TL.BURST, this.t)) : 0;
       this.rig.assistY = (this.rig.assistY || 0) + (-0.3 * hunch - (this.rig.assistY || 0)) * Math.min(1, dt * 2.5);
@@ -192,6 +208,9 @@ export class Ascension {
     TR.uTrHeat.value = ss(TL.heat[0], TL.heat[1], t); TR.uTrCrack.value = ss(TL.crack[0], TL.crack[1], t); TR.uTrGlow.value = 1;
     // ---- burning front: flames, embers, ash, smoke shed exactly where the outfit / hair is burning (CPU twin of the mask)
     const w = new THREE.Vector3(), o = new THREE.Vector3();
+    for (const s of this.samples[0]) if (s.rigid) { this.worldOf(s, w).applyMatrix4(TR.uTrToLocal.value); s.f = trFieldJS(w); s.bk = trBriefKJS(w); }
+    // the human weapons stay (burning) after the burst until the outfit has burned away, then the bone blades take over
+    if (this.burst && this.keepHumanWeapons && pc >= 1 && t > TL.BURST + TL.tear + 0.1) { this.keepHumanWeapons = false; if (this.char.weaponSys) this.char.weaponSys.setHuman(false); }
     ELEMENT.force = true;   // real fire: hellfire ramp (orange-white cores, deep red bodies, smoke)
     for (const L of [0, 1]) {
       const th = L === 0 ? F.x : F.y; if (th < -0.5) continue;
@@ -247,6 +266,7 @@ export class Ascension {
   doBurst() {
     this.burst = true; this.lastF[2] = -9;
     this.setHuman(false);
+    if (this.real && this.char.weaponSys && this.rigidMeshes.length) { this.char.weaponSys.setHuman(true); this.keepHumanWeapons = true; }   // (they burn away first)
     for (const o of this.humanMeshes) o.visible = true;   // the burning human layers stay until their fronts finish
     if (this.char.humanSet) this.char.humanSet.visible = true;   // (human.js shows / hides the whole set as a group)
     this.eyeBurst = 1.6; this.sizzleT = 0;   // the big flare burst + the sizzle spitting from the sockets (updateEyes)
@@ -286,6 +306,7 @@ export class Ascension {
   reset() { this.finish(); this.player.human = true; this.setHuman(true); TR.uTrWet.value = 0; TR.uTrFront.value.set(-1, -1, -1, 9); this.eyeBurst = 0; this.eyeI = 0; this.sizzleT = undefined; this.formK = 0; if (this.spirit) this.spirit.formK = 0; }
   finish() {
     if (!this.active) return;
+    if (this.keepHumanWeapons) { this.keepHumanWeapons = false; if (this.char.weaponSys) this.char.weaponSys.setHuman(false); }
     this.active = false;
     if (this.audio && this.audio.loop) this.audio.loop('trSizzle', 'transform_sizzle', 0, {});
     if (!this.burst) { this.doBurst(); }
