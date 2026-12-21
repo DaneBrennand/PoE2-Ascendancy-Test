@@ -10,7 +10,10 @@ export const SFX = {
   foot_walk: { gain: 0.32, max: 4, rev: 0.12, rv: 0.06, gv: 0.2 }, foot_run: { gain: 0.4, max: 4, rev: 0.12, rv: 0.06, gv: 0.2 },
   foot_scuff: { gain: 0.35, max: 2 }, land: { gain: 0.8, max: 2 }, roll: { gain: 0.75, max: 2 }, backstep: { gain: 0.65, max: 2 }, sidestep: { gain: 0.65, max: 2 },
   // blades
-  sw_dual: { gain: 1.0, max: 6, rv: 0.08, down: true }, sw_dual_heavy: { gain: 1.1, max: 4, rv: 0.07, down: true }, sw_gs: { gain: 1.15, max: 4, rv: 0.07, down: true }, sw_gs_heavy: { gain: 1.2, max: 3, rev: 0.3, rv: 0.06, down: true },
+  // basic swings: dry (almost no reverb send), pitch randomised a little both ways
+  sw_dual: { gain: 1.0, max: 6, rv: 0.05, gv: 0.08, rev: 0.05 }, sw_dual_heavy: { gain: 1.1, max: 4, rv: 0.045, gv: 0.08, rev: 0.05 }, sw_gs: { gain: 1.1, max: 4, rv: 0.045, gv: 0.08, rev: 0.06 }, sw_gs_heavy: { gain: 1.15, max: 3, rv: 0.04, gv: 0.08, rev: 0.07 },
+  // human-form weapon swap: gear shuffle, blades into / out of the leather
+  weapon_swap_gear: { gain: 0.7, max: 2, rv: 0.05, rev: 0.08 }, weapon_swap_sheathe: { gain: 0.7, max: 3, rv: 0.06, rev: 0.08 }, weapon_swap_draw: { gain: 0.7, max: 3, rv: 0.06, rev: 0.08 },
   sw_fire: { gain: 0.55, max: 4 }, bz_dash: { gain: 0.9, max: 2 }, r_dash: { gain: 0.95, max: 2 },
   swap_rip: { gain: 0.8, max: 2 }, swap_snap: { gain: 0.8, max: 2 }, stance: { gain: 0.5, max: 2 },
   // impacts

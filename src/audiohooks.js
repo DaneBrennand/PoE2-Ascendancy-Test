@@ -107,6 +107,7 @@ export function installAudioHooks(audio, g) {
     else if (/\/r_dash$/.test(k)) A.play('r_dash', { follow: ppos });
     else if (/\/stance$/.test(k)) { if (!(prev && MOVES[prev] && MOVES[prev].toStance)) A.play('stance', { follow: ppos }); }
     else if (/\/berserk$/.test(k)) A.play('bz_gather', { follow: ppos });
+    else if (/\/hswap$/.test(k)) A.play('weapon_swap_gear', { follow: ppos });   // human form: hands go to the gear
     else if (/^(stop|stop_run|pivot)$/.test(k)) A.play('foot_scuff', { pos: P.pos.clone(), gain: k === 'pivot' ? 0.6 : 0.8 });
     else if (/transform|ascend/i.test(k) && !(g.transform && g.transform.ownsAudio)) transformSequence(a.mv && a.mv.dur ? Math.min(6, Math.max(2.5, a.mv.dur)) : 4.2);
     else if (/buff/i.test(k)) { if (!human()) A.play(P.berserk ? 'buff_flame' : 'buff_frost', { follow: ppos }); else A.play('stance', { follow: ppos }); }
@@ -123,6 +124,13 @@ export function installAudioHooks(audio, g) {
     lateHooks();
     const a = P.action;
     if (a !== H.act) { const prev = H.act ? H.act.key : null; H.act = a; H.sw = new Set(); H.charge = false; if (a) actionStart(a, prev); }
+    // human weapon swap (player.js updateHumanSwap): the outgoing blades are let go and slide home over TS, the incoming
+    // ones are gripped and slide out. Twin blades = two slides a few ms apart, the greatsword one.
+    if (a && a.hswap) {
+      const slides = (snd, stance) => { A.play(snd, { follow: ppos }); if (stance === 'dual') A.play(snd, { follow: ppos, delay: 0.04, gain: 0.7 }); };
+      if (a.hswap.released && !H.sw.has('out')) { H.sw.add('out'); slides('weapon_swap_sheathe', a.mv.humanSwap.from); }
+      if (a.hswap.grabbed && !H.sw.has('in')) { H.sw.add('in'); slides('weapon_swap_draw', a.mv.humanSwap.to); }
+    }
     if (a && a.mv.hits) {
       const mv = a.mv, name = swingName(a);
       if (name) mv.hits.forEach((h, i) => {
