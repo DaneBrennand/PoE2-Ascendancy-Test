@@ -15,6 +15,16 @@ export class CameraRig {
   }
   // BOOM: throw the camera back and widen the view, then it springs home
   boom(dist = 1.8, fov = 12) { this.kDv += dist * 17; this.kFv += fov * 17; }
+  // hard cut (load, warp, respawn): every follow / smoothing state is placed AT the rest pose behind the player, so the
+  // first frame after the cut is already settled - nothing eases in from where the camera was (or from the origin)
+  snap(player, yaw = this.yaw, pitch = this.pitch) {
+    const p = player.group.position;
+    this.yaw = yaw; this.pitch = pitch;
+    this.anchor.set(p.x, p.y + 1.82, p.z); this.pivot.copy(this.anchor);
+    this.lockAim.set(0, 0, 0); this.bigK = 0; this.recenterT = 0;
+    this.kF = this.kFv = this.kD = this.kDv = 0; this.modeBlend = this.mode === 'iso' ? 1 : 0;
+    this.distCur = this.mode === 'iso' ? this.isoDist : this.dist; this.fov = this.mode === 'iso' ? 34 : 55;
+  }
   toggleMode() { this.mode = this.mode === 'third' ? 'iso' : 'third'; return this.mode; }
   update(dt, player, input, fx) {
     const look = input.look;

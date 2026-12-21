@@ -29,6 +29,7 @@ const _fdA = new THREE.Vector3(), _fdB = new THREE.Vector3(), _fdC = new THREE.V
 export class Player {
   constructor({ char, lib, world, input, fx, weapons, scene, hud }) {
     Object.assign(this, { char, lib, world, input, fx, weapons, scene, hud });
+    this.human = false;   // human base form (vanilla physical attacks, no Berserk); false = ascended (bone / Berserk)
     this.group = new THREE.Group(); this.group.add(char.root); scene.add(this.group);
     const names = char.meta.joints; this.J = (n) => char.bones[names.indexOf(n)];
     this.bones = char.bones; this.nj = lib.nj;
@@ -468,8 +469,10 @@ export class Player {
       for (let i = 0; i < C.tierT.length; i++) if (a.t >= C.tierT[i] && a.charge.tier < i + 1) {
         const tier = i + 1; a.charge.tier = tier; this.weapons.setTier(tier); this.fx.tierUp(this, tier); inp.rumble(0.4 + tier * 0.25, 0.6, 160); this.events.push({ type: 'tier', tier });
       }
-      this.weapons.chargeGlow(a.charge.time);
-      this.fx.post.dark = Math.max(this.fx.post.dark || 0, Math.min(1, a.charge.time / C.max) * 0.55);   // the world dims and hardens as the power builds
+      if (!this.human) {   // (human form: no glow pulse, no darkening world - a plain, heavy wind-up)
+        this.weapons.chargeGlow(a.charge.time);
+        this.fx.post.dark = Math.max(this.fx.post.dark || 0, Math.min(1, a.charge.time / C.max) * 0.55);   // the world dims and hardens as the power builds
+      }
       if (a.t >= C.loop[1]) a.t = C.loop[0] + ((a.t - C.loop[1]) % (C.loop[1] - C.loop[0]));
       if ((!held && a.el > 0.15) || a.charge.time > C.max) {
         a.charge.released = true; this.events.push({ type: 'release', tier: a.charge.tier });
@@ -484,7 +487,7 @@ export class Player {
           rate = 0; a.t = mv.charge.holdAt; a.charge.time += dt;
           const tier = a.charge.time >= mv.charge.tiers[1] ? 2 : a.charge.time >= mv.charge.tiers[0] ? 1 : 0;
           if (tier > a.charge.tier) { a.charge.tier = tier; this.weapons.setTier(tier); this.fx.tierUp(this, tier); inp.rumble(0.4 + tier * 0.25, 0.6, 160); this.events.push({ type: 'tier', tier }); }
-          this.weapons.chargeGlow(a.charge.time);
+          if (!this.human) this.weapons.chargeGlow(a.charge.time);
         } else { a.charge.released = true; this.events.push({ type: 'release', tier: a.charge.tier }); }
       } else if (!held && a.el > 0.12) a.charge.releasedEarly = true;
       if (a.charge.releasedEarly && a.t >= mv.charge.holdAt) a.charge.released = true;
@@ -608,11 +611,16 @@ export class Player {
         const fwd = tip.clone().sub(pts[0]).setY(0); const fl = fwd.length();
         if (fl > 0.25) fwd.divideScalar(fl); if (fl <= 0.25 || fwd.dot(face) < 0.77) fwd.copy(face);
         this.fx.bladeImpact(this, contact, tier, true);
+        if (this.human) {   // vanilla: the ground splits - a physical crater + a fissure torn along the floor (rubble, dust), no energy
+          this.fx.van.impact(contact.clone().setY(contact.y + 0.2), 0.6 + tier * 0.4, this, tier);
+          a.splitFissure = this.fx.van.fissure(this, contact, fwd, tier, 1.2 + tier * 0.6);
+        } else {
         this.fx.cx.release(contact.clone().setY(contact.y + 0.2), 0.6 + tier * 0.4, this);
         const sc = 1.3 + tier * 0.55;
         const full = tier >= 2;   // full charge: the rend - travels to the horizon, grinding through everything
         a.splitWave = this.fx.cx.wave(this, { scale: full ? sc * 1.25 : sc, power: 1.2 + tier * 0.6, speed: full ? 24 : 18, range: full ? 160 : 10 + tier * 5, dir: fwd, along: new THREE.Vector3(0, 1, 0),
           origin: contact.clone().setY(contact.y + (full ? sc * 1.25 : sc) * 0.9), groundRun: true, rend: full });
+        }
         this.weapons.collapseTiers(0.05);
         this.events.push({ type: 'impact', tier }); this.input.rumble(1, 1, 220 + 120 * tier);
       }
@@ -626,6 +634,7 @@ export class Player {
         if (dp > 0 && dq <= 0) { this.fx.cx.extendCut(a.splitWave, p.clone().lerp(q, dp / (dp - dq))); break; }
       }
     }
+    if (mv.wave && !a.waveDone && a.t >= mv.wave && this.human) { a.waveDone = true; if (this.stance === 'dual') { this.fx.van.gust(this, 0, 1.0); this.fx.van.gust(this, 1, 1.0); } else this.fx.van.gust(this, 0, 1.3); this.input.rumble(0.5, 0.4, 120); }   // vanilla: the air of the swing, no projectile
     if (mv.wave && !a.waveDone && a.t >= mv.wave) { a.waveDone = true; if (this.stance === 'dual') { this.fx.waveSlash(this, 1.0, { power: 1.2, blade: 0 }); this.fx.waveSlash(this, 1.0, { power: 1.2, blade: 1 }); } else this.fx.waveSlash(this, 1.35, { power: 1.2 }); this.input.rumble(0.7, 0.6, 160); }
     if (mv.transformAt !== undefined && !a.trDone && a.t >= mv.transformAt) { a.trDone = true; if (this.fx.cx.endSwirl) this.fx.cx.endSwirl(); if (this.onTransform) this.onTransform(); }
     this.morphEarly = !!(mv.transformAt !== undefined && mv.clip !== 'calm' && a.t >= mv.transformAt - 0.16);   // greatsword morphs as the arm rises, landing on the flash
@@ -635,7 +644,7 @@ export class Player {
       this.fx.cx.gather(c, 3.2, 0.25 + prog * 0.9, this._dt || 0.016);
       this.fx.cx.gatherSwirl(c, prog, this._dt || 0.016);   // red + dark streams spiralling in from across the arena
     }
-    if (mv.charge && a.charge && !a.charge.released && a.t > 0.6) {   // World Splitter charge draws power into the blade
+    if (mv.charge && a.charge && !a.charge.released && a.t > 0.6 && !this.human) {   // World Splitter charge draws power into the blade
       this.fx.cx.gatherToBlades(this.weapons, 0.6 + a.charge.tier * 0.5, this._dt || 0.016);   // energy streams onto the blades
     }
     if (mv.waves) {   // [time, scale, power] - energy waves released on specific swings
@@ -644,6 +653,7 @@ export class Player {
         if (a.wavesDone.has(i) || a.t < t) return;
         if (mv.segments && mv.segments.findIndex((e) => t < e) > a.seg) return;   // that swing wasn't pressed
         a.wavesDone.add(i);
+        if (this.human) { if (this.stance === 'dual' && bi === undefined) { this.fx.van.gust(this, 0, sc); this.fx.van.gust(this, 1, sc); } else this.fx.van.gust(this, bi || 0, sc * (this.stance === 'gs' ? 1.25 : 1)); this.input.rumble(0.45, 0.35, 110); return; }   // vanilla: no energy wave
         if (this.stance === 'dual' && bi === undefined) { this.fx.waveSlash(this, sc, { power: pw, blade: 0 }); this.fx.waveSlash(this, sc, { power: pw, blade: 1 }); }   // twin blades: one wave per blade
         else this.fx.waveSlash(this, sc * (this.stance === 'gs' ? 1.25 * (1 + 0.3 * this.weapons.tier) : 1), { power: pw * (1 + 0.25 * (this.stance === 'gs' ? this.weapons.tier : 0)), blade: bi || 0 }); this.input.rumble(0.6, 0.5, 140);
       });
@@ -658,7 +668,7 @@ export class Player {
       });
     }
     // Berserk: every swing releases its own wave slice, from the blade that is actually swinging
-    if (this.berserk && !mv.waves && !mv.wave && !mv.splitter && !mv.chop && mv.hits) {
+    if (this.berserk && !this.human && !mv.waves && !mv.wave && !mv.splitter && !mv.chop && mv.hits) {
       a.bzWaves = a.bzWaves || new Set();
       mv.hits.forEach((h, i) => {
         const t = h[0] + (h[1] - h[0]) * 0.45;

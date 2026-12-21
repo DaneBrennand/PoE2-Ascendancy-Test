@@ -121,6 +121,7 @@ export async function loadHuman(char, renderer) {
     on = !!on; char.isHuman = on; char.humanK = on ? 1 : 0;
     hSet.visible = on; bsSet.visible = !on;
     if (char.weaponSys) char.weaponSys.setHuman(on);
+    if (char.onHuman) char.onHuman(on);   // main.js: player.human (vanilla attack FX gate)
   };
   hSet.visible = false;
   return char;

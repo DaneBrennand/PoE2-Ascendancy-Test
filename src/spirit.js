@@ -45,7 +45,7 @@ export class Spirit {
   update(dt, player) {
     this.t += dt;
     const bz = this.bz, gp = this.fx.gp;
-    const bone = Math.max(0, 1 - bz.k * 1.6) * (1 - (this.char.humanK || 0));   // human base form: no ghostfire (the Ascendancy brings it)
+    const bone = player.human ? 0 : Math.max(0, 1 - bz.k * 1.6) * (1 - (this.char.humanK || 0));   // human form: no ghostfire / wisps / mist (humanK lets a transformation fade it in)
     this.head.updateWorldMatrix(true, false);
     const ready = bz.readyK * bone;
     // ---- eyes
