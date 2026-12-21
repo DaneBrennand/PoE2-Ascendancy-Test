@@ -12,6 +12,8 @@ import { DebugViews, DEBUG_VIEW_MODES } from './debugview.js';
 import { VolumetricLightPass } from './volumetric.js';
 import { loadCharacter, SSS, cutoutFor, needsCut } from './character.js';
 import { loadHuman } from './human.js';
+import { setTextureUploader, texturesSettled } from './texload.js';
+import { discoverFrame, compileRecords, programsReady } from './prewarm.js';
 import { PhotoMode } from './photomode.js';
 import { Combat } from './combat.js';
 import { Arena, ARENA_C, ARENA_R } from './arena.js';
@@ -86,6 +88,7 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.prepend(renderer.domElement);
+setTextureUploader(renderer);   // every texture is uploaded the moment its off-thread decode finishes (texload.js)
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x07090d);
@@ -351,9 +354,11 @@ addEventListener('resize', () => {
 // ---------------------------------------------------------------- game
 setStatus('Loading');
 const audio = new AudioEngine(); const audioReady = audio.load().catch((e) => console.warn('audio load failed', e));   // decoded alongside the rest of the load
+// every download starts now and overlaps: the animation library and the Arbiter stream in while the characters build
+const libReady = loadAnimLib(); const bossModelReady = BossModel.load(renderer); bossModelReady.catch(() => {});
 const char = await loadCharacter(renderer); await loadHuman(char, renderer); mark('character');   // BeastShell (the Ascendancy) + the human base form on the same skeleton
 setStatus('Loading');
-const lib = await loadAnimLib(); await loadAscendClips(lib); mark('anims');
+const lib = await libReady; await loadAscendClips(lib); mark('anims');
 const feetBaked = fetch('assets/foot_tables.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);   // baked foot-matching tables
 setStatus('Loading');
 const world = new World(scene);
@@ -462,7 +467,7 @@ function updateWarp(dt) {
     combat.hp = combat.maxHp; combat.st = combat.maxSt;
   } } else { v.style.opacity = Math.max(0, 1 - Math.max(0, warp.t - 0.25) / 0.8); if (warp.t > 1.05) warp = null; }   // hold black a beat after the cut, then fade in
 }
-const bossReady = BossModel.load(renderer).then((m) => {
+const bossReady = bossModelReady.then((m) => {
   boss = new Arbiter({ model: m, scene, camera, world, fx, combat, player, arena, rig, hud });
   boss.onDefeat = () => { combat.felled(); };
   window.GAME.boss = boss; volLight.beam = boss.beam;
@@ -706,11 +711,38 @@ mark('pre-boss'); await bossReady; mark('boss'); if (boss) sfx.attachBoss(boss);
   for (const kind of [0, 1, 3, 5]) fx.gp.emit(c.clone().setY(-50), new THREE.Vector3(), 0.02, kind, 0.01);
   blood.update(dt0); blood.warm();   // (the blood sim pass compiles now, not at the first blood)
   renderer.setRenderTarget(composer.renderTarget1);   // compile the variants actually used (linear HDR target), not canvas ones
-  mark('warm-start'); try { const all = (async () => { await renderer.compileAsync(scene, camera); await renderer.compileAsync(fxScene, camera); await renderer.compileAsync(DISTORT_SCENE, camera); })();
-    await Promise.race([all, new Promise((r) => setTimeout(r, 12000))]);   // never wait forever on the driver
-  } catch (e) { renderer.compile(scene, camera); renderer.compile(fxScene, camera); renderer.compile(DISTORT_SCENE, camera); }
-  renderer.setRenderTarget(null); mark('compiled');
-  for (let i = 0; i < 3; i++) { blood.renderReflection([fx.gp.points]); composer.render(); }
+  // load profiling (?loadprof): per-stage program / texture counts, the programs each warm-up render still had to create,
+  // and each warm-up render's real cost (a 1-px readback waits for the GPU process). Inert otherwise.
+  const LP = params.has('loadprof') ? (window.__loadInfo = { stages: {}, late: [] }) : null;
+  const lpStage = (k) => { if (!LP) return; const i = renderer.info; LP.stages[k] = { t: Math.round(performance.now() - __t0), programs: i.programs.length, textures: i.memory.textures, geoms: i.memory.geometries }; };
+  const lpSync = () => { const gl = renderer.getContext(); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); };
+  lpStage('warm-start');
+  mark('warm-start');
+  // 1) every scene material (also ones no camera layer draws), 2) every OTHER program the frame creates (shadow depth
+  // variants, post passes, override materials) found by a draw-less discovery frame (prewarm.js) - all issued at once
+  // so the driver links them in parallel, then 3) the file textures finish decoding and every texture uploads while it does
+  for (const sc of [scene, fxScene, DISTORT_SCENE]) renderer.compile(sc, camera);
+  lpStage('compile-scenes');
+  const warmFrame = () => { blood.renderReflection([fx.gp.points]); composer.render(); };
+  renderer.setRenderTarget(null);
+  const recs = discoverFrame(renderer, warmFrame, [scene, fxScene, DISTORT_SCENE]); const nrec = compileRecords(renderer, recs, LP ? (LP.made = []) : null);
+  if (LP) LP.discovered = nrec;
+  lpStage('compile-issued');
+  await Promise.race([texturesSettled(), new Promise((r) => setTimeout(r, 15000))]); mark('textures'); lpStage('textures');   // every file texture decoded + resident
+  { const texs = new Set(); for (const sc of [scene, fxScene, DISTORT_SCENE]) sc.traverse((o) => { for (const m of [].concat(o.material || [])) { for (const v of Object.values(m)) if (v && v.isTexture) texs.add(v); if (m.uniforms) for (const u of Object.values(m.uniforms)) if (u && u.value && u.value.isTexture) texs.add(u.value); } });
+    for (const t of texs) if (t.image && !t.isRenderTargetTexture) renderer.initTexture(t); }
+  lpStage('tex-init');
+  const notReady = await programsReady(renderer, 20000); if (notReady) console.warn('programs still linking after 20 s:', notReady);   // never wait forever on the driver
+  renderer.setRenderTarget(null); mark('compiled'); lpStage('compiled');
+  if (LP) lpSync(), lpStage('compiled-sync');
+  let lpRBD = null; if (LP) { lpRBD = renderer.renderBufferDirect; const rbd = lpRBD; const rr = renderer.render; let inner = null;   // which draw still creates a program
+    renderer.render = function (sc, cam) { const p = inner; inner = sc; try { return rr.call(this, sc, cam); } finally { inner = p; } };
+    renderer.renderBufferDirect = function (cam, sc, g, m, o, gr) { const n = renderer.info.programs.length; const r = rbd.call(this, cam, sc, g, m, o, gr);
+      if (renderer.info.programs.length > n) LP.late.push([m.type, m.name, o.type, o.name, o.isSkinnedMesh, (inner && (inner.name || inner.type)), renderer.getRenderTarget() ? 'rt' : 'screen', m.side, renderer.info.programs[n].cacheKey].join('|')); return r; };
+    LP.restore = () => { renderer.renderBufferDirect = rbd; renderer.render = rr; }; }
+  for (let i = 0; i < 3; i++) { const n0 = renderer.info.programs.length; warmFrame();
+    if (LP) { lpSync(); lpStage('r' + i); } }
+  if (LP) LP.restore();
   if (window.__bootHook) window.__bootHook('warm');   // autotest: the last warm-up frame (inert otherwise)
   mark('rendered');
   for (const [o, fc, keep] of shown) { if (!keep) o.visible = false; o.frustumCulled = fc; }
