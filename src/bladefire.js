@@ -258,7 +258,7 @@ export class BladeFire {
     if (dt <= 0) return;
     this.time += dt;
     // the forms' own fire: Berserk blades burn red, bone-form blades burn with cyan ghostfire (the human form: none)
-    const human = player && player.form === 'human';
+    const human = player && (player.form === 'human' || player.human);
     const red = bz ? bz.k : 0, bone = Math.max(0, 1 - red * 1.6);
     for (let h = 0; h < 2; h++) {
       const S = this.src[h];

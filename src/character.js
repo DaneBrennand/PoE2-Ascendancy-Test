@@ -1,6 +1,7 @@
 // Character asset: loads the skinned BeastShell GLB, builds PBR materials from the packed texture sets,
 // attaches the BeastEdge weapons and exposes the skeleton for the animation system.
 import * as THREE from 'three';
+import { BUFF } from './bladebuff.js';
 import { BERSERK, BERSERK_GLSL } from './berserk.js';
 import { THEME, GHOST_GLSL } from './theme.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -214,13 +215,27 @@ export function addDissolve(material) {
     sh.uniforms.uEdgeColor = m.userData.edge;
     sh.uniforms.uEdgeWidth = { value: 0.08 };
     sh.uniforms.uGlowBoost = m.userData.glow; sh.uniforms.uThemeRed = THEME.uThemeRed;
+    sh.uniforms.uBuff = BUFF.uBuff; sh.uniforms.uBuffFrost = BUFF.uBuffFrost; sh.uniforms.uBuffTime = BUFF.uBuffTime;   // blade coat (bladebuff.js)
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObjPos;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjPos = position;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uThemeRed;\n' + GHOST_GLSL + '\n' + dissolveChunk.pars)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uThemeRed;\nuniform float uBuff, uBuffFrost, uBuffTime;\n' + GHOST_GLSL + '\n' + dissolveChunk.pars)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
         float dn = fbm3(vObjPos*9.0) * 0.85 + (vObjPos.y*0.25+0.5)*0.15;
         float dEdge = dn - uDissolve;
         if (dEdge < 0.0) discard;`)
+      // blade coat (bladebuff.js): frost = rime crystallising over the blade (white, dielectric, rough, glinting);
+      // flame = the steel glowing red-hot under the licking flames. Crystal pattern: domain-warped value-noise fbm + fine grain.
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        float bladeK = smoothstep(0.08, 0.2, vObjPos.y) * uBuff;
+        vec3 rw = vObjPos * 9.0; vec3 rq = vObjPos * vec3(60.0, 24.0, 60.0) + (vec3(vnoise(rw), vnoise(rw + 7.1), vnoise(rw + 3.3)) - 0.5) * 2.2;
+        float rFine = vnoise(vObjPos * 190.0);
+        float rCov = bladeK * uBuffFrost * 0.62;   // patchy: crystals gather in drifts, bare steel shows between them
+        float rimeM = rCov > 0.001 ? smoothstep(1.02 - rCov * 0.9, 1.17 - rCov * 0.9, fbm3(rq) * 0.8 + rFine * 0.35) : 0.0;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.66, 0.80, 0.84), rimeM * 0.85);`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, 0.62, rimeM);`)
+      .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+        metalnessFactor = mix(metalnessFactor, 0.0, rimeM);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         {   // blade glow grade: deep blood red, high contrast - mid tones sink, only the brightest veins run hot
           float eMax = max(max(emissive.r, emissive.g), emissive.b);
@@ -234,6 +249,16 @@ export function addDissolve(material) {
         float edgeT = 1.0 - smoothstep(0.0, uEdgeWidth, dEdge);
         totalEmissiveRadiance += uEdgeColor * edgeT * step(0.001, uDissolve) * 4.0;
         totalEmissiveRadiance = ghostify(totalEmissiveRadiance, 1.0 - uThemeRed);   // bone form: cold cyan ghost light in the blades
+        {   // blade coat light: frost glints in the rime; flame heat (red, Berserk) crawling up the steel, strongest at grazing edges
+          float glint = pow(vnoise(vObjPos * 240.0 + vec3(0.0, uBuffTime * 0.35, 0.0)), 14.0);
+          totalEmissiveRadiance += vec3(0.32, 0.86, 1.0) * rimeM * (0.06 + glint * 3.0) * uBuffFrost;
+          float heat = bladeK * (1.0 - uBuffFrost);
+          if (heat > 0.001) {
+            float fl = fbm3(vObjPos * vec3(22.0, 7.0, 22.0) - vec3(0.0, uBuffTime * 1.6, 0.0));
+            float edge = 1.0 - abs(dot(normalize(normal), normalize(vViewPosition)));
+            totalEmissiveRadiance += vec3(0.9, 0.02, 0.012) * heat * (0.03 + 0.55 * fl * fl * fl) * (0.25 + 0.75 * edge * edge);   // deep red heat in the steel, never a lit-up blade
+          }
+        }
 `);
   };
   m.customProgramCacheKey = () => 'dissolve_sss';
