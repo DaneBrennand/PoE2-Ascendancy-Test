@@ -377,3 +377,5 @@ UI
   - Sound: punchy, dark fantasy, impactful, morose, slick; no high-fantasy/whimsical/musical sounds. (branch audio)
 - ❌ (00:17) Jump correction: feet together in the air (two-footed jump), not idle shape; find appropriate jump clips in the animation folders that blend cleanly into locomotion - feet lift, leave the ground and plant logically. (branch moves)
 - ❌ (00:18) Human twin swords: Falchion in the LEFT hand, CommanderSword in the RIGHT hand. (branch human)
+- ❌ (00:21) Weird bright white flickery bloom slashes around the character's head. (branch headfx)
+- ❌ (00:21) Audio: no sci-fi sounding sounds/packs anywhere - dark fantasy only. (branch audio)
