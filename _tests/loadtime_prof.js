@@ -28,6 +28,7 @@ export default async function (T) {
   { const P = G.player, d = G.world.dummies && G.world.dummies[0]; if (d) { P.pos.set(d.pos.x, P.pos.y, d.pos.z - 2.5); P.group.position.copy(P.pos); } await sleep(1.5); await cap('01_dummy'); }
   key('KeyW'); await sleep(2); key('KeyW', false); await chk('walk');
   for (let i = 0; i < 3; i++) { G.input.mlatch.add(0); await sleep(0.7); } await chk('attack');
+  if (G.ascend && G.ascend.canStart()) { G.ascend.start(); const pf = perf(5); await sleep(1.6); await cap('02a_ascend'); await log('perf ascend (first use)', await pf); for (let i = 0; i < 40 && G.ascend.active; i++) await sleep(0.5); await chk('ascend human ' + G.player.human); }
   G.bz.ready = true; key('KeyV'); await frame(); await frame(); key('KeyV', false); await sleep(4); await chk('berserk ' + G.bz.active); await cap('02_berserk');
   for (let i = 0; i < 3; i++) { G.input.mlatch.add(0); await sleep(0.7); } await chk('bz attack');
   await log('perf bz', await perf(2));
