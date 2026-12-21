@@ -69,7 +69,7 @@ export class Arbiter {
     this.hp = this.maxHp; this.hpChip = this.maxHp; this.stagger = 0; this.phase = P1; this.cd = {}; this.fireOn = false; this.fireT = 0; this.wrath = 0; this.gone = false;
     this.pos.copy(ARENA_C).add(new THREE.Vector3(0, 0, -7)); this.yaw = 0; this.hover = 0;
     this.state = 'dormant'; this.engaged = false; this.act = null; this.stateT = 0; this.storm = []; this.proj = []; this.ireS = null;
-    this.ground.clear(); if (this.debris) this.debris.clear(); this.later = []; this.arena.U.uCorrupt.value = 0; HOLY.uWrath.value = 0; HOLY.uBurn.value = 0; HOLY.uDissolve.value = 0;
+    this.ground.clear(); if (this.debris) this.debris.clear(); this.later = []; this.rims = []; this.arena.U.uCorrupt.value = 0; HOLY.uWrath.value = 0; HOLY.uBurn.value = 0; HOLY.uDissolve.value = 0;
     this.model.root.visible = this.arena.active;
     // dormant: standing at the end of the sanctum, barely breathing, waiting (the emergence cine lies on the floor
     // for most of its length, so it is not used)
@@ -112,7 +112,7 @@ export class Arbiter {
   // ------------------------------------------------------------------ main update
   update(dt) {
     this.t += dt; HOLY.uTime.value = this.t; this.stateT += dt;
-    this.ground.update(dt); this.bolts.update(dt); this.debris.update(dt);
+    this.ground.update(dt); this.bolts.update(dt); this.debris.update(dt); this.updateRims(dt);
     if (this.later.length) { const due = this.later.filter((e) => this.t >= e.at); if (due.length) { this.later = this.later.filter((e) => this.t < e.at); for (const e of due) e.fn(); } }
     if (!this.arena.active) { this.model.root.visible = false; return; }
     this.model.root.visible = !this.gone && !(this.state === 'dormant' || (this.state === 'intro' && this.introT < 1.2));
@@ -323,7 +323,8 @@ export class Arbiter {
     for (let i = 0; i < n; i++) {
       const a = Math.random() * 6.28, r = r0 * (0.5 + Math.random() * 0.7), v = speed * (0.4 + Math.random() * 0.8);
       const p = new THREE.Vector3(c.x + Math.cos(a) * r, c.y + 0.12 + Math.random() * 0.4, c.z + Math.sin(a) * r);
-      this.gp.emit(p, new THREE.Vector3(Math.cos(a) * v, 0.25 + Math.random() * 0.5, Math.sin(a) * v), life * (0.7 + Math.random() * 0.6), Math.random() < 0.7 ? 10 : 20, 0.03 + Math.random() * 0.035);
+      const dark = Math.random() < 0.25;   // mostly pale rock dust (reads on the dark floor), some dark soot
+      this.gp.emit(p, new THREE.Vector3(Math.cos(a) * v, 0.25 + Math.random() * 0.5, Math.sin(a) * v), life * (0.7 + Math.random() * 0.6) * (dark ? 1 : 1.3), dark ? 10 : 4, dark ? 0.03 + Math.random() * 0.035 : 0.09 + Math.random() * 0.08);
     }
   }
   // the grand slam: a blinding white-gold flash, then a scorched crater (HolyGround type 4: char, embers, molten cracks,
@@ -331,18 +332,36 @@ export class Arbiter {
   craterFx(c, R) {
     const gy = this.pos.y; c.y = gy; this.act && (this.act.craterC = c.clone(), this.act.craterR = R);
     this.ground.crater(c, R, 11, 1);
-    this.fx.flashLight(c.clone().setY(gy + 1.4), 0xfff0d0, 40, R * 3.2, 0.5);
+    this.fx.flashLight(c.clone().setY(gy + 1.4), 0xfff0d0, 20, R * 1.8, 0.35);
     this.fx.post.burst = { p: c.clone().setY(gy + 0.6), I: 0.85 };   // lens flare at the impact (a local blinding flash, no screen white-out)
     this.fx.addShake(0.55); this.fx.hitstop = Math.max(this.fx.hitstop, 0.06);
     for (let i = 0; i < 7; i++) { const a = (i / 7) * 6.28 + Math.random() * 0.6, r = R * (0.45 + Math.random() * 0.5); this.bolts.strike(c.clone().setY(gy + 0.06), c.clone().add(new THREE.Vector3(Math.cos(a) * r, 0.04, Math.sin(a) * r)), { life: 0.9, width: 0.045, forks: 2, restrikes: 7, jitter: 0.16, gold: 1, depth: 5 }); }
     this.gp.flowBurst(c.clone().setY(gy + 0.3), 1500, 11, 0.5, { ring: true, radius: 0.5, size: 0.0026, kind: 19, per: 50 });   // the spiky radial edge of the flash
     for (let i = 0; i < 260; i++) { const a = Math.random() * 6.28, v = 2 + Math.random() * 8; this.gp.emit(c.clone().setY(gy + 0.2), new THREE.Vector3(Math.cos(a) * v, 1 + Math.random() * 5, Math.sin(a) * v), 0.6 + Math.random() * 1.2, Math.random() < 0.5 ? 17 : 18, 0.003 + Math.random() * 0.004); }
-    for (let i = 0; i < 320; i++) { const a = Math.random() * 6.28, r = R * (0.86 + Math.random() * 0.14); this.gp.emit(new THREE.Vector3(c.x + Math.cos(a) * r, gy + 0.05, c.z + Math.sin(a) * r), new THREE.Vector3(Math.cos(a) * 0.8, 1.2 + Math.random() * 2.2, Math.sin(a) * 0.8), 0.5 + Math.random() * 0.6, 16, 0.022 + Math.random() * 0.02); }   // the rim catches fire
-    this.smoke(c, 110, R * 0.9, 1.8, 2.2);
+    this.rims = (this.rims || []).filter((q) => this.t - q.t0 < 3); this.rims.push({ c: c.clone(), R, t0: this.t, acc: 0 });   // the rim catches fire (flipbook flames, dying out - see updateRims)
+    for (let i = 0; i < 260; i++) { const a = Math.random() * 6.28, v = 6 + Math.random() * 12; this.gp.emit(c.clone().setY(gy + 0.08), new THREE.Vector3(Math.cos(a) * v, 0.3 + Math.random() * 1.2, Math.sin(a) * v), 0.25 + Math.random() * 0.35, 18, 0.003 + Math.random() * 0.002); }   // sparks racing out along the floor with the flash rays
+    this.smoke(c, 50, R * 0.9, 1.8, 2.2);
     this.debris.burst(c, 46, { speed: 4, up: 5, size: 0.16, ring: R * 0.85, groundY: gy, heat: 0.9, life: 5 });
     this.debris.burst(c, 28, { speed: 7, up: 8, size: 0.13, ring: 0.4, groundY: gy, heat: 1, life: 5 });
     // ~2.2 s later the cooled plates break away: fragments lift and scatter, a puff of dust off the rim
-    this.later.push({ at: this.t + 2.2, fn: () => { this.debris.burst(c, 60, { speed: 1.6, up: 2.2, size: 0.14, ring: R * 0.55, groundY: gy, heat: 0.0, life: 4.5, spread: 1 }); this.smoke(c, 40, R * 0.8, 0.8, 2.0); } });
+    this.later.push({ at: this.t + 2.2, fn: () => { this.debris.burst(c, 60, { speed: 1.6, up: 2.2, size: 0.14, ring: R * 0.55, groundY: gy, heat: 0.0, life: 4.5, spread: 1 }); this.smoke(c, 16, R * 0.8, 0.8, 2.0); } });
+  }
+  // a crater's rim burns: dense spiky flame tongues + embers all round at first, thinning to scattered small fires that
+  // die out by ~2.5 s (never a glowing ring)
+  updateRims(dt) {
+    if (!this.rims || !this.rims.length || dt <= 0) return;
+    for (const q of this.rims) {
+      const age = this.t - q.t0; const rate = 420 * Math.exp(-age / 0.55) + 30 * Math.max(0, 1 - age / 2.5);
+      q.acc += rate * dt; let n = Math.min(40, Math.floor(q.acc)); q.acc -= n;
+      for (; n > 0; n--) {
+        const a = age > 0.8 ? (Math.floor(Math.random() * 9) + q.t0 * 7) * 0.698 + (Math.random() - 0.5) * 0.25 : Math.random() * 6.28;   // later: a few surviving patches
+        const r = q.R * (0.88 + Math.random() * 0.12), p = new THREE.Vector3(q.c.x + Math.cos(a) * r, q.c.y + 0.04, q.c.z + Math.sin(a) * r);
+        const big = Math.exp(-age / 0.8);
+        if (Math.random() < 0.75) this.gp.emit(p, new THREE.Vector3(Math.cos(a) * 0.6, 1.0 + Math.random() * 1.6, Math.sin(a) * 0.6), 0.35 + Math.random() * 0.45, 16, (0.016 + Math.random() * 0.02) * (0.45 + 0.55 * big));
+        else this.gp.emit(p, new THREE.Vector3((Math.random() - 0.5) * 1.5, 1.5 + Math.random() * 2.5, (Math.random() - 0.5) * 1.5), 0.6 + Math.random() * 0.8, 22, 0.002 + Math.random() * 0.002);
+      }
+    }
+    this.rims = this.rims.filter((q) => this.t - q.t0 < 2.6);
   }
   // per-frame choreography of the grand combo (see ATTACKS.grand)
   grandFx(t0, t, dt) {
@@ -355,7 +374,7 @@ export class Arbiter {
     }
     // take-off: dark smoke blasts out along the floor, rock chips thrown up
     if (at(4.22)) {
-      this.smoke(this.pos, 120, 0.9, 5.5, 1.8);
+      this.smoke(this.pos, 70, 0.9, 5.5, 1.8);
       this.debris.burst(this.pos, 30, { speed: 5, up: 6, size: 0.1, ring: 0.8, groundY: gy, heat: 0.15, life: 4 });
       this.gp.flowBurst(this.pos.clone().setY(gy + 0.15), 600, 6, 0.5, { ring: true, radius: 0.5, size: 0.002, kind: 19, per: 30 });
       this.fx.addShake(0.22);
@@ -573,6 +592,14 @@ export class Arbiter {
       for (const h of hits) if (A.t > h[0] - 0.12 && A.t < h[1] + 0.06) { on = true; const o = h[3] || {}; heavy = Math.max(heavy, o.heavy ? 1 : THREE.MathUtils.clamp(((o.spd ?? h[2] ?? 30) - 30) / 40, 0, 1)); }
     }
     this.trail.push(p0.clone().lerp(p1, 0.45), p1, this.t, on, heavy);
+    if (on && heavy > 0.25 && this.trail.prevTip) {   // sparks and embers peel off the edge of a heavy cut
+      const v = p1.clone().sub(this.trail.prevTip).divideScalar(Math.max(dt, 1e-3)); if (v.length() > 16) v.setLength(16);
+      const ax = p1.clone().sub(p0);
+      for (let i = 0, n = Math.floor(dt * 260 * heavy + Math.random()); i < n; i++) {
+        const p = p1.clone().addScaledVector(ax, Math.random() * 0.25 * heavy - 0.1);
+        this.gp.emit(p, v.clone().multiplyScalar(0.3 + Math.random() * 0.4).add(new THREE.Vector3((Math.random() - 0.5) * 2.5, Math.random() * 2, (Math.random() - 0.5) * 2.5)), 0.2 + Math.random() * 0.35, Math.random() < 0.6 ? 18 : 22, 0.0025 + Math.random() * 0.002);
+      }
+    }
     // the burning blade: flares on every strike; through the grand combo it never goes out; planted, the whole spear
     // blazes like a pillar
     const g = A && A.def && A.def.grand ? A.t : -1;
