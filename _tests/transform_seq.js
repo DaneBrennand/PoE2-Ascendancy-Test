@@ -29,7 +29,7 @@ export default async function (T) {
   A.reset(); P.pos.x -= 5; P.group.position.copy(P.pos); await sleep(1.5);
   await run('S', Math.PI / 2, 2.8, -0.2, 0.1, 45, 0.1);   // side, low angle
   A.reset(); P.pos.x -= 5; P.group.position.copy(P.pos); await sleep(1.5);
-  await run('F', 0.15, 1.15, -0.02, 0.2, 30, 0.2);     // face / eyes close-up
+  await run('F', 0.0, 2.0, 0.16, 0.2, 30, 0.25, true);   // face / eyes close-up, head kept centred
   A.reset(); P.pos.x += 10; P.group.position.copy(P.pos); await sleep(1.5);
   await run('Q', Math.PI, 4.75, 0.22, 0.15, 40, 0.15, false, true);   // gameplay camera (behind, default distance), V key
   for (let i = 0; i < 20; i++) { view(0.6, 3.0, 1.0); await frame(); }
