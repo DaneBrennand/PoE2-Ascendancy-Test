@@ -14,14 +14,17 @@ export const MAP = {
   wallT: 2.4, wallTop: 16, courtY: -1.4,     // enclosure walls; the sunken court inside
   doorHalfW: 4, doorH: 12,
   inner: { x0: X0 - 40, x1: X0 + 40, z0: ARENA_C.z - 46, z1: -18.6 },   // inside faces of the enclosure walls
-  plaza: { x0: X0 - 68, x1: X0 + 68, z0: -44, z1: 74 },                 // the terrace (inside the parapets)
+  // the terrace (inside its walls): the forecourt in front of the temple (~30% smaller each way than the old open
+  // terrace); its north edge is the temple façade, its side walls meet the enclosure's front corners
+  plaza: { x0: X0 - 48, x1: X0 + 48, z0: -18.6 + 2.4, z1: 47 },
+  perim: { t: 1.2, top: 5.8, cope: 0.6, colIn: 2.4, colH: 11.5 },     // terrace walls: thickness, top above F, coping; colonnade
   stylo: { hw: 23, z0: -16.2, z1: -8.2 },                               // portico floor (y = 0)
   landing: { hw: 9, z0: ARENA_C.z + 34 },                               // inner landing behind the doors (y = 0)
   bridgeHalfW: 30 * Math.sin(3 * 2 * Math.PI / 128),                    // = a vertex of the sanctum disc's 128-gon
   stair: { n: 39, rise: 0.16, tread: 0.42, hw: 12, zFoot: -8.2 + 39 * 0.42 },
-  test: { x: X0 - 50, z: 36 },
-  dummies: [[X0 + 24, 33], [X0 + 27, 35.5], [X0 + 22, 37], [X0 + 25.5, 40]],
-  spawn: new THREE.Vector3(X0, -6.4, 46),
+  test: { x: X0 - 31, z: 30 },
+  dummies: [[X0 + 24, 27], [X0 + 27, 29.5], [X0 + 22, 31], [X0 + 25.5, 34]],
+  spawn: new THREE.Vector3(X0, -6.4, 39),
 };
 // the temple interior (where the real rules apply): inside the enclosure, north of the door threshold
 MAP.inTemple = (p, hyst = 0) => p.x > MAP.inner.x0 && p.x < MAP.inner.x1 && p.z > MAP.inner.z0 && p.z < MAP.doorZ + hyst;
@@ -147,10 +150,17 @@ export class World {
     // --- ground: the terrace paving, and the natural ground 6 m below it (seen over the parapets, lost in the fog)
     plane(P.x0 - 0.6, P.x1 + 0.6, P.z0 - 0.6, P.z1 + 0.6, F, this.matFloor);          // edges tucked into the retaining walls
     plane(X0 - 400, X0 + 400, -400, 400, WB, this.matGround);
-    // retaining walls + parapets around the terrace (west / east own the corners; north runs between them and the temple)
-    box(P.x0 - 1.2, P.x0, P.z0 - 1.2, P.z1 + 1.2, WB, F + 1.1, W); box(P.x1, P.x1 + 1.2, P.z0 - 1.2, P.z1 + 1.2, WB, F + 1.1, W);
-    box(P.x0, P.x1, P.z1, P.z1 + 1.2, WB, F + 1.1, W);
-    box(P.x0, I.x0 - T, P.z0 - 1.2, P.z0, WB, F + 1.1, W); box(I.x1 + T, P.x1, P.z0 - 1.2, P.z0, WB, F + 1.1, W);
+    // the terrace walls: high limestone walls with a projecting coping, standing on their own foundations on the
+    // natural ground (west / east own the south corners; the north stubs close onto the enclosure's front corners).
+    // The wall runs 20 cm up into its coping, so the only top face is the coping's.
+    const PW = MAP.perim, PT = PW.t, wTop = F + PW.top, cO = 0.25;
+    box(P.x0 - PT, P.x0, P.z0 - PT, P.z1 + PT, WB, wTop + 0.2, W); box(P.x1, P.x1 + PT, P.z0 - PT, P.z1 + PT, WB, wTop + 0.2, W);
+    box(P.x0, P.x1, P.z1, P.z1 + PT, WB, wTop + 0.2, W);
+    box(P.x0, I.x0 - T, P.z0 - PT, P.z0, WB, wTop + 0.2, W); box(I.x1 + T, P.x1, P.z0 - PT, P.z0, WB, wTop + 0.2, W);
+    box(P.x0 - PT - cO, P.x0 + cO, P.z0 - PT - cO, P.z1 + PT + cO, wTop, wTop + PW.cope, W, false);
+    box(P.x1 - cO, P.x1 + PT + cO, P.z0 - PT - cO, P.z1 + PT + cO, wTop, wTop + PW.cope, W, false);
+    box(P.x0 + cO, P.x1 - cO, P.z1 - cO, P.z1 + PT + cO, wTop, wTop + PW.cope, W, false);
+    box(P.x0 + cO, I.x0 - T, P.z0 - PT - cO, P.z0 + cO, wTop, wTop + PW.cope, W, false); box(I.x1 + T, P.x1 - cO, P.z0 - PT - cO, P.z0 + cO, wTop, wTop + PW.cope, W, false);
     // --- the Grand Temple: enclosure walls (down to the natural ground, so the rear stands on its own foundations)
     const DX = MAP.doorHalfW, DH = MAP.doorH;
     box(I.x0 - T, I.x0, I.z0 - T, I.z1 + T, WB, WT, W); box(I.x1, I.x1 + T, I.z0 - T, I.z1 + T, WB, WT, W);   // west / east (own the corners)
@@ -237,20 +247,32 @@ export class World {
     // --- the Temple Grounds (test area): a processional avenue of columns (some fallen), test pieces in the west,
     // open ground and training dummies in the east, a couple of ruined walls for scale
     const avShaft = flutedShaft(0.8, 0.72, 1);
-    for (const sx of [-1, 1]) for (let i = 0; i < 6; i++) {
-      const x = X0 + sx * 15, z = 16 + i * 9, broken = (sx < 0 && i === 2) || (sx > 0 && i === 4), H = broken ? 3.1 + (i % 2) * 1.4 : 9.5;
+    const column = (x, z, H) => {   // base on the paving, fluted shaft, square capital (free-standing)
       box(x - 1.05, x + 1.05, z - 1.05, z + 1.05, F, F + 0.5, DK, false);
       this.addMesh(avShaft, CO, new THREE.Vector3(x, F + 0.5 + H / 2, z), 0, new THREE.Vector3(1, H, 1));
-      if (!broken) box(x - 1.1, x + 1.1, z - 1.1, z + 1.1, F + 0.5 + H, F + 1.1 + H, DK, false);
-      this.addCollider({ x, z, y: F, w: 2.1, d: 2.1, h: broken ? 0.5 + H : 1.1 + H });
-      if (broken) {   // the fallen drums: lying on the paving (their curved sides touch it only along a line)
-        for (let k = 0; k < 2; k++) {
-          const a = 0.6 + k * 1.9 + sx, len = 1.45, dx = x + sx * (2.6 + k * 1.6), dz = z + (k ? 1.8 : -1.4);
-          const m4 = new THREE.Matrix4().makeRotationY(a).multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2));
-          const g = new THREE.CylinderGeometry(0.76, 0.76, len, 40); g.applyMatrix4(m4);
-          this.addMesh(g, CO, new THREE.Vector3(dx, F + 0.76, dz)); g.dispose();
-          this.addCollider({ x: dx, z: dz, y: F, w: 1.5, d: len, h: 1.52, yaw: a });
-        }
+      box(x - 1.1, x + 1.1, z - 1.1, z + 1.1, F + 0.5 + H, F + 1.1 + H, DK, false);
+      this.addCollider({ x, z, y: F, w: 2.1, d: 2.1, h: 1.1 + H });
+    };
+    // the terrace colonnade: tall columns standing 2.4 m in front of the walls (west, south, east), ~8.3 m bays
+    {
+      const ci = PW.colIn, xw = P.x0 + ci, xe = P.x1 - ci, zs = P.z1 - ci, zn = P.z0 + ci;
+      const nz = Math.round((zs - zn) / 8.3), nx = Math.round((xe - xw) / 8.3);
+      for (let k = 0; k <= nz; k++) { const z = zn + (zs - zn) * k / nz; column(xw, z, PW.colH); column(xe, z, PW.colH); }
+      for (let k = 1; k < nx; k++) column(xw + (xe - xw) * k / nx, zs, PW.colH);
+    }
+    for (const sx of [-1, 1]) for (let i = 0; i < 4; i++) {
+      const x = X0 + sx * 15, z = 15 + i * 7, broken = (sx < 0 && i === 3) || (sx > 0 && i === 1), H = broken ? 3.1 + (i % 2) * 1.4 : 9.5;
+      if (!broken) { column(x, z, H); continue; }
+      box(x - 1.05, x + 1.05, z - 1.05, z + 1.05, F, F + 0.5, DK, false);
+      this.addMesh(avShaft, CO, new THREE.Vector3(x, F + 0.5 + H / 2, z), 0, new THREE.Vector3(1, H, 1));
+      this.addCollider({ x, z, y: F, w: 2.1, d: 2.1, h: 0.5 + H });
+      // the fallen drums: lying on the paving (their curved sides touch it only along a line)
+      for (let k = 0; k < 2; k++) {
+        const a = 0.6 + k * 1.9 + sx, len = 1.45, dx = x + sx * (2.6 + k * 1.6), dz = z + (k ? 1.8 : -1.4);
+        const m4 = new THREE.Matrix4().makeRotationY(a).multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2));
+        const g = new THREE.CylinderGeometry(0.76, 0.76, len, 40); g.applyMatrix4(m4);
+        this.addMesh(g, CO, new THREE.Vector3(dx, F + 0.76, dz)); g.dispose();
+        this.addCollider({ x: dx, z: dz, y: F, w: 1.5, d: len, h: 1.52, yaw: a });
       }
     }
     // west: foot-IK test pieces (all stand on the paving; every top at its own height)
@@ -276,9 +298,9 @@ export class World {
         else box(x - 0.45, x + 0.45, z + k * 1.7, z + (k + 1) * 1.7, F, F + h, W);
       }
     };
-    ruin(X0 + 34, 56, 'x', 4, 3.4); ruin(X0 + 34 - 0.45 - 0.0, 56.45, 'z', 3, 3.0);
-    ruin(X0 - 52, 62, 'x', 5, 3.8);
-    for (const [x, z, a, s] of [[X0 + 38, 52, 0.4, 1.0], [X0 + 30, 61, 1.2, 0.8], [X0 - 46, 58, 2.0, 0.9]])
+    ruin(X0 + 33, 36, 'x', 4, 3.4); ruin(X0 + 33 - 0.45, 36.45, 'z', 3, 3.0);
+    ruin(X0 - 42, 42, 'x', 5, 3.8);
+    for (const [x, z, a, s] of [[X0 + 38, 31, 0.4, 1.0], [X0 + 40, 40.5, 1.2, 0.8], [X0 - 38, 39.5, 2.0, 0.9]])
       this.addSolid({ x, z, y: F, w: 1.6 * s, d: 0.9 * s, h: 0.8 * s, yaw: a }, W);
     this.flush();
     // training dummies (inert lock-on / hit targets) in the open east of the avenue
