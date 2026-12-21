@@ -382,3 +382,7 @@ UI
 - ❌ (00:23) Still flickering ground/limestone, especially in the boss arena - looks like z-fighting or noise that jumps around. (branch flicker2)
 - ❌ (00:24) Human: no meshes labelled 'Fur' in the hair; textures must use alpha properly. (branch human)
 - ❌ (00:29) Jump: feet come together in the air but don't lift at the same time - each leg lifts differently depending on which was the back/lead foot (phase-aware take-off). (branch moves)
+- ❌ (00:32) Melee slashes mark walls and surfaces (no beams needed): the sword sparks and reacts to what it hits, leaves scuff marks etc. (branch contact)
+- ❌ (00:32) Training dummies: no red flash - just impact hit effects; dummies should look like proper medieval training dummies. (branch dummies)
+- ❌ (00:32) Blade buff animation freezes on a static frame - play the animation then smoothly return to what you were doing. (branch moves)
+- ❌ (00:32) Standing order: find and do everything possible to keep improving the whole vertical slice.
