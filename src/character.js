@@ -5,11 +5,8 @@ import { BUFF } from './bladebuff.js';
 import { BERSERK, BERSERK_GLSL } from './berserk.js';
 import { THEME, GHOST_GLSL } from './theme.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-<<<<<<< HEAD
 import { bitmapTexture } from './texload.js';
-=======
 import { trCutChunks } from './trmask.js';
->>>>>>> master
 
 const TEX = 'assets/tex/';
 const texCache = new Map();
