@@ -15,5 +15,8 @@ export default async function (T) {
   M.HumanBrows.visible = false; await shot('d_nobrows', 0.15, 0.1, 0.42); M.HumanBrows.visible = true;
   await shot('e_eyes', 0.1, 0.02, 0.22, -0.005);
   await shot('f_eyes_side', 0.7, 0.02, 0.25, -0.005);
+  await shot('g_eyes_left', -0.5, -0.05, 0.25, -0.005);
+  await shot('h_far', 0.4, 0.1, 4.5, -0.6);
+  await shot('i_far_back', Math.PI - 0.4, 0.1, 5.5, -0.6);
   G.scene.remove(kl, kt, hemi); ph.exit();
 }

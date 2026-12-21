@@ -13,10 +13,28 @@ CH = ART + 'Models/CharactersFour/Textures/'
 def load(p, mode='RGBA'): return np.asarray(Image.open(p).convert(mode)).astype(np.float32) / 255
 def s2l(c): return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
 def l2s(c): c = np.clip(c, 0, 1); return np.where(c <= 0.0031308, c * 12.92, 1.055 * c ** (1 / 2.4) - 0.055)
+def bleed(a):
+    # straight alpha: push the colour of the opaque texels out into the transparent ones (push-pull pyramid), so
+    # bilinear / mip filtering and the lossy encoder never pull garbage RGB from under alpha 0 into the edges
+    # (the dark-teal fringe seen on the hair cards at the hairline)
+    rgb, al = a[..., :3].copy(), a[..., 3]
+    w = (al > 0.5).astype(np.float32)
+    levels = [(rgb * w[..., None], w)]
+    while min(levels[-1][1].shape) > 4:
+        c, ww = levels[-1]; h2, w2 = c.shape[0] // 2 * 2, c.shape[1] // 2 * 2; c, ww = c[:h2, :w2], ww[:h2, :w2]
+        levels.append((c.reshape(h2 // 2, 2, w2 // 2, 2, 3).sum((1, 3)), ww.reshape(h2 // 2, 2, w2 // 2, 2).sum((1, 3))))
+    c0, w0 = levels[-1]; mean = c0.reshape(-1, 3).sum(0) / max(float(w0.sum()), 1e-6)
+    fill = np.where((w0 > 0)[..., None], c0 / np.maximum(w0, 1e-6)[..., None], mean)
+    for c, ww in reversed(levels[:-1]):
+        up = np.repeat(np.repeat(fill, 2, 0), 2, 1); up = np.pad(up, ((0, c.shape[0] - up.shape[0]), (0, c.shape[1] - up.shape[1]), (0, 0)), mode='edge')
+        m = ww > 0; fill = np.where(m[..., None], c / np.maximum(ww, 1e-6)[..., None], up)
+    out = a.copy(); out[..., :3] = np.where((al > 0.5)[..., None], rgb, fill); return out
 def save(a, name, q=90, size=None):
-    a = np.clip(a, 0, 1); im = Image.fromarray((a * 255 + 0.5).astype(np.uint8))
+    a = np.clip(a, 0, 1)
+    if a.ndim == 3 and a.shape[2] == 4: a = bleed(a)
+    im = Image.fromarray((a * 255 + 0.5).astype(np.uint8))
     if size and im.size[0] > size: im = im.resize((size, int(size * im.size[1] / im.size[0])), Image.LANCZOS)
-    im.save(os.path.join(O, name), quality=q, method=6); print(name, im.size, im.mode)
+    im.save(os.path.join(O, name), quality=q, method=6, exact=True); print(name, im.size, im.mode)
 def normal_from(n):   # RG -> XYZ (keep DirectX convention: runtime flips Y with normalScale)
     x = n[..., 0] * 2 - 1; y = n[..., 1] * 2 - 1; z = np.sqrt(np.clip(1 - x * x - y * y, 0, 1))
     return np.stack([n[..., 0], n[..., 1], z * 0.5 + 0.5], -1)

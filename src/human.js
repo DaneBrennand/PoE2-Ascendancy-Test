@@ -38,7 +38,24 @@ function humanMaterial(name, r) {
       addSSS(m, name, r, { berserk: false, key: 'humanskin', transmitWrap: -0.15, sssTex: T('HumanSkin_sss.webp', true, r) });   // transmission only where the light is truly behind (ears, fingers, nostrils), never a lit-side wash
       break;
     case 'HumanEyes':   // wet eyeball: clear coat over the iris / sclera
-      m = pbr(name, r, { physical: true, noNormal: true, params: { clearcoat: 1, clearcoatRoughness: 0.04, ior: 1.376 } });
+      m = pbr(name, r, { physical: true, noNormal: true, params: { clearcoat: 1, clearcoatRoughness: 0.03, ior: 1.376 } });
+      // Eye.fxgraph: the iris sits recessed under the cornea - parallax-shift the iris (centred in the eye texture)
+      // against the view direction in the surface's tangent frame (from derivatives), so it reads as depth behind
+      // the wet clear-coat highlight instead of a painted sticker
+      m.onBeforeCompile = (sh) => {
+        sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `
+          vec2 eUv = vMapUv;
+          { vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition); vec2 s0 = dFdx(vMapUv), s1 = dFdy(vMapUv);
+            vec3 N = normalize(vNormal); vec3 q1p = cross(q1, N), q0p = cross(N, q0);
+            vec3 Tt = q1p * s0.x + q0p * s1.x, Bt = q1p * s0.y + q0p * s1.y; float d = max(dot(Tt, Tt), dot(Bt, Bt));
+            float sc = d == 0.0 ? 0.0 : inversesqrt(d); vec3 V = normalize(vViewPosition);
+            vec2 vt = vec2(dot(V, Tt * sc), dot(V, Bt * sc));
+            float irisM = 1.0 - smoothstep(0.12, 0.155, length(vMapUv - 0.5));
+            eUv -= vt * EYE_DEPTH * irisM; }
+          vec4 sampledDiffuseColor = texture2D(map, eUv);
+          diffuseColor *= sampledDiffuseColor;`);
+      };
+      m.defines = Object.assign({}, m.defines, { EYE_DEPTH: '0.035' });
       break;
     case 'HumanHair':   // Hair.fxgraph: anisotropic sheen along the strands (cards run along V), cut out with alpha-to-coverage
       m = pbr(name, r, { physical: true, params: { anisotropy: 0.5, anisotropyRotation: Math.PI / 2, specularIntensity: 0.35, specularColor: new THREE.Color(1.0, 0.86, 0.72), envMapIntensity: 0.5, sheen: 0.25, sheenRoughness: 0.4,
@@ -58,6 +75,18 @@ function humanMaterial(name, r) {
       m.metalnessMap = null;
       break;
     default: m = pbr(name, r);
+  }
+  if (m.alphaTest > 0) {   // cut-outs keep their coverage at distance: alpha scaled up with the mip level (mip averaging
+    // otherwise thins hair cards / frayed hems until they vanish), then alpha-to-coverage gives the soft edge
+    const prev = m.onBeforeCompile;
+    m.onBeforeCompile = (sh, r) => { if (prev) prev(sh, r);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <alphatest_fragment>', `
+        #ifdef USE_MAP
+        { vec2 ts = vec2(textureSize(map, 0)); vec2 dx = dFdx(vMapUv * ts), dy = dFdy(vMapUv * ts);
+          float lod = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
+          diffuseColor.a = min(1.0, diffuseColor.a * (1.0 + lod * 0.25)); }
+        #endif
+        #include <alphatest_fragment>`); };
   }
   if (LAYER[name]) m.defines = Object.assign({}, m.defines, { DEPTH_LAYER: LAYER[name].toFixed(3) });
   m.userData.human = true;

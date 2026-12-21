@@ -56,6 +56,7 @@ used = set()
 for m in g['meshes']:
     p = m['name']
     if 'collision' in p or 'skin' not in m: continue
+    if 'fur' in short(p).lower(): continue   # user: no 'Fur' shell meshes in the hair (cards / strands only)
     grp = next((G for G in GROUPS if G[1](p)), None)
     if not grp: continue
     used.add(p)
@@ -150,9 +151,19 @@ def emit(name, mat, pos, nrm, uv, idx, j=None, w=None, tint=None):
     if tint is not None and np.abs(tint - 1).max() > 1e-3: at['COLOR_0'] = gb.add(tint.astype(np.float32), 34962, 5126, 'VEC3')
     meshes.append(dict(name=name, primitives=[dict(attributes=at, indices=gb.add(idx.reshape(-1).astype(np.uint32), 34963, 5125, 'SCALAR'))], extras=dict(material=mat)))
     nodes.append(dict(name=name, mesh=len(meshes) - 1, extras=dict(material=mat, skinned=j is not None)))
+def weld_normals(pos, nrm, tol=0.0006):
+    # the PoE body is split into many pieces (nose, cheeks, jaw, neck rings ...): coincident seam vertices get one
+    # averaged normal, so the pieces shade as one continuous surface (no dark seam lines across the face / neck)
+    key = np.round(pos / tol).astype(np.int64)
+    _, inv = np.unique(key, axis=0, return_inverse=True); inv = inv.ravel()
+    acc = np.zeros((inv.max() + 1, 3)); np.add.at(acc, inv, nrm)
+    out = acc[inv]; out /= np.linalg.norm(out, axis=1, keepdims=True) + 1e-12
+    moved = int((np.abs(out - nrm).max(1) > 1e-3).sum()); return out, moved
 for mat, d in parts.items():
     cat = lambda k: np.concatenate(d[k])
     pos = cat('pos')
+    if mat == 'HumanSkin':
+        n2, moved = weld_normals(pos, cat('nrm')); d['nrm'] = [n2]; print('HumanSkin seam normals welded:', moved, 'vertices')
     emit(mat, mat, pos, cat('nrm'), cat('uv'), np.concatenate(d['idx']), cat('j'), cat('w'), cat('tint'))
     info['parts'][mat] = dict(verts=int(len(pos)), sources=d['src'], bbox=[pos.min(0).round(3).tolist(), pos.max(0).round(3).tolist()])
 for name, (f, match, xf, mat) in weapons.items():
