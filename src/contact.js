@@ -142,7 +142,19 @@ export class BladeContact {
     // continuous stroke per edge per swing, never a hatch of separate strokes)
     st.hAct = a; st.hKey = a.key + ':' + st.win;
     st.mark = !same || !!cont;   // this contact draws (a fresh stroke or the same one carried on)
-    if (S && !same) st.h = S.addScuff(h.c, h.n, vh, { halfWidth: st.hw, strength: Math.min(1, 0.35 + 0.75 * k * (hard ? 1 : 0.7)), elem: st.elem, length: 0.03 + 0.05 * k, cyl: this._cyl(h.s, h.c) });
+    if (S && !same) {
+      // a head-on blow bites in along the EDGE (the blade's own line on the stone, as long as it struck with), a
+      // glancing one runs along its travel; in between, a blend
+      const bd = _a.subVectors(b.pts[b.pts.length - 1], b.pts[0]); bd.addScaledVector(h.n, -bd.dot(h.n));
+      const tv = _b.copy(vh).addScaledVector(h.n, -vh.dot(h.n));
+      if (bd.lengthSq() > 1e-6) bd.normalize(); if (tv.lengthSq() > 1e-6) tv.normalize();
+      const wE = THREE.MathUtils.smoothstep(impact, 0.35, 0.75);
+      if (bd.dot(tv) < 0 && wE < 0.5) bd.negate();
+      const dir = new THREE.Vector3().copy(tv).multiplyScalar(1 - wE).addScaledVector(bd, wE); if (dir.lengthSq() < 1e-6) dir.copy(vh);
+      dir.normalize();
+      const len = wE > 0.5 ? (gs ? 0.22 : 0.15) + 0.2 * k * wE : 0.03 + 0.05 * k, p0 = h.c.clone().addScaledVector(dir, -len * 0.55 * wE);
+      st.h = S.addScuff(p0, h.n, dir, { halfWidth: st.hw, strength: Math.min(1, 0.35 + 0.75 * k * (hard ? 1 : 0.7)), elem: st.elem, length: len, cyl: this._cyl(h.s, p0) });
+    }
     if (again) { this.sparks(h.c, h.n, vh, k * 0.5, impact, Math.round(4 + 6 * k)); return; }
     st.struck = true; st.lastHit = this.time; this.count++;
     this.log.push({ t: +this.time.toFixed(3), key: b.key, hard, k: +k.toFixed(2), impact: +impact.toFixed(2), sp: +sp.toFixed(1), p: h.c.toArray().map((x) => +x.toFixed(2)), n: h.n.toArray().map((x) => +x.toFixed(2)), floor: h.s === FLOOR || h.n.y > 0.7 });
@@ -222,10 +234,10 @@ export class BladeContact {
       if (H.w > 0) {
         const b = this.weapons.bladeSamples(9).find((x) => x.key === R.key);
         if (b) for (let i = 2; i < b.pts.length; i++) { const d = _d.subVectors(H.p, b.pts[i]).dot(H.n); if (d > need) { need = d; deep = b.pts[i].clone(); } }
-        if (deep) { (gs ? B.chest : side.sh).getWorldPosition(_a); need = Math.min(0.75, Math.atan2(need, Math.max(0.3, deep.distanceTo(_a)))); }
+        if (deep) { (gs ? B.chest : side.sh).getWorldPosition(_a); need = Math.min(0.4, Math.atan2(need, Math.max(0.3, deep.distanceTo(_a)))); }
       }
       const want = need * H.w;
-      H.ang += (want - H.ang) * Math.min(1, dt * (want > H.ang ? 40 : 10));   // catch the edge fast, let go gently
+      const dA = (want - H.ang) * Math.min(1, dt * (want > H.ang ? 18 : 8)); H.ang += Math.max(-dt * 3, Math.min(dt * 3.5, dA));   // catch the edge quickly, let go gently - never faster than ~3.5 rad/s (no pops)
       if (H.ang > 1e-4) {
         if (gs) { rot(B.spine2, B.r.hand, H.n, H.ang * 0.45); rot(B.chest, B.r.hand, H.n, H.ang * 0.55); }
         else { rot(side.sh, side.hand, H.n, H.ang * 0.8); rot(side.el, side.hand, H.n, H.ang * 0.2); }
