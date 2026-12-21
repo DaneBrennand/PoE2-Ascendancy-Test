@@ -369,8 +369,8 @@ const arena = new Arena(scene, world, fx.gp); applyScorchToMaterial(arena.floorM
 // looks (there used to be a per-zone profile blended across the doorway: the moon swung overhead and dimmed as you
 // walked in). The moody Sanctum look is the reference: near-black fill, sky and fog; the moon is the only broad light
 // and the follow key light keeps the character readable. Fires / braziers / effects are local point lights (pool below).
-const LIGHTING = { sun: { color: 0xa8bcdc, intensity: 1.1, dir: new THREE.Vector3(22, 9, 10) }, hemi: { sky: 0x2a303c, ground: 0x030304, intensity: 0.025 }, rim: { color: 0x9aa4b8, intensity: 0.06 },
-  focus: { color: 0xf2eee8, intensity: 100 }, fog: { color: 0x030405, density: 0.013 }, bg: 0x020304, sky: { a: [0.002, 0.0025, 0.004], b: [0.006, 0.008, 0.012], c: [0.014, 0.017, 0.023] }, envI: 0.03, haze: 0.022 };
+const LIGHTING = { sun: { color: 0xa8bcdc, intensity: 0.55, dir: new THREE.Vector3(22, 9, 10) }, hemi: { sky: 0x2a303c, ground: 0x030304, intensity: 0.01 }, rim: { color: 0x9aa4b8, intensity: 0.04 },
+  focus: { color: 0xf2eee8, intensity: 100 }, fog: { color: 0x030405, density: 0.013 }, bg: 0x020304, sky: { a: [0.002, 0.0025, 0.004], b: [0.006, 0.008, 0.012], c: [0.014, 0.017, 0.023] }, envI: 0.012, haze: 0.022 };
 {
   const Lt = LIGHTING;
   sun.color.set(Lt.sun.color); sun.intensity = Lt.sun.intensity;
