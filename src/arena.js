@@ -1,9 +1,10 @@
-// The Sanctum of the Arbiter: a fallen holy place far from the training grounds. Polished marble with a gold sigil
+// The Sanctum of the Arbiter: a fallen holy place inside the Grand Temple (world.js). Natural limestone with a gold sigil
 // inlay (the corruption creeps through it as the fight turns), a ring of fluted pillars (some shattered), ruined
 // arches, a vast broken halo hanging in the dark, braziers of white-gold righteous fire, drifting motes of light.
 // Has its own lighting/fog/sky profile; warping in/out fades through black.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { limeMat } from './limestone.js';
 
 export const ARENA_C = new THREE.Vector3(-24, 0, -58.6);   // north of the Temple of Trials, reached on foot (world.js MAP)
 export const ARENA_R = 24;
@@ -13,47 +14,31 @@ const NOISE = /* glsl */`
   float an(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(ah(i), ah(i + vec2(1,0)), f.x), mix(ah(i + vec2(0,1)), ah(i + vec2(1,1)), f.x), f.y); }
   float afbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * an(p); p = p * 2.03 + 7.1; a *= 0.5; } return s; }`;
 
-// marble: veined, polished; gold inlay + corruption are layered by the floor only
-function marble(mat, { floor = false, tint = [0.82, 0.8, 0.76], U = null } = {}) {
-  mat.onBeforeCompile = (sh) => {
-    if (U) Object.assign(sh.uniforms, U);
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWP;\nuniform float uCorrupt, uTime, uSigil; uniform vec3 uCenter;\n${NOISE}`)
-      .replace('#include <map_fragment>', `#include <map_fragment>
-        vec2 mp = vWP.xz * 0.35 + vWP.y * 0.21;
-        float vein = afbm(mp * 1.3 + afbm(mp * 0.7) * 2.2);
-        float vl = 1.0 - smoothstep(0.0, 0.035, abs(vein - 0.5));          // thin grey veins
-        vec3 base = vec3(${tint.join(',')}) * (0.92 + 0.12 * afbm(mp * 3.0));
-        diffuseColor.rgb = mix(base, base * vec3(0.42, 0.4, 0.42), vl * 0.6);
-        float goldMask = 0.0; float redMask = 0.0;
-        ${floor ? `
-        vec2 q = vWP.xz - uCenter.xz; float r = length(q); float ang = atan(q.y, q.x);
-        // slab joints: concentric courses + radial joints
-        float course = abs(fract(r / 2.4) - 0.5); float rad = abs(fract(ang / 6.28318 * floor(6.0 + r * 2.0)) - 0.5);
-        float joint = (1.0 - smoothstep(0.0, 0.012, 0.5 - course)) + (1.0 - smoothstep(0.0, 0.008 * (1.0 + r * 0.05), 0.5 - rad)) * step(1.5, r);
-        diffuseColor.rgb *= 1.0 - 0.45 * clamp(joint, 0.0, 1.0);
-        // the sigil: gold inlay rings + a sunburst of rays + a ring of runes
-        float ringA = 1.0 - smoothstep(0.03, 0.07, abs(r - 6.5)), ringB = 1.0 - smoothstep(0.02, 0.05, abs(r - 7.3)), ringC = 1.0 - smoothstep(0.04, 0.09, abs(r - 15.5));
-        float rays = (1.0 - smoothstep(0.0, 0.05, abs(fract(ang / 6.28318 * 24.0) - 0.5) * 2.0 * r * 0.26)) * step(7.3, r) * (1.0 - step(15.5, r)) * smoothstep(7.3, 8.5, r);
-        float runeBand = step(6.55, r) * (1.0 - step(7.25, r)); float rune = step(0.62, an(vec2(ang * 40.0, 3.0)) ) * step(0.35, fract(ang * 40.0 / 6.28318 * 3.0)) * runeBand;
-        float core = 1.0 - smoothstep(0.03, 0.06, abs(r - 2.2));
-        goldMask = clamp(ringA + ringB + ringC + rays * 0.8 + rune + core, 0.0, 1.0) * uSigil;
-        // corruption: veins of red creep outward from the centre as the fight turns
-        float cv = afbm(q * 0.45 + 13.0); float creep = smoothstep(uCorrupt * 26.0, uCorrupt * 26.0 - 6.0, r + cv * 6.0);
-        float crack = 1.0 - smoothstep(0.0, 0.05, abs(afbm(q * 0.6 + afbm(q * 1.4) * 1.5) - 0.5));
-        redMask = 0.0;   // the red corruption crack-spread is removed (read as lava all over the floor)
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.77, 0.34), goldMask);   // gold F0
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.08, 0.01, 0.01), redMask * 0.85);
-        ` : ''}`)
-      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\nroughnessFactor = mix(${floor ? '0.32 + 0.18' : '0.16 + 0.22'} * afbm(vWP.xz * 1.7), 0.2 + 0.08 * afbm(vWP.xz * 9.0), goldMask);   // polished gold inlay: real metal, no glow roughnessFactor = mix(roughnessFactor, 0.85, redMask);`)
-      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = goldMask * 0.95;')
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance += vec3(1.8, 0.12, 0.05) * redMask * (0.6 + 0.4 * sin(uTime * 3.1 + vWP.x * 2.0)) * 1.4;`);
-  };
-  mat.customProgramCacheKey = () => 'marble' + (floor ? 'F' : '');
-  return mat;
-}
-
+// the sanctum floor: natural limestone paving (src/limestone.js) cut in concentric courses and radial joints (warped
+// and width-varied with noise), with the gold sigil inlaid as real metal
+const SIGIL_PRE = /* glsl */`
+  float goldMask = 0.0;
+  {
+    vec2 q = vLimeW.xz - uCenter.xz; float r = length(q); float ang = atan(q.y, q.x);
+    float wob = (an(q * 0.9) - 0.5) * 0.05 + (an(q * 3.1 + 7.0) - 0.5) * 0.015;
+    float rr = r + wob, aa = ang + (an(q * 0.7 + 3.0) - 0.5) * 0.004;
+    float course = abs(fract(rr / 2.4) - 0.5); float nr = floor(6.0 + floor(rr / 2.4) * 4.8);
+    float rad = abs(fract(aa / 6.28318 * nr + floor(rr / 2.4) * 0.37) - 0.5);
+    float fwj = fwidth(rr) + 1e-4;
+    float jwid = 0.006 + 0.006 * an(q * 2.3 + 11.0);
+    float joint = max(1.0 - smoothstep(jwid, jwid + fwj, (0.5 - course) * 2.4), (1.0 - smoothstep(jwid, jwid + fwj * 1.5, (0.5 - rad) * 6.28318 * r / nr)) * step(1.5, r));
+    joint *= clamp(0.025 / fwj - 0.4, 0.0, 1.0);
+    limeAlb *= 1.0 - 0.45 * joint; limeAO *= 1.0 - 0.5 * joint; limeR = min(1.0, limeR + joint * 0.08);
+    // the sigil: gold inlay rings + a sunburst of rays + a ring of runes
+    float ringA = 1.0 - smoothstep(0.03, 0.07, abs(r - 6.5)), ringB = 1.0 - smoothstep(0.02, 0.05, abs(r - 7.3)), ringC = 1.0 - smoothstep(0.04, 0.09, abs(r - 15.5));
+    float rays = (1.0 - smoothstep(0.0, 0.05, abs(fract(ang / 6.28318 * 24.0) - 0.5) * 2.0 * r * 0.26)) * step(7.3, r) * (1.0 - step(15.5, r)) * smoothstep(7.3, 8.5, r);
+    float runeBand = step(6.55, r) * (1.0 - step(7.25, r)); float rune = step(0.62, an(vec2(ang * 40.0, 3.0)) ) * step(0.35, fract(ang * 40.0 / 6.28318 * 3.0)) * runeBand;
+    float core = 1.0 - smoothstep(0.03, 0.06, abs(r - 2.2));
+    goldMask = clamp(ringA + ringB + ringC + rays * 0.8 + rune + core, 0.0, 1.0) * uSigil;
+    limeAlb = mix(limeAlb, vec3(1.0, 0.77, 0.34), goldMask);                 // gold F0
+    limeR = mix(limeR, 0.2 + 0.08 * afbm(vLimeW.xz * 9.0), goldMask);         // polished gold inlay: real metal, no glow
+    limeMetal = goldMask * 0.95;
+  }`;
 export class Arena {
   constructor(scene, world, gp) {
     this.scene = scene; this.world = world; this.gp = gp; this.active = false;
@@ -64,17 +49,25 @@ export class Arena {
   build() {
     const C = ARENA_C, U = this.U, G = this.group;
     // floor: one big disc (fine radial tessellation so shadows / scorch read smoothly) + a stepped plinth edge
-    this.floorMat = marble(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25, metalness: 0 }), { floor: true, U, tint: [0.2, 0.19, 0.18] });
+    this.floorMat = limeMat('floor', { top: [0, 0], tint: [0.5, 0.485, 0.47], extra: { key: 'sigil', uniforms: U, header: 'uniform float uCorrupt, uTime, uSigil; uniform vec3 uCenter;\n' + NOISE, pre: SIGIL_PRE } });
     const floor = new THREE.Mesh(new THREE.CircleGeometry(ARENA_R + 6, 128, 0), this.floorMat); floor.rotation.x = -Math.PI / 2; floor.position.copy(C).y += 0.005;
     floor.receiveShadow = true; G.add(floor); this.floor = floor;
-    const stone = marble(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 }), { tint: [0.17, 0.16, 0.155], U });
-    const dark = marble(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55 }), { tint: [0.07, 0.065, 0.065], U });
+    const stone = limeMat('column', { tint: [0.56, 0.54, 0.52], seam: { course: 1.6, len: 0, y0: 0, jw: 0.01 } });   // limestone (drums every 1.6 m)
+    const stone2 = limeMat('column', { tint: [0.56, 0.54, 0.52], seam: { course: 0, len: 0, jw: 0.01 } });     // (no joints: curved / rotated work)
+    const dark = limeMat('dark', { tint: [0.34, 0.325, 0.31] });                                                 // weathered darker limestone
     const gold = new THREE.MeshStandardMaterial({ color: 0xd9b26a, metalness: 1, roughness: 0.24, envMapIntensity: 1 });   // polished gold, lit only by real light
     this.gold = gold;
     // outer terraces (the sanctum is a raised disc in a sea of darkness)
+    // (the terraces step down to the temple's sunken court at y = -1.4, world.js MAP.courtY; each has its own riser -
+    // the same 128-gon as the floor disc so the bridge from the doors meets the disc edge to edge)
     for (let k = 0; k < 3; k++) {
-      const r0 = ARENA_R + 6 + k * 2.2, ring = new THREE.Mesh(new THREE.RingGeometry(r0, r0 + 2.2, 128, 1), k % 2 ? stone : dark);
+      const r0 = ARENA_R + 6 + k * 2.2, ring = new THREE.Mesh(new THREE.RingGeometry(r0, r0 + 2.2, 128, 1), k % 2 ? stone2 : dark);
       ring.rotation.x = -Math.PI / 2; ring.position.copy(C).y -= 0.35 * (k + 1); ring.receiveShadow = true; G.add(ring);
+    }
+    for (let k = 0; k < 4; k++) {
+      const r = ARENA_R + 6 + k * 2.2, y1 = k === 0 ? 0.005 : -0.35 * k, y0 = -0.35 * (k + 1);
+      const g = new THREE.CylinderGeometry(r, r, y1 - y0, 128, 1, true);
+      const m = new THREE.Mesh(g, k % 2 ? dark : stone2); m.position.set(C.x, C.y + (y0 + y1) / 2, C.z); m.castShadow = m.receiveShadow = true; G.add(m);
     }
     // the balustrade wall (collision) - low, broken in places, so you can see out into the void
     // the sanctum floor itself (collision: the open floor of the map is the temple level, far below)
@@ -86,17 +79,17 @@ export class Arena {
       this.world.addCollider({ x, z, w: 3.3, d: 0.6, h: 2.5, yaw: -a + Math.PI / 2 });   // (breaches stay open to the eye, not to the feet)
       if (i % 12 === 5 || i % 12 === 6) continue;   // breaches
       const h = 0.95 - (i % 7 === 3 ? 0.5 : 0);
-      const m = new THREE.Mesh(new THREE.BoxGeometry(3.25, h, 0.55), stone); m.position.set(x, C.y + h / 2, z); m.rotation.y = -a + Math.PI / 2; m.castShadow = m.receiveShadow = true; G.add(m);
+      const m = new THREE.Mesh(new THREE.BoxGeometry(3.25, h, 0.55), stone2); m.position.set(x, C.y + h / 2, z); m.rotation.y = -a + Math.PI / 2; m.castShadow = m.receiveShadow = true; G.add(m);
       const cap = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.12, 0.7), gold); cap.position.set(x, C.y + h + 0.06, z); cap.rotation.y = m.rotation.y; G.add(cap);
     }
     // gate posts flanking the south entrance (close the balustrade onto the causeway parapets)
     for (const sx of [-1, 1]) {
       const x = C.x + sx * 4.4, z = C.z + Math.sqrt((ARENA_R + 3.5) ** 2 - 4.4 * 4.4);
-      const m = new THREE.Mesh(new THREE.BoxGeometry(1.6, 2.2, 1.0), stone); m.position.set(x, C.y + 1.1, z); m.castShadow = m.receiveShadow = true; G.add(m);
+      const m = new THREE.Mesh(new THREE.BoxGeometry(1.6, 2.2, 1.0), stone2); m.position.set(x, C.y + 1.1, z); m.castShadow = m.receiveShadow = true; G.add(m);
       const cap = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.14, 1.15), gold); cap.position.set(x, C.y + 2.27, z); G.add(cap);
       this.world.addCollider({ x, z, w: 1.6, d: 1.0, h: 2.5 });
     }
-    // pillars: fluted marble shafts with gold capitals, some shattered mid-height
+    // pillars: fluted limestone shafts with gold capitals, some shattered mid-height
     const shaft = new THREE.CylinderGeometry(0.85, 0.95, 1, 48, 24, false);
     { const p = shaft.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); const a = Math.atan2(z, x); const r = Math.hypot(x, z); if (r < 0.5) continue; const k = 1 - 0.05 * Math.pow(Math.abs(Math.sin(a * 12)), 0.6); p.setX(i, x * k); p.setZ(i, z * k); } shaft.computeVertexNormals(); }
     const capG = new THREE.CylinderGeometry(1.35, 0.95, 0.9, 48); const baseG = new THREE.CylinderGeometry(1.25, 1.4, 0.8, 48);
@@ -108,7 +101,7 @@ export class Arena {
       const b = new THREE.Mesh(baseG, dark); b.position.set(x, C.y + 0.4, z); b.castShadow = b.receiveShadow = true; G.add(b);
       if (!broken) { const c = new THREE.Mesh(capG, gold); c.position.set(x, C.y + 0.8 + H + 0.45, z); c.castShadow = true; G.add(c); }
       else {   // the snapped-off drum lies in pieces nearby
-        for (let k = 0; k < 3; k++) { const d = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 1.4 + k * 0.4, 32), stone); d.rotation.set(Math.PI / 2 + (k - 1) * 0.2, a + k, 0); d.position.set(x + Math.cos(a + 1.2 + k) * (1.8 + k), C.y + 0.85, z + Math.sin(a + 1.2 + k) * (1.8 + k)); d.castShadow = d.receiveShadow = true; G.add(d); }
+        for (let k = 0; k < 3; k++) { const d = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 1.4 + k * 0.4, 32), stone2); d.rotation.set(Math.PI / 2 + (k - 1) * 0.2, a + k, 0); d.position.set(x + Math.cos(a + 1.2 + k) * (1.8 + k), C.y + 0.85, z + Math.sin(a + 1.2 + k) * (1.8 + k)); d.castShadow = d.receiveShadow = true; G.add(d); }
       }
       this.world.addCollider({ x, z, w: 2.0, d: 2.0, h: 1.6 + H });
       this.pillars.push({ x, z, H, broken });
@@ -116,8 +109,8 @@ export class Arena {
     // ruined arches behind (north): a great gate with its keystone gone
     for (const [ax, w, h] of [[-9, 6, 12], [0, 8, 17], [9, 6, 12]]) {
       const zA = C.z - ARENA_R - 9;
-      for (const sx of [-1, 1]) { const p = new THREE.Mesh(new THREE.BoxGeometry(1.6, h, 1.8), stone); p.position.set(C.x + ax + sx * w / 2, C.y + h / 2 - 1, zA); p.castShadow = true; G.add(p); }
-      const arch = new THREE.Mesh(new THREE.TorusGeometry(w / 2, 0.75, 16, 48, Math.PI * (ax === 0 ? 0.78 : 1)), stone); arch.position.set(C.x + ax, C.y + h - 1, zA); arch.rotation.z = ax === 0 ? 0.35 : 0; arch.castShadow = true; G.add(arch);
+      for (const sx of [-1, 1]) { const p = new THREE.Mesh(new THREE.BoxGeometry(1.6, h, 1.8), stone); p.position.set(C.x + ax + sx * w / 2, C.y + h / 2 - 1, zA); p.scale.y = (h + 0.45) / h; p.position.y -= 0.225; p.castShadow = true; G.add(p); }   // (piers reach down into the sunken court)
+      const arch = new THREE.Mesh(new THREE.TorusGeometry(w / 2, 0.75, 16, 48, Math.PI * (ax === 0 ? 0.78 : 1)), stone2); arch.position.set(C.x + ax, C.y + h - 1, zA); arch.rotation.z = ax === 0 ? 0.35 : 0; arch.castShadow = true; G.add(arch);
     }
     // the broken halo: a colossal gold ring hanging over the sanctum, cracked through, slowly turning
     this.halo = new THREE.Group(); this.halo.position.set(C.x, C.y + 22, C.z); G.add(this.halo);
@@ -169,7 +162,7 @@ export class Arena {
     // static architecture merged into one mesh per material (the sanctum is always in the scene now: few draw calls)
     const byMat = new Map(), drop = [];
     for (const m of G.children) {
-      if (!m.isMesh || m === floor || m === this.shaft || ![stone, dark, gold].includes(m.material)) continue;
+      if (!m.isMesh || m === floor || m === this.shaft || ![stone, stone2, dark, gold].includes(m.material)) continue;
       m.updateMatrix(); const g = m.geometry.clone().applyMatrix4(m.matrix);
       (byMat.get(m.material) || byMat.set(m.material, []).get(m.material)).push(g); drop.push(m);
     }

@@ -94,7 +94,11 @@ scene.add(sky);
 const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.05, 600);
 const sun = new THREE.DirectionalLight(0xa8bcdc, 1.35);   // cool midnight moonlight
 sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.00015; sun.shadow.normalBias = 0.012;
-const SC = sun.shadow.camera; SC.left = -45; SC.right = 45; SC.top = 45; SC.bottom = -45; SC.near = 1; SC.far = 160;   // whole arena casts shadows
+// The moon's shadow camera: 128 m square around the player (texel-snapped, below), placed 220 m up-light so every
+// caster on the map (the 22 m temple walls throw ~60 m shadows under the low hub moon) is always inside its depth range:
+// nothing pops in or out as you walk. Bias is in depth-buffer units, scaled to keep ~2.5 cm in metres.
+const SUN_DIST = 220; const SC = sun.shadow.camera; SC.left = -64; SC.right = 64; SC.top = 64; SC.bottom = -64; SC.near = 1; SC.far = SUN_DIST + 150;
+sun.shadow.bias = -0.025 / (SC.far - SC.near); sun.shadow.normalBias = 0.017;
 scene.add(sun, sun.target);
 const hemi = new THREE.HemisphereLight(0x4a5a7a, 0x0c0d10, 0.12); scene.add(hemi);
 const rim = new THREE.DirectionalLight(0x8a9ab8, 0.55); rim.position.set(-20, 10, -25); scene.add(rim);
@@ -327,7 +331,7 @@ const feetBaked = fetch('assets/foot_tables.json').then((r) => (r.ok ? r.json() 
 setStatus('Loading');
 const world = new World(scene);
 const blood = new BloodField(renderer, scene, camera); blood.setSize(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio());
-for (const m of [world.matFloor, world.matBlock, world.matAccent, world.matDark]) applyBloodToMaterial(m);
+for (const m of world.limeMats) applyBloodToMaterial(m);
 const input = new Input(renderer.domElement);
 const fx = new FX(scene, camera);
 fx.gp = new GPUParticles(renderer, scene); scene.remove(fx.gp.points); fxScene.add(fx.gp.points); fx.fieldScene = fxScene;
@@ -337,7 +341,7 @@ const player = new Player({ char, lib, world, input, fx, weapons, scene, hud });
 const photo = new PhotoMode({ camera, dom: renderer.domElement, player, char, weapons, input });
 const skirt = new Skirt(char, world);
 const rig = new CameraRig(camera, world);
-player.pos.set(0, MAP.F, 15); player.yaw = Math.PI;   // temple spawn, facing the great staircase
+player.pos.copy(MAP.spawn); player.yaw = Math.PI;   // Temple Grounds spawn, facing the temple and its great staircase
 // hide alt helmet set (Berserk) for now
 for (const n of ['BerserkHelmet', 'BerserkGorget', 'BerserkVisor']) { const o = char.root.getObjectByName(n); if (o) o.visible = false; }
 const bz = new Berserk(scene, char, fx, world); bz.blood = blood; fx.blood = blood; bz.vol = fire; fx.blast = blast;
@@ -348,7 +352,7 @@ player.onSwing = () => bz.addSwing(); hud.bz = bz;
 bz.onReady = () => { player.input.rumble(0.8, 0.5, 260); };   // no banner: the eyes, embers and red tracers say it
 const ghosts = new Afterimages(char, scene);
 const scorch = new ScorchField(); fx.cx.scorchField = scorch; loadCharTextures(); scorch.gp = fx.gp; scorch.world = world; scorch.cam = camera;   // rising embers / smoke off a fresh burn
-for (const m of [world.matFloor, world.matBlock, world.matAccent, world.matDark]) applyScorchToMaterial(m);   // body surface samples (used by the dash streak)
+for (const m of world.limeMats) applyScorchToMaterial(m);   // body surface samples (used by the dash streak)
 // ---- the Sanctum of the Arbiter (boss arena), combat (health / stamina / death), the boss
 const arena = new Arena(scene, world, fx.gp); applyScorchToMaterial(arena.floorMat);
 const ZONES = {
@@ -357,7 +361,7 @@ const ZONES = {
   arena: arena.profile() };
 const _sF = new THREE.Vector3(), _sR = new THREE.Vector3(), _sU = new THREE.Vector3(), _sP = new THREE.Vector3(), _sUp = new THREE.Vector3(0, 1, 0), _sX = new THREE.Vector3(1, 0, 0);
 const _fc = new THREE.Vector3(), _fcAt = new THREE.Vector3(); let _fcInit = false, _fcR = 6;
-let lunge = null, _lungeT = 0; let zone = 'hub'; let _ftAvg = 1 / 60, _drsT = 0, _drsUp = 0; const _lockW = new THREE.Vector3(); let _lockFor = null, _lockS = null; let _bzWas = false; const sunDir = ZONES.hub.sun.dir.clone().normalize().multiplyScalar(62);
+let lunge = null, _lungeT = 0; let zone = 'hub'; let _ftAvg = 1 / 60, _drsT = 0, _drsUp = 0; const _lockW = new THREE.Vector3(); let _lockFor = null, _lockS = null; let _bzWas = false; const sunDir = ZONES.hub.sun.dir.clone().normalize().multiplyScalar(SUN_DIST);
 // ---- zones on one continuous map: the rules switch at the great doors' threshold (applyZone), the lighting /
 // atmosphere blends smoothly with the position along the approach (blendZone)
 const _c3 = new THREE.Color(), _c3b = new THREE.Color();
@@ -379,28 +383,37 @@ function blendZone(k) {
   zoneK = k; const A = ZONES.hub, B = ZONES.arena, L = (a, b) => a + (b - a) * k;
   const col = (o, a, b) => o.copy(_c3.set(a)).lerp(_c3b.set(b), k);
   col(sun.color, A.sun.color, B.sun.color); sun.intensity = L(A.sun.intensity, B.sun.intensity);
-  sunDir.copy(A.sun.dir).normalize().lerp(_sR.copy(B.sun.dir).normalize(), k).normalize().multiplyScalar(62);
+  sunDir.copy(A.sun.dir).normalize().lerp(_sR.copy(B.sun.dir).normalize(), k).normalize().multiplyScalar(SUN_DIST);
   col(hemi.color, A.hemi.sky, B.hemi.sky); col(hemi.groundColor, A.hemi.ground, B.hemi.ground); hemi.intensity = L(A.hemi.intensity, B.hemi.intensity);
   col(rim.color, A.rim.color, B.rim.color); rim.intensity = L(A.rim.intensity, B.rim.intensity);
   col(focus.color, A.focus.color, B.focus.color); focus.intensity = L(A.focus.intensity, B.focus.intensity);
   col(scene.fog.color, A.fog.color, B.fog.color); scene.fog.density = L(A.fog.density, B.fog.density); col(scene.background, A.bg, B.bg);
   const U = sky.material.uniforms; for (const q of ['a', 'b', 'c']) U['u' + q.toUpperCase()].value.setRGB(...A.sky[q].map((v, i) => L(v, B.sky[q][i])));
   scene.environmentIntensity = L(A.envI, B.envI);
-  volLight.density = L(0.012, 0.03); volLight.floorY = L(MAP.F, ARENA_C.y); blood.planeY = k < 0.5 ? MAP.F : ARENA_C.y;
+  volLight.density = L(0.012, 0.03); volLight.floorY = L(MAP.F, ARENA_C.y);
   if (window.__lightTest && window.__lightTest.saved) window.__lightTest.saved = null;
 }
-// where the player stands decides the zone: north of the door threshold (hysteresis +-0.3 m) is the sanctum
-const DOOR_Z = MAP.doorZ, BLEND_Z0 = DOOR_Z + 7, BLEND_Z1 = DOOR_Z - 9;   // the light changes from inside the gate hall to the causeway's end
-function zoneTarget(p) { const t = THREE.MathUtils.clamp((BLEND_Z0 - p.z) / (BLEND_Z0 - BLEND_Z1), 0, 1); return t * t * (3 - 2 * t); }
+// where the player stands decides the zone: inside the temple enclosure, past the door threshold (hysteresis +-0.3 m)
+const DOOR_Z = MAP.doorZ, BLEND_Z0 = DOOR_Z + 7, BLEND_Z1 = DOOR_Z - 9;   // the light changes from under the portico to the sanctum's edge
+// The blend is a box in space: along the axis through the doors (z), within the doorway's corridor (x) and ONLY at the
+// sanctum's level (y): out on the terrace, on the staircase and beside the temple it is exactly 0, so the doorway's
+// light change can never reach the test area (it used to depend on z alone)
+const _ss = (a, b, x) => { const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+function zoneTarget(p) {
+  if (MAP.inTemple(p, 0)) return 1;   // anywhere inside the enclosure: the sanctum's light
+  const kz = _ss(BLEND_Z0, BLEND_Z1, p.z), ky = _ss(-1.6, -0.4, p.y), kx = 1 - _ss(MAP.stylo.hw - 2, MAP.stylo.hw + 2, Math.abs(p.x - MAP.X0));
+  return kz * ky * kx;
+}
 function updateZone(dt, snap = false) {
   const p = player.pos;
-  const inside = zone === 'arena' ? p.z < DOOR_Z + 0.3 : p.z < DOOR_Z - 0.3;
+  const inside = zone === 'arena' ? MAP.inTemple(p, 0.3) : MAP.inTemple(p, -0.3);
   if (inside && zone !== 'arena') { applyZone('arena'); combat.hp = combat.maxHp; combat.st = combat.maxSt; }
   else if (!inside && zone === 'arena') { applyZone('hub'); if (boss) { boss.reset(); combat.boss = null; } combat.hp = combat.maxHp; combat.st = combat.maxSt; }   // walking back out: the fight resets
   const kt = zoneTarget(p);
   const k = snap ? kt : zoneK + (kt - zoneK) * (1 - Math.exp(-4 * dt));   // spatial blend, eased in time (no pops after a debug warp)
   if (Math.abs(k - zoneK) > 1e-4 || snap) blendZone(k);
-  arena.awake = zone === 'arena' || (p.z < DOOR_Z + 18 && p.y > -1.5);   // the sanctum's fires burn once it can be seen (from the gallery landing / gate hall on)
+  blood.planeY = p.y > -3.2 ? ARENA_C.y : MAP.F;   // the level the blood lies on (reflection plane): terrace or sanctum level
+  arena.awake = zone === 'arena' || (p.z < DOOR_Z + 30 && p.y > -4.5 && Math.abs(p.x - MAP.X0) < MAP.stylo.hw + 4);   // the sanctum's fires burn once it can be seen (from the upper staircase / portico on)
 }
 function teleport(p, yaw) {
   // hard cut (under the black veil / at load): the camera's follow state jumps with the player - no drift across the map
@@ -409,7 +422,7 @@ function teleport(p, yaw) {
   player.group.position.copy(p); skirt.inited = false; rig.yaw = yaw + Math.PI; rig.pitch = 0.2;
   if (mblur.reset) mblur.reset();
 }
-const ARENA_SPAWN = ARENA_C.clone().add(new THREE.Vector3(0, 0, ARENA_R - 4)), HUB_SPAWN = new THREE.Vector3(0, MAP.F, 15);
+const ARENA_SPAWN = ARENA_C.clone().add(new THREE.Vector3(0, 0, ARENA_R - 4)), HUB_SPAWN = MAP.spawn.clone();
 let boss = null;
 const combat = new Combat({ player, bz, hud, fx, world, input, scene, onReset: () => {
   if (zone === 'arena') { teleport(ARENA_SPAWN, Math.PI); if (boss) boss.reset(); } else teleport(HUB_SPAWN, Math.PI);
