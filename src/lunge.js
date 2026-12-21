@@ -18,6 +18,7 @@ export class LungeBeam {
     const live = a && /\/leap$/.test(a.key) && !player.berserk && a.t >= FIRE && a.t < OUT;
     if (live && this.act !== a) {   // ignition: lock the aim to where the stab points
       this.act = a; this.hit = new Set(); this.dir.copy(player.facingVec()).setY(0).normalize(); this.aim = null;
+      this.mark = null;
       player.fx.addShake(0.3); player.fx.post.flash = Math.max(player.fx.post.flash || 0, 0.04); player.input.rumble(0.5, 0.8, 260);
     }
     const want = live ? (a.t < PEAK ? THREE.MathUtils.smoothstep(a.t, FIRE, PEAK) : 1 - THREE.MathUtils.smoothstep(a.t, HOLD, OUT)) : 0;
@@ -40,8 +41,16 @@ export class LungeBeam {
     this.to.copy(this.from).addScaledVector(this.dir, L);
     this.beam.hitK = struck ? 1 : 0; this.beam.flareK = 0.75;
     this.beam.set(this.from, this.to, RADIUS * (0.9 + 0.1 * Math.sin(time * 47)), this.I * 0.85, time);
+    // the lance sears a frozen furrow into the ground beneath it, and a frost crater where it strikes
+    const S = player.fx.cx && player.fx.cx.scorchField;
+    if (S && this.I > 0.3) {
+      if (!this.mark) { const gy = player.world.groundAt(this.from.x, this.from.z, this.from.y + 0.3).y;
+        this.mark = S.addLine(new THREE.Vector3(this.from.x, gy, this.from.z), gy, this.dir, { speed: 60, halfWidth: 0.34, height: Math.max(1.4, this.from.y - gy + 0.6), frost: true, heat: 0.9, life: 0.5 }); this.markO = this.from.clone(); }
+      S.front(this.mark, (this.to.x - this.markO.x) * this.dir.x + (this.to.z - this.markO.z) * this.dir.z);
+    }
     if (struck && this.I > 0.5 && this.act && !this.hit.has(struck)) {
       this.hit.add(struck); player.world.hitTarget(struck, DMG, this.to.clone(), 'beam', player);
+      if (player.fx.cx && player.fx.cx.markBurst) player.fx.cx.markBurst(this.to, 0.7, { frost: true, heat: 0.9, life: 0.45 });
       struck.flash = 1.4; player.fx.hitstop = Math.max(player.fx.hitstop, 0.05); player.input.rumble(0.8, 1, 180);
     }
     // frost glitter shed off the lance, drifting and settling
