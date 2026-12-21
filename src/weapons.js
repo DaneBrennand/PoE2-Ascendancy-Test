@@ -49,7 +49,7 @@ export class Weapons {
     const swordPts = [[0, -0.12, 0, 1], [0, 0.02, 0, 1], [0, 0.2, 0], [0.05, 0.22, 0], [-0.05, 0.22, 0], [0, 0.28, 0], [0, 0.36, 0], [0, 0.52, 0], [0, 0.68, 0], [0, 0.84, 0], [0, 1.0, 0], [0.06, 0.3, 0], [-0.06, 0.3, 0]];
     for (const p of swordPts) { p[0] *= HS; p[1] *= HS; }
     this.sheathCfg = {
-      hipPos: [0.261, 0.106, 0.164], hipDir: [0.06, -0.76, -0.65],   // (user 10:32: slid up its axis so the buckle sits at the top of the thigh, a little more diagonal) falchionRoll: Math.PI,
+      hipPos: [0.275, 0.106, 0.164], hipDir: [0.06, -0.76, -0.65], falchionRoll: Math.PI,   // (user 10:32: slid up its axis so the buckle sits at the top of the thigh, a little more diagonal; x = tightest rest pose without constant contact, PC scan)
       backOff: [0, 0, -0.02], backRoll: 0.8,   // Montante mount: socket-space offset, roll about the blade axis (rad)
       hipRoll: Math.PI,   // (user 10:18: the hip scabbards read upside down) turned 180 deg about the blade axis, sword re-seated with it
       R1: { pivot: 0.13 * HS, com: 0.45 * HS, out: 0.91 * HS, freq: 1.5, zeta: 0.42, ka: 0.45, kal: 0.25, twist: 0.3, max: 0.21, lim: [0.21, 0.02, 0.17, 0.07], hardMax: 0.45, rad: 0.03, samples: swordPts },
@@ -123,7 +123,7 @@ export class Weapons {
     this.capsules = [
       ['L_thigh_jntBnd', 'L_knee_jntBnd', 0.095], ['R_thigh_jntBnd', 'R_knee_jntBnd', 0.095],
       ['L_knee_jntBnd', 'L_ankle_jntBnd', 0.095], ['R_knee_jntBnd', 'R_ankle_jntBnd', 0.095],   // (the loose trouser legs)
-      ['L_thigh_jntBnd', 'R_thigh_jntBnd', 0.15],   // pelvis / buttocks
+      ['L_thigh_jntBnd', 'R_thigh_jntBnd', 0.135],   // pelvis / buttocks
       ['hip_jntBnd', 'spine_2_jntBnd', 0.15], ['spine_2_jntBnd', 'neck_jntBnd', 0.17],   // belly / back, chest / shoulder blades
       ['L_elbow_jntBnd', 'L_wrist_jntBnd', 0.05], ['R_elbow_jntBnd', 'R_wrist_jntBnd', 0.05], ['L_wrist_jntBnd', 'aux_L_Weapon_attachment_jntBnd', 0.055], ['R_wrist_jntBnd', 'aux_R_Weapon_attachment_jntBnd', 0.055],   // forearms / hands swinging past the hilts
       ['L_clavicle_jntBnd', 'L_shoulder_jntBnd', 0.085], ['R_clavicle_jntBnd', 'R_shoulder_jntBnd', 0.085], ['neck_jntBnd', 'head_jntBnd', 0.11],
