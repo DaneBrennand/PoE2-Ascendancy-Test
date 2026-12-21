@@ -402,12 +402,13 @@ export class FX {
             this.gp.emit(p, v.clone().multiplyScalar(0.03).add(new THREE.Vector3((Math.random() - 0.5) * 0.4, Math.random() * 0.3, (Math.random() - 0.5) * 0.4)), 0.6 + Math.random() * 0.6, 10, 0.012 + Math.random() * 0.01); }
         }
         if (!player.berserk && sp > 4 && this.gp) {   // bone form: the swing tears spirit out of the air - shadow smoke and ectoplasm wisps left on the arc
+          const fireK = player.buffActive ? 1 : 0;   // ghostfire wisps / embers on the arc only while the blade buff is active
           for (let i = 0; i < 18; i++) { const k = Math.random(), j = Math.min(b.pts.length - 2, Math.floor(k * (b.pts.length - 1))); const p = b.pts[j].clone().lerp(b.pts[j + 1], Math.random());
             this.gp.emit(p, v.clone().multiplyScalar(0.025).add(new THREE.Vector3((Math.random() - 0.5) * 0.3, Math.random() * 0.25, (Math.random() - 0.5) * 0.3)), 0.7 + Math.random() * 0.6, 10, 0.01 + Math.random() * 0.008); }
-          for (let i = 0; i < 14; i++) { const k = 0.3 + Math.random() * 0.7, j = Math.min(b.pts.length - 2, Math.floor(k * (b.pts.length - 1))); const p = b.pts[j].clone().lerp(b.pts[j + 1], Math.random());
+          for (let i = 0; i < Math.round(14 * fireK); i++) { const k = 0.3 + Math.random() * 0.7, j = Math.min(b.pts.length - 2, Math.floor(k * (b.pts.length - 1))); const p = b.pts[j].clone().lerp(b.pts[j + 1], Math.random());
             this.gp.emit(p, v.clone().multiplyScalar(0.05).add(new THREE.Vector3((Math.random() - 0.5) * 0.25, 0.1 + Math.random() * 0.3, (Math.random() - 0.5) * 0.25)), 0.6 + Math.random() * 0.6, 13, 0.0015 + Math.random() * 0.0015); }
           const ready = THEME.uReady.value;   // Berserk unlocked: red embers threaded into the swing
-          if (ready > 0.05) for (let i = 0; i < Math.round(12 * ready); i++) { const k = 0.5 + Math.random() * 0.5, j = Math.min(b.pts.length - 2, Math.floor(k * (b.pts.length - 1))); const p = b.pts[j].clone().lerp(b.pts[j + 1], Math.random());
+          if (ready > 0.05) for (let i = 0; i < Math.round(12 * ready * fireK); i++) { const k = 0.5 + Math.random() * 0.5, j = Math.min(b.pts.length - 2, Math.floor(k * (b.pts.length - 1))); const p = b.pts[j].clone().lerp(b.pts[j + 1], Math.random());
             this.gp.emit(p, v.clone().multiplyScalar(0.06).add(new THREE.Vector3((Math.random() - 0.5) * 0.2, Math.random() * 0.2, (Math.random() - 0.5) * 0.2)), 0.3 + Math.random() * 0.35, 14, 0.0012 + Math.random() * 0.001); }
         }
         if (sp > 5) { themeColor(0xff1a0a, this.tipLight.color); this.tipLight.position.copy(tip); this.tipLight.intensity = Math.max(this.tipLight.intensity, Math.min(5, (sp - 5) * 0.45)); }

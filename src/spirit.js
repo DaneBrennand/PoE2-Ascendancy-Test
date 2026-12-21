@@ -2,7 +2,7 @@
 //  - cyan ghostfire eyes burning inside the skull's sockets: soft volumetric glow spheres (depth-tested, the skull
 //    occludes them), a faint cyan light on the face, no lens flares
 //  - spirit wisps (ectoplasm, particle kind 13) streaming from the eyes and trailing behind the head as it moves
-//  - ghostfire licking off the blades (kind 12 re-lit cyan by the theme), shadow mist and wisps falling off the body
+//  - ghostfire on the blades (bladefire.js), shadow mist and wisps falling off the body
 //  - Berserk unlocked: red embers (kind 14, never re-themed) mix into the eye wisps and off the blades
 // Everything fades out as the Berserk transformation takes over (bone = 1 - bz.k).
 import * as THREE from 'three';
@@ -85,17 +85,15 @@ export class Spirit {
     this.glowData = this.eyes.map((e) => ({ p: e.p, I: bone * flick }));   // soft screen glow (main.js grade pass, depth-occluded)
     // ---- blades: ghostfire licking off the edges, a cold light on the steel, shadow mist sinking off them
     const blades = this.weapons.bladeSamples(7);
+    // fire / ghostfire / embers on the blades ONLY while the blade buff is active (user: never there by default;
+    // the buff itself drives the coat via bladebuff.js) - the cold shadow mist sinking off the steel stays
+    const bladeFireK = 0;
     let lp = null;
     for (const b of blades) {
       if (!gp || bone < 0.05) break;
       lp = b.pts[3];
-      // thin flipbook ghostfire licks along the edge (small: a few cm tall, never a torch)
-      for (let k = this.rate('bf' + b.key, 30 * bone, dt); k > 0; k--) {
-        const u = 0.25 + Math.random() * 0.75, f = u * (b.pts.length - 1), i0 = Math.min(b.pts.length - 2, Math.floor(f));
-        const p = b.pts[i0].clone().lerp(b.pts[i0 + 1], f - i0);
-        gp.emit(p, new THREE.Vector3((Math.random() - 0.5) * 0.12, 0.12 + Math.random() * 0.25, (Math.random() - 0.5) * 0.12), 0.3 + Math.random() * 0.25, 12, 0.0007 + Math.random() * 0.0006);
-      }
-      for (let k = this.rate('bw' + b.key, 4 * bone, dt); k > 0; k--) {
+      // (blade fire burns only while the Blade Buff is on: bladefire.js, driven by bladebuff.js)
+      for (let k = this.rate('bw' + b.key, 4 * bone * bladeFireK, dt); k > 0; k--) {
         const p = b.pts[2 + Math.floor(Math.random() * 5)].clone();
         gp.emit(p, new THREE.Vector3((Math.random() - 0.5) * 0.15, 0.12 + Math.random() * 0.2, (Math.random() - 0.5) * 0.15), 0.9 + Math.random() * 0.6, 13, 0.0016 + Math.random() * 0.0014);
       }
@@ -103,7 +101,7 @@ export class Spirit {
         const p = b.pts[1 + Math.floor(Math.random() * 6)].clone();
         gp.emit(p, new THREE.Vector3((Math.random() - 0.5) * 0.2, -0.15 - Math.random() * 0.2, (Math.random() - 0.5) * 0.2), 1.0 + Math.random() * 0.7, 10, 0.006 + Math.random() * 0.005);
       }
-      for (let k = this.rate('br' + b.key, 10 * ready, dt); k > 0; k--) {
+      for (let k = this.rate('br' + b.key, 10 * ready * bladeFireK, dt); k > 0; k--) {
         const p = b.pts[2 + Math.floor(Math.random() * 5)].clone();
         gp.emit(p, new THREE.Vector3((Math.random() - 0.5) * 0.2, 0.3 + Math.random() * 0.4, (Math.random() - 0.5) * 0.2), 0.3 + Math.random() * 0.3, 14, 0.001 + Math.random() * 0.001);
       }
