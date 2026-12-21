@@ -1076,9 +1076,11 @@ export class Player {
       orient(true);
       // ball-of-foot plant (toe-off): the ankle was placed from the authored foot vector; correct the small remainder so
       // the ball itself is exactly where it was planted, then re-solve
-      if (this.planterMode === 'loco' && ((F.lock && F.phase === 'toe') || (!F.lock && F.relToe)) && this.planterW * F.w > 0.01) {
-        const toe = worldPos(leg.toe, new THREE.Vector3());
-        const k = this.planterW * F.w, dx = (F.toe.x - toe.x) * k, dz = (F.toe.z - toe.z) * k;
+      const heelAnch = this.planterMode === 'loco' && F.lock && F.phase === 'heel' && F.hv && F.heelSet;
+      if (this.planterMode === 'loco' && (heelAnch || (F.lock && F.phase === 'toe') || (!F.lock && F.relToe)) && this.planterW * F.w > 0.01) {
+        const toe = heelAnch ? worldPos(leg.ankle, new THREE.Vector3()).add(F.hv.clone().applyQuaternion(leg.ankle.getWorldQuaternion(new THREE.Quaternion()))) : worldPos(leg.toe, new THREE.Vector3());
+        const anc = heelAnch ? F.heel : F.toe;
+        const k = this.planterW * F.w, dx = (anc.x - toe.x) * k, dz = (anc.z - toe.z) * k;
         if (dx * dx + dz * dz > 1e-6 && dx * dx + dz * dz < 0.01) {
           solveTwoBone(leg.thigh, leg.knee, leg.ankle, targets[side].clone().add(new THREE.Vector3(dx, 0, dz)), pole, legW);
           orient();
@@ -1094,6 +1096,11 @@ export class Player {
         if (need > 0.001) { solveTwoBone(leg.thigh, leg.knee, leg.ankle, worldPos(leg.ankle, new THREE.Vector3()).add(new THREE.Vector3(0, Math.min(need, 0.08), 0)), pole, 1); orient(); }
       }
       (F.ballOut || (F.ballOut = new THREE.Vector3())).setFromMatrixPosition(leg.toe.matrixWorld);
+      // heel sole point, measured once from the standing pose (foot flat): offset ankle -> ground under it, in the ankle's frame
+      if (!F.hv && this.planterMode === 'stand' && !a && this.speed < 0.05 && F.lock && (F.toeH ?? 1) < 0.03 && (F.animHNow ?? 1) < 0.09) {
+        const A = worldPos(leg.ankle, new THREE.Vector3()), gy = this.world.groundAt(A.x, A.z, A.y + 0.3).y;
+        F.hv = new THREE.Vector3(0, gy - A.y, 0).applyQuaternion(leg.ankle.getWorldQuaternion(new THREE.Quaternion()).invert());
+      }
     }
   }
 
@@ -1167,12 +1174,12 @@ export class Player {
       if (contact < 0.3 || F.armed === undefined) F.armed = true;   // one plant per stance: re-arm only once the foot is in its swing
       if (!F.lock && down && F.armed && !F.rstep) {
         F.armed = false;   // touchdown (continuous with whatever the foot is still blending out of)
-        F.relToe = false; F.lock = true; F.phase = 'heel'; F.pos.lerpVectors(desired, F.pos, F.w); F.aMin = aH; F.toeMin = tH; (F.dir || (F.dir = new THREE.Vector3())).copy(animDir);
+        F.relToe = false; F.lock = true; F.phase = 'heel'; F.heelSet = false; F.pos.lerpVectors(desired, F.pos, F.w); F.aMin = aH; F.toeMin = tH; (F.dir || (F.dir = new THREE.Vector3())).copy(animDir);
         // ball-first landing (side / back steps): plant the ball where it is touching down and let the heel come down about it
         if (tH < 0.045 && aH > 0.1 && F.ballOut) { F.phase = 'toe'; (F.toe || (F.toe = new THREE.Vector3())).copy(F.ballOut); F.ballFirst = true; } else F.ballFirst = false;
       }
       if (F.lock && !F.phase) {   // a foot already planted by the standing planter: carry it over as a heel plant
-        F.phase = 'heel'; F.aMin = aH; F.toeMin = tH; (F.dir || (F.dir = new THREE.Vector3())).copy(animDir);
+        F.phase = 'heel'; F.heelSet = false; F.aMin = aH; F.toeMin = tH; (F.dir || (F.dir = new THREE.Vector3())).copy(animDir);
       }
       if (F.lock) {
         F.aMin = Math.min(F.aMin, aH); F.toeMin = Math.min(F.toeMin, tH);
@@ -1186,8 +1193,15 @@ export class Player {
         // heel -> ball: the heel rises off its lowest point while the ball is on the ground
         if (F.phase === 'heel' && aH > F.aMin + 0.006 && ballDown) { F.phase = 'toe'; (F.toe || (F.toe = new THREE.Vector3())).copy(F.ballOut ? F.ballOut : new THREE.Vector3().copy(F.pos).add(Vr)); F.toeMin = tH; }   // the ball stays exactly where it is on screen
         if (F.phase === 'toe') { F.pos.x = F.toe.x - Vr.x; F.pos.z = F.toe.z - Vr.z; }
+        // heel phase: the HEEL (sole point under the ankle) is what touches - it holds, and the ankle rolls forward about it
+        // as the foot comes down flat (holding the ankle instead dragged the heel ~0.2 m/s through every heel strike)
+        if (F.phase === 'heel' && F.hv) {
+          const hw = _fdC.copy(F.hv).applyQuaternion(F.quat);
+          if (!F.heelSet) { (F.heel || (F.heel = new THREE.Vector3())).set(F.pos.x + hw.x, 0, F.pos.z + hw.z); F.heelSet = true; }
+          F.pos.x = F.heel.x - hw.x; F.pos.z = F.heel.z - hw.z;
+        }
         // ...and once that heel is down, the ankle holds (a normal heel phase from here on)
-        if (F.phase === 'toe' && F.ballFirst && aH < 0.085) { F.phase = 'heel'; F.ballFirst = false; F.aMin = aH; }
+        if (F.phase === 'toe' && F.ballFirst && aH < 0.085) { F.phase = 'heel'; F.heelSet = false; F.ballFirst = false; F.aMin = aH; }
         F.pos.y = desired.y;                               // height always follows the animation (heel roll, lift)
         const err = Math.hypot(F.pos.x - desired.x, F.pos.z - desired.z); F.dbgErr = err;
         // release: the ball lifts (toe phase), the whole foot lifts without rolling (heel phase), or the authored contact
