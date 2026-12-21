@@ -71,7 +71,9 @@ const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'h
 // Render resolution: never more than ~1440p worth of pixels however big the window / DPI (the full-res passes scale
 // with pixel count), times a dynamic scale that drops when frames run long and recovers when there is headroom.
 const PIX_BUDGET = 3.7e6; let renderScale = 1;
-function targetPR() { const base = Math.min(devicePixelRatio, params.has('lowres') ? 1 : 1.5); return Math.max(0.4, Math.min(base, Math.sqrt(PIX_BUDGET / (innerWidth * innerHeight))) * renderScale); }
+// native resolution: one rendered pixel per screen pixel (4K renders 4K). ?lowres = 1 css px; ?drs = dynamic resolution
+// (off by default - it upscaled and blurred the image); ?pr=<x> forces a pixel ratio for tests
+function targetPR() { if (params.has('pr')) return +params.get('pr'); const base = params.has('lowres') ? 1 : devicePixelRatio; return Math.max(0.4, base * renderScale); }
 renderer.setPixelRatio(targetPR());
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 1.0;
@@ -502,7 +504,7 @@ function frame(now) {
   const rawFt = (now - last) / 1000;
   { // dynamic resolution: watch the smoothed frame time; step the render scale down when frames run long, back up with headroom
     _ftAvg = _ftAvg * 0.95 + Math.min(0.1, Math.max(0, rawFt)) * 0.05; _drsT += Math.max(0, rawFt);
-    if (_drsT > 2.0 && !document.getElementById('loading')) {
+    if (_drsT > 2.0 && params.has('drs') && !document.getElementById('loading')) {
       let ns = renderScale; if (_ftAvg > 0.0205 && renderScale > 0.6) ns = renderScale - 0.1; else if (_ftAvg < 0.0175 && renderScale < 1) { _drsUp += _drsT; if (_drsUp > 6) { ns = renderScale + 0.1; _drsUp = 0; } } else _drsUp = 0;
       _drsT = 0; if (Math.abs(ns - renderScale) > 0.01) { renderScale = Math.round(ns * 10) / 10; dispatchEvent(new Event('resize')); }
     }
@@ -545,7 +547,7 @@ function frame(now) {
   world.update(gdt);
   fx.update(gdt, player, weapons);
   spirit.update(gdt, player); bz.update(gdt, player);
-  blood.update(gdt);
+  blood.follow(player.group.position.x, player.group.position.z); blood.update(gdt);
   if (blast.burstPos) { if (blast.noFire) { blast.shock = Math.max(0, blast.shock - gdt * 1.6); blast.time += gdt; } else blast.update(gdt, blast.anchor, 0); }
   fx.gp.update(gdt, renderer.getPixelRatio(), innerHeight);
   rig.update(dt, player, input, fx);
@@ -633,7 +635,8 @@ function frame(now) {
   blood.renderReflection([fx.gp.points]);
   updateLightPool();
   if (--_sscsScan <= 0) { _sscsScan = 90; scanContactShadows(); }
-  if (debugView.active) debugView.render(); else composer.render();   // F4: material-ID / mesh-ID / normals / lighting / wireframe
+  if (debugView.active) debugView.render(); else composer.render();
+  if (window.__afterRender) window.__afterRender();   // autotest frame capture (inert otherwise)   // F4: material-ID / mesh-ID / normals / lighting / wireframe
 }
 // warm-up behind the loading screen: every hidden mesh (berserk helmet/gorget/visor, skirt), the fluid fire and blast
 // simulations, particles, blood and every post pass are compiled/allocated now, so toggling Berserk never hitches
@@ -671,3 +674,6 @@ mark('done'); console.log('load timings', JSON.stringify(window.__loadT)); loadi
 setTimeout(() => loading.remove(), 1200);
 
 requestAnimationFrame(frame);
+
+// autotest mode (testing on the user's own GPU via tools/testsrv.py): inert unless ?autotest= is in the URL
+if (params.get('autotest')) import('./autotest.js').then((m) => m.runAutotest(params.get('autotest'), params.get('run') || params.get('autotest')));
