@@ -55,7 +55,7 @@ export class Spirit {
       bz.boneEyes[i].copy(e.p);
       for (const m of [e.outer, e.inner]) { m.position.copy(e.p); m.visible = bone > 0.01; }
       e.outer.material.uniforms.uI.value = 2.6 * bone * flick;
-      e.inner.material.uniforms.uI.value = 9.0 * bone * flick;   // HDR: blooms like a real light source
+      e.inner.material.uniforms.uI.value = 5.5 * bone * flick;   // HDR: blooms like a real light source, but stays cyan (9.0 clipped to a white-hot point, visible past the skull from behind)
       // ready: the cores run hotter (the red flare itself comes from the lens pass, Berserk.eyeData)
       e.inner.material.uniforms.uCol.value.setRGB(0.25 + 1.4 * ready, 1.5 - 0.5 * ready, 2.3 - 0.9 * ready);
       // head velocity (for the trailing lag), clamped: a pose snap or a tiny hitstop dt must never fling wisps/embers
@@ -72,10 +72,10 @@ export class Spirit {
         // spirit wisps pouring from the sockets, left behind as the head moves (they lag the motion: ghostly trails)
         // Berserk ready: the same wisps pour from the sockets in blood red, mixed into (and partly replacing) the cyan
         for (let k = this.rate('rw' + i, 16 * ready, dt); k > 0; k--) {
-          const vv = wispV(0.15); gp.emit(born(vv, 0.02), vv, 0.6 + Math.random() * 0.6, 15, 0.0012 + Math.random() * 0.0012);
+          const vv = wispV(0.15); gp.emit(born(vv, 0.02), vv, 0.6 + Math.random() * 0.6, 15.25, 0.0012 + Math.random() * 0.0012);
         }
         for (let k = this.rate('ew' + i, 15 * bone * (1 - 0.55 * ready), dt); k > 0; k--) {
-          const vv = wispV(0.15); gp.emit(born(vv, 0.02), vv, 0.6 + Math.random() * 0.6, 13, 0.0011 + Math.random() * 0.0011);
+          const vv = wispV(0.15); gp.emit(born(vv, 0.02), vv, 0.6 + Math.random() * 0.6, 13.25, 0.0011 + Math.random() * 0.0011);
         }
         for (let k = this.rate('er' + i, 5 * ready, dt); k > 0; k--) {   // Berserk ready: a few smouldering red embers (14.25: deep red, never white-hot) rise from the sockets
           const vv = v.clone().multiplyScalar(-0.1).addScaledVector(out, 0.06 + Math.random() * 0.08).add(new THREE.Vector3((Math.random() - 0.5) * 0.12, 0.12 + Math.random() * 0.16, (Math.random() - 0.5) * 0.12));

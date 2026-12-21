@@ -292,7 +292,7 @@ const gradePass = new ShaderPass({ uniforms: { uThemeRed: { value: 0 }, uGlow0: 
     vec3 eyeGlow(vec4 e, float vis){
       if (vis <= 0.001) return vec3(0.0);
       vec2 d = (vUv - e.xy) * vec2(uAspect, 1.0); float r = length(d) * e.z / 3.0; float I = e.w * vis;
-      return vec3(0.2, 1.9, 2.05) * (exp(-r * r / 0.0000022) * 2.2 + exp(-r / 0.0042) * 0.65 + exp(-r / 0.015) * 0.12) * I; }
+      return vec3(0.2, 1.9, 2.05) * (exp(-r * r / 0.0000022) * 1.3 + exp(-r / 0.0042) * 0.65 + exp(-r / 0.015) * 0.12) * I; }
     // glowing-eye flare (Berserk visor / bone-form 'ready'): a red-hot core (Berserk only: uEyeCore = Berserk k; in bone
     // form the cyan socket glow is the core and the red sits AROUND it, so the two never add up to white), a soft red halo
     // and a short, soft horizontal glare. The long thin anamorphic line and the white-gold heat exist only on the
