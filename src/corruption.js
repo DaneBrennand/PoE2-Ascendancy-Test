@@ -640,7 +640,7 @@ export class Corruption {
       gp.emit(center.clone().add(new THREE.Vector3(Math.cos(ang) * 0.3, rnd(0.3), Math.sin(ang) * 0.3)), v, 1.4 + Math.random() * 0.8, 5, 0.35 + Math.random() * 0.25);
     }
     this.fx.flashLight(center.clone().setY(center.y + 0.8), 0xff3020, 160 * P, 22 * P, 0.6);   // bright light flash
-    this.fx.post.flash = Math.max(this.fx.post.flash || 0, 1.0);
+    this.fx.post.flash = Math.max(this.fx.post.flash || 0, 0.35);   // a punch, not a white-out (1.0 washed the screen ~75 % white for ~0.3 s and hid the cut opening under the blade)
     this.fx.addShake(0.4 * P); this.fx.hitstop = Math.max(this.fx.hitstop, 0.1);
     this.fx.post.ca = Math.max(this.fx.post.ca, 1.0 * P); this.fx.post.pulse = Math.max(this.fx.post.pulse, 1.0);
     this.fx.post.slow = 0.35;   // brief slow-motion
