@@ -381,3 +381,4 @@ UI
 - ❌ (00:21) Audio: no sci-fi sounding sounds/packs anywhere - dark fantasy only. (branch audio)
 - ❌ (00:23) Still flickering ground/limestone, especially in the boss arena - looks like z-fighting or noise that jumps around. (branch flicker2)
 - ❌ (00:24) Human: no meshes labelled 'Fur' in the hair; textures must use alpha properly. (branch human)
+- ❌ (00:29) Jump: feet come together in the air but don't lift at the same time - each leg lifts differently depending on which was the back/lead foot (phase-aware take-off). (branch moves)
