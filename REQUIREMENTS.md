@@ -308,3 +308,10 @@ UI
   - Burn-mark particles are red. kind 0 was silently dropped by gp.emit, so burn marks emitted no embers. They now use kind 11.25 (flame ember in Berserk red) and kind 20.25 (smoke with a red glint); the boss's kind 11/20 particles are unchanged. Each mark stamps its own element while it emits (forceRed), so a burn mark's embers stay red in bone form.
   - Verified in-game: emitHeat queues ~39 embers and 5 smoke per second for a fresh crater. 122 programs, no shader errors.
 - 🟡 Verified on the user's PC (RTX, native 1982x1078): 10-deg camera orbits + 2-deg fine yaw/pitch sweeps at the test area, the temple approach and the sanctum: brightness changes smoothly with what is in view, no pops (SSCS / GTAO on vs off identical in shape); a real walk through the great doors: no step at the threshold (21.3 -> 21.4); 0 new shader programs during the run, 0 shader errors. Remaining jumps found only where the camera collides with a block (boom clamps to 0.6 m, wall fills the frame) - camera, not lighting. Tests: _tests/light_orbit.js, light_fine.js, light_test.js.
+
+## 21 Dec 22:16 - new HUD (from the user's mockup) + boss slash direction
+- ❌ (in progress, branch hud) Replace the player HUD with the user's mockup frame (HUD_Back/Front/Bars layers, bottom centre, scaled down): 12 skill slots (LB LT | D-pad x4 | A B X Y | RB RT) with fitting skill icons from the user's set, controller prompts from the user's input icons, keycap/mouse prompts for KB&M, switching live with the device.
+- ❌ (in progress) Red HP bar + green stamina bar with a scrolling shimmering liquid look. Stamina stays as a mechanic (user changed their mind).
+- ❌ (in progress) Berserk readiness lights up on the HUD; no 'Berserk Ready' text.
+- ❌ (in progress) Boss HUD top centre from HUD_BOSS_Back/Bar/Front; boss stun meter not visible.
+- ❌ (in progress) Boss slashes must be streaking slash trails like the player's (reuse the player's slash trail system), not particle masses.
