@@ -190,9 +190,9 @@ export function cutoutVariant(base, src) {
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
         if (texture2D(uCutMap, vCutUv).a < uCutTest) discard;
         ${src.userData.skirtDissolve ? '{ vec4 diffuseColor = vec4(1.0); ' + BERSERK_GLSL.skirt + ' }' : ''}`);
-    if (src.userData.trLayer !== undefined) trCutChunks(src.userData.trLayer).inject(sh);   // ascension burn / reveal mask (trmask.js)
+    if (src.userData.trLayer !== undefined) trCutChunks(src.userData.trLayer, !!src.userData.trRigid).inject(sh);   // ascension burn / reveal mask (trmask.js)
   };
-  m.customProgramCacheKey = () => 'cut_' + (src.userData.skirtDissolve ? 's' : '') + (src.userData.trLayer !== undefined ? 'tr' : '') + base.type;
+  m.customProgramCacheKey = () => 'cut_' + (src.userData.skirtDissolve ? 's' : '') + (src.userData.trLayer !== undefined ? (src.userData.trRigid ? 'trR' : 'tr') : '') + base.type;
   return m;
 }
 // per-source cached variant of a shared override material (e.g. GTAO's MeshNormalMaterial)
