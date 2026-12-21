@@ -7,7 +7,9 @@ import * as THREE from 'three';
 
 // layers: 0 outfit (clothes / armour / sandals), 1 hair, 2 skin, 3 the bone body being revealed
 export const TR = {
-  uTrFront: { value: new THREE.Vector4(-1, -1, -1, 9) },   // per-layer threshold in field units (idle: nothing cut)
+  uTrFront: { value: new THREE.Vector4(-1, -1, -1, 9) },
+  uTrBrief: { value: 9 },
+  uTrToLocal: { value: new THREE.Matrix4() },   // world -> the character's root space (~ bind space): rigid burnables (weapons, scabbards)   // the outfit's loincloth / briefs region (briefK) never burns past this front: kept until the bone plates there appear   // per-layer threshold in field units (idle: nothing cut)
   uTrTime: { value: 0 }, uTrHeat: { value: 0 }, uTrWet: { value: 0 }, uTrGlow: { value: 1 }, uTrCrack: { value: 0 },
   layer: [0, 1, 2, 3].map((i) => ({ value: i })),
 };
@@ -18,7 +20,7 @@ export const TR_LAYER = { cloth: 0, hair: 1, skin: 2, bone: 3 };
 // Polynomial hash (no sin): transform.js evaluates the identical function on the CPU to place embers / blood at the
 // burning front, so the GPU and CPU fronts agree.
 export const TR_GLSL = /* glsl */`
-  uniform vec4 uTrFront; uniform float uTrTime, uTrHeat, uTrWet, uTrGlow, uTrCrack, uTrLayer;
+  uniform vec4 uTrFront; uniform float uTrTime, uTrHeat, uTrWet, uTrGlow, uTrCrack, uTrLayer, uTrBrief;
   varying vec3 vTrP;
   float trH(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
   float trN(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
@@ -32,10 +34,13 @@ export const TR_GLSL = /* glsl */`
     float d = length((p - vec3(0.0, 0.93, 0.02)) * vec3(1.0, 1.0, 1.3));   // distance from the pelvis: the extremities (face, hands, feet) go first, the pelvis last
     return (1.25 - d) * 0.6 + n * 0.45;
   }
+  // the briefs region (bind pose, metres): below the navel down to the tops of the thighs, front and back, soft-edged
+  float trBriefK(vec3 p){ return smoothstep(0.70, 0.76, p.y) * (1.0 - smoothstep(1.0, 1.06, p.y)) * (1.0 - smoothstep(0.17, 0.24, abs(p.x))); }
   // signed distance (field units) of this surface point from its layer's front: < 0 = gone (outfit / hair / skin
   // burned away; bone not yet revealed). 9.0 = idle (no transformation running for this layer)
   float trEdge(){
     float th = uTrLayer < 0.5 ? uTrFront.x : uTrLayer < 1.5 ? uTrFront.y : uTrLayer < 2.5 ? uTrFront.z : uTrFront.w;
+    if (uTrLayer < 0.5 && th > -0.5) th = mix(th, min(th, uTrBrief), trBriefK(vTrP));   // the outfit over the groin outlasts the bone reveal there
     if (uTrLayer > 2.5) return th > 8.0 ? 9.0 : th - trField(vTrP);
     return th < -0.5 ? 9.0 : trField(vTrP) - th;
   }`;
@@ -108,7 +113,7 @@ const FRAG_EMIT = /* glsl */`
 
 // vertex: the burning edge curls up and away (peels) and the melting skin sags (same field, same fronts)
 const TR_VERT = /* glsl */`
-  uniform vec4 uTrFront; uniform float uTrHeat, uTrLayer;
+  uniform vec4 uTrFront; uniform float uTrHeat, uTrLayer, uTrBrief;
   float trHv(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
   float trNv(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(mix(trHv(i), trHv(i + vec3(1,0,0)), f.x), mix(trHv(i + vec3(0,1,0)), trHv(i + vec3(1,1,0)), f.x), f.y),
@@ -124,25 +129,27 @@ const TR_VERT = /* glsl */`
 const VERT_DISP = /* glsl */`
   if (uTrLayer < 1.5) {
     float th = uTrLayer < 0.5 ? uTrFront.x : uTrFront.y;
-    if (th > -0.5) { float e = trFieldV(position) - th; float k = 1.0 - smoothstep(0.0, 0.07, e); k *= step(0.0, e);
+    if (uTrLayer < 0.5 && th > -0.5) th = mix(th, min(th, uTrBrief), smoothstep(0.70, 0.76, vTrP.y) * (1.0 - smoothstep(1.0, 1.06, vTrP.y)) * (1.0 - smoothstep(0.17, 0.24, abs(vTrP.x))));
+    if (th > -0.5) { float e = trFieldV(vTrP) - th; float k = 1.0 - smoothstep(0.0, 0.07, e); k *= step(0.0, e);
       transformed += normalize(objectNormal) * k * k * 0.014 + vec3(0.0, 0.006, 0.0) * k; }   // the burning edge curls up and away
   } else if (uTrLayer < 2.5 && uTrHeat > 0.001) {
-    float sag = uTrHeat * uTrHeat * (0.006 + 0.016 * trNv(position * 7.0));
+    float sag = uTrHeat * uTrHeat * (0.006 + 0.016 * trNv(vTrP * 7.0));
     transformed.y -= sag; transformed -= normalize(objectNormal) * sag * 0.25;   // the melting flesh slumps
   }`;
-function inject(sh, layerU) {
-  Object.assign(sh.uniforms, { uTrFront: TR.uTrFront, uTrTime: TR.uTrTime, uTrHeat: TR.uTrHeat, uTrWet: TR.uTrWet, uTrGlow: TR.uTrGlow, uTrCrack: TR.uTrCrack, uTrLayer: layerU });
-  sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vTrP;\n' + TR_VERT + '\nvoid main() {\n  vTrP = position;');
+function inject(sh, layerU, rigid = false) {
+  Object.assign(sh.uniforms, { uTrToLocal: TR.uTrToLocal, uTrFront: TR.uTrFront, uTrBrief: TR.uTrBrief, uTrTime: TR.uTrTime, uTrHeat: TR.uTrHeat, uTrWet: TR.uTrWet, uTrGlow: TR.uTrGlow, uTrCrack: TR.uTrCrack, uTrLayer: layerU });
+  // skinned meshes: bind-pose position; rigid burnables (weapons, scabbards on bones): their world position in the character's root space
+  sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vTrP; uniform mat4 uTrToLocal;\n' + TR_VERT + '\nvoid main() {\n  vTrP = ' + (rigid ? '(uTrToLocal * modelMatrix * vec4(position, 1.0)).xyz' : 'position') + ';');
   sh.fragmentShader = sh.fragmentShader.replace('void main() {', TR_GLSL + '\nvoid main() {');
 }
 // shaded material: cut + burn / tear / wet shading. layer: TR_LAYER value. Call before the material first compiles.
-export function applyTrMask(m, layer) {
+export function applyTrMask(m, layer, rigid = false) {
   if (m.userData.trLayer !== undefined) return m;
-  m.userData.trLayer = layer;
+  m.userData.trLayer = layer; if (rigid) m.userData.trRigid = true;
   const prev = m.onBeforeCompile, layerU = TR.layer[layer];
   m.onBeforeCompile = (sh, r) => {
     if (prev) prev(sh, r);
-    inject(sh, layerU);
+    inject(sh, layerU, rigid);
     sh.vertexShader = sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + VERT_DISP);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + FRAG_CUT);
@@ -156,14 +163,14 @@ export function applyTrMask(m, layer) {
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + FRAG_EMIT);
   };
   const key = m.customProgramCacheKey ? m.customProgramCacheKey.bind(m) : () => '';
-  m.customProgramCacheKey = () => key() + '_tr';
+  m.customProgramCacheKey = () => key() + (rigid ? '_trR' : '_tr');
   m.needsUpdate = true;
   return m;
 }
 // auxiliary pass variant (depth / normal / black occluder): only the cut. Used by character.js cutoutVariant.
-export function trCutChunks(layer) {
+export function trCutChunks(layer, rigid = false) {
   const layerU = TR.layer[layer];
-  return { inject: (sh) => { inject(sh, layerU); sh.fragmentShader = sh.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + FRAG_CUT); } };
+  return { inject: (sh) => { inject(sh, layerU, rigid); sh.fragmentShader = sh.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + FRAG_CUT); } };
 }
 
 // ---- CPU twin of trField (identical maths) for placing particles on the burning front
@@ -176,6 +183,8 @@ function n3(x, y, z) {
   return L(L(L(h3(ix, iy, iz), h3(ix + 1, iy, iz), fx), L(h3(ix, iy + 1, iz), h3(ix + 1, iy + 1, iz), fx), fy),
            L(L(h3(ix, iy, iz + 1), h3(ix + 1, iy, iz + 1), fx), L(h3(ix, iy + 1, iz + 1), h3(ix + 1, iy + 1, iz + 1), fx), fy), fz);
 }
+const sst = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+export const trBriefKJS = (p) => sst(0.70, 0.76, p.y) * (1 - sst(1.0, 1.06, p.y)) * (1 - sst(0.17, 0.24, Math.abs(p.x)));
 export function trFieldJS(p) {
   let qx = p.x * 4, qy = p.y * 4, qz = p.z * 4;
   const wx = n3(qx * 0.6 + 1.3, qy * 0.6 + 7.1, qz * 0.6 + 3.7), wy = n3(qx * 0.6 + 5.2, qy * 0.6 + 2.9, qz * 0.6 + 8.4), wz = n3(qx * 0.6 + 9.1, qy * 0.6 + 4.4, qz * 0.6 + 1.6);
