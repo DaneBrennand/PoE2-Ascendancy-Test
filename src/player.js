@@ -1054,7 +1054,10 @@ export class Player {
         if (this.planterMode === 'loco') {
           // planted: the held orientation fully. Letting go: the held orientation eases over to the free one first and only
           // the last bit of the weight fades, so the boot never swings at lift-off
-          if (first && !F.lock && F.w > 0) F.quat.slerp(wq, 1 - Math.exp(-dt * 25));
+          if (first && !F.lock && F.w > 0) {
+            if (F.rstep) { const R = F.rstep; F.quat.slerp(wq, R.e >= 1 ? 1 : Math.max(0, (R.e - (R.eq ?? 0)) / (1 - (R.eq ?? 0)))); R.eq = R.e; }   // re-step: turns with the step's progress (in the air)
+            else F.quat.slerp(wq, 1 - Math.exp(-dt * 25));
+          }
           const qw = this.planterW * (F.lock ? 1 : Math.min(1, F.w * 4));
           if (qw > 0.001) wq.slerp(F.quat, qw);
         } else if (this.planterW * F.w > 0.01 && F.lock) wq.slerp(F.quat, this.planterW * F.w * 0.85);
@@ -1082,9 +1085,12 @@ export class Player {
         }
       }
       // swing clearance (see above): lift the whole foot if its ball, as posed, is closer than ~2 cm (sole) to the ground
-      if (F.swEnv > 0.01 && !F.lock) {
+      // (a re-placing step lifts the ball itself along the step's arc - a toe-down foot would otherwise scrape across)
+      const rsU = F.rstep ? Math.min(1, F.rstep.t) : -1, rsK = rsU >= 0 ? Math.sqrt(Math.sin(Math.PI * rsU)) : 0;
+      if ((F.swEnv > 0.01 || rsK > 0.01) && !F.lock) {
         const toe = worldPos(leg.toe, new THREE.Vector3());
-        const need = (this.world.groundAt(toe.x, toe.z, toe.y + 0.3).y + 0.042 - toe.y) * F.swEnv;
+        const g0 = this.world.groundAt(toe.x, toe.z, toe.y + 0.3).y;
+        const need = Math.max((g0 + 0.042 - toe.y) * F.swEnv, rsK > 0 ? (g0 + 0.035 + F.rstep.h * Math.sin(Math.PI * rsU) - toe.y) * rsK : 0);
         if (need > 0.001) { solveTwoBone(leg.thigh, leg.knee, leg.ankle, worldPos(leg.ankle, new THREE.Vector3()).add(new THREE.Vector3(0, Math.min(need, 0.08), 0)), pole, 1); orient(); }
       }
       (F.ballOut || (F.ballOut = new THREE.Vector3())).setFromMatrixPosition(leg.toe.matrixWorld);
@@ -1134,7 +1140,7 @@ export class Player {
   updatePlanter(F, desired, contact, dt, side) {
     const other = this.feet[side === 'L' ? 'R' : 'L'];
     const ankleQ = new THREE.Quaternion(); this.b[side].ankle.getWorldQuaternion(ankleQ);
-    if (this.planterW < 0.02) { F.lock = false; F.phase = null; F.step = null; F.pos.copy(desired); F.quat.copy(ankleQ); F.w = 0; return; }
+    if (this.planterW < 0.02) { F.lock = false; F.phase = null; F.rstep = null; F.step = null; F.pos.copy(desired); F.quat.copy(ankleQ); F.w = 0; return; }
     if (F.step) {
       F.step.t += dt / F.step.dur;
       const t = Math.min(1, F.step.t); const e = t * t * (3 - 2 * t);
@@ -1159,7 +1165,7 @@ export class Player {
       const animDir = _fdA.set(V.x, 0, V.z); if (animDir.lengthSq() < 1e-6) animDir.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)); animDir.normalize();
       const down = contact > 0.3 && (aH < 0.13 || tH < 0.05);
       if (contact < 0.3 || F.armed === undefined) F.armed = true;   // one plant per stance: re-arm only once the foot is in its swing
-      if (!F.lock && down && F.armed) {
+      if (!F.lock && down && F.armed && !F.rstep) {
         F.armed = false;   // touchdown (continuous with whatever the foot is still blending out of)
         F.relToe = false; F.lock = true; F.phase = 'heel'; F.pos.lerpVectors(desired, F.pos, F.w); F.aMin = aH; F.toeMin = tH; (F.dir || (F.dir = new THREE.Vector3())).copy(animDir);
         // ball-first landing (side / back steps): plant the ball where it is touching down and let the heel come down about it
@@ -1170,7 +1176,9 @@ export class Player {
       }
       if (F.lock) {
         F.aMin = Math.min(F.aMin, aH); F.toeMin = Math.min(F.toeMin, tH);
-        F.dir.lerp(animDir, 1 - Math.exp(-dt * (3 + turn * 2.5))).normalize();   // yaw lock, pivoting gently with the body
+        // yaw lock, pivoting with the body: on the ball (toe phase: the ankle swings round the planted ball) at the old rate;
+        // a flat foot (heel phase, pivot = ankle) barely turns - a sharp turn re-places it with a step instead of sweeping the toe
+        F.dir.lerp(animDir, 1 - Math.exp(-dt * (F.phase === 'toe' ? 3 + turn * 2.5 : 1 + turn * 0.5))).normalize();
         const qYaw = _fqY.setFromUnitVectors(animDir, F.dir);
         F.quat.copy(ankleQ).premultiply(qYaw);
         const Vr = _fdB.copy(V).applyQuaternion(qYaw);
@@ -1185,13 +1193,25 @@ export class Player {
         // release: the ball lifts (toe phase), the whole foot lifts without rolling (heel phase), or the authored contact
         // has ended and the foot is on its way up; err is only a safety net
         const lifted = F.phase === 'toe' ? (F.ballFirst ? tH > F.toeMin + 0.04 && aH > F.aMin + 0.02 : tH > F.toeMin + 0.02) : (aH > F.aMin + 0.03 && !ballDown);
-        if (lifted || (contact < 0.3 && (tH > F.toeMin + 0.008 || aH > F.aMin + 0.08)) || err > 0.3) {
+        if (err > 0.2 && !lifted) {
+          // a sharp change of direction swings the body round over a planted foot faster than the stride can follow:
+          // instead of dragging it, the foot is picked up and re-placed with a quick step (then plants again)
+          F.lock = false; F.phase = null; F.relToe = false; F.relLift = 0;
+          F.rstep = { from: F.pos.clone(), t: 0, dur: Math.min(0.24, 0.13 + err * 0.3), h: Math.min(0.07, 0.03 + err * 0.15) };
+        } else if (lifted || (contact < 0.3 && (tH > F.toeMin + 0.008 || aH > F.aMin + 0.08)) || err > 0.3) {
           F.relToe = F.phase === 'toe';   // leaving from the ball: it peels off from where it is (no jump back to the ankle pin)
           F.lock = false; F.phase = null;
-          F.relLift = Math.min(0.08, err * 0.45);   // the planted spot has fallen behind the animation (tight turn): catch up with a little step, not a skid
+          F.relLift = Math.min(0.08, err * 0.45);   // any offset left from the plant is caught up with a little lift, not a skid
         }
         else F.w = 1;   // on the ground: the plant takes over at once (F.pos started at the foot's current spot, so no jump)
       }
+      if (F.rstep && !F.lock) {
+        const R = F.rstep; R.t += dt / R.dur; const u = Math.min(1, R.t), e = u * u * (3 - 2 * u); R.e = e;
+        F.pos.lerpVectors(R.from, desired, e); F.pos.y = desired.y + Math.sin(Math.PI * u) * R.h; F.w = 1; F.liftNow = 0;
+        if (u >= 1) { F.rstep = null; F.armed = true; this.fx.footstep && this.fx.footstep(F.pos, 0.2); }   // lands: plants again on the next touchdown check
+        return;
+      }
+      F.rstep = null;
       if (!F.lock) {
         // in the air: let go over the early swing (the remaining offset melts away while the foot travels, no pop)
         F.w = Math.max(0, F.w - dt * 9);
@@ -1205,7 +1225,7 @@ export class Player {
       F.liftNow = !F.lock && F.w > 0 ? (F.relLift || 0) * Math.sin(Math.PI * Math.min(1, (1 - F.w) * 1.15)) : 0;
       return;
     }
-    F.release = false; F.phase = null;
+    F.release = false; F.phase = null; F.rstep = null;
     if (contact > 0.5 && ((F.animH ?? 0) < 0.13 || (F.lock && (F.toeH ?? 1) < 0.045))) {   // only plant a foot that is actually down (heel, or a ball still on the ground) - never freeze one mid-air
       if (!F.lock) { F.lock = true; F.pos.copy(desired); F.quat.copy(ankleQ); F.w = 0; }
       F.w = Math.min(1, F.w + dt * 12);
