@@ -48,7 +48,7 @@ export function addSSS(m, matName, renderer, opts = {}) {
     }
     if (opts.extra) opts.extra(sh); for (const k of Object.keys(SSS)) sh.uniforms[k] = SSS[k];
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uSssMap; uniform vec3 uSunDirView; uniform vec3 uSunColor; uniform float uSssStrength; uniform vec3 uSssDist; uniform vec3 uSssTint; uniform float uTransmit, uSunRange; uniform int uTapN; uniform vec2 uSpotNF, uNBias;\n' + SSS_AMOUNT)
-      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + TRANSMIT_GLSL)
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n#define TRANS_WRAP ' + (opts.transmitWrap ?? 0.25).toFixed(3) + '\n' + TRANSMIT_GLSL)
       .replace('#include <opaque_fragment>', `
         #ifdef SSS_DIFFUSE_PASS
           // subsurface diffuse only (sss.js): the lit diffuse that enters the material, tinted/weighted by the SSS
@@ -90,7 +90,7 @@ const TRANSMIT_GLSL = /* glsl */`
           T += exp(-th * Tk);
         }
         T /= 12.0;
-        float back = clamp(0.25 - dot(normal, directionalLights[0].direction), 0.0, 1.0);
+        float back = clamp(TRANS_WRAP - dot(normal, directionalLights[0].direction), 0.0, 1.0);
         reflectedLight.directDiffuse += directionalLights[0].color * T * back * BRDF_Lambert(material.diffuseColor) * uSssTint * sA;
       }
     }
@@ -108,7 +108,7 @@ const TRANSMIT_GLSL = /* glsl */`
         T /= 12.0;
         vec3 lv = spotLights[0].position + vViewPosition; float ld = length(lv); vec3 L = lv / ld;
         float att = getDistanceAttenuation(ld, spotLights[0].distance, spotLights[0].decay) * getSpotAttenuation(spotLights[0].coneCos, spotLights[0].penumbraCos, dot(L, spotLights[0].direction));
-        float back = clamp(0.25 - dot(normal, L), 0.0, 1.0);
+        float back = clamp(TRANS_WRAP - dot(normal, L), 0.0, 1.0);
         reflectedLight.directDiffuse += spotLights[0].color * att * T * back * BRDF_Lambert(material.diffuseColor) * uSssTint * sA;
       }
     }
