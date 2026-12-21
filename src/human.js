@@ -34,14 +34,14 @@ function humanMaterial(name, r) {
   let m;
   switch (name) {
     case 'HumanSkin':   // DielectricSpecGloss + Skin.fxgraph: SSS 1.0, Translucency 0.3, fuzz 0.57, oil 0.09
-      // dielectric skin: F0 0.028 (ior 1.4, full specular), the authored roughness map remapped into the 0.33-0.50
+      // dielectric skin: F0 0.028 (ior 1.4, full specular), the authored roughness map remapped into the 0.38-0.52
       // lobe range (wet eyes / lips at the glossy end), a light fuzz sheen, and cavity occlusion from the AO channel
       // on the direct diffuse too (eye sockets, lip line, nostrils read under the key light, not only in ambient)
-      m = pbr(name, r, { physical: true, params: { ior: 1.4, specularIntensity: 1.0, sheen: 0.12, sheenRoughness: 0.6, sheenColor: new THREE.Color(0.85, 0.7, 0.62) } });
+      m = pbr(name, r, { physical: true, params: { ior: 1.4, specularIntensity: 0.85, sheen: 0.12, sheenRoughness: 0.6, sheenColor: new THREE.Color(0.85, 0.7, 0.62) } });
       m.onBeforeCompile = (sh) => {
         sh.fragmentShader = sh.fragmentShader
-          .replace('#include <map_fragment>', '#include <map_fragment>\n  diffuseColor.rgb *= mix(1.0, texture2D(aoMap, vAoMapUv).r, 0.5);')
-          .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = 0.33 + 0.17 * roughnessFactor;');
+          .replace('#include <map_fragment>', '#include <map_fragment>\n  diffuseColor.rgb *= mix(1.0, texture2D(aoMap, vAoMapUv).r, 0.4);')
+          .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = 0.38 + 0.14 * roughnessFactor;');
       };
       addSSS(m, name, r, { berserk: false, skin: true, key: 'humanskin', transmitWrap: -0.15, amount: 0.6, sssTex: T('HumanSkin_sss.webp', true, r) });   // transmission only where the light is truly behind (ears, fingers, nostrils), never a lit-side wash
       break;

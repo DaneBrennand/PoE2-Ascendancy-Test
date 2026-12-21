@@ -62,10 +62,10 @@ const COMP_FS = /* glsl */`
     if (!fin4(d) || !fin4(vec4(b, 1.0))) { gl_FragColor = s; return; }   // never composite an invalid scatter sample
     float amt = clamp((abs(d.a) - 0.02) / 0.98, 0.0, 1.0) * step(0.01, abs(d.a));
     vec3 add = b - d.rgb;
-    // human skin (negative alpha): scatter may redistribute light but never paint a crevice brighter than ~1.3x its
+    // human skin (negative alpha): scatter may redistribute light but never paint a crevice brighter than ~2x its
     // own lit diffuse - nostril rims / eyelid creases / mouth corners otherwise glow as thin red lines, because the
     // half-res blur pulls bright neighbours into sub-pixel-thin dark geometry
-    if (d.a < 0.0) add = min(add, vec3(dot(d.rgb, vec3(0.2126, 0.7152, 0.0722))) * 1.3 + 1e-5);
+    if (d.a < 0.0) add = min(add, vec3(dot(d.rgb, vec3(0.2126, 0.7152, 0.0722))) * 2.0 + 1e-5);
     s.rgb = max(s.rgb + add * amt * uStrength, 0.0);
     gl_FragColor = s;
   }`;
