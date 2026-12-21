@@ -202,7 +202,7 @@ export class GPUParticles {
           } else if (kind < 3.5) { // blood
             c = vec3(0.45, 0.0, 0.02) + vec3(0.4, 0.01, 0.02) * (1.0 - age); a = 0.85 * fadeOut; stretch = 0.05;
           } else if (kind < 4.5) { // dust / rock smoke: pale warm grey, billowing out and thinning (reads on a dark floor)
-            c = fract(kind) > 0.1 ? vec3(0.40, 0.64, 0.68) * (1.0 - 0.45 * age) : vec3(0.24, 0.225, 0.21) * (1.0 - 0.3 * age);   // 4.25: frost vapour off a frost-coated blade (pale bone-form cyan, sinks like dust) a = smoothstep(0.0, 0.08, age) * (1.0 - smoothstep(0.2, 1.0, age)) * 0.42; stretch = 0.3; size *= 1.0 + age * 1.2;   // velocity-stretched wisp, noise-eroded strand (never a puff) stretch = 0.02; size *= 0.8 + age * 1.6;
+            c = fract(kind) > 0.35 ? vec3(0.30, 0.245, 0.15) * (1.0 - 0.3 * age) : fract(kind) > 0.1 ? vec3(0.40, 0.64, 0.68) * (1.0 - 0.45 * age) : vec3(0.24, 0.225, 0.21) * (1.0 - 0.3 * age);   // 4.4: chaff / straw dust out of a struck training dummy   // 4.25: frost vapour off a frost-coated blade (pale bone-form cyan, sinks like dust) a = smoothstep(0.0, 0.08, age) * (1.0 - smoothstep(0.2, 1.0, age)) * 0.42; stretch = 0.3; size *= 1.0 + age * 1.2;   // velocity-stretched wisp, noise-eroded strand (never a puff) stretch = 0.02; size *= 0.8 + age * 1.6;
           } else if (kind < 5.5) { c = vec3(0.0); a = 0.0; stretch = 0.0;
           } else if (kind > 20.5) { // frost mote: ice-white glint cooling to glacial blue, twinkling
             float tw = 0.55 + 0.9 * fract(sin(seed * 63.1 + floor(age * 18.0 + seed * 5.0) * 7.3) * 4375.5);

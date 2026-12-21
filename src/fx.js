@@ -435,7 +435,7 @@ export class FX {
       if (a.trail) I += 0.4;
       if (I > 0) this.cx.bladeCrackle(weapons, I, dt);
     }
-    for (const d of player.world.dummies) if (d.corrupt > 0.15 && Math.random() < d.corrupt * dt * 30) {
+    for (const d of player.world.dummies) if (!d.training && d.corrupt > 0.15 && Math.random() < d.corrupt * dt * 30) {
       const p = d.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 0.5));
       this.cx.bolts.add(p, p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.6, Math.random() * 0.5, (Math.random() - 0.5) * 0.6)), { jitter: 0.7, life: 0.06, width: 0.02, branch: 0.3 });
     }
@@ -449,7 +449,7 @@ export class FX {
       w.mesh.scale.setScalar(w.s * (1 + k * 0.8)); w.mesh.material.uniforms.uFade.value = Math.min(1, w.t / 0.04) * (1 - k) * (1 - k);
       if (false) { const e = new THREE.Vector3((Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 1.6, 0).applyQuaternion(w.mesh.quaternion).multiplyScalar(w.mesh.scale.x).add(w.mesh.position);
         this.parts.emit(e, w.vel.clone().multiplyScalar(0.3), 0.5, 0.05, new THREE.Color(3, 0.9, 0.3), {}); }
-      for (const d of this.world ? this.world.dummies : []) if (!w.hitSet.has(d) && d.pos.distanceTo(w.mesh.position) < 1.0 * w.mesh.scale.x + (d.extra || 0)) { w.hitSet.add(d); this.world.hitTarget(d, 30, d.pos, 'wave'); d.flash = 1; d.wobV.x += w.vel.x * 0.3; d.wobV.y += w.vel.z * 0.3; this.hitSpark(d.pos.clone().setY(w.mesh.position.y), 2, null); }
+      for (const d of this.world ? this.world.dummies : []) if (!w.hitSet.has(d) && d.pos.distanceTo(w.mesh.position) < 1.0 * w.mesh.scale.x + (d.extra || 0)) { w.hitSet.add(d); this.world.hitTarget(d, 30, d.pos, 'wave'); d.flash = 1; d.wobV.x += w.vel.x * 0.3; d.wobV.y += w.vel.z * 0.3; this.hitSpark(d.pos.clone().setY(w.mesh.position.y), 2, null, w.vel.clone(), d); }
     }
     this.waves = this.waves.filter((w) => { if (w.t >= w.dur) { this.scene.remove(w.mesh); w.mesh.material.dispose(); return false; } return true; });
     for (const r of this.rings) { r.t += dt; const k = r.t / r.dur; r.mesh.scale.setScalar(r.r0 + (r.r1 - r.r0) * (1 - (1 - k) ** 3)); r.mesh.material.opacity = (1 - k) * r.op; }
@@ -479,6 +479,10 @@ export class FX {
     }
   }
   hitSpark(pos, dmg, player, dir = null, target = null) {
+    if (target && target.training && target.impacts) {   // training dummies: straw / splinters / chaff and the sway only - no energy, flash or blood
+      target.impacts.hit(target, pos, dir || new THREE.Vector3(0, -1, 0), Math.min(2, 0.6 + dmg * 0.3));
+      this.hitstop = Math.max(this.hitstop, 0.045 + dmg * 0.012); this.addShake(0.15 + dmg * 0.08); return;
+    }
     if (player && player.human) { if (target) this.van.hit(pos, dir || new THREE.Vector3(0, -1, 0), Math.min(2, 0.6 + dmg * 0.3), target); }   // vanilla: dust + grit, no energy
     else this.cx.hit(pos, dir || new THREE.Vector3(0, -1, 0), Math.min(2, 0.6 + dmg * 0.3), target);
     this.hitstop = Math.max(this.hitstop, 0.045 + dmg * 0.012);
