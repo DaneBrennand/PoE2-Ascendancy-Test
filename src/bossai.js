@@ -7,7 +7,7 @@
 // Poise: damage builds stagger; small flinches out of neutral, a full posture break knocks him down (bonus damage).
 import * as THREE from 'three';
 import { HOLY } from './boss.js';
-import { HolyGround, HolyLightning, SpearTrail, DivineBeam, LightShafts, applyHolyGround } from './bossfx.js';
+import { HolyGround, HolyLightning, SpearTrail, DivineBeam, LightShafts, BladeFire, Debris, applyHolyGround } from './bossfx.js';
 import { ARENA_C, ARENA_R } from './arena.js';
 
 const BOSS_DMG = 0.5;   // global boss damage scale (halved by request: his hits now take ~8-10 to kill you)
@@ -39,7 +39,10 @@ const ATTACKS = {
   fire:     { clip: 'orbit_totem_01', ph: [P1, P2], range: [0, 9], cd: 30, w: 1.4, ev: { 1.1: 'ignite' }, recover: 0.5, cond: (b) => !b.fireOn },
   // ascended
   aThrust:  { clip: 'ascended_attack_01', ph: [P2], range: [0, 4.2], cd: 2.2, w: 3, track: [[0, 0.65]], moves: [[0.45, 0.78, 2.2], [1.45, 1.62, 1.0]], auto: true, dmg: 175, recover: 0.55, sfx: 'spear' },
-  grand:    { clip: 'extended_spear_combo_01', ph: [P1], range: [0, 4.5], cd: 24, w: 0.9, track: [[0, 1.2], [2.0, 2.3], [4.6, 5.0], [8.8, 9.3], [11.5, 11.8]], moves: [[1.1, 1.4, 1.5], [4.8, 5.05, 1.8], [9.1, 9.35, 1.6], [11.6, 11.9, 1.6]], auto: true, dmg: 135, recover: 1.0, sfx: 'spear' },
+  // the grand combo is the user's mock-up video beat for beat (ct = clip time): crackling wind-up, burning blade, a great
+  // crescent sweep (2.2), quick cuts, take-off (4.22), the dive slam that plants the spear and leaves a scorched crater
+  // (5.03), two low laps of the rim, the spear retrieved (9.3), more cuts, the spear hurled into the floor (11.9)
+  grand:    { clip: 'extended_spear_combo_01', grand: true, slamAt: 5.03, ph: [P1], range: [0, 4.5], cd: 24, w: 0.9, track: [[0, 1.2], [2.0, 2.3], [4.6, 5.0], [8.8, 9.3], [11.5, 11.8]], moves: [[1.1, 1.4, 1.5], [4.8, 5.05, 1.8], [9.1, 9.35, 1.6], [11.6, 11.9, 1.6]], auto: true, dmg: 135, recover: 1.0, sfx: 'spear' },
   aSweep:   { clip: 'ascended_attack_02', ph: [P2], range: [0, 4.2], cd: 2.8, w: 2.5, track: [[0, 0.7], [1.0, 1.25], [2.3, 2.7]], moves: [[0.6, 0.88, 1.6], [1.15, 1.4, 1.2], [2.6, 2.88, 1.6]], auto: true, dmg: 185, recover: 0.6, sfx: 'spear' },
   aCombo:   { clip: 'ascended_spear_combo_01', ph: [P2], range: [0, 5], cd: 9, w: 2.2, track: [[0, 1.1], [2.0, 2.3], [3.1, 3.45], [4.8, 5.2]], moves: [[1.05, 1.35, 1.8], [2.2, 2.45, 1.4], [3.3, 3.55, 1.6], [5.0, 5.3, 1.8]], auto: true, dmg: 150, recover: 1.0, sfx: 'spear' },
   aHeaven:  { clip: 'ascended_spear_throw_01', ph: [P2], range: [6, 40], cd: 13, w: 1.8, track: [[0, 99]], ev: { auto: 'release' }, recover: 0.7 },
@@ -56,7 +59,7 @@ export class Arbiter {
     this.pos = ARENA_C.clone().add(new THREE.Vector3(0, 0, -6)); this.yaw = 0; this.hover = 0;
     scene.add(model.root); model.root.visible = false;
     this.ground = new HolyGround(); applyHolyGround(arena.floorMat);
-    this.bolts = new HolyLightning(scene, camera); this.trail = new SpearTrail(scene); this.beam = new DivineBeam(scene, fx.gp); this.ground.shafts = new LightShafts(scene); this.ground.gp = fx.gp; this.ground.groundY = ARENA_C.y;
+    this.bolts = new HolyLightning(scene, camera); this.trail = new SpearTrail(scene); this.blade = new BladeFire(scene); this.debris = new Debris(scene); this.later = []; this.beam = new DivineBeam(scene, fx.gp); this.ground.shafts = new LightShafts(scene); this.ground.gp = fx.gp; this.ground.groundY = ARENA_C.y;
     this.light = new THREE.PointLight(0xffd7a0, 0, 12, 2); scene.add(this.light);
     // the lock-on / hit target the player's attacks look for
     const self = this;
@@ -69,7 +72,7 @@ export class Arbiter {
     this.hp = this.maxHp; this.hpChip = this.maxHp; this.stagger = 0; this.phase = P1; this.cd = {}; this.fireOn = false; this.fireT = 0; this.wrath = 0; this.gone = false;
     this.pos.copy(ARENA_C).add(new THREE.Vector3(0, 0, -7)); this.yaw = 0; this.hover = 0;
     this.state = 'dormant'; this.engaged = false; this.act = null; this.stateT = 0; this.storm = []; this.proj = []; this.ireS = null;
-    this.ground.clear(); this.arena.U.uCorrupt.value = 0; HOLY.uWrath.value = 0; HOLY.uBurn.value = 0; HOLY.uDissolve.value = 0;
+    this.ground.clear(); if (this.debris) this.debris.clear(); this.later = []; this.arena.U.uCorrupt.value = 0; HOLY.uWrath.value = 0; HOLY.uBurn.value = 0; HOLY.uDissolve.value = 0;
     this.model.root.visible = this.arena.active;
     // dormant: standing at the end of the sanctum, barely breathing, waiting (the emergence cine lies on the floor
     // for most of its length, so it is not used)
@@ -112,7 +115,8 @@ export class Arbiter {
   // ------------------------------------------------------------------ main update
   update(dt) {
     this.t += dt; HOLY.uTime.value = this.t; this.stateT += dt;
-    this.ground.update(dt); this.bolts.update(dt);
+    this.ground.update(dt); this.bolts.update(dt); this.debris.update(dt);
+    if (this.later.length) { const due = this.later.filter((e) => this.t >= e.at); if (due.length) { this.later = this.later.filter((e) => this.t < e.at); for (const e of due) e.fn(); } }
     if (!this.arena.active) { this.model.root.visible = false; return; }
     this.model.root.visible = !this.gone && !(this.state === 'dormant' || (this.state === 'intro' && this.introT < 1.2));
     if (this.state === 'dormant') {
@@ -258,7 +262,9 @@ export class Arbiter {
     // swooping dash: up on the wings, then a dive along a line through where you were
     if (d.swoop) this.swoopMove(t0, t, dt);
     // strike windows
-    const hits = d.hits ? d.hits : d.auto ? (this.model.meta.clips[d.clip].hits || []).filter((h) => h[2] > 18).map((h) => [h[0], h[1] + 0.03, d.dmg]) : [];
+    const hits = d.hits ? d.hits : d.auto ? (d._hits || (d._hits = (this.model.meta.clips[d.clip].hits || []).filter((h) => h[2] > 18).map((h) => [h[0], h[1] + 0.03, d.dmg,
+      Object.assign({ spd: h[2] }, d.slamAt !== undefined && Math.abs(h[0] - d.slamAt) < 0.06 ? { slam: 3.6, heavy: true, crater: 6.2 } : {})]))) : [];
+    if (d.grand) this.grandFx(t0, t, dt);
     hits.forEach((h, i) => {
       if (t >= h[0] && t <= h[1] && !A.hit.has(i)) { if (this.strike(h[2], h[3] || {})) A.hit.add(i); }
       if (t >= h[0] && t0 < h[0]) this.strikeFx(h[3] || {}, d);
@@ -306,10 +312,92 @@ export class Arbiter {
     // a flash of holy light rides the spear's edge as it strikes
     this.gp.flowBurst(p1, 260, 3.5, 0.45, { radius: 0.06, size: 0.0018, kind: 19, per: 16 });
     for (let i = 0; i < 8; i++) this.gp.emit(p1.clone(), new THREE.Vector3((Math.random() - 0.5) * 4, Math.random() * 2, (Math.random() - 0.5) * 4), 0.2 + Math.random() * 0.2, 18, 0.005);
+    if (o.crater) { this.craterFx(p1.clone().setY(this.pos.y), o.crater); return; }
     if (o.slam) this.slamFx(p1.clone().setY(this.pos.y));
+    if ((o.spd || 0) > 45 || o.heavy) {
+      // a heavy cut: the burning blade throws a fan of embers and gold crackle off its edge; low cuts chip the floor
+      const v = p1.clone().sub(this.trail.prevTip || p1).multiplyScalar(30); if (v.length() > 18) v.setLength(18);
+      for (let i = 0; i < 70; i++) this.gp.emit(p0.clone().lerp(p1, 0.5 + Math.random() * 0.7), v.clone().multiplyScalar(0.25 + Math.random() * 0.4).add(new THREE.Vector3((Math.random() - 0.5) * 3, Math.random() * 2.5, (Math.random() - 0.5) * 3)), 0.35 + Math.random() * 0.6, Math.random() < 0.5 ? 17 : 19, 0.003 + Math.random() * 0.003);
+      for (let i = 0; i < 3; i++) this.bolts.strike(p1.clone(), p1.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2.4, (Math.random() - 0.3) * 1.4, (Math.random() - 0.5) * 2.4)), { life: 0.16, width: 0.03, forks: 1, restrikes: 1, jitter: 0.3, gold: 1, depth: 4 });
+      if (p1.y < this.pos.y + 0.9) { this.debris.burst(p1.clone(), 8, { speed: 3, up: 3, size: 0.06, groundY: this.pos.y, heat: 0.5, life: 3 }); this.smoke(p1.clone().setY(this.pos.y), 14, 0.6, 1.5); }
+    }
+  }
+  // dark smoke puffs rolling out along the floor (soft dark field particles)
+  smoke(c, n, r0, speed, life = 1.6) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * 6.28, r = r0 * (0.5 + Math.random() * 0.7), v = speed * (0.4 + Math.random() * 0.8);
+      const p = new THREE.Vector3(c.x + Math.cos(a) * r, c.y + 0.12 + Math.random() * 0.4, c.z + Math.sin(a) * r);
+      this.gp.emit(p, new THREE.Vector3(Math.cos(a) * v, 0.25 + Math.random() * 0.5, Math.sin(a) * v), life * (0.7 + Math.random() * 0.6), Math.random() < 0.7 ? 10 : 20, 0.03 + Math.random() * 0.035);
+    }
+  }
+  // the grand slam: a blinding white-gold flash, then a scorched crater (HolyGround type 4: char, embers, molten cracks,
+  // gold fissures, a burning rim; it cools to grey plates that break away), rock debris, fire on the rim, smoke
+  craterFx(c, R) {
+    const gy = this.pos.y; c.y = gy; this.act && (this.act.craterC = c.clone(), this.act.craterR = R);
+    this.ground.crater(c, R, 11, 1);
+    this.fx.flashLight(c.clone().setY(gy + 1.4), 0xfff0d0, 40, R * 3.2, 0.5);
+    this.fx.post.burst = { p: c.clone().setY(gy + 0.6), I: 0.85 };   // lens flare at the impact (a local blinding flash, no screen white-out)
+    this.fx.addShake(0.55); this.fx.hitstop = Math.max(this.fx.hitstop, 0.06);
+    for (let i = 0; i < 7; i++) { const a = (i / 7) * 6.28 + Math.random() * 0.6, r = R * (0.45 + Math.random() * 0.5); this.bolts.strike(c.clone().setY(gy + 0.06), c.clone().add(new THREE.Vector3(Math.cos(a) * r, 0.04, Math.sin(a) * r)), { life: 0.9, width: 0.045, forks: 2, restrikes: 7, jitter: 0.16, gold: 1, depth: 5 }); }
+    this.gp.flowBurst(c.clone().setY(gy + 0.3), 1500, 11, 0.5, { ring: true, radius: 0.5, size: 0.0026, kind: 19, per: 50 });   // the spiky radial edge of the flash
+    for (let i = 0; i < 260; i++) { const a = Math.random() * 6.28, v = 2 + Math.random() * 8; this.gp.emit(c.clone().setY(gy + 0.2), new THREE.Vector3(Math.cos(a) * v, 1 + Math.random() * 5, Math.sin(a) * v), 0.6 + Math.random() * 1.2, Math.random() < 0.5 ? 17 : 18, 0.003 + Math.random() * 0.004); }
+    for (let i = 0; i < 320; i++) { const a = Math.random() * 6.28, r = R * (0.86 + Math.random() * 0.14); this.gp.emit(new THREE.Vector3(c.x + Math.cos(a) * r, gy + 0.05, c.z + Math.sin(a) * r), new THREE.Vector3(Math.cos(a) * 0.8, 1.2 + Math.random() * 2.2, Math.sin(a) * 0.8), 0.5 + Math.random() * 0.6, 16, 0.022 + Math.random() * 0.02); }   // the rim catches fire
+    this.smoke(c, 110, R * 0.9, 1.8, 2.2);
+    this.debris.burst(c, 46, { speed: 4, up: 5, size: 0.16, ring: R * 0.85, groundY: gy, heat: 0.9, life: 5 });
+    this.debris.burst(c, 28, { speed: 7, up: 8, size: 0.13, ring: 0.4, groundY: gy, heat: 1, life: 5 });
+    // ~2.2 s later the cooled plates break away: fragments lift and scatter, a puff of dust off the rim
+    this.later.push({ at: this.t + 2.2, fn: () => { this.debris.burst(c, 60, { speed: 1.6, up: 2.2, size: 0.14, ring: R * 0.55, groundY: gy, heat: 0.0, life: 4.5, spread: 1 }); this.smoke(c, 40, R * 0.8, 0.8, 2.0); } });
+  }
+  // per-frame choreography of the grand combo (see ATTACKS.grand)
+  grandFx(t0, t, dt) {
+    const A = this.act, at = (x) => t >= x && t0 < x, gy = this.pos.y;
+    // wind-up: gold crackle on the floor around him and up the spear
+    if (t > 0.25 && t < 1.3 && Math.random() < dt * 16) {
+      const a = Math.random() * 6.28, r = 0.8 + Math.random() * 2.2; const p = this.pos.clone().add(new THREE.Vector3(Math.cos(a) * r, 0.04, Math.sin(a) * r));
+      this.bolts.strike(p, p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.6, 0, (Math.random() - 0.5) * 1.6)), { life: 0.14, width: 0.025, forks: 1, restrikes: 1, jitter: 0.3, gold: 1, depth: 4 });
+      if (Math.random() < 0.4) { const p0 = V(), p1 = V(); this.spearSeg(p0, p1); this.bolts.strike(p1.clone(), p0.clone().lerp(p1, 0.4), { life: 0.12, width: 0.02, forks: 1, restrikes: 1, jitter: 0.25, gold: 1, depth: 4 }); }
+    }
+    // take-off: dark smoke blasts out along the floor, rock chips thrown up
+    if (at(4.22)) {
+      this.smoke(this.pos, 120, 0.9, 5.5, 1.8);
+      this.debris.burst(this.pos, 30, { speed: 5, up: 6, size: 0.1, ring: 0.8, groundY: gy, heat: 0.15, life: 4 });
+      this.gp.flowBurst(this.pos.clone().setY(gy + 0.15), 600, 6, 0.5, { ring: true, radius: 0.5, size: 0.002, kind: 19, per: 30 });
+      this.fx.addShake(0.22);
+    }
+    // airborne: drift toward the middle of the sanctum so the two low laps (radius ~8 m) stay inside its walls
+    if (t > 4.25 && t < 5.0) { const dx = this.pos.x - ARENA_C.x, dz = this.pos.z - ARENA_C.z, r = Math.hypot(dx, dz), mx = ARENA_R - 10; if (r > mx) { const k = Math.min(r - mx, 9 * dt) / r; this.pos.x -= dx * k; this.pos.z -= dz * k; } }
+    const planted = (t > 5.08 && t < 9.3) || (t > 11.97 && t < 12.72);
+    if (planted) {
+      const p0 = V(), p1 = V(); this.spearSeg(p0, p1);
+      // the planted spear blazes: light pouring up it, crackle, a living light at its foot
+      if (Math.random() < dt * 5) this.ground.shafts && this.ground.shafts.add(p1.clone().setY(gy + 0.02), 3.2, 0.35, 0.22, 0.6);
+      if (Math.random() < dt * 9) this.bolts.strike(p0.clone().lerp(p1, Math.random() * 0.4), p0.clone().lerp(p1, 0.5 + Math.random() * 0.5).add(new THREE.Vector3((Math.random() - 0.5) * 0.8, 0, (Math.random() - 0.5) * 0.8)), { life: 0.12, width: 0.03, forks: 1, restrikes: 1, jitter: 0.3, gold: 1, depth: 4 });
+      if (Math.random() < dt * 4) this.fx.flashLight(p0.clone().lerp(p1, 0.6), 0xffd8a0, 9, 7, 0.35);
+      if (Math.random() < dt * 30) this.gp.emit(p0.clone().lerp(p1, Math.random()), new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.8 + Math.random() * 1.2, (Math.random() - 0.5) * 0.6), 0.8 + Math.random() * 0.8, 17, 0.004);
+    }
+    // the laps: fire flares along the crater rim where he skims past it, embers trail off his wings
+    if (t > 5.9 && t < 9.25 && A.craterC) {
+      const h = this.model.bonePos('hip_jntBnd', V()); const dx = h.x - A.craterC.x, dz = h.z - A.craterC.z, r = Math.hypot(dx, dz);
+      if (Math.abs(r - A.craterR) < 2.4 && h.y < gy + 3.2) {
+        const a0 = Math.atan2(dz, dx);
+        for (let i = 0, n = Math.floor(dt * 220 + Math.random()); i < n; i++) { const a = a0 + (Math.random() - 0.6) * 0.5, rr = A.craterR * (0.88 + Math.random() * 0.14); this.gp.emit(new THREE.Vector3(A.craterC.x + Math.cos(a) * rr, gy + 0.05, A.craterC.z + Math.sin(a) * rr), new THREE.Vector3(0, 1.5 + Math.random() * 2.4, 0), 0.45 + Math.random() * 0.5, 16, 0.024 + Math.random() * 0.02); }
+        if (Math.random() < dt * 6) this.fx.flashLight(h.clone().setY(gy + 0.8), 0xffc880, 8, 6, 0.3);
+      }
+    }
+    // the spear torn back out of the crater / out of the floor
+    if (at(9.3) || at(12.73)) { const p0 = V(), p1 = V(); this.spearSeg(p0, p1); this.gp.flowBurst(p1.clone(), 400, 5, 0.5, { radius: 0.1, size: 0.002, kind: 19, per: 20 }); this.debris.burst(p1.clone().setY(gy), 10, { speed: 2.5, up: 4, size: 0.07, groundY: gy, heat: 0.7, life: 3 }); }
+    // the hurled spear strikes the floor: a bright impact, a small burning mark
+    if (at(11.97)) {
+      const p0 = V(), p1 = V(); this.spearSeg(p0, p1); const c = p1.clone().setY(gy);
+      this.ground.crater(c, 1.3, 4.5, 0.8);
+      this.fx.flashLight(c.clone().setY(gy + 0.8), 0xfff0d0, 22, 8, 0.35); this.fx.post.burst = { p: c.clone().setY(gy + 0.3), I: 0.5 }; this.fx.addShake(0.25);
+      this.gp.flowBurst(c.clone().setY(gy + 0.2), 700, 6, 0.45, { ring: true, radius: 0.2, size: 0.0022, kind: 19, per: 30 });
+      this.debris.burst(c, 14, { speed: 3, up: 4, size: 0.08, groundY: gy, heat: 0.9, life: 3.5 }); this.smoke(c, 24, 0.5, 1.6, 1.4);
+    }
   }
   slamFx(c) {
-    this.ground.scar(c, 3.2, 12, 1.0);
+    this.ground.crater(c, 3.2, 8, 0.9);
+    this.debris.burst(c, 18, { speed: 4, up: 5, size: 0.11, ring: 0.6, groundY: this.pos.y, heat: 0.8, life: 4 }); this.smoke(c, 40, 1.5, 2.2, 1.6);
     for (let i = 0; i < 5; i++) { const a = Math.random() * 6.28; this.bolts.strike(c.clone().setY(c.y + 0.1), c.clone().add(new THREE.Vector3(Math.cos(a) * (2 + Math.random() * 2), 0.1, Math.sin(a) * (2 + Math.random() * 2))), { life: 0.3, width: 0.07, forks: 2, jitter: 0.25 }); }
     this.gp.flowBurst(c.clone().setY(c.y + 0.2), 900, 7, 0.7, { ring: true, radius: 0.4, size: 0.0022, kind: 19, per: 30 });
     this.fx.flashLight(c.clone().setY(c.y + 1), 0xffe2b0, 14, 8, 0.3); this.fx.addShake(0.32);
@@ -361,7 +449,8 @@ export class Arbiter {
     this.proj = this.proj.filter((p) => !p.done);
   }
   detonate(c, R, dmg, big) {
-    this.ground.scar(c, R * 1.1, 16, 1.3);
+    this.ground.crater(c, R * 1.05, big ? 9 : 6, 1.1);
+    this.debris.burst(c, big ? 24 : 8, { speed: big ? 5 : 3.5, up: big ? 6 : 4, size: big ? 0.12 : 0.08, ring: 0.4, groundY: c.y, heat: 0.9, life: 4 }); this.smoke(c, big ? 50 : 18, R * 0.6, 2, 1.5);
     for (let i = 0; i < (big ? 9 : 4); i++) { const a = Math.random() * 6.28, r = R * (0.5 + Math.random() * 0.6); this.bolts.strike(c.clone().setY(c.y + 0.2), c.clone().add(new THREE.Vector3(Math.cos(a) * r, 0.15, Math.sin(a) * r)), { life: 0.35, width: 0.08, forks: 3 }); }
     this.bolts.strike(c.clone().setY(c.y + 30), c.clone(), { life: 0.4, width: 0.11, forks: 7 });
     this.gp.flowBurst(c.clone().setY(c.y + 0.2), big ? 800 : 450, big ? 8 : 5, 0.8, { ring: true, radius: 0.5, size: 0.0024, kind: 19, per: 40 });
@@ -525,8 +614,32 @@ export class Arbiter {
   }
   updateTrail(dt) {
     const p0 = V(), p1 = V(); this.spearSeg(p0, p1);
-    const A = this.act; let on = false;
-    if (A && A.def) { const hits = A.def.hits || (A.def.auto && A.def.clip ? this.model.meta.clips[A.def.clip].hits : []) || []; for (const h of hits) if (A.t > h[0] - 0.12 && A.t < h[1] + 0.06) on = true; }
-    this.trail.push(p0.lerp(p1, 0.45), p1, this.t, on);
+    const A = this.act; let on = false, heavy = 0;
+    if (A && A.def) {
+      const d = A.def; const hits = d.hits || d._hits || (d.auto && d.clip ? this.model.meta.clips[d.clip].hits : []) || [];
+      for (const h of hits) if (A.t > h[0] - 0.12 && A.t < h[1] + 0.06) { on = true; const o = h[3] || {}; heavy = Math.max(heavy, o.heavy ? 1 : THREE.MathUtils.clamp(((o.spd ?? h[2] ?? 30) - 30) / 40, 0, 1)); }
+    }
+    this.trail.push(p0.clone().lerp(p1, 0.45), p1, this.t, on, heavy);
+    // the burning blade: flares on every strike; through the grand combo it never goes out; planted, the whole spear
+    // blazes like a pillar
+    const g = A && A.def && A.def.grand ? A.t : -1;
+    const planted = g >= 0 && ((g > 5.08 && g < 9.3) || (g > 11.97 && g < 12.72));
+    this._bladeI = THREE.MathUtils.damp(this._bladeI || 0, (this.model.root.visible ? 1 : 0) * (planted ? 1.5 : (g >= 0 ? 0.55 : 0) + (this.fireOn ? 0.4 : 0) + this.trail.on * 0.9), 10, dt);
+    const ax = p1.clone().sub(p0).normalize();
+    if (planted) this.blade.set(p0.clone().lerp(p1, -0.1), p1.clone().addScaledVector(ax, 0.2), 0.2, this._bladeI, this.t);
+    else this.blade.set(p0.clone().lerp(p1, 0.68), p1.clone().addScaledVector(ax, 0.35 + 0.4 * this.trail.heavy), 0.11 + 0.06 * this.trail.on, this._bladeI, this.t);
+    if (this._bladeI > 0.3 && Math.random() < dt * 25 * this._bladeI) this.gp.emit(p0.clone().lerp(p1, 0.7 + Math.random() * 0.35), new THREE.Vector3((Math.random() - 0.5) * 0.5, 0.6 + Math.random() * 0.8, (Math.random() - 0.5) * 0.5), 0.4 + Math.random() * 0.5, 17, 0.003 + Math.random() * 0.003);
+    // the blade cutting the floor: a seared slash mark along the stretch the tip skimmed (and a spit of sparks)
+    const gy = this.pos.y, low = on && !planted && p1.y < gy + 0.45 && p1.y > gy - 0.6;
+    if (low) {
+      if (!this._cut) this._cut = { a: p1.clone(), b: p1.clone() }; else this._cut.b.copy(p1);
+      if (Math.random() < dt * 40) this.gp.emit(p1.clone().setY(gy + 0.05), new THREE.Vector3((Math.random() - 0.5) * 3, 1 + Math.random() * 2, (Math.random() - 0.5) * 3), 0.25 + Math.random() * 0.3, 18, 0.003);
+    }
+    if (this._cut && (!low || this._cut.a.distanceTo(this._cut.b) > 3)) {
+      const C = this._cut; this._cut = null; const L = Math.hypot(C.b.x - C.a.x, C.b.z - C.a.z);
+      if (L > 0.5) { const m = C.a.clone().lerp(C.b, 0.5); this.ground.slashMark(m, L * 0.5 + 0.25, Math.atan2(C.b.z - C.a.z, C.b.x - C.a.x), 6, 1); }
+      if (low) this._cut = { a: p1.clone(), b: p1.clone() };
+    }
+    this.trail.prevTip = (this.trail.prevTip || V()).copy(p1);
   }
 }
