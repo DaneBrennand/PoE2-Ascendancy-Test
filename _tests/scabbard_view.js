@@ -27,15 +27,15 @@ export default async function (T) {
   const clipCheck = () => {
     skinBody(); const out = {}; const p = new THREE.Vector3();
     for (const k of Object.keys(W.sheath)) {
-      const pts = sv[k].map((q) => q.clone().applyMatrix4(W.sheath[k].mesh.matrixWorld));
-      if (W.hstow[k].mode === 'stowed') { const o = W.hitems[k][0]; o.updateMatrixWorld(true); for (const q of swv[k]) pts.push(q.clone().applyMatrix4(o.matrixWorld)); }
-      let worst = 1, nIn = 0, minD = 9;
-      for (const q of pts) {
+      const pts = sv[k].map((q) => q.clone().applyMatrix4(W.sheath[k].mesh.matrixWorld)), src = sv[k].map((q) => 'sh' + q.x.toFixed(2) + ',' + q.y.toFixed(2));
+      if (W.hstow[k].mode === 'stowed') { const o = W.hitems[k][0]; o.updateMatrixWorld(true); for (const q of swv[k]) { pts.push(q.clone().applyMatrix4(o.matrixWorld)); src.push('sw' + q.x.toFixed(2) + ',' + q.y.toFixed(2)); } }
+      let worst = 1, nIn = 0, minD = 9, wsrc = '', wbody = '';
+      for (const [qi, q] of pts.entries()) {
         let bd = 1e9, bk = -1; for (let j = 0; j < BP.length; j += 3) { const dx = q.x - BP[j], dy = q.y - BP[j + 1], dz = q.z - BP[j + 2], d = dx * dx + dy * dy + dz * dz; if (d < bd) { bd = d; bk = j; } }
         const s = (q.x - BP[bk]) * BN[bk] + (q.y - BP[bk + 1]) * BN[bk + 1] + (q.z - BP[bk + 2]) * BN[bk + 2];
-        minD = Math.min(minD, Math.sqrt(bd)); if (Math.sqrt(bd) < 0.05 && s < -0.004) { nIn++; worst = Math.min(worst, s); }
+        minD = Math.min(minD, Math.sqrt(bd)); if (Math.sqrt(bd) < 0.05 && s < -0.004) { nIn++; if (s < worst) { worst = s; wsrc = src[qi]; wbody = bv[bk / 3][0].name; } }
       }
-      out[k] = { nIn, depth: nIn ? +(-worst * 100).toFixed(1) : 0, minClear: +(minD * 100).toFixed(1) };
+      out[k] = { nIn, depth: nIn ? +(-worst * 100).toFixed(1) : 0, minClear: +(minD * 100).toFixed(1), at: wsrc, body: wbody };
     }
     return out;
   };

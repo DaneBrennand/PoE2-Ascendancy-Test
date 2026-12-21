@@ -47,10 +47,10 @@ export class Weapons {
     // (rad: free sway, hard limit with body contact), collision sample points [x, y, z, swordOnly] + radius
     const swordPts = [[0, -0.12, 0, 1], [0, 0.02, 0, 1], [0, 0.2, 0], [0, 0.36, 0], [0, 0.52, 0], [0, 0.68, 0], [0, 0.84, 0], [0, 1.0, 0], [0.06, 0.3, 0], [-0.06, 0.3, 0]];
     this.sheathCfg = {
-      hipPos: [0.255, 0.06, 0.12], hipDir: [0.1, -0.84, -0.53], falchionRoll: Math.PI,
-      R1: { pivot: 0.3, com: 0.5, out: 0.91, freq: 1.6, zeta: 0.62, ka: 0.7, kal: 0.35, twist: 0.3, max: 0.2, hardMax: 0.6, rad: 0.03, samples: swordPts },
-      L1: { pivot: 0.3, com: 0.5, out: 0.925, freq: 1.6, zeta: 0.62, ka: 0.7, kal: 0.35, twist: 0.3, max: 0.2, hardMax: 0.6, rad: 0.03, samples: swordPts },
-      GS0: { pivot: 0.25, com: 0.45, out: 0.32, freq: 2.4, zeta: 0.75, ka: 0.35, kal: 0.2, twist: 0.2, max: 0.07, hardMax: 0.4, rad: 0.025,
+      hipPos: [0.285, 0.06, 0.125], hipDir: [0.1, -0.84, -0.53], falchionRoll: Math.PI,
+      R1: { pivot: 0.3, com: 0.5, out: 0.91, freq: 1.7, zeta: 0.68, ka: 0.38, kal: 0.22, twist: 0.3, max: 0.15, hardMax: 0.6, rad: 0.03, samples: swordPts },
+      L1: { pivot: 0.3, com: 0.5, out: 0.925, freq: 1.7, zeta: 0.68, ka: 0.38, kal: 0.22, twist: 0.3, max: 0.15, hardMax: 0.6, rad: 0.03, samples: swordPts },
+      GS0: { pivot: 0.25, com: 0.45, out: 0.32, freq: 2.4, zeta: 0.75, ka: 0.22, kal: 0.14, twist: 0.2, max: 0.07, hardMax: 0.4, rad: 0.025,
         samples: [[0, -0.3, 0, 1], [0, -0.1, 0, 1], [0.15, 0.16, 0, 1], [-0.15, 0.16, 0, 1], [0, 0.16, 0], [0, 0.3, 0], [0, 0.44, 0], [0, 0.65, 0, 1], [0, 0.9, 0, 1], [0, 1.15, 0, 1], [0, 1.4, 0, 1]] },
     };
     // grip: 180 deg about the blade axis for the twin swords (user 08:10: they were facing the wrong way in the hands)
@@ -93,7 +93,8 @@ export class Weapons {
     // hand's mirrored weapon frame (its mesh is baked rotY180), then turned about the blade so its rings face forward too
     const S = new THREE.Matrix4().makeScale(-1, 1, 1), Zf = new THREE.Matrix4().makeScale(1, 1, -1);
     const L1 = S.clone().multiply(R1).multiply(Zf).multiply(new THREE.Matrix4().makeRotationY(this.sheathCfg.falchionRoll));
-    const GS0 = rel(Wg, 'aux_Back_attachment', 'aux_R_Weapon_attachment_jntBnd');   // exactly the hand at the draw clip's first frame
+    const GS0 = rel(Wg, 'aux_Back_attachment', 'aux_R_Weapon_attachment_jntBnd');   // the hand at the draw clip's first frame,
+    GS0.premultiply(new THREE.Matrix4().makeTranslation(0, 0, -0.02));   // 2 cm further off the back (clears the tunic's shoulder piece)
     this.stowLocal = { R1, L1, GS0: GS0.multiply(this.hgrip.GS0) };
     this.stowSock = { R1: this.sockHip, L1: this.sockHip, GS0: this.sockBack };
     this.stowHand = { R1: this.handR, L1: this.handL, GS0: this.handR };
