@@ -151,7 +151,7 @@ export class Ascension {
   start() {
     if (!this.canStart()) return false;
     if (!this.player.startAction(this.player.stance + '/ascend', { blendIn: 0.3 })) return false;
-    this.active = true; this.t = 0; this.burst = false; this.done = false; this.lastF = { 0: -9, 1: -9, 2: -9 };
+    this.active = true; this.t = 0; this.burst = false; this.done = false; this.boneStarted = false; this.lastF = { 0: -9, 1: -9, 2: -9 };
     this.input.rumble(0.25, 0.35, 300);
     this.sound();
     return true;
@@ -210,7 +210,13 @@ export class Ascension {
     // ---- burning front: flames, embers, ash, smoke shed exactly where the outfit / hair is burning (CPU twin of the mask)
     const w = new THREE.Vector3(), o = new THREE.Vector3();
     for (const s of this.samples[0]) if (s.rigid) { this.worldOf(s, w).applyMatrix4(TR.uTrToLocal.value); s.f = trFieldJS(w); s.bk = trBriefKJS(w); }
-    // the human weapons stay (burning) after the burst until the outfit has burned away, then the bone blades take over
+    // the bone blades materialise grip -> tip in the hands while the human weapons there are burning away (from ~30% burned:
+    // the overlap means the hand is never empty and nothing pops); the human weapons stay until fully burned
+    if (!this.boneStarted && this.real && this.char.weaponSys && F.x > -0.5) {
+      const ws = this.char.weaponSys, held = new Set(); for (const k of (P.stance === 'gs' ? ['GS0'] : ['R1', 'L1'])) for (const r of (ws.hitems[k] || [])) r.traverse((x) => held.add(x));
+      let n = 0, b = 0; for (const s of this.samples[0]) if (s.rigid && held.has(s.o)) { n++; if (s.f < F.x) b++; }
+      if (n ? b / n >= 0.3 : this.burst) { this.boneStarted = true; ws.materialise(0.9); }
+    }
     if (this.burst && this.keepHumanWeapons && pc >= 1 && t > TL.BURST + TL.tear + 0.1) { this.keepHumanWeapons = false; if (this.char.weaponSys) this.char.weaponSys.setHuman(false); }
     ELEMENT.force = true;   // real fire: hellfire ramp (orange-white cores, deep red bodies, smoke)
     for (const L of [0, 1]) {
@@ -267,7 +273,8 @@ export class Ascension {
   doBurst() {
     this.burst = true; this.lastF[2] = -9;
     this.setHuman(false);
-    if (this.real && this.char.weaponSys && this.rigidMeshes.length) { this.char.weaponSys.setHuman(true); this.keepHumanWeapons = true; }   // (they burn away first)
+    if (this.real && this.char.weaponSys && this.rigidMeshes.length) { const ws = this.char.weaponSys; ws.boneShow = !!this.boneStarted; ws.setHuman(true); this.keepHumanWeapons = true; }   // (they burn away first; bone blades already materialising stay)
+    if (this.real && this.char.weaponSys && !this.boneStarted) { this.boneStarted = true; this.char.weaponSys.materialise(0.9); }   // (no human weapons in the hands: grow them now)
     for (const o of this.humanMeshes) o.visible = true;   // the burning human layers stay until their fronts finish
     if (this.char.humanSet) this.char.humanSet.visible = true;   // (human.js shows / hides the whole set as a group)
     this.eyeBurst = 1.6; this.sizzleT = 0;   // the big flare burst + the sizzle spitting from the sockets (updateEyes)
