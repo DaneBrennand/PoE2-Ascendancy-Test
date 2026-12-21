@@ -6,7 +6,7 @@ import { BERSERK, BERSERK_GLSL } from './berserk.js';
 import { THEME, GHOST_GLSL } from './theme.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { bitmapTexture } from './texload.js';
-import { trCutChunks, TR } from './trmask.js';
+import { trCutChunks } from './trmask.js';
 
 const TEX = 'assets/tex/';
 const texCache = new Map();
@@ -215,8 +215,8 @@ export function addDissolve(material, opts = {}) {
   m.userData.edge = { value: plain ? new THREE.Color(1.2, 1.1, 0.95) : new THREE.Color(3.0, 0.45, 0.15) };
   m.userData.glow = { value: 0 };
   // materialise (weapons.js materialise): the blade grows out of the grip to the tip along its axis (object +y; the
-  // pommel below the hand fills in at 1.5x the pace). Same reveal language as the bone body (trmask.js layer 3): a
-  // noise-broken front with a wet blood rim and a blood film that slides off (TR.uTrWet), no glow of its own. 99 = idle.
+  // pommel below the hand fills in at 1.5x the pace). Past the noise-broken front nothing is drawn (discard); behind it the
+  // blade is its normal lit self, with a thin hot seam at the front (ghost cyan in bone form via ghostify). 99 = idle.
   m.userData.rev = { value: 99 };
   const base = material.onBeforeCompile;
   m.onBeforeCompile = (sh, r) => {
@@ -226,25 +226,21 @@ export function addDissolve(material, opts = {}) {
     sh.uniforms.uEdgeWidth = { value: 0.08 };
     sh.uniforms.uGlowBoost = m.userData.glow; sh.uniforms.uThemeRed = THEME.uThemeRed;
     sh.uniforms.uBuff = BUFF.uBuff; sh.uniforms.uBuffFrost = BUFF.uBuffFrost; sh.uniforms.uBuffTime = BUFF.uBuffTime;   // blade coat (bladebuff.js)
-    sh.uniforms.uBzW = BERSERK.uBerserk;
-    sh.uniforms.uRevY = m.userData.rev; sh.uniforms.uTrWet = TR.uTrWet; sh.uniforms.uTrTime = TR.uTrTime;   // Berserk on the blades: a dark blood-tempered steel, not a red mirror
+    sh.uniforms.uBzW = BERSERK.uBerserk;   // Berserk on the blades: a dark blood-tempered steel, not a red mirror
+    sh.uniforms.uRevY = m.userData.rev;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObjPos;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjPos = position;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uThemeRed;\nuniform float uBuff, uBuffFrost, uBuffTime, uBzW, uRevY, uTrWet, uTrTime;\n' + GHOST_GLSL + '\n' + dissolveChunk.pars)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uThemeRed;\nuniform float uBuff, uBuffFrost, uBuffTime, uBzW, uRevY;\n' + GHOST_GLSL + '\n' + dissolveChunk.pars)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
         float dn = fbm3(vObjPos*9.0) * 0.85 + (vObjPos.y*0.25+0.5)*0.15;
         float dEdge = dn - uDissolve;
         if (dEdge < 0.0) discard;
-        float rvWet = 0.0;
-        if (uRevY < 50.0) {   // materialising: grip -> tip
+        float rvEdge = 0.0;
+        if (uRevY < 50.0) {   // materialising: nothing exists past the front; behind it the blade is its normal lit self
           float rvE = uRevY - max(vObjPos.y, -1.5 * vObjPos.y) + (fbm3(vObjPos * vec3(16.0, 5.0, 16.0)) - 0.5) * 0.08;
           if (rvE < 0.0) discard;
-          rvWet = 1.0 - smoothstep(0.0, 0.07, rvE);
-        }
-        ${plain ? '' : /* fresh blood on the new bone blades, sliding off with the body's (same coverage pattern) */ `if (uTrWet > 0.001) {
-          float rvG = vnoise(vObjPos * 61.0) * 0.6 + vnoise(vObjPos * 143.0) * 0.4;
-          rvWet = max(rvWet, uTrWet * smoothstep(0.35, 0.65, vnoise(vec3(vObjPos.x * 30.0 + vObjPos.z * 23.0, vObjPos.y * 6.0 + uTrTime * 0.25, 1.7)) * 0.6 + rvG * 0.4));
-        }`}`)
+          rvEdge = 1.0 - smoothstep(0.0, 0.06, rvE);
+        }`)
       // blade coat (bladebuff.js): frost = rime crystallising over the blade (white, dielectric, rough, glinting);
       // flame = the steel glowing red-hot under the licking flames. Crystal pattern: domain-warped value-noise fbm + fine grain.
       .replace('#include <map_fragment>', `#include <map_fragment>
@@ -254,20 +250,19 @@ export function addDissolve(material, opts = {}) {
         float rFine = vnoise(vObjPos * 190.0);
         float rCov = bladeK * uBuffFrost * 0.62;   // patchy: crystals gather in drifts, bare steel shows between them
         float rimeM = rCov > 0.001 ? smoothstep(1.02 - rCov * 0.9, 1.17 - rCov * 0.9, fbm3(rq) * 0.8 + rFine * 0.35) : 0.0;
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.66, 0.80, 0.84), rimeM * 0.85);
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.38, 0.03, 0.03) + vec3(0.06, 0.0, 0.004), rvWet);`)
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.66, 0.80, 0.84), rimeM * 0.85);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, 0.62, rimeM);
-        roughnessFactor = mix(roughnessFactor, 0.14, rvWet);
         // Berserk blade: the full red stain on a metal turns its specular into a red mirror (a flat 'neon' blade). Keep the
         // steel's own detail, darkened and tempered toward blood red, so engraving / edges / reflections stay readable.
         if (uBzW > 0.001) { float sl = dot(preStain, vec3(0.3, 0.55, 0.15));
           diffuseColor.rgb = mix(diffuseColor.rgb, preStain * vec3(0.5, 0.2, 0.19) + vec3(0.06, 0.0, 0.0) * sl, uBzW * 0.75); }`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
-        metalnessFactor = mix(metalnessFactor, 0.0, max(rimeM, rvWet));`)
+        metalnessFactor = mix(metalnessFactor, 0.0, rimeM);`)
       .replace('#include <emissivemap_fragment>', plain ? `#include <emissivemap_fragment>
         float edgeT = 1.0 - smoothstep(0.0, uEdgeWidth, dEdge);
         totalEmissiveRadiance += uEdgeColor * edgeT * step(0.001, uDissolve) * 2.0;
+        totalEmissiveRadiance += uEdgeColor * rvEdge * 2.0;
 ` : `#include <emissivemap_fragment>
         {   // blade glow grade: deep blood red, high contrast - mid tones sink, only the brightest veins run hot
           float eMax = max(max(emissive.r, emissive.g), emissive.b);
@@ -280,6 +275,7 @@ export function addDissolve(material, opts = {}) {
         }
         float edgeT = 1.0 - smoothstep(0.0, uEdgeWidth, dEdge);
         totalEmissiveRadiance += uEdgeColor * edgeT * step(0.001, uDissolve) * 4.0;
+        totalEmissiveRadiance += uEdgeColor * rvEdge * 4.0;   // the materialising front: a thin hot seam (ghost cyan in bone form, below)
         totalEmissiveRadiance = ghostify(totalEmissiveRadiance, 1.0 - uThemeRed);   // bone form: cold cyan ghost light in the blades
         {   // blade coat light: frost glints in the rime; flame heat (red, Berserk) crawling up the steel, strongest at grazing edges
           float glint = pow(vnoise(vObjPos * 240.0 + vec3(0.0, uBuffTime * 0.35, 0.0)), 14.0);
