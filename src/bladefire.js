@@ -19,7 +19,7 @@
 //      intensity 0..1 (sources are combined; the form's own ambient fire is source 'form').
 import * as THREE from 'three';
 
-const TAPS = 8, MAXLAG = 0.045, NB = 8192, NL = 4096;
+const TAPS = 8, MAXLAG = 0.022, NB = 8192, NL = 4096;
 const RED_EL = new Set(['flame', 'fire', 'red', 'berserk', 'hellfire']);
 
 const SHARED_VS = /* glsl */`
@@ -39,7 +39,7 @@ const SHARED_VS = /* glsl */`
     float life = aB.x; s = uTime - aA.w; age = s / life; seed = aB.z;
     float fl = aB.w; int h = int(mod(fl, 2.0) + 0.5); red = step(1.5, mod(fl, 4.0)); smoke = step(3.5, fl);
     if (age < 0.0 || age >= 1.0 || life <= 0.0) return false;
-    float lag = min(s * uLag * (0.75 + 0.5 * h1(seed * 17.3)) * (smoke > 0.5 ? 2.2 : 1.0) * (0.6 + age), ${MAXLAG.toFixed(4)});   // drags more as it ages
+    float lag = min(s * uLag * (0.75 + 0.5 * h1(seed * 17.3)) * (smoke > 0.5 ? 1.5 : 1.0) * (0.6 + age), ${MAXLAG.toFixed(4)});   // drags more as it ages
     vec3 base = tapPos(h, aA.xyz, lag), prev = tapPos(h, aA.xyz, lag + 0.03);
     // coherent turbulence in blade space, scrolling up the flame: nearby particles lick together
     // caustic flow: a domain-warped multi-octave noise field in blade space, scrolling up the blade; particles from the
@@ -68,7 +68,7 @@ const BODY_VS = SHARED_VS + /* glsl */`
     vec3 v = c + vec3(d * position.y * (half_ + w) + pp * position.x * w, 0.0);
     gl_Position = projectionMatrix * vec4(v, 1.0);
     vQ = vec2(position.x, position.y * (half_ + w) / w); vSeg = half_ / w;
-    float sp = length(tr) / 0.03; vFade = smoothstep(0.1, 0.5, -c.z) / (1.0 + sp * 0.2); vSoft = max(0.04, w * 0.8);   // thins out where it is swept fast: a faint drag, not a fan
+    float sp = length(tr) / 0.03, spk = sp * 0.3; vFade = smoothstep(0.1, 0.5, -c.z) / (1.0 + spk * spk); vSoft = max(0.04, w * 0.8);   // thins out where it is swept fast: a faint drag, not a fan
   }`;
 const BODY_FS = /* glsl */`#include <packing>
   uniform sampler2D tDepth; uniform vec2 uScreen; uniform float uNear, uFar, uI, uTime;
@@ -108,8 +108,8 @@ const LICK_VS = SHARED_VS + /* glsl */`
     vAge = age; vSeed = seed; vRed = red;
     float sp = length(tr) / 0.03;   // m/s at this point of the blade
     // the tongue rises, and is blown back along the arc behind a moving blade (stretching with speed)
-    vec3 ax = normalize(vec3(0.0, 1.0, 0.0) + (sp > 0.05 ? tr / max(length(tr), 1e-5) : vec3(0.0)) * min(sp * 0.07, 1.1));
-    float H = aB.y * (0.7 + 0.55 * age) * (1.0 + min(sp * 0.025, 0.5));
+    vec3 ax = normalize(vec3(0.0, 1.0, 0.0) + (sp > 0.05 ? tr / max(length(tr), 1e-5) : vec3(0.0)) * min(sp * 0.04, 0.6));
+    float H = aB.y * (0.7 + 0.55 * age) * (1.0 + min(sp * 0.01, 0.2));
     float Wd = aB.y * (0.55 + 0.3 * h1(seed * 5.1)) * (0.8 + 0.4 * age);
     vec3 view = normalize(P - cameraPosition);
     vec3 camR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
@@ -123,7 +123,7 @@ const LICK_VS = SHARED_VS + /* glsl */`
     float flip = h1(seed * 3.7) > 0.5 ? 1.0 : 0.0;
     vUv = vec2(mix(position.x * 0.5 + 0.5, 0.5 - position.x * 0.5, flip), position.y);
     vFrame = floor(h1(seed * 11.9) * 64.0) + s * (24.0 + 12.0 * h1(seed * 2.3));
-    vSoft = max(0.03, Wd * 0.5); vFade = smoothstep(0.08, 0.45, -cp.z) / (1.0 + sp * 0.22);
+    vSoft = max(0.03, Wd * 0.5); float spk = sp * 0.35; vFade = smoothstep(0.08, 0.45, -cp.z) / (1.0 + spk * spk);
   }`;
 const LICK_FS = /* glsl */`#include <packing>
   uniform sampler2D tFlame, tDepth; uniform vec2 uScreen; uniform float uNear, uFar, uI, uTime;
@@ -186,12 +186,12 @@ export class BladeFire {
     this.hist = [[], []];                          // per hand: { t, m } newest last
     this.acc = {};
     this.ambient = { bone: 0, berserk: 0 };   // the forms' own fire on the blades: off (user: blade fire only while the Blade Buff is on)
-    this.rates = { body: 3200, lick: 70, smoke: 200 };   // smoke = the wisps that drag off and dissipate   // particles / s / metre of blade at intensity 1
+    this.rates = { body: 2600, lick: 60, smoke: 90 };   // smoke = the wisps that drag off and dissipate   // particles / s / metre of blade at intensity 1
     this.mats = Array.from({ length: 2 * TAPS }, () => new THREE.Matrix4());
-    const common = { uM: { value: this.mats }, uTime: { value: 0 }, uLag: { value: 0.28 }, uBuoy: { value: 1.5 }, uTurb: { value: 0.035 } };
+    const common = { uM: { value: this.mats }, uTime: { value: 0 }, uLag: { value: 0.2 }, uBuoy: { value: 0.9 }, uTurb: { value: 0.022 } };
     const G = gp.mat.uniforms, F = gp.flameMat.uniforms;
-    this.body = mkLayer(NB, BODY_VS, BODY_FS, { ...common, tDepth: G.tDepth, uScreen: G.uScreen, uNear: G.uNear, uFar: G.uFar, uI: { value: 0.32 } }, 'field');
-    this.licks = mkLayer(NL, LICK_VS, LICK_FS, { ...common, tFlame: F.tFlame, tDepth: F.tDepth, uScreen: F.uScreen, uNear: F.uNear, uFar: F.uFar, uI: { value: 0.6 } }, 'flame');
+    this.body = mkLayer(NB, BODY_VS, BODY_FS, { ...common, tDepth: G.tDepth, uScreen: G.uScreen, uNear: G.uNear, uFar: G.uFar, uI: { value: 0.14 } }, 'field');
+    this.licks = mkLayer(NL, LICK_VS, LICK_FS, { ...common, tFlame: F.tFlame, tDepth: F.tDepth, uScreen: F.uScreen, uNear: F.uNear, uFar: F.uFar, uI: { value: 0.32 } }, 'flame');
     this.common = common;
     this.body.mesh.renderOrder = 6; this.licks.mesh.renderOrder = 7;
     this._m = new THREE.Matrix4(); this._v = new THREE.Vector3(); this._w = new THREE.Vector3();
@@ -302,7 +302,7 @@ export class BladeFire {
       // blade speed at the tip (more particles while it moves, so a swing's arc stays continuously covered)
       const H = this.hist[sp.h]; let tipV = 0;
       if (H.length >= 2) { const a = H[H.length - 2], b = H[H.length - 1]; this._v.set(0, sp.y1, 0).applyMatrix4(a.m); this._w.set(0, sp.y1, 0).applyMatrix4(b.m); tipV = this._v.distanceTo(this._w) / Math.max(1e-4, b.t - a.t); }
-      const mv = 1 + Math.min(0.6, tipV / 16), len = sp.y1 - sp.y0, prof = this.profile(sp);
+      const mv = 1 / (1 + tipV / 5), len = sp.y1 - sp.y0, prof = this.profile(sp);
       const key = sp.h + (this.weapons.stance || '');
       const nb = this.rate('b' + key, this.rates.body * len * K * mv, dt), nl = this.rate('l' + key, this.rates.lick * len * K * mv, dt), ns = this.rate('s' + key, this.rates.smoke * len * K * mv, dt);
       const g = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;   // ~gaussian in [-1, 1]: dense at the core
@@ -320,9 +320,9 @@ export class BladeFire {
         const isL = i >= nb && i < nb + nl, isS = i >= nb + nl, r = Math.random() < pRed;
         const birth = t0 - Math.random() * dt;   // spread over the frame: along the arc between last frame's blade and this one
         const flags = sp.h + (r ? 2 : 0) + (isS ? 4 : 0);
-        if (isL) { const q = inside(0.5); this.write(this.licks, P.x, P.y, P.z, birth, 0.16 + Math.random() * 0.14, (0.035 + Math.random() * 0.05) * (0.6 + 0.5 * K) * (0.6 + 6 * q.w), Math.random(), flags, rnd(0.06), 0.08 + Math.random() * 0.1, rnd(0.06)); }
-        else if (isS) { const q = inside(0.8); this.write(this.body, P.x, P.y, P.z, birth, 0.3 + Math.random() * 0.3, (0.012 + Math.random() * 0.014) * (0.7 + 8 * q.w), Math.random(), flags, rnd(0.1), 0.12 + Math.random() * 0.18, rnd(0.1)); }
-        else { const q = inside(0.75); this.write(this.body, P.x, P.y, P.z, birth, 0.1 + Math.random() * 0.14, (0.01 + Math.random() * 0.012) * (0.8 + 10 * q.w) * (0.7 + 0.5 * q.c), Math.random(), flags, rnd(0.08), 0.05 + Math.random() * 0.12, rnd(0.08)); }
+        if (isL) { const q = inside(0.45); this.write(this.licks, P.x, P.y, P.z, birth, 0.16 + Math.random() * 0.14, (0.025 + 0.04 * Math.random() + (Math.random() < 0.1 ? 0.04 : 0)) * (0.7 + 0.3 * K), Math.random(), flags, rnd(0.03), 0.04 + Math.random() * 0.06, rnd(0.03)); }
+        else if (isS) { const q = inside(0.6); this.write(this.body, P.x, P.y, P.z, birth, 0.2 + Math.random() * 0.2, (0.008 + Math.random() * 0.01), Math.random(), flags, rnd(0.05), 0.06 + Math.random() * 0.1, rnd(0.05)); }
+        else { const q = inside(0.55); this.write(this.body, P.x, P.y, P.z, birth, 0.1 + Math.random() * 0.14, (0.006 + Math.random() * 0.008) * (0.8 + 4 * q.w) * (0.7 + 0.5 * q.c), Math.random(), flags, rnd(0.04), 0.03 + Math.random() * 0.06, rnd(0.04)); }
       }
     }
   }

@@ -15,7 +15,7 @@ export default async function (T) {
     await cap(tag + '_0_nobuff'); await log(tag, 'no buff: src', JSON.stringify(BF.src.map((m) => [...m.keys()])));
     P.buff(); await sleep(2.0);
     await log(tag, 'buff: src', JSON.stringify(BF.src.map((m) => [...m.entries()])), 'heads', BF.body.head, BF.licks.head);
-    await cap(tag + '_a_close'); home(0.2, 1.6, 0.0); await sleep(0.3); await cap(tag + '_a_close2');
+    await cap(tag + '_a_close'); BF.enabled = false; await frame(); await cap(tag + '_a_close_fireoff'); BF.enabled = true; await sleep(0.3); home(0.2, 1.6, 0.0); await sleep(0.3); await cap(tag + '_a_close2');
     home(0.6, 4.75, 0.22); await sleep(0.4); await cap(tag + '_b_far');
     home(); key('KeyW'); await sleep(1.2); await cap(tag + '_c_walk'); key('KeyW', false); await sleep(0.6);
     home(); await sleep(0.5);
