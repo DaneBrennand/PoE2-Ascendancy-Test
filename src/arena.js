@@ -12,7 +12,12 @@ export const ARENA_R = 24;
 const NOISE = /* glsl */`
   float ah(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float an(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(ah(i), ah(i + vec2(1,0)), f.x), mix(ah(i + vec2(0,1)), ah(i + vec2(1,1)), f.x), f.y); }
-  float afbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * an(p); p = p * 2.03 + 7.1; a *= 0.5; } return s; }`;
+  float afbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * an(p); p = p * 2.03 + 7.1; a *= 0.5; } return s; }
+  // band-limited fbm: octaves finer than ~2 pixels fade to their mean (fw = pixel footprint in p units)
+  float afbmAA(vec2 p, float fw){ float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * mix(an(p), 0.5, smoothstep(0.25, 0.5, fw)); p = p * 2.03 + 7.1; a *= 0.5; fw *= 2.03; } return s; }
+  // box-filtered line of half width w at signed distance d, filter width fw / box-filtered step at e
+  float aaLine(float d, float w, float fw){ return (clamp(d + fw * 0.5, -w, w) - clamp(d - fw * 0.5, -w, w)) / fw; }
+  float aaStep(float e, float x, float fw){ return clamp((x - e) / fw + 0.5, 0.0, 1.0); }`;
 
 // the sanctum floor: natural limestone paving (src/limestone.js) cut in concentric courses and radial joints (warped
 // and width-varied with noise), with the gold sigil inlaid as real metal
@@ -29,14 +34,22 @@ const SIGIL_PRE = /* glsl */`
     float joint = max(1.0 - smoothstep(jwid, jwid + fwj, (0.5 - course) * 2.4), (1.0 - smoothstep(jwid, jwid + fwj * 1.5, (0.5 - rad) * 6.28318 * r / nr)) * step(1.5, r));
     joint *= clamp(0.025 / fwj - 0.4, 0.0, 1.0);
     limeAlb *= 1.0 - 0.45 * joint; limeAO *= 1.0 - 0.5 * joint; limeR = min(1.0, limeR + joint * 0.08);
-    // the sigil: gold inlay rings + a sunburst of rays + a ring of runes
-    float ringA = 1.0 - smoothstep(0.03, 0.07, abs(r - 6.5)), ringB = 1.0 - smoothstep(0.02, 0.05, abs(r - 7.3)), ringC = 1.0 - smoothstep(0.04, 0.09, abs(r - 15.5));
-    float rays = (1.0 - smoothstep(0.0, 0.05, abs(fract(ang / 6.28318 * 24.0) - 0.5) * 2.0 * r * 0.26)) * step(7.3, r) * (1.0 - step(15.5, r)) * smoothstep(7.3, 8.5, r);
-    float runeBand = step(6.55, r) * (1.0 - step(7.25, r)); float rune = step(0.62, an(vec2(ang * 40.0, 3.0)) ) * step(0.35, fract(ang * 40.0 / 6.28318 * 3.0)) * runeBand;
-    float core = 1.0 - smoothstep(0.03, 0.06, abs(r - 2.2));
+    // the sigil: gold inlay rings + a sunburst of rays + a ring of runes. Every edge is box-filtered over the pixel's
+    // footprint (fwP, metres) so thin inlay far away resolves to its true coverage instead of aliasing / crawling
+    float fwP = max(length(fwidth(vLimeW.xz)), 1e-4);
+    float ringA = aaLine(r - 6.5, 0.05, 0.04 + fwP), ringB = aaLine(r - 7.3, 0.035, 0.03 + fwP), ringC = aaLine(r - 15.5, 0.065, 0.05 + fwP);
+    float rayD = abs(fract(ang / 6.28318 * 24.0) - 0.5) * 2.0 * r * 0.26;            // (metres-ish across the ray; its footprint is ~2 fwP)
+    float rays = aaLine(rayD, 0.025, 0.05 + 2.0 * fwP) * aaStep(7.3, r, fwP) * (1.0 - aaStep(15.5, r, fwP)) * smoothstep(7.3, 8.5, r);
+    float runeBand = aaStep(6.55, r, fwP) * (1.0 - aaStep(7.25, r, fwP));
+    float fwA = fwP / max(r, 0.5);                                                       // angular footprint (radians)
+    float rn = an(vec2(ang * 40.0, 3.0)), rf = fract(ang * 40.0 / 6.28318 * 3.0);
+    float rune = smoothstep(0.62 - 0.02 - fwA * 40.0, 0.62 + 0.02 + fwA * 40.0, rn)
+               * min(smoothstep(0.35 - 0.02 - fwA * 19.1, 0.35 + 0.02 + fwA * 19.1, rf), 1.0 - smoothstep(1.0 - 0.02 - fwA * 19.1, 1.0, rf)) * runeBand;
+    float core = aaLine(r - 2.2, 0.045, 0.03 + fwP);
     goldMask = clamp(ringA + ringB + ringC + rays * 0.8 + rune + core, 0.0, 1.0) * uSigil;
     limeAlb = mix(limeAlb, vec3(1.0, 0.77, 0.34), goldMask);                 // gold F0
-    limeR = mix(limeR, 0.2 + 0.08 * afbm(vLimeW.xz * 9.0), goldMask);         // polished gold inlay: real metal, no glow
+    limeR = mix(limeR, 0.2 + 0.08 * afbmAA(vLimeW.xz * 9.0, fwP * 9.0), goldMask);   // polished gold inlay: real metal, no glow (roughness noise band-limited)
+    limeNW = normalize(mix(limeNW, normalize(vLimeN), goldMask * 0.85));       // the inlay is polished flat: the stone's grain stays in the stone
     limeMetal = goldMask * 0.95;
   }`;
 export class Arena {

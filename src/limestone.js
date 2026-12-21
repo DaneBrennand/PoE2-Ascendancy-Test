@@ -62,7 +62,7 @@ export const LIME_GLSL = /* glsl */`
 
 // shared per-fragment evaluation: albedo, roughness, AO, world normal
 const FRAG_EVAL = /* glsl */`
-  vec3 limeAlb = vec3(0.0); float limeR = 0.85, limeAO = 1.0; vec3 limeNW;
+  vec3 limeAlb = vec3(0.0); float limeR = 0.85, limeAO = 1.0, limeNVar = 0.0; vec3 limeNW;
   {
     vec3 nW = normalize(vLimeN); vec3 P = vLimeW;
     vec3 bw = pow(abs(nW), vec3(6.0)); bw /= (bw.x + bw.y + bw.z);
@@ -76,7 +76,7 @@ const FRAG_EVAL = /* glsl */`
     // macro breakup: two octaves of world noise + a slow third
     float m1 = ln2(P.xz * 0.14 + P.y * 0.09), m2 = ln2(P.xz * 0.47 + vec2(P.y * 0.31, 3.0)), m3 = ln2(P.xz * 0.031 + 11.0);
     float macro = (m1 * 0.5 + m2 * 0.3 + m3 * 0.2) - 0.5;
-    vec3 aS = vec3(0.0), nS = vec3(0.0); vec3 rS = vec3(0.0); float joint = 0.0, tone = 0.0;
+    vec3 aS = vec3(0.0), nS = vec3(0.0); vec3 rS = vec3(0.0); float joint = 0.0, tone = 0.0, nVar = 0.0;
     const float TI = 1.0 / ${TILE_M.toFixed(2)};
     float rowK = uLimeSeam.x < 0.0 ? ceil((P.y - uLimeSeam.z) / -uLimeSeam.x - 0.03) : -1.0;   // step mode: course < 0 = riser height
     if (bw.x > 0.01) {
@@ -85,7 +85,7 @@ const FRAG_EVAL = /* glsl */`
       vec2 o = vec2(lh1(cell + 0.3), lh1(cell + 7.7)) * vec2(5.3, 3.1);
       vec2 uv = pX * TI + o;
       vec3 a = textureGrad(tLimeA, uv, gXx * TI, gXy * TI).rgb; vec3 r = textureGrad(tLimeR, uv, gXx * TI, gXy * TI).rgb;
-      vec3 tn = textureGrad(tLimeN, uv, gXx * TI, gXy * TI).xyz * 2.0 - 1.0; tn.xy *= uLimeTop.z;
+      vec3 tn = textureGrad(tLimeN, uv, gXx * TI, gXy * TI).xyz * 2.0 - 1.0; nVar += max(0.0, 0.985 - length(tn)) / max(length(tn), 0.2) * bw.x; tn.xy *= uLimeTop.z;
       tn.xy += tl * 0.9 * jfade;
       tn = vec3(tn.xy + nW.zy * vec2(sgn.x, 1.0), abs(tn.z) * nW.x);   // whiteout blend (sign-corrected)
       aS += a * bw.x; rS += r * bw.x; nS += vec3(tn.z, tn.y, tn.x * sgn.x) * bw.x; joint += j.x * bw.x * jfade; tone += (lh1(cell + 2.1) - 0.5) * bw.x * step(0.001, abs(uLimeSeam.x) + uLimeSeam.y);
@@ -96,7 +96,7 @@ const FRAG_EVAL = /* glsl */`
       vec2 o = vec2(lh1(cell + 1.3), lh1(cell + 5.7)) * vec2(4.7, 6.1);
       vec2 uv = pY * TI + o;
       vec3 a = textureGrad(tLimeA, uv, gYx * TI, gYy * TI).rgb; vec3 r = textureGrad(tLimeR, uv, gYx * TI, gYy * TI).rgb;
-      vec3 tn = textureGrad(tLimeN, uv, gYx * TI, gYy * TI).xyz * 2.0 - 1.0; tn.xy *= uLimeTop.z;
+      vec3 tn = textureGrad(tLimeN, uv, gYx * TI, gYy * TI).xyz * 2.0 - 1.0; nVar += max(0.0, 0.985 - length(tn)) / max(length(tn), 0.2) * bw.y; tn.xy *= uLimeTop.z;
       tn.xy += tl * 0.9 * jfade;
       tn = vec3(tn.xy + nW.xz * vec2(sgn.y, 1.0), abs(tn.z) * nW.y);
       aS += a * bw.y; rS += r * bw.y; nS += vec3(tn.x * sgn.y, tn.z, tn.y) * bw.y; joint += j.x * bw.y * jfade; tone += (lh1(cell + 4.1) - 0.5) * bw.y * step(0.001, uLimeTop.x + uLimeTop.y);
@@ -107,7 +107,7 @@ const FRAG_EVAL = /* glsl */`
       vec2 o = vec2(lh1(cell + 9.3), lh1(cell + 3.7)) * vec2(6.3, 2.9);
       vec2 uv = pZ * TI + o;
       vec3 a = textureGrad(tLimeA, uv, gZx * TI, gZy * TI).rgb; vec3 r = textureGrad(tLimeR, uv, gZx * TI, gZy * TI).rgb;
-      vec3 tn = textureGrad(tLimeN, uv, gZx * TI, gZy * TI).xyz * 2.0 - 1.0; tn.xy *= uLimeTop.z;
+      vec3 tn = textureGrad(tLimeN, uv, gZx * TI, gZy * TI).xyz * 2.0 - 1.0; nVar += max(0.0, 0.985 - length(tn)) / max(length(tn), 0.2) * bw.z; tn.xy *= uLimeTop.z;
       tn.xy += tl * 0.9 * jfade;
       tn = vec3(tn.xy + nW.xy * vec2(-sgn.z, 1.0), abs(tn.z) * nW.z);
       aS += a * bw.z; rS += r * bw.z; nS += vec3(-tn.x * sgn.z, tn.y, tn.z) * bw.z; joint += j.x * bw.z * jfade; tone += (lh1(cell + 6.1) - 0.5) * bw.z * step(0.001, abs(uLimeSeam.x) + uLimeSeam.y);
@@ -118,8 +118,18 @@ const FRAG_EVAL = /* glsl */`
     limeAlb = aS * tint * (1.0 - joint * 0.45);
     limeAO = rS.r * (1.0 - joint * 0.5);
     limeR = clamp(rS.g + uLimeRough + macro * 0.12 * mw + joint * 0.08, 0.35, 1.0);
+    limeNVar = nVar * uLimeTop.z * uLimeTop.z;   // Toksvig: normal-map variance lost in the mips (scaled by the applied strength)
   }
+
 `;
+
+
+// specular anti-aliasing, part 1 (after the per-material layer, so the sanctum's gold gets it too): Toksvig - the normal
+// map's variance lost in its mips widens the lobe, so sub-pixel grain never turns into crawling specular sparkle. (Part 2,
+// the screen-space normal-variance term, is applied to every lit material in sscs.js applyContactShadows.)
+const SPEC_AA = /* glsl */`
+  { float a = limeR * limeR; limeR = sqrt(sqrt(clamp(a * a + min(2.0 * limeNVar, 0.18), 0.0, 1.0))); }`;
+
 
 // opts: tint [r,g,b] (multiplies the pale limestone), seam {course, len, y0, jw}, top [lx, lz] (horizontal joints),
 // normal (strength), macro (breakup strength), rough (offset), extra: { header, pre (before map_fragment, may change
@@ -143,7 +153,7 @@ export function limestone(mat, opts = {}) {
     // everything is inserted BEFORE the standard chunks' include tokens, so the blood / scorch / holy-ground layers
     // (which insert right after those tokens) still stack on top of the stone
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vLimeW; varying vec3 vLimeN;\n' + LIME_GLSL + (ex.header || ''))
-      .replace('#include <map_fragment>', FRAG_EVAL + '\nfloat limeMetal = metalness;\n' + (ex.pre || '') + '\ndiffuseColor.rgb *= limeAlb;\n#include <map_fragment>')
+      .replace('#include <map_fragment>', FRAG_EVAL + '\nfloat limeMetal = metalness;\n' + (ex.pre || '') + SPEC_AA + '\ndiffuseColor.rgb *= limeAlb;\n#include <map_fragment>')
       .replace('#include <roughnessmap_fragment>', '#define roughness limeR\n#include <roughnessmap_fragment>')
       .replace('#include <metalnessmap_fragment>', '#undef roughness\n#define metalness limeMetal\n#include <metalnessmap_fragment>')
       .replace('#include <normal_fragment_begin>', '#undef metalness\n#include <normal_fragment_begin>')
