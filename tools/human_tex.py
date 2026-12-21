@@ -44,17 +44,18 @@ alb = s2l(e[..., :3]) * (1 - ring[..., None]) + iris * ring[..., None]
 save(l2s(alb), 'HumanEyes_albedo.webp', 92)
 save(np.stack([e[..., 3] * 0.6 + 0.4, np.full(e.shape[:2], 0.12, np.float32), np.zeros(e.shape[:2], np.float32)], -1), 'HumanEyes_orm.webp', 90)
 # ---- hair family: greyscale strand albedo x the material's Hair Colour (linear), alpha kept
-def hair(name, colour_path, nrm_path, tint, gain=1.0, size=None):
+def hair(name, colour_path, nrm_path, tint, gain=1.0, size=None, desat=0.3):
+    tint = np.array(tint); tint = tint * (1 - desat) + float(tint @ np.array([0.3, 0.55, 0.15])) * desat   # the engine's hair shading reads less saturated than the raw Hair Colour
     c = load(colour_path); lin = s2l(c[..., :3].mean(-1)); a = c[..., 3]
     mean = float((lin * (a > 0.5)).sum() / max(1, (a > 0.5).sum()))
     alb = np.array(tint)[None, None, :] * (lin / max(mean, 1e-4))[..., None] * gain
     save(np.dstack([l2s(alb), a]), name + '_albedo.webp', 92, size)
     packed(name, nrm_path, size=size)
 H = CH + 'Hair/STRDEX/'
-hair('HumanHair', H + 'C/Hair_STRDEX_C_Colour.png', H + 'C/Hair_STRDEX_C_Normal.png', [0.0426, 0.0238, 0.0157], 1.15)
+hair('HumanHair', H + 'C/Hair_STRDEX_C_Colour.png', H + 'C/Hair_STRDEX_C_Normal.png', [0.0426, 0.0238, 0.0157], 0.95)
 f = load(H + 'C/Hair_STRDEX_C_Flow.png', 'RGB'); save(f, 'HumanHair_flow.webp', 90, 1024)
-hair('HumanScalp', H + 'A/Hair_STRDEX_A_Skull_Colour.png', H + 'A/Hair_STRDEX_A_Skull_Normal.png', [0.0388, 0.0160, 0.0081], 1.5)
-hair('HumanBrows', H + 'A/Hair_STRDEX_M_Eyes_Colour.png', H + 'A/Hair_STRDEX_M_Eyes_Normal.png', [0.0465, 0.0202, 0.0138], 1.5)
+hair('HumanScalp', H + 'A/Hair_STRDEX_A_Skull_Colour.png', H + 'A/Hair_STRDEX_A_Skull_Normal.png', [0.0388, 0.0160, 0.0081], 1.0, desat=0.4)
+hair('HumanBrows', H + 'A/Hair_STRDEX_M_Eyes_Colour.png', H + 'A/Hair_STRDEX_M_Eyes_Normal.png', [0.0465, 0.0202, 0.0138], 0.9, desat=0.45)
 # ---- outfit (StrDex C)
 OF = CH + 'Outfits/STRDEX/C/'
 save(load(OF + 'OutfitBodyC_STRDEX_colour.png'), 'HumanTunic_albedo.webp', 92)

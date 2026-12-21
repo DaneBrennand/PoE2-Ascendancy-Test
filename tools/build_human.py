@@ -123,8 +123,8 @@ rotY180 = lambda p, n: (p * [-1, 1, -1], n * [-1, 1, -1])   # left-hand blades: 
 WC_S = 0.78   # Worldcutter scale (authored 3.96 m tall around a 2H sword -> 3.09 m: full-charge reach, see weapons.js)
 wcxf = lambda p, n: ((p - [3.0, 0, 0]) * WC_S, n)
 weapons = {
-    'H_Falchion_R': ('falchion', lambda n: '|fixed_Falchion|' in n, None, 'HumanFalchion'),
-    'H_Commander_L': ('commander', lambda n: '|fixed_CommanderSword|' in n, rotY180, 'HumanCommander'),
+    'H_Commander_R': ('commander', lambda n: '|fixed_CommanderSword|' in n, None, 'HumanCommander'),   # user: Commander Sword in the right hand
+    'H_Falchion_L': ('falchion', lambda n: '|fixed_Falchion|' in n, rotY180, 'HumanFalchion'),        # Falchion in the left
     'H_Montante': ('montante', lambda n: '|fixed_Montante|' in n, None, 'HumanMontante'),
     'H_WorldcutterA': ('worldcutter', lambda n: 'Worldcutter_Primary' in n, wcxf, 'WorldcutterPrimary'),
     'H_WorldcutterB': ('worldcutter', lambda n: 'Worldcutter_Secondary' in n, wcxf, 'WorldcutterSecondary'),

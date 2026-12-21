@@ -1,5 +1,5 @@
 // Human base form (the Gladiator, before the Ascendancy): skinned body / face / hair / outfit from Gladiator_armour.mb
-// (visible set: armour_Gladiator body + the StrDex_A outfit) and the human weapons (Falchion + Commander Sword twin
+// (visible set: armour_Gladiator body + the StrDex_A outfit) and the human weapons (Commander Sword R + Falchion L twin
 // blades, Montante greatsword, the Worldcutter for World Splitter). Built by tools/build_human.py + tools/human_tex.py.
 // The meshes carry their authored Maya skin weights, re-posed into the BeastShell bind, and bind to the SAME skeleton:
 // every animation, IK, foot planting and ragdoll works unchanged.
@@ -41,7 +41,7 @@ function humanMaterial(name, r) {
       m = pbr(name, r, { physical: true, noNormal: true, params: { clearcoat: 1, clearcoatRoughness: 0.04, ior: 1.376 } });
       break;
     case 'HumanHair':   // Hair.fxgraph: anisotropic sheen along the strands (cards run along V), cut out with alpha-to-coverage
-      m = pbr(name, r, { physical: true, params: { anisotropy: 0.5, anisotropyRotation: Math.PI / 2, specularIntensity: 0.35, sheen: 0.25, sheenRoughness: 0.4,
+      m = pbr(name, r, { physical: true, params: { anisotropy: 0.5, anisotropyRotation: Math.PI / 2, specularIntensity: 0.35, specularColor: new THREE.Color(1.0, 0.86, 0.72), envMapIntensity: 0.5, sheen: 0.25, sheenRoughness: 0.4,
         sheenColor: new THREE.Color(0.35, 0.24, 0.17), side: THREE.DoubleSide, alphaTest: 0.45, alphaToCoverage: true } });
       break;
     case 'HumanBrows':

@@ -534,23 +534,7 @@
   }
  },
  "weapons": {
-  "H_Falchion_R": {
-   "material": "HumanFalchion",
-   "verts": 868,
-   "bbox": [
-    [
-     -0.117,
-     -0.12,
-     -0.015
-    ],
-    [
-     0.105,
-     1.038,
-     0.015
-    ]
-   ]
-  },
-  "H_Commander_L": {
+  "H_Commander_R": {
    "material": "HumanCommander",
    "verts": 1580,
    "bbox": [
@@ -563,6 +547,22 @@
      0.08,
      1.041,
      0.038
+    ]
+   ]
+  },
+  "H_Falchion_L": {
+   "material": "HumanFalchion",
+   "verts": 868,
+   "bbox": [
+    [
+     -0.105,
+     -0.12,
+     -0.015
+    ],
+    [
+     0.117,
+     1.038,
+     0.015
     ]
    ]
   },

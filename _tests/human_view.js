@@ -20,15 +20,15 @@ export default async function (T) {
   await shot('07_hands', bone('R_wrist_jntBnd'), -0.6, 0.2, 1.2);
   await shot('08_feet', bone('L_ankle_jntBnd').add(bone('R_ankle_jntBnd')).multiplyScalar(0.5), 0.4, 0.25, 1.0);
   // the same views under a temporary neutral studio key (evaluation only; the game's light is the moody hub key)
-  const key = new THREE.DirectionalLight(0xfff2e6, 3.0); const kt = new THREE.Object3D(); const hemi = new THREE.HemisphereLight(0x8090a0, 0x302820, 0.6);
-  key.position.copy(mid).add(new THREE.Vector3(f.x * 3 + f.z * 1.5, 2.0, f.z * 3 - f.x * 1.5)); kt.position.copy(mid); key.target = kt; G.scene.add(key, kt, hemi);
+  const kl = new THREE.DirectionalLight(0xfff2e6, 3.0); const kt = new THREE.Object3D(); const hemi = new THREE.HemisphereLight(0x8090a0, 0x302820, 0.6);
+  kl.position.copy(mid).add(new THREE.Vector3(f.x * 3 + f.z * 1.5, 2.0, f.z * 3 - f.x * 1.5)); kt.position.copy(mid); kl.target = kt; G.scene.add(kl, kt, hemi);
   await shot('s01_front', mid, 0, 0.05, 3.3); await shot('s02_back', mid, Math.PI, 0.05, 3.3); await shot('s03_q34', mid, 0.7, 0.15, 2.6);
   await shot('s04_face', em.clone().add(new THREE.Vector3(0, -0.03, 0)), 0.3, 0.05, 0.6); await shot('s05_side', em.clone().add(new THREE.Vector3(0, -0.02, 0)), 1.5, 0.0, 0.65);
   await shot('s06_hair', em.clone().add(new THREE.Vector3(0, 0.02, 0)), Math.PI - 0.5, 0.2, 0.8); await shot('s07_hands', bone('R_wrist_jntBnd'), -0.6, 0.2, 1.2);
   await shot('s08_feet', bone('L_ankle_jntBnd').add(bone('R_ankle_jntBnd')).multiplyScalar(0.5), 0.4, 0.25, 1.0);
   C.skeleton.pose(); P.group.updateMatrixWorld(true); await sleep(0.3);
   await shot('s10_apose_front', mid, 0, 0.0, 3.4); await shot('s11_apose_side', mid, Math.PI / 2, 0.0, 3.4);
-  G.scene.remove(key, kt, hemi);
+  G.scene.remove(kl, kt, hemi);
   // A-pose (bind)
   C.skeleton.pose(); P.group.updateMatrixWorld(true); await sleep(0.3);
   await shot('10_apose_front', mid, 0, 0.0, 3.4);

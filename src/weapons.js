@@ -24,11 +24,11 @@ export class Weapons {
     this.handR.add(W.Sword1H_R); this.handL.add(W.Sword1H_L);
     for (const k of ['GS0', 'GSL', 'GSR', 'GS1', 'GS2', 'BR']) this.handR.add(this.items[k]);
     this.handL.add(this.items.BL);
-    // Human base form: the same logical slots drive the human weapons (Falchion R / Commander Sword L, Montante, and the
+    // Human base form: the same logical slots drive the human weapons (Commander Sword R / Falchion L, Montante, and the
     // Worldcutter layers growing out of the Montante as World Splitter charges). The greatsword's embedded 1H blades
     // (GSL/GSR) and the Berserk twin greatswords (BR/BL) have no human counterpart.
     const H = char.humanWeapons || {};
-    this.hitems = { R1: [H.H_Falchion_R], L1: [H.H_Commander_L], GS0: [H.H_Montante], GS1: [H.H_WorldcutterA], GS2: [H.H_WorldcutterB, H.H_WorldcutterC], GSL: [], GSR: [], BR: [], BL: [] };
+    this.hitems = { R1: [H.H_Commander_R], L1: [H.H_Falchion_L], GS0: [H.H_Montante], GS1: [H.H_WorldcutterA], GS2: [H.H_WorldcutterB, H.H_WorldcutterC], GSL: [], GSR: [], BR: [], BL: [] };
     for (const k of Object.keys(this.hitems)) this.hitems[k] = this.hitems[k].filter(Boolean);
     for (const k of ['R1', 'GS0', 'GS1', 'GS2']) for (const o of this.hitems[k]) this.handR.add(o);
     for (const o of this.hitems.L1) this.handL.add(o);
@@ -127,7 +127,7 @@ export class Weapons {
       const pts = []; for (let i = 0; i < n; i++) pts.push(new THREE.Vector3(0, len0 + (len1 - len0) * i / (n - 1), 0).applyMatrix4(hand.matrixWorld));
       out.push({ key, pts, width: key === 'gs' ? 1 : 0.7 });
     };
-    // human: Falchion / Commander Sword tips at 1.04 m, Montante 1.42 m, Worldcutter core 1.90 m / full 3.09 m
+    // human: Commander Sword / Falchion tips at 1.04 m, Montante 1.42 m, Worldcutter core 1.90 m / full 3.09 m
     if (this.stance === 'dual') { const L = this.human ? 1.04 : this.baseTier >= 1 ? 1.42 : 1.16; add(this.handR, 0.12, L, 'r'); add(this.handL, 0.12, L, 'l'); }
     else { const len = gsLen ?? this.gsLen(this.tier); add(this.handR, 0.15, len, 'gs'); }
     return out;
