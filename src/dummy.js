@@ -9,14 +9,14 @@
 // stalks / burlap fibres (or oak splinters when the post or crossbar is struck) that flutter down, settle on the floor
 // and wither away, plus a soft burst of chaff dust (GPU particle kind 4.4). No flash, no tint, no blood: it is straw.
 import * as THREE from 'three';
+import { bitmapTexture } from './texload.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // ---- textures / materials (shared by every dummy; MeshStandardMaterial only: one program family, built at load)
 let MATS = null;
 function mats() {
   if (MATS) return MATS;
-  const L = new THREE.TextureLoader();
-  const ld = (f, srgb) => { const t = L.load('assets/tex/' + f); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; return t; };
+  const ld = (f, srgb) => { const t = bitmapTexture('assets/tex/' + f, { srgb, flipY: true }); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; return t; };
   const set = (n, extra = {}) => { const orm = ld(n + '_orm.webp', false); return new THREE.MeshStandardMaterial({ map: ld(n + '_albedo.webp', true), normalMap: ld(n + '_normal.webp', false), roughnessMap: orm, aoMap: orm, aoMapIntensity: 0.85, roughness: 1, metalness: 0, ...extra }); };
   MATS = {
     wood: set('dwood', { normalScale: new THREE.Vector2(1.1, 1.1) }),

@@ -13,6 +13,7 @@ import { VolumetricLightPass } from './volumetric.js';
 import { loadCharacter, SSS, cutoutFor } from './character.js';
 import { loadHuman } from './human.js';
 import { setTextureUploader, texturesSettled } from './texload.js';
+import { discoverFrame, compileRecords, programsReady } from './prewarm.js';
 import { PhotoMode } from './photomode.js';
 import { Combat } from './combat.js';
 import { Arena, ARENA_C, ARENA_R } from './arena.js';
@@ -703,18 +704,25 @@ mark('pre-boss'); await bossReady; mark('boss'); if (boss) sfx.attachBoss(boss);
   const lpStage = (k) => { if (!LP) return; const i = renderer.info; LP.stages[k] = { t: Math.round(performance.now() - __t0), programs: i.programs.length, textures: i.memory.textures, geoms: i.memory.geometries }; };
   const lpSync = () => { const gl = renderer.getContext(); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); };
   lpStage('warm-start');
+  mark('warm-start');
+  // 1) every scene material (also ones no camera layer draws), 2) every OTHER program the frame creates (shadow depth
+  // variants, post passes, override materials) found by a draw-less discovery frame (prewarm.js) - all issued at once
+  // so the driver links them in parallel, then 3) the file textures finish decoding and every texture uploads while it does
+  for (const sc of [scene, fxScene, DISTORT_SCENE]) renderer.compile(sc, camera);
+  lpStage('compile-scenes');
+  const warmFrame = () => { blood.renderReflection([fx.gp.points]); composer.render(); };
+  renderer.setRenderTarget(null);
+  const recs = discoverFrame(renderer, warmFrame); const nrec = compileRecords(renderer, recs);
+  if (LP) LP.discovered = nrec;
+  lpStage('compile-issued');
   await Promise.race([texturesSettled(), new Promise((r) => setTimeout(r, 15000))]); mark('textures'); lpStage('textures');   // every file texture decoded + resident
-  mark('warm-start'); try { const all = Promise.all([renderer.compileAsync(scene, camera), renderer.compileAsync(fxScene, camera), renderer.compileAsync(DISTORT_SCENE, camera)]);
-    lpStage('compile-issued');
-    // while the driver compiles: upload every remaining texture (the GLB-embedded ones) so no first draw uploads
-    const texs = new Set(); for (const sc of [scene, fxScene, DISTORT_SCENE]) sc.traverse((o) => { for (const m of [].concat(o.material || [])) { for (const v of Object.values(m)) if (v && v.isTexture) texs.add(v); if (m.uniforms) for (const u of Object.values(m.uniforms)) if (u && u.value && u.value.isTexture) texs.add(u.value); } });
-    for (const t of texs) if (t.image && !t.isRenderTargetTexture) renderer.initTexture(t);
-    lpStage('tex-init');
-    await Promise.race([all, new Promise((r) => setTimeout(r, 12000))]);   // never wait forever on the driver
-  } catch (e) { renderer.compile(scene, camera); renderer.compile(fxScene, camera); renderer.compile(DISTORT_SCENE, camera); }
+  { const texs = new Set(); for (const sc of [scene, fxScene, DISTORT_SCENE]) sc.traverse((o) => { for (const m of [].concat(o.material || [])) { for (const v of Object.values(m)) if (v && v.isTexture) texs.add(v); if (m.uniforms) for (const u of Object.values(m.uniforms)) if (u && u.value && u.value.isTexture) texs.add(u.value); } });
+    for (const t of texs) if (t.image && !t.isRenderTargetTexture) renderer.initTexture(t); }
+  lpStage('tex-init');
+  const notReady = await programsReady(renderer, 20000); if (notReady) console.warn('programs still linking after 20 s:', notReady);   // never wait forever on the driver
   renderer.setRenderTarget(null); mark('compiled'); lpStage('compiled');
   if (LP) lpSync(), lpStage('compiled-sync');
-  for (let i = 0; i < 3; i++) { const n0 = renderer.info.programs.length; blood.renderReflection([fx.gp.points]); composer.render();
+  for (let i = 0; i < 3; i++) { const n0 = renderer.info.programs.length; warmFrame();
     if (LP) { lpSync(); lpStage('r' + i); for (const q of renderer.info.programs.slice(n0)) LP.late.push(i + ':' + q.name + ':' + q.id); } }
   if (window.__bootHook) window.__bootHook('warm');   // autotest: the last warm-up frame (inert otherwise)
   mark('rendered');
