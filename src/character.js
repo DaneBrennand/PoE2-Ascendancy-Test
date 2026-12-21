@@ -239,7 +239,7 @@ export function addDissolve(material, opts = {}) {
         if (uRevY < 50.0) {   // materialising: nothing exists past the front; behind it the blade is its normal lit self
           float rvE = uRevY - max(vObjPos.y, -1.5 * vObjPos.y) + (fbm3(vObjPos * vec3(16.0, 5.0, 16.0)) - 0.5) * 0.08;
           if (rvE < 0.0) discard;
-          rvEdge = 1.0 - smoothstep(0.0, 0.06, rvE);
+          rvEdge = 1.0 - smoothstep(0.0, 0.045, rvE);
         }`)
       // blade coat (bladebuff.js): frost = rime crystallising over the blade (white, dielectric, rough, glinting);
       // flame = the steel glowing red-hot under the licking flames. Crystal pattern: domain-warped value-noise fbm + fine grain.
@@ -275,7 +275,7 @@ export function addDissolve(material, opts = {}) {
         }
         float edgeT = 1.0 - smoothstep(0.0, uEdgeWidth, dEdge);
         totalEmissiveRadiance += uEdgeColor * edgeT * step(0.001, uDissolve) * 4.0;
-        totalEmissiveRadiance += uEdgeColor * rvEdge * 4.0;   // the materialising front: a thin hot seam (ghost cyan in bone form, below)
+        totalEmissiveRadiance += uEdgeColor * rvEdge * 2.2;   // the materialising front: a thin hot seam (ghost cyan in bone form, below)
         totalEmissiveRadiance = ghostify(totalEmissiveRadiance, 1.0 - uThemeRed);   // bone form: cold cyan ghost light in the blades
         {   // blade coat light: frost glints in the rime; flame heat (red, Berserk) crawling up the steel, strongest at grazing edges
           float glint = pow(vnoise(vObjPos * 240.0 + vec3(0.0, uBuffTime * 0.35, 0.0)), 14.0);
