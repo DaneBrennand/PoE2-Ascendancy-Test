@@ -7,6 +7,7 @@ from dsp import make_ir, SR
 from scipy import signal
 
 W, OUT = sys.argv[1], sys.argv[2]
+COMBAT = len(sys.argv) > 3 and sys.argv[3] == 'combat'   # combat + VFX only (no beds / UI)
 IR_T = make_ir(4.2, 0.03, stereo=True, seed_=11); IR_S = make_ir(2.8, 0.018, stereo=True, seed_=23)
 # (label, [(file, offset_s, gain)], reverb: 't' temple / 's' sanctum / None, send)
 SEQ = [
@@ -56,6 +57,7 @@ def load(n):
 
 
 out = []; t = 0.0; lines = []
+if COMBAT: SEQ = [q for q in SEQ if not (q[4] or q[2] is None or 'Footsteps' in q[0] or 'death + YOU' in q[0])]
 for label, items, rv, send, cut in SEQ:
     parts = [(load(f), o, gn) for f, o, gn in items]
     L = max(int(o * SR) + len(x) for x, o, gn in parts)
@@ -76,5 +78,5 @@ mix = np.concatenate(out) * 0.8
 pk = np.max(np.abs(mix)); mix = np.tanh(mix / max(1.0, pk) * 1.2) / np.tanh(1.2) * 0.95 if pk > 0.95 else mix
 wavfile.write('/tmp/reel.wav', SR, mix.astype(np.float32))
 subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', '/tmp/reel.wav', '-c:a', 'libmp3lame', '-b:a', '192k', OUT], check=True)
-open(os.path.splitext(OUT)[0] + '.txt', 'w').write('Listening reel (%.0fs): rendered offline from the game\'s sound files, with the zone reverb the engine applies (temple / sanctum). Gaps are 0.7 s.\n\n' % t + '\n'.join(lines) + '\n')
+open(os.path.splitext(OUT)[0] + '.txt', 'w').write(('Combat + VFX reel' if COMBAT else 'Listening reel') + ' (%.0fs): rendered offline from the game\'s sound files, with the zone reverb the engine applies (temple / sanctum). Gaps are 0.7 s.\n\n' % t + '\n'.join(lines) + '\n')
 print('\n'.join(lines)); print('total %.1fs' % t)
