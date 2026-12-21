@@ -507,3 +507,5 @@ UI
 - ❌ (09:11) Hip-stowed scabbards/swords point outward to the sides; they should lie flat against the hips, angled downward. (branch scabbard)
 - ❌ (09:21) Replace the jump with the Shankgonne front-flip jump (D:\4.0\art\Models\CharactersFour\Animations\Uniques\Shankgonne): sword_sword version for twin swords, two-handed version for the greatsword, full body. (branch jumpflip)
 - ✅ (09:21) User: hair shading looks good, done for now. Hair physics continues. (branch hair / hair2)
+- ✅ (09:24) User: the front flip replaces the entire jump animation (full body, no upper-body blend-out). (branch jumpflip)
+- ❌ (09:28) Bone-form weapons pop into existence; they must materialise like the body, from the hand grip area to the blade tip. (branch transform5)
