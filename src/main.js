@@ -363,6 +363,7 @@ for (const m of world.limeMats) applyBloodToMaterial(m);
 const input = new Input(renderer.domElement);
 const fx = new FX(scene, camera);
 fx.gp = new GPUParticles(renderer, scene); scene.remove(fx.gp.points); fxScene.add(fx.gp.points, fx.gp.flames); fx.fieldScene = fxScene;
+if (world.dummyFx) world.dummyFx.fx = fx;   // training-dummy chaff dust (GPU dust field)
 
 const weapons = new Weapons(char, scene);
 const hud = new HUD(document.getElementById('hud'));

@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ARENA_C, ARENA_R } from './arena.js';
 import { limeMat } from './limestone.js';
+import { buildDummy, DummyImpacts } from './dummy.js';
 // Layout of the unified map (metres). The sanctum floor is y = 0 (the boss fight's ground); the Temple Grounds
 // terrace is MAP.F below it. Everything is placed so the whole route connects physically (walked, never warped).
 const X0 = ARENA_C.x;
@@ -28,7 +29,6 @@ export const MAP = {
 };
 // the temple interior (where the real rules apply): inside the enclosure, north of the door threshold
 MAP.inTemple = (p, hyst = 0) => p.x > MAP.inner.x0 && p.x < MAP.inner.x1 && p.z > MAP.inner.z0 && p.z < MAP.doorZ + hyst;
-const DUMMY_STAIN = new THREE.Color(0.05, 0.003, 0.003);
 
 // fluted column shaft (unit height, centred): shallow concave flutes, 20 of them
 function flutedShaft(r0, r1, h) {
@@ -306,19 +306,18 @@ export class World {
     // training dummies (inert lock-on / hit targets) in the open east of the avenue
     for (const [x, z] of MAP.dummies) this.addDummy(x, z);
   }
+  // a medieval pell (src/dummy.js): oak post in a braced cross foot, straw-stuffed burlap torso and sack head, padded
+  // crossbar arms (some with a battered shield). Hit volume / collider are unchanged (radius 0.38, post solid 0.22).
   addDummy(x, z) {
-    const y = this.floorY; const grp = new THREE.Group(); grp.position.set(x, y, z);
-    const mat = new THREE.MeshStandardMaterial({ color: 0x8a6a4a, roughness: 0.7 });
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 1.0, 10), this.matDark); post.position.y = 0.5;
-    const pivot = new THREE.Group(); pivot.position.y = 0.95; grp.add(pivot);
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.26, 0.6, 6, 12), mat); body.position.y = 0.45;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 10), mat); head.position.y = 1.0;
-    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.1, 8), mat); arm.rotation.z = Math.PI / 2; arm.position.y = 0.65;
-    pivot.add(body, head, arm);
-    for (const m of [post, body, head, arm]) { m.castShadow = true; m.receiveShadow = true; }
-    grp.add(post); this.scene.add(grp);
-    const ds = new Solid({ x, z, y, w: 0.22, d: 0.22, h: 1.0 }); ds.noContact = true; this.solids.push(ds);   // (a target: blade hits on it are hits, not world contact)
-    const d = { group: grp, pivot, pos: new THREE.Vector3(x, y + 1.25, z), radius: 0.38, wob: new THREE.Vector2(), wobV: new THREE.Vector2(), flash: 0, mat, hitCooldown: 0 };
+    const y = this.floorY; const i = this.dummies.length;
+    if (!this.dummyFx) this.dummyFx = new DummyImpacts(this.scene, this);
+    const b = buildDummy(i % 4, i + 1); const grp = b.grp; grp.position.set(x, y, z);
+    // face the avenue (toward the test area's centre line), each turned a little differently
+    grp.rotation.y = Math.atan2(MAP.X0 + 8 - x, 33 - z) + Math.sin(i * 2.3) * 0.35;
+    this.scene.add(grp);
+    const post = new Solid({ x, z, y, w: 0.22, d: 0.22, h: 1.0 }); post.dummy = true; post.noContact = true; this.solids.push(post);   // a target: blade hits on it are hits, not world contact
+    const d = { group: grp, pivot: b.sway, head: b.head, armY: b.armY, training: true, impacts: this.dummyFx, pos: new THREE.Vector3(x, y + 1.25, z), radius: 0.38, wob: new THREE.Vector2(), wobV: new THREE.Vector2(),
+      hw: new THREE.Vector2(), hwV: new THREE.Vector2(), flash: 0, hitCooldown: 0 };
     this.dummies.push(d);
     return d;
   }
@@ -328,19 +327,28 @@ export class World {
     if (d.dead) return;
     if (kind !== 'melee' && kind !== 'beam') dmg *= this.artsMul || 1;   // Berserk boosts its corruption arts (melee carries its own multiplier)
     if (d.onHit) d.onHit(dmg, pos || d.pos, kind, src);
+    if (d.training && kind !== 'melee' && this.dummyFx) this.dummyFx.hit(d, pos || d.pos, null, Math.min(2, 0.7 + dmg / 90));   // waves / slashes / blasts: the same straw burst (melee reports through fx.hitSpark with its swing)
     for (const f of this.hitListeners) f(d, dmg, pos || d.pos, kind, src);
   }
   update(dt) {
+    if (this.dummyFx) this.dummyFx.update(dt);
     for (const d of this.dummies) {
       if (d.isBoss) continue;
-      // damped spring wobble
+      // damped spring sway: the post rocks about its foot in the cross base (wob = lean angles from the hit impulses;
+      // the post is stiff, so it sways less than the old free pivot did), and the floppy sack head lags it on a second spring
       d.wobV.x += (-d.wob.x * 60 - d.wobV.x * 5) * dt; d.wobV.y += (-d.wob.y * 60 - d.wobV.y * 5) * dt;
+      const ax = -d.wob.x * 60 - d.wobV.x * 5, ay = -d.wob.y * 60 - d.wobV.y * 5;   // the post's angular acceleration drives the head
       d.wob.addScaledVector(d.wobV, dt);
-      d.pivot.rotation.set(d.wob.y, 0, -d.wob.x);
-      d.flash = Math.max(0, d.flash - dt * 4); d.corrupt = Math.max(0, (d.corrupt || 0) - dt * 0.6);
-      const pulse = d.corrupt * (0.6 + 0.4 * Math.sin(performance.now() * 0.025 + d.pos.x));
-      d.mat.emissive.setRGB(d.flash * 0.45 + pulse * 0.22, 0, 0);
-      const ck = Math.min(1, d.corrupt * 0.8 + d.flash * 0.3); d.baseCol = d.baseCol || d.mat.color.clone(); d.mat.color.copy(d.baseCol).lerp(DUMMY_STAIN, ck);   // corruption stains the dummy
+      const lean = d.pivot.userData.lean || 0, cy = Math.cos(d.group.rotation.y), sy = Math.sin(d.group.rotation.y);   // world-axis lean -> the dummy's own frame
+      const lx = cy * d.wob.x - sy * d.wob.y, lz = sy * d.wob.x + cy * d.wob.y;
+      d.pivot.rotation.set(lz * 0.55, 0, -lx * 0.55 + lean);
+      if (d.head) {
+        d.hwV.x += (-d.hw.x * 38 - d.hwV.x * 3.2 - ax * 0.35) * dt; d.hwV.y += (-d.hw.y * 38 - d.hwV.y * 3.2 - ay * 0.35) * dt;
+        d.hw.addScaledVector(d.hwV, dt); d.hw.clampLength(0, 0.45);
+        d.head.rotation.set((sy * d.hw.x + cy * d.hw.y) * 0.5, 0, -(cy * d.hw.x - sy * d.hw.y) * 0.5);
+      }
+      // (no flash / tint / corruption stain on the dummies: d.flash / d.corrupt set by the attacks are inert here)
+      d.flash = 0; d.corrupt = 0;
       d.hitCooldown -= dt;
     }
   }
@@ -396,7 +404,7 @@ export class World {
       if (p.y < s.y || p.y > s.top) continue;
       const [lx, lz] = s.local(p.x, p.z);
       if (!s.inside2D(lx, lz, 0)) continue;
-      if (p.y <= s.topAt(Math.max(-s.d / 2, Math.min(s.d / 2, lz)))) return true;
+      if (p.y <= s.topAt(Math.max(-s.d / 2, Math.min(s.d / 2, lz)))) return s;   // (truthy: the solid struck)
     }
     return false;
   }
