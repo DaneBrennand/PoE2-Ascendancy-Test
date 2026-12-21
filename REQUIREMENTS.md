@@ -509,3 +509,5 @@ UI
 - ✅ (09:21) User: hair shading looks good, done for now. Hair physics continues. (branch hair / hair2)
 - ✅ (09:24) User: the front flip replaces the entire jump animation (full body, no upper-body blend-out). (branch jumpflip)
 - ❌ (09:28) Bone-form weapons pop into existence; they must materialise like the body, from the hand grip area to the blade tip. (branch transform5)
+- 🟡 (09:48) User: front-flip jump looks great. Remaining: make sure the camera tracks the character properly through the flip. (branch jumpflip)
+- ❌ (09:48) Scabbards missing from the body in the preview: they must always exist on the body (empty when the weapon is drawn), with swords sliding into / out of them. (branch scabbard)
