@@ -25,6 +25,7 @@ const FREE_GAITS = [[0, 'idle'], [1.6, 'walk_f'], [3.1, 'jog_f'], [4.5, 'run'], 
 const STRAFE_GAITS = [[0, 'idle'], [1.6, 'walk'], [3.1, 'jog']];
 const DIRS = ['f', 'l', 'bl', 'b', 'br', 'r'];
 
+const _fdA = new THREE.Vector3(), _fdB = new THREE.Vector3(), _fdC = new THREE.Vector3(), _fqY = new THREE.Quaternion();
 export class Player {
   constructor({ char, lib, world, input, fx, weapons, scene, hud }) {
     Object.assign(this, { char, lib, world, input, fx, weapons, scene, hud });
@@ -736,8 +737,15 @@ export class Player {
     // tight turns: quicker, narrower steps when circling
     const turnK = 1 / (1 + Math.min(4, Math.abs(this.yawRate || 0)) * 0.11);
     const k = this.debug.warp ? Math.min(1.08 + 0.2 * smooth(4.5, 6.6, sp), Math.max(0.8, Math.sqrt(Math.max(S_, 0.01)))) * Math.max(0.72, turnK) : 1;
-    const rate = S_ / k;
     this.strideK = damp(this.strideK, wm > 0.05 ? k : 1, 10, dt);
+    // cadence follows the ACTUAL ground speed (the gait blend above follows the smoothed speed, so slowing down still
+    // finishes the stride shape): with the smoothed speed driving the cadence, a slowing body left the stance foot
+    // travelling backwards under it - up to 20 cm per step when easing from a run into a walk, which the plant could
+    // only hold by stretching the leg and then let go with a skid. Foot speed under the body = natural * rate * strideK,
+    // so this keeps a planted foot still on the ground at any speed change. (Tiny floor: the legs never freeze dead in the
+    // last instant of a stop - below 0.3 m/s the standing planter holds the feet anyway.)
+    const rateSp = Math.max(rawSp, Math.min(sp, 0.45));
+    const rate = natural > 0 ? rateSp / natural / Math.max(this.strideK, 0.5) : 1;
     // phase sync: when locomotion (re)starts - out of an action, or from a standstill - pick the gait phase whose
     // foot placement matches the pose we're actually in. Only while the gait isn't visible yet / under a crossfade.
     const main = clipsUsed.filter((c) => c[2] === 'move').sort((x, y) => y[1] - x[1])[0];
@@ -874,14 +882,23 @@ export class Player {
     if (a && (a.mv.stop)) pitchT = -0.14 * Math.max(0, 1 - a.t / 0.5);
     if (a && a.mv.pivot) { pitchT = -0.12; bankT = 0; }
     const bank = this.lean.bank.update(bankT, dt), pitch = this.lean.pitch.update(pitchT, dt);
+    // The lean is NOT applied at the skeleton root: the root sits on the ground under the character, so tilting it swung
+    // the hips (and the whole body) up to ~33 cm sideways over the planted feet in a weave - the body slid from side to
+    // side and the feet couldn't stay planted. Instead the bank/pitch tilts the pelvis and spine about the hip joint
+    // (below, after the foot targets are taken from the un-leaned pose), so the hips stay over the feet and only the
+    // pelvis + upper body lean into the turn. Expressed in the root's parent frame, so the lean axes are unchanged.
     const qLean = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, 0, bank, 'YXZ'));
-    b.root.quaternion.copy(qLean);
+    b.root.quaternion.identity();
+    const qPar = b.root.parent ? b.root.parent.getWorldQuaternion(new THREE.Quaternion()) : new THREE.Quaternion();
+    const qLeanW = qPar.clone().multiply(qLean).multiply(qPar.clone().invert());   // world-space lean
+    const I = new THREE.Quaternion();
+    const qHipLean = I.clone().slerp(qLeanW, 0.4), qSpLean = I.clone().slerp(qLeanW, 0.3);   // pelvis 40%, two spine joints 30% each
     // counter-rotate chest/head slightly so the gaze stays level
     const counter = new THREE.Quaternion().setFromEuler(new THREE.Euler(-pitch * 0.35, 0, -bank * 0.45));
     b.chest.quaternion.multiply(counter);
     b.root.updateMatrixWorld(true);
     // ---- feet
-    if (!this.debug.ik) { this.planterW = 0; return; }
+    if (!this.debug.ik) { this.planterW = 0; rotateBoneWorld(b.hip, qHipLean); rotateBoneWorld(b.spine1, qSpLean); rotateBoneWorld(b.spine2, qSpLean); return; }
     const inLoco = !a || a.mv.upperOnly || a.moving || (a.mv.lower && this.speed > 0.3) || (a.mv.legs && this.legW > 0.5);
     // planter weight: only when standing, in 'plant' actions, or on non-travelling attack frames
     // planter: feet lock to the ground whenever the animation says they're in contact - standing, walking, running and attacking.
@@ -892,7 +909,9 @@ export class Player {
     else if (a.mv.plantAt !== undefined && a.t >= a.mv.plantAt) pwT = 1;   // landed out of the roll: feet stay put while rising
     else if (a.mv.ik === 'ground' || a.mv.ik === 'air' || a.mv.roll || a.mv.backstep) pwT = 0;
     else pwT = 1;
-    const locoMoving = (!a || a.moving || a.mv.lower) ? this.speed > 0.3 : (a.mv.legs ? this.legW > 0.5 && this.locoSpeed > 0.3 : false);
+    // (coming to rest: the walking plant stays in charge until the stride has actually settled into the idle crossfade,
+    // so the last toe-off still pivots on the ball instead of the standing planter dragging it into place)
+    const locoMoving = (!a || a.moving || a.mv.lower) ? (this.speed > 0.3 || (!a && (this.gaitSp ?? 0) > 0.35)) : (a.mv.legs ? this.legW > 0.5 && this.locoSpeed > 0.3 : false);
     this.planterMode = locoMoving ? 'loco' : 'stand';
     if (!this.debug.planter) pwT = 0;
     this.planterW = damp(this.planterW, pwT, pwT > this.planterW ? 8 : 16, dt);
@@ -965,7 +984,7 @@ export class Player {
       let gy = g.y;
       if ((F.contact ?? 1) < 0.6) { const ga = this.world.groundAt(ank.x + this.vel.x * 0.14, ank.z + this.vel.z * 0.14, this.pos.y + 0.55); if (ga.y > gy) gy = ga.y; }
       if (F.gy === undefined || Math.abs(F.gy - gy) > 0.9) F.gy = gy; else F.gy = damp(F.gy, gy, gy > F.gy ? 20 : 11, dt);
-      const tgt = ank.clone(); tgt.y = Math.max(F.gy, g.y - 0.01) + animH;   // eased, but never below the surface actually under the foot
+      const tgt = ank.clone(); tgt.y = Math.max(F.gy, g.y - 0.01) + Math.max(animH, 0.07);   // eased, but never below the surface actually under the foot (and the ankle never lower than a flat foot's: no heel sunk into the floor, e.g. the sprint-stop skid)
       F.normal = F.normal || new THREE.Vector3(); F.normal.set(g.nx, g.ny, g.nz);
       // contact
       let contact = 0;
@@ -974,13 +993,28 @@ export class Player {
       else { let c = 0, w = 0; for (const [clip, ww] of this.locoClips) { c += (clip.loop && clip.contact ? (clip === this.clip('idle') ? 1 : clip.contact[side][Math.floor(((this.phase + clip.phaseOffset) % 1 + 1) % 1 * clip.frames) % clip.frames]) : 1) * ww; w += ww; } contact = w ? c / w : 1; }
       F.contact = damp(F.contact, contact, 20, dt);
       F.swingW = damp(F.swingW ?? 0, contact > 0.5 ? 0 : 1, contact > 0.5 ? 30 : 7, dt);   // eases in over the early swing (no pop at lift-off)
-      // planter
+      // planter (the animated foot: ankle->ball vector and ball height, for the heel-roll / toe-off pivot)
+      { const toeA = worldPos(leg.toe, new THREE.Vector3()); (F.animV || (F.animV = new THREE.Vector3())).subVectors(toeA, animAnk[side]);
+        F.toeH = toeA.y - this.world.groundAt(toeA.x, toeA.z, this.pos.y + 0.55).y; F.animHNow = animH; }
       this.updatePlanter(F, tgt, contact, dt, side);
+      // swing clearance: the authored walk drags the ball of the foot along the ground for the first ~0.2 s of its swing
+      // (toe joint at ~2 cm = the sole touching while it travels forward) - read as the feet skating. Once a foot has left
+      // its plant, its ball is kept at least ~2 cm clear of the ground (the whole foot is raised; nothing at touchdown,
+      // where the descending heel-first foot is already higher)
+      if (inLoco && this.planterMode === 'loco') {
+        const sw = !F.lock && !(contact > 0.5 && F.armed);   // from lift-off until the animation brings the foot down to land again
+        F.swEnv = damp(F.swEnv ?? 0, sw ? 1 : 0, sw ? 25 : 30, dt);
+      } else F.swEnv = 0;   // (applied after the leg solve, below, against the foot as actually posed)
       const final = tgt.clone().lerp(F.pos, this.planterW * F.w);
+      if (this.planterMode === 'loco' && F.liftNow > 0) final.y += F.liftNow * this.planterW;
       targets[side] = final;
       need = Math.min(need, final.y - ank.y);
       F.animH = animH;
     }
+    // lean: tilt the pelvis about the hip joint (it stays put over the feet) and the spine on top; the legs are then
+    // solved back to the un-leaned foot targets, so planted feet stay exactly where they are
+    rotateBoneWorld(b.hip, qHipLean); rotateBoneWorld(b.spine1, qSpLean); rotateBoneWorld(b.spine2, qSpLean);
+    const qHipLeanInv = qHipLean.clone().invert();
     // pelvis drop: only for genuinely lower ground (stairs/ramps), plus a very small allowance for a planted foot
     // left behind - soft IK absorbs the rest, so the character never walks in a squat
     let needReach = 0;
@@ -1007,24 +1041,65 @@ export class Player {
       // at a run: the swing leg is solved too (so the tucked foot target is honoured); the knee keeps its authored aim
       const runK = (inLoco && msp > 1.8) ? smooth(1.8, 3.4, msp) : 0;
       if (runK > 0) pole.lerp(mdir, runK * 0.3).normalize();   // knees keep the authored direction, only nudged along the run (no splay)
-      const animAnkQ = runK > 0 ? leg.ankle.getWorldQuaternion(new THREE.Quaternion()) : null;   // the authored foot orientation
-      const legW = Math.max(1 - smooth(0.18, 0.4, Fw.animH), runK);
+      const animAnkQ = runK > 0 ? leg.ankle.getWorldQuaternion(new THREE.Quaternion()).premultiply(qHipLeanInv) : null;   // the authored foot orientation (without the pelvis lean)
+      const legW = Math.max(1 - smooth(0.18, 0.4, Fw.animH), runK, Fw.lock ? this.planterW * Fw.w : 0);   // a planted foot is always fully solved (heel high in the toe-off)
       solveTwoBone(leg.thigh, leg.knee, leg.ankle, targets[side], pole, legW);
       // foot orientation: planted yaw lock + ground normal alignment
       const F = this.feet[side];
-      const wq = new THREE.Quaternion(); leg.ankle.getWorldQuaternion(wq);
-      if (animAnkQ) wq.slerp(animAnkQ, runK);   // the knee re-aim must not swing the boot out sideways: keep the foot pointing as authored
-      if (this.planterW * F.w > 0.01 && F.lock) wq.slerp(F.quat, this.planterW * F.w * 0.85);
-      const align = new THREE.Quaternion().setFromUnitVectors(UP, F.normal);
-      const gw = Math.min(1, Math.max(0, 1 - (F.animH - 0.08) / 0.12)) * F.contact;
-      if (gw > 0.01) wq.premultiply(new THREE.Quaternion().slerp(align, gw));
-      setBoneWorldQuat(leg.ankle, wq);
-      // toe: never below the ground — pitch the foot up around the ankle if needed
-      const toe = worldPos(leg.toe, new THREE.Vector3()); const ank = worldPos(leg.ankle, new THREE.Vector3());
-      const gt = this.world.groundAt(toe.x, toe.z, ank.y + 0.2).y + 0.012;
-      if (toe.y < gt && gw > 0.05) {
-        const v0 = toe.clone().sub(ank); const v1 = v0.clone(); v1.y += (gt - toe.y); v1.setLength(v0.length());
-        rotateBoneWorld(leg.ankle, new THREE.Quaternion().setFromUnitVectors(v0.normalize(), v1.normalize()));
+      const orient = (first = false) => {
+        const wq = new THREE.Quaternion(); leg.ankle.getWorldQuaternion(wq); wq.premultiply(qHipLeanInv);   // the boot doesn't inherit the pelvis tilt
+        if (animAnkQ) wq.slerp(animAnkQ, runK);   // the knee re-aim must not swing the boot out sideways: keep the foot pointing as authored
+        // planted: the held orientation (in locomotion that is the authored heel roll with the yaw held, applied fully so
+        // the locked ball really stays put)
+        if (this.planterMode === 'loco') {
+          // planted: the held orientation fully. Letting go: the held orientation eases over to the free one first and only
+          // the last bit of the weight fades, so the boot never swings at lift-off
+          if (first && !F.lock && F.w > 0) {
+            if (F.rstep) { const R = F.rstep; F.quat.slerp(wq, R.e >= 1 ? 1 : Math.max(0, (R.e - (R.eq ?? 0)) / (1 - (R.eq ?? 0)))); R.eq = R.e; }   // re-step: turns with the step's progress (in the air)
+            else F.quat.slerp(wq, 1 - Math.exp(-dt * 25));
+          }
+          const qw = this.planterW * (F.lock ? 1 : Math.min(1, F.w * 4));
+          if (qw > 0.001) wq.slerp(F.quat, qw);
+        } else if (this.planterW * F.w > 0.01 && F.lock) wq.slerp(F.quat, this.planterW * F.w * 0.85);
+        const align = new THREE.Quaternion().setFromUnitVectors(UP, F.normal);
+        const gw = Math.min(1, Math.max(0, 1 - (F.animH - 0.08) / 0.12)) * F.contact;
+        if (gw > 0.01) wq.premultiply(new THREE.Quaternion().slerp(align, gw));
+        setBoneWorldQuat(leg.ankle, wq);
+        // toe: never below the ground — pitch the foot up around the ankle if needed
+        const toe = worldPos(leg.toe, new THREE.Vector3()); const ank = worldPos(leg.ankle, new THREE.Vector3());
+        const gt = this.world.groundAt(toe.x, toe.z, ank.y + 0.2).y + 0.012;
+        if (toe.y < gt && gw > 0.05) {
+          const v0 = toe.clone().sub(ank); const v1 = v0.clone(); v1.y += (gt - toe.y); v1.setLength(v0.length());
+          rotateBoneWorld(leg.ankle, new THREE.Quaternion().setFromUnitVectors(v0.normalize(), v1.normalize()));
+        }
+      };
+      orient(true);
+      // ball-of-foot plant (toe-off): the ankle was placed from the authored foot vector; correct the small remainder so
+      // the ball itself is exactly where it was planted, then re-solve
+      const heelAnch = this.planterMode === 'loco' && F.lock && F.phase === 'heel' && F.hv && F.heelSet;
+      if (this.planterMode === 'loco' && (heelAnch || (F.lock && F.phase === 'toe') || (!F.lock && F.relToe)) && this.planterW * F.w > 0.01) {
+        const toe = heelAnch ? worldPos(leg.ankle, new THREE.Vector3()).add(F.hv.clone().applyQuaternion(leg.ankle.getWorldQuaternion(new THREE.Quaternion()))) : worldPos(leg.toe, new THREE.Vector3());
+        const anc = heelAnch ? F.heel : F.toe;
+        const k = this.planterW * F.w, dx = (anc.x - toe.x) * k, dz = (anc.z - toe.z) * k;
+        if (dx * dx + dz * dz > 1e-6 && dx * dx + dz * dz < 0.01) {
+          solveTwoBone(leg.thigh, leg.knee, leg.ankle, targets[side].clone().add(new THREE.Vector3(dx, 0, dz)), pole, legW);
+          orient();
+        }
+      }
+      // swing clearance (see above): lift the whole foot if its ball, as posed, is closer than ~2 cm (sole) to the ground
+      // (a re-placing step lifts the ball itself along the step's arc - a toe-down foot would otherwise scrape across)
+      const rsU = F.rstep ? Math.min(1, F.rstep.t) : -1, rsK = rsU >= 0 ? Math.sqrt(Math.sin(Math.PI * rsU)) : 0;
+      if ((F.swEnv > 0.01 || rsK > 0.01) && !F.lock) {
+        const toe = worldPos(leg.toe, new THREE.Vector3());
+        const g0 = this.world.groundAt(toe.x, toe.z, toe.y + 0.3).y;
+        const need = Math.max((g0 + 0.042 - toe.y) * F.swEnv, rsK > 0 ? (g0 + 0.035 + F.rstep.h * Math.sin(Math.PI * rsU) - toe.y) * rsK : 0);
+        if (need > 0.001) { solveTwoBone(leg.thigh, leg.knee, leg.ankle, worldPos(leg.ankle, new THREE.Vector3()).add(new THREE.Vector3(0, Math.min(need, 0.08), 0)), pole, 1); orient(); }
+      }
+      (F.ballOut || (F.ballOut = new THREE.Vector3())).setFromMatrixPosition(leg.toe.matrixWorld);
+      // heel sole point, measured once from the standing pose (foot flat): offset ankle -> ground under it, in the ankle's frame
+      if (!F.hv && this.planterMode === 'stand' && !a && this.speed < 0.05 && F.lock && (F.toeH ?? 1) < 0.03 && (F.animHNow ?? 1) < 0.09) {
+        const A = worldPos(leg.ankle, new THREE.Vector3()), gy = this.world.groundAt(A.x, A.z, A.y + 0.3).y;
+        F.hv = new THREE.Vector3(0, gy - A.y, 0).applyQuaternion(leg.ankle.getWorldQuaternion(new THREE.Quaternion()).invert());
       }
     }
   }
@@ -1072,7 +1147,7 @@ export class Player {
   updatePlanter(F, desired, contact, dt, side) {
     const other = this.feet[side === 'L' ? 'R' : 'L'];
     const ankleQ = new THREE.Quaternion(); this.b[side].ankle.getWorldQuaternion(ankleQ);
-    if (this.planterW < 0.02) { F.lock = false; F.step = null; F.pos.copy(desired); F.quat.copy(ankleQ); F.w = 0; return; }
+    if (this.planterW < 0.02) { F.lock = false; F.phase = null; F.rstep = null; F.step = null; F.pos.copy(desired); F.quat.copy(ankleQ); F.w = 0; return; }
     if (F.step) {
       F.step.t += dt / F.step.dur;
       const t = Math.min(1, F.step.t); const e = t * t * (3 - 2 * t);
@@ -1084,38 +1159,88 @@ export class Player {
       return;
     }
     if (this.planterMode === 'loco') {
-      // locomotion foot locking, weighted by how grounded the animated foot actually is: the pin fades in as the
-      // foot comes down and fades out as the heel/foot lifts, so the leg never stretches and nothing pops
-      const hw = 1 - smooth(0.1, 0.16, F.animH ?? 0.2);
-      if (hw > 0.02 && (contact > 0.3 || F.lock)) {
-        if (!F.lock) { F.lock = true; F.pos.copy(desired); F.quat.copy(ankleQ); }
-        F.pos.y = desired.y;                               // height always follows the animation (heel roll, lift)
-        // turning: a planted foot pivots with the body (ball-of-foot pivot) instead of staying twisted, and the pin
-        // gives way smoothly as the curve pulls the animated foot away, so the leg never stretches toward a stale lock
-        const turn = Math.abs(this.yawRate);
-        F.quat.slerp(ankleQ, 1 - Math.exp(-dt * (3 + turn * 2.5)));   // ball-of-foot pivot, gentle
-        // BOUNDED pin: the planted foot may hold its ground only a few cm against the animated foot (less the faster you
-        // run). Beyond that it is carried along with the animation instead of being left behind - so the leg never
-        // over-extends behind you, and there is never a stretch to snap back from. The authored cycle stays intact.
-        // Along the run the pin is bounded (the authored stride stays intact). SIDEWAYS - what a turn produces as the
-        // body rotates over the foot - the foot stays put on the ground (up to 14 cm; the leg IK takes the twist), so
-        // curving runs don't skate the planted foot around.
-        const maxSlide = 0.07 - 0.045 * smooth(2.0, 5.5, this.speed);
-        const vl = Math.hypot(this.vel.x, this.vel.z), mx = vl > 0.3 ? this.vel.x / vl : Math.sin(this.yaw), mz = vl > 0.3 ? this.vel.z / vl : Math.cos(this.yaw);
-        const ex = F.pos.x - desired.x, ez = F.pos.z - desired.z, err = Math.hypot(ex, ez);
-        let ea = ex * mx + ez * mz, el = -ex * mz + ez * mx;
-        ea = Math.max(-maxSlide, Math.min(maxSlide, ea)); el = Math.max(-0.14, Math.min(0.14, el));
-        F.pos.x = desired.x + ea * mx - el * mz; F.pos.z = desired.z + ea * mz + el * mx;
-        F.w = Math.min(hw, F.w + dt * 10); F.dbgErr = err;
-      } else {
-        // lifting off: let go gradually (the remaining small offset melts away during the swing, no pop)
-        F.lock = false; F.w = Math.max(0, F.w - dt * 14);
-        F.pos.lerp(desired, 1 - Math.exp(-dt * 30)); F.quat.slerp(ankleQ, 1 - Math.exp(-dt * 30));
+      // Locomotion foot plant: a foot in contact is held FIXED on the ground (no bounded give - a bounded pin let the foot
+      // skate a few cm every stance, and released as soon as the heel rose, so the ball slid through every toe-off).
+      //  heel phase: the ankle is locked in place (height still follows the animation);
+      //  toe phase (the heel lifts, the ball is still down): the BALL is locked and the ankle swings about it, following
+      //    the authored heel roll, so the foot peels off the ground from the ball like a real step;
+      //  release: once the ball itself lifts, the foot hands back to the animation over the early swing (in the air).
+      // The foot keeps the animated pitch/roll (heel roll) and only its yaw is held - so a planted foot never lifts flat
+      // off the ground mid-stance - and the yaw pivots gently with the body when turning (ball-of-foot pivot).
+      const V = F.animV, aH = F.animHNow ?? 0.2, tH = F.toeH ?? 0.2;
+      const turn = Math.abs(this.yawRate);
+      const animDir = _fdA.set(V.x, 0, V.z); if (animDir.lengthSq() < 1e-6) animDir.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)); animDir.normalize();
+      const down = contact > 0.3 && (aH < 0.13 || tH < 0.05);
+      if (contact < 0.3 || F.armed === undefined) F.armed = true;   // one plant per stance: re-arm only once the foot is in its swing
+      if (!F.lock && down && F.armed && !F.rstep) {
+        F.armed = false;   // touchdown (continuous with whatever the foot is still blending out of)
+        F.relToe = false; F.lock = true; F.phase = 'heel'; F.heelSet = false; F.pos.lerpVectors(desired, F.pos, F.w); F.aMin = aH; F.toeMin = tH; (F.dir || (F.dir = new THREE.Vector3())).copy(animDir);
+        // ball-first landing (side / back steps): plant the ball where it is touching down and let the heel come down about it
+        if (tH < 0.045 && aH > 0.1 && F.ballOut) { F.phase = 'toe'; (F.toe || (F.toe = new THREE.Vector3())).copy(F.ballOut); F.ballFirst = true; } else F.ballFirst = false;
       }
+      if (F.lock && !F.phase) {   // a foot already planted by the standing planter: carry it over as a heel plant
+        F.phase = 'heel'; F.heelSet = false; F.aMin = aH; F.toeMin = tH; (F.dir || (F.dir = new THREE.Vector3())).copy(animDir);
+      }
+      if (F.lock) {
+        F.aMin = Math.min(F.aMin, aH); F.toeMin = Math.min(F.toeMin, tH);
+        // yaw lock, pivoting with the body: on the ball (toe phase: the ankle swings round the planted ball) at the old rate;
+        // a flat foot (heel phase, pivot = ankle) barely turns - a sharp turn re-places it with a step instead of sweeping the toe
+        F.dir.lerp(animDir, 1 - Math.exp(-dt * (F.phase === 'toe' ? 3 + turn * 2.5 : 1 + turn * 0.5))).normalize();
+        const qYaw = _fqY.setFromUnitVectors(animDir, F.dir);
+        F.quat.copy(ankleQ).premultiply(qYaw);
+        const Vr = _fdB.copy(V).applyQuaternion(qYaw);
+        const ballDown = tH < 0.045;
+        // heel -> ball: the heel rises off its lowest point while the ball is on the ground
+        if (F.phase === 'heel' && aH > F.aMin + 0.006 && ballDown) { F.phase = 'toe'; (F.toe || (F.toe = new THREE.Vector3())).copy(F.ballOut ? F.ballOut : new THREE.Vector3().copy(F.pos).add(Vr)); F.toeMin = tH; }   // the ball stays exactly where it is on screen
+        if (F.phase === 'toe') { F.pos.x = F.toe.x - Vr.x; F.pos.z = F.toe.z - Vr.z; }
+        // heel phase: the HEEL (sole point under the ankle) is what touches - it holds, and the ankle rolls forward about it
+        // as the foot comes down flat (holding the ankle instead dragged the heel ~0.2 m/s through every heel strike)
+        if (F.phase === 'heel' && F.hv) {
+          const hw = _fdC.copy(F.hv).applyQuaternion(F.quat);
+          if (!F.heelSet) { (F.heel || (F.heel = new THREE.Vector3())).set(F.pos.x + hw.x, 0, F.pos.z + hw.z); F.heelSet = true; }
+          F.pos.x = F.heel.x - hw.x; F.pos.z = F.heel.z - hw.z;
+        }
+        // ...and once that heel is down, the ankle holds (a normal heel phase from here on)
+        if (F.phase === 'toe' && F.ballFirst && aH < 0.085) { F.phase = 'heel'; F.heelSet = false; F.ballFirst = false; F.aMin = aH; }
+        F.pos.y = desired.y;                               // height always follows the animation (heel roll, lift)
+        const err = Math.hypot(F.pos.x - desired.x, F.pos.z - desired.z); F.dbgErr = err;
+        // release: the ball lifts (toe phase), the whole foot lifts without rolling (heel phase), or the authored contact
+        // has ended and the foot is on its way up; err is only a safety net
+        const lifted = F.phase === 'toe' ? (F.ballFirst ? tH > F.toeMin + 0.04 && aH > F.aMin + 0.02 : tH > F.toeMin + 0.02) : (aH > F.aMin + 0.03 && !ballDown);
+        if (err > 0.2 && !lifted) {
+          // a sharp change of direction swings the body round over a planted foot faster than the stride can follow:
+          // instead of dragging it, the foot is picked up and re-placed with a quick step (then plants again)
+          F.lock = false; F.phase = null; F.relToe = false; F.relLift = 0;
+          F.rstep = { from: F.pos.clone(), t: 0, dur: Math.min(0.24, 0.13 + err * 0.3), h: Math.min(0.07, 0.03 + err * 0.15) };
+        } else if (lifted || (contact < 0.3 && (tH > F.toeMin + 0.008 || aH > F.aMin + 0.08)) || err > 0.3) {
+          F.relToe = F.phase === 'toe';   // leaving from the ball: it peels off from where it is (no jump back to the ankle pin)
+          F.lock = false; F.phase = null;
+          F.relLift = Math.min(0.08, err * 0.45);   // any offset left from the plant is caught up with a little lift, not a skid
+        }
+        else F.w = 1;   // on the ground: the plant takes over at once (F.pos started at the foot's current spot, so no jump)
+      }
+      if (F.rstep && !F.lock) {
+        const R = F.rstep; R.t += dt / R.dur; const u = Math.min(1, R.t), e = u * u * (3 - 2 * u); R.e = e;
+        F.pos.lerpVectors(R.from, desired, e); F.pos.y = desired.y + Math.sin(Math.PI * u) * R.h; F.w = 1; F.liftNow = 0;
+        if (u >= 1) { F.rstep = null; F.armed = true; this.fx.footstep && this.fx.footstep(F.pos, 0.2); }   // lands: plants again on the next touchdown check
+        return;
+      }
+      F.rstep = null;
+      if (!F.lock) {
+        // in the air: let go over the early swing (the remaining offset melts away while the foot travels, no pop)
+        F.w = Math.max(0, F.w - dt * 9);
+        if (F.relToe && F.w > 0 && F.toe) {   // ball-anchored blend-out: the foot keeps pivoting about the ball as it lets go
+          const Vr = _fdB.copy(V).applyQuaternion(_fqY.setFromUnitVectors(animDir, F.dir || animDir));
+          F.toe.lerp(_fdC.set(desired.x + Vr.x, F.toe.y, desired.z + Vr.z), 1 - Math.exp(-dt * 18));
+          F.pos.x = F.toe.x - Vr.x; F.pos.z = F.toe.z - Vr.z; F.pos.y = desired.y;
+        } else { F.relToe = false; F.pos.lerp(desired, 1 - Math.exp(-dt * 18)); }
+        // (F.quat eases to the free foot orientation in the leg solve)
+      }
+      F.liftNow = !F.lock && F.w > 0 ? (F.relLift || 0) * Math.sin(Math.PI * Math.min(1, (1 - F.w) * 1.15)) : 0;
       return;
     }
-    F.release = false;
-    if (contact > 0.5 && (F.animH ?? 0) < 0.13) {   // only plant a foot that is actually down (never freeze one mid-air)
+    F.release = false; F.phase = null; F.rstep = null;
+    if (contact > 0.5 && ((F.animH ?? 0) < 0.13 || (F.lock && (F.toeH ?? 1) < 0.045))) {   // only plant a foot that is actually down (heel, or a ball still on the ground) - never freeze one mid-air
       if (!F.lock) { F.lock = true; F.pos.copy(desired); F.quat.copy(ankleQ); F.w = 0; }
       F.w = Math.min(1, F.w + dt * 12);
       const err = F.pos.distanceTo(desired);

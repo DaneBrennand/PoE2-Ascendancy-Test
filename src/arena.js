@@ -1,7 +1,7 @@
 // The Sanctum of the Arbiter: a fallen holy place inside the Grand Temple (world.js). Natural limestone with a gold sigil
 // inlay (the corruption creeps through it as the fight turns), a ring of fluted pillars (some shattered), ruined
 // arches on their piers, braziers of white-gold righteous fire, drifting motes of light.
-// Has its own lighting/fog/sky profile; warping in/out fades through black.
+// Lit by the one map-wide lighting setup (main.js LIGHTING) plus its own brazier fires; warping in/out fades through black.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { limeMat } from './limestone.js';
@@ -164,16 +164,6 @@ export class Arena {
     }
     for (const m of drop) G.remove(m);
     for (const [mat, list] of byMat) { const mm = new THREE.Mesh(mergeGeometries(list, false), mat); mm.castShadow = mm.receiveShadow = true; G.add(mm); for (const g of list) g.dispose(); }
-  }
-  // lighting / atmosphere profile while inside
-  profile() {
-    // dark sanctum: a faint high fill and near-black sky; the key is the overhead shaft (main.js drives the focus spot
-    // from ~16 m above the fight), so the duel sits in a pool of top-down light and the rest falls into shadow
-    // neutral darkness: no orange wash anywhere - the fill, rim, sky and fog are near-black greys; the environment is
-    // kept only faintly so polished marble and armour still catch reflections
-    return { sun: { color: 0xcfd2d8, intensity: 0.06, dir: new THREE.Vector3(-4, 30, 6) }, hemi: { sky: 0x2a2a2e, ground: 0x030303, intensity: 0.025 }, rim: { color: 0xb8bcc8, intensity: 0.05 },
-      focus: { color: 0xfff3e2, intensity: 110 }, fog: { color: 0x020202, density: 0.02 }, bg: 0x010101,
-      sky: { a: [0.0008, 0.0008, 0.0009], b: [0.0025, 0.0025, 0.0028], c: [0.006, 0.006, 0.0065] }, envI: 0.03 };
   }
   // the volumetric beam follows the key spotlight (lamp ~16 m up, cone footprint radius rB on the floor)
   setShaft(x, z, rB, I = 1, H = 16) {

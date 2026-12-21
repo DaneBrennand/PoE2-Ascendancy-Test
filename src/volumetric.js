@@ -17,7 +17,7 @@ const MARCH = /* glsl */`
   uniform vec3 uSpotPos, uSpotDir, uSpotCol; uniform float uSpotCos, uSpotRange, uSpotOn;
   uniform vec4 uPL[6]; uniform vec3 uPLc[6]; uniform int uNPL;
   uniform vec3 uBeamA, uBeamB, uBeamC; uniform float uBeamR;
-  uniform float uDensity, uFloorY, uTime, uMaxD; uniform int uSteps;
+  uniform float uDensity, uFloorY, uTime, uMaxD; uniform int uSteps; uniform vec4 uTerr; uniform vec2 uTerrZ;
   varying vec2 vUv;
   float ign(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
   float h3(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
@@ -34,7 +34,10 @@ const MARCH = /* glsl */`
     vec3 acc = vec3(0.0);
     for (int i = 0; i < N; i++) {
       vec3 p = ro + rd * (float(i) + j) * dt;
-      float hgt = max(p.y - uFloorY, 0.0);
+      // the haze lies on the ground, which is fixed in space (terrace -> staircase -> temple level): never tied to
+      // where the player or camera is, so it never shifts as you walk between areas
+      float fy = mix(uTerr.x, uTerr.y, (1.0 - smoothstep(uTerrZ.y, uTerrZ.x, p.z)) * (1.0 - smoothstep(uTerr.w - 2.0, uTerr.w + 2.0, abs(p.x - uTerr.z))));
+      float hgt = max(p.y - fy, 0.0);
       float dens = uDensity * (0.35 + 0.65 * exp(-hgt * 0.35)) * (0.6 + 0.8 * n3(p * 0.45 + vec3(uTime * 0.05, -uTime * 0.03, uTime * 0.04)));
       vec3 L = vec3(0.0);
       if (uSpotOn > 0.5) {
@@ -82,7 +85,7 @@ export class VolumetricLightPass extends Pass {
       uSpotPos: { value: new THREE.Vector3() }, uSpotDir: { value: new THREE.Vector3() }, uSpotCol: { value: new THREE.Color() }, uSpotCos: { value: 0.8 }, uSpotRange: { value: 18 }, uSpotOn: { value: 1 },
       uPL: { value: Array.from({ length: 6 }, () => new THREE.Vector4()) }, uPLc: { value: Array.from({ length: 6 }, () => new THREE.Color()) }, uNPL: { value: 0 },
       uBeamA: { value: new THREE.Vector3() }, uBeamB: { value: new THREE.Vector3() }, uBeamC: { value: new THREE.Color() }, uBeamR: { value: 0 },
-      uDensity: { value: 0.03 }, uFloorY: { value: 0 }, uTime: { value: 0 }, uMaxD: { value: 40 }, uSteps: { value: 28 } };
+      uDensity: { value: 0.03 }, uFloorY: { value: 0 }, uTerr: { value: new THREE.Vector4(0, 0, 0, 0) }, uTerrZ: { value: new THREE.Vector2(1, 0) }, uTime: { value: 0 }, uMaxD: { value: 40 }, uSteps: { value: 28 } };
     this.march = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: this.U, vertexShader: VS, fragmentShader: MARCH }));
     this.blur = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: { tIn: { value: null }, tDepth: { value: depthTexture }, uDir: { value: new THREE.Vector2() }, uTexel: { value: new THREE.Vector2() }, uNear: { value: 0.1 }, uFar: { value: 600 } }, vertexShader: VS, fragmentShader: BLUR }));
     this.comp = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: { tDiffuse: { value: null }, tVol: { value: null }, uStrength: { value: 1 } }, vertexShader: VS, fragmentShader: COMP }));
@@ -103,7 +106,8 @@ export class VolumetricLightPass extends Pass {
     U.uNPL.value = n;
     const B = (this.beams || [this.beam]).filter((b) => b && b.mesh.visible).sort((a, b) => b.U.uI.value - a.U.uI.value)[0]; U.uBeamR.value = 0;
     if (B && B.mesh.visible && B.U.uI.value > 0.01) { U.uBeamA.value.copy(B.U.uA.value); U.uBeamB.value.copy(B.U.uB.value); U.uBeamR.value = Math.max(0.2, B.U.uW.value * 0.8); U.uBeamC.value.fromArray(B.pal ? B.pal.vol : [1.0, 0.78, 0.42]).multiplyScalar(B.U.uI.value * 1.6); }
-    U.uDensity.value = this.density; U.uFloorY.value = this.floorY; U.uTime.value = this.time;
+    U.uDensity.value = this.density; U.uFloorY.value = this.floorY;
+    const T = this.terrain; if (T) { U.uTerr.value.set(T.F, T.top, T.x0, T.hw); U.uTerrZ.value.set(T.z0, T.z1); } else { U.uTerr.value.set(this.floorY, this.floorY, 0, 1e6); U.uTerrZ.value.set(1, 0); } U.uTime.value = this.time;
     renderer.setRenderTarget(this.rtA); this.march.render(renderer);
     const BU = this.blur.material.uniforms; BU.uNear.value = cam.near; BU.uFar.value = cam.far; BU.uTexel.value.set(1 / this.rtA.width, 1 / this.rtA.height);
     BU.tIn.value = this.rtA.texture; BU.uDir.value.set(1, 0); renderer.setRenderTarget(this.rtB); this.blur.render(renderer);
