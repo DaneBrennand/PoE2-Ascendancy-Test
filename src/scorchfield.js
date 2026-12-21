@@ -37,6 +37,7 @@ const GLSL = /* glsl */`
   float scN3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(mix(scH3(i), scH3(i + vec3(1,0,0)), f.x), mix(scH3(i + vec3(0,1,0)), scH3(i + vec3(1,1,0)), f.x), f.y),
                mix(mix(scH3(i + vec3(0,0,1)), scH3(i + vec3(1,0,1)), f.x), mix(scH3(i + vec3(0,1,1)), scH3(i + vec3(1,1,1)), f.x), f.y), f.z); }
+  const mat3 SC_ROT = mat3(0.7337, -0.4472, 0.5117, 0.5962, 0.7801, -0.1897, -0.3143, 0.4377, 0.8425);   // orthonormal, no axis aligned
   float scH1(float n){ return fract(sin(mod(n, 289.0)) * 43758.5453); }
   float scN1(float x){ float i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(scH1(i), scH1(i + 1.0), f); }
   // cracks: ridged 3D noise (thin connected lines where the noise crosses zero) - cheap, no cell search
@@ -86,7 +87,8 @@ const GLSL = /* glsl */`
       float Ls = E.z, Wb = P.y, sd = E.w;
       float bz = P.w > 1.5 ? 0.0 : 1.0;   // burn-only refinements (the bone-form marks are kept exactly as they are)
       // a handful of shared noises (few call sites: keeps the compiled shader small and the link fast)
-      float n1 = scN3(w * 1.4 + sd), n2 = scN3(w * 4.7), n3 = scN3(w * 2.3 + 3.7), n4 = scN3(w * 9.0 + 1.3);
+      vec3 wr = SC_ROT * w;   // noise domain rotated off the world / floor-tile axes: value noise is grid-built, thresholded on-axis it reads as rows of rounded squares
+      float n1 = scN3(wr * 1.4 + sd), n2 = scN3(SC_ROT * wr * 4.7), n3 = scN3(wr * 2.3 + 3.7), n4 = scN3(SC_ROT * wr * 9.0 + 1.3);
       float inA, lc, W, u, cen, wv, sA, sB;
       if (rad) {
         // impact crater: spokes radiating from the centre (7 sectors, each spoke wandering), a ragged disc of damage
@@ -140,13 +142,13 @@ const GLSL = /* glsl */`
       branch = mix(branch, max(rid * smoothstep(0.62, 0.75, n3 * 0.6 + n1 * 0.4), net * 0.75) * smoothstep(0.35, 0.9, cen) * smoothstep(0.3, 0.9, Wb), bz);
       float cracks = clamp(max(max(rift, fork * 0.85), branch * 0.85), 0.0, 1.0);
       float depth = clamp(max(rift, fork * 0.8) * (0.55 + 0.45 * cen) + branch * mix(0.45 + 0.5 * cen, 0.2 + 0.45 * cen, bz), 0.0, 1.0);
-      if (rad) depth = max(depth, (1.0 - smoothstep(0.0, mix(0.32, 0.12, bz), u)) * 0.65 * smoothstep(0.4, 0.72, n2 * 0.6 + cm.r * 0.6));   // the crater's heart: broken molten pockets, never a solid blob
+      if (rad) depth = max(depth, (1.0 - smoothstep(0.0, mix(0.32, 0.12, bz), u)) * 0.65 * smoothstep(0.4, 0.72, n2 * 0.6 + cm.r * 0.6) * smoothstep(0.15, 0.55, max(cracks, cm.r)));   // the crater's heart: broken molten pockets, never a solid blob
       // ---- glow: the surface flashes and darkens within a second; the cracks hold it much longer, the deepest
       // (central rift) longest: (burn) yellow-orange -> red-orange (~5 s) -> deep red (~12 s) -> dark (~20 s);
       // smaller marks (life scale) cool proportionally faster
       float tau = (1.2 + 5.5 * depth * depth + 2.0 * rift) * Ls;
       float Tc = depth * 1.18 * exp(-age / tau) * (0.88 + 0.12 * sin(uScTime * 2.6 + n2 * 18.0));   // breathing glow
-      float Ts = core * exp(-age / 0.3) * (0.3 + 0.2 * cm.b) * smoothstep(0.3, 0.65, n3);
+      float Ts = core * exp(-age / 0.3) * (0.35 + 0.25 * cm.b) * clamp(max(cracks, cm.r * 0.7), 0.0, 1.0);   // the impact flash runs through the fractures (never noise blobs)
       // glints: sparse jittered points sitting in the deeper cracks, each flickering and dying on its own schedule
       vec3 ec = w * 9.0; vec3 ci = floor(ec); float eh = scH3(ci + 0.37);
       vec3 jit = vec3(scH3(ci + 1.7), scH3(ci + 5.3), scH3(ci + 9.1)) - 0.5;

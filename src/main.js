@@ -93,13 +93,15 @@ scene.add(sky);
 
 const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.05, 600);
 const sun = new THREE.DirectionalLight(0xa8bcdc, 1.35);   // cool midnight moonlight
-sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.00015; sun.shadow.normalBias = 0.012;
+sun.castShadow = true; { const M = Math.min(8192, renderer.capabilities.maxTextureSize || 4096); sun.shadow.mapSize.set(M, M); } sun.shadow.bias = -0.00015; sun.shadow.normalBias = 0.012;
 // The moon's shadow camera: 128 m square around the player (texel-snapped, below), placed 220 m up-light so every
 // caster on the map (the 22 m temple walls throw ~60 m shadows under the low hub moon) is always inside its depth range:
 // nothing pops in or out as you walk. Bias is in depth-buffer units, scaled to keep ~2.5 cm in metres.
 const SUN_DIST = 220; const SC = sun.shadow.camera; SC.left = -64; SC.right = 64; SC.top = 64; SC.bottom = -64; SC.near = 1; SC.far = SUN_DIST + 150;
 sun.shadow.bias = -0.025 / (SC.far - SC.near); sun.shadow.normalBias = 0.017;
 scene.add(sun, sun.target);
+// the whole map's bounds (x0, y0, z0, x1, y1, z1): terrace + temple + sanctum, incl. the outer ground's visible ring
+const MAP_BOX = [MAP.X0 - 92, -8, ARENA_C.z - 64, MAP.X0 + 92, 32, 98];
 const hemi = new THREE.HemisphereLight(0x4a5a7a, 0x0c0d10, 0.12); scene.add(hemi);
 const rim = new THREE.DirectionalLight(0x8a9ab8, 0.55); rim.position.set(-20, 10, -25); scene.add(rim);
 // focus light: a soft overhead spot that follows the character and pulls the eye to them
@@ -556,13 +558,18 @@ function frame(now) {
   player.events.length = 0;
   // shadow follows player
   const p = player.group.position;
-  {   // texel-snapped shadow camera: it follows the player only in whole shadow-map texels (in light space), so static
-      // geometry rasterises identically every frame - no crawling / reshaping shadow edges as you move
-    const texel = (SC.right - SC.left) / sun.shadow.mapSize.x;
+  {   // the moon's shadow covers the WHOLE map from a fixed placement (no window following the player, so no shadow
+      // edge ever sweeps across the distance): the map's bounding box is fitted in light space each frame (the moon
+      // direction blends between zones); static geometry rasterises identically every frame while the light holds
     _sF.copy(sunDir).normalize().negate(); _sR.crossVectors(_sF, Math.abs(_sF.y) > 0.99 ? _sX : _sUp).normalize(); _sU.crossVectors(_sR, _sF);
-    const r = Math.round(p.dot(_sR) / texel) * texel, u = Math.round(p.dot(_sU) / texel) * texel, f = p.dot(_sF);
-    _sP.copy(_sR).multiplyScalar(r).addScaledVector(_sU, u).addScaledVector(_sF, f);
-    sun.position.copy(_sP).add(sunDir); sun.target.position.copy(_sP);
+    let r0 = 1e9, r1 = -1e9, u0 = 1e9, u1 = -1e9, f0 = 1e9, f1 = -1e9;
+    for (let i = 0; i < 8; i++) { _sP.set(i & 1 ? MAP_BOX[3] : MAP_BOX[0], i & 2 ? MAP_BOX[4] : MAP_BOX[1], i & 4 ? MAP_BOX[5] : MAP_BOX[2]);
+      const r = _sP.dot(_sR), u = _sP.dot(_sU), f = _sP.dot(_sF); r0 = Math.min(r0, r); r1 = Math.max(r1, r); u0 = Math.min(u0, u); u1 = Math.max(u1, u); f0 = Math.min(f0, f); f1 = Math.max(f1, f); }
+    const rc = (r0 + r1) / 2, uc = (u0 + u1) / 2, hr = (r1 - r0) / 2 + 2, hu = (u1 - u0) / 2 + 2;
+    _sP.copy(_sR).multiplyScalar(rc).addScaledVector(_sU, uc).addScaledVector(_sF, f0 - 10);   // the camera sits 10 m before the nearest corner
+    sun.position.copy(_sP); sun.target.position.copy(_sP).add(_sF);
+    const far = (f1 - f0) + 20;
+    if (SC.right !== hr || SC.top !== hu || SC.far !== far) { SC.left = -hr; SC.right = hr; SC.bottom = -hu; SC.top = hu; SC.near = 1; SC.far = far; SC.updateProjectionMatrix(); sun.shadow.bias = -0.025 / (far - 1); }
   }
   if (window.__lightTest) {   // DEV ONLY (tests): a strong light straight behind the character, opposite the camera, others dimmed
     const t = window.__lightTest; if (!t.saved) t.saved = { s: sun.intensity, f: focus.intensity, r: rim.intensity };

@@ -34,15 +34,27 @@ export class Input {
     addEventListener('blur', () => { this.keys.clear(); this.mouseBtn.clear(); });
     dom.addEventListener('mousedown', (e) => {
       this.mouseBtn.add(e.button); this.mlatch.add(e.button); this.device = 'kbm';
-      if (!this.pointerLocked) dom.requestPointerLock?.();
+      if (!this.pointerLocked) this.lock(dom);
       e.preventDefault();
     });
     addEventListener('mouseup', (e) => this.mouseBtn.delete(e.button));
     dom.addEventListener('contextmenu', (e) => e.preventDefault());
-    addEventListener('mousemove', (e) => { if (this.pointerLocked) { this.mouseDX += e.movementX; this.mouseDY += e.movementY; } });
+    // mouselook: raw (unaccelerated) pointer-lock deltas. Chrome on Windows occasionally reports one bogus jump of
+    // hundreds of px (cursor re-centre / lock glitch) that snapped the camera: an event far larger than the recent
+    // typical motion is dropped (a genuine fast flick builds up over several events, so it still passes)
+    this.mAvg = 8;
+    addEventListener('mousemove', (e) => { if (!this.pointerLocked) return;
+      const dx = e.movementX || 0, dy = e.movementY || 0, m = Math.hypot(dx, dy);
+      if (m > 120 && m > this.mAvg * 6) return;   // spike: ignore
+      this.mAvg += (Math.min(m, 400) - this.mAvg) * 0.2; if (this.mAvg < 8) this.mAvg = 8;
+      this.mouseDX += dx; this.mouseDY += dy; });
     addEventListener('wheel', (e) => { this.wheel += Math.sign(e.deltaY); }, { passive: true });
     document.addEventListener('pointerlockchange', () => { this.pointerLocked = document.pointerLockElement === dom; });
     addEventListener('gamepadconnected', (e) => { this.device = 'pad'; this.detectPad(e.gamepad); });
+  }
+  lock(dom) {   // prefer raw input (no OS acceleration, no Windows re-centre spikes); fall back where unsupported
+    try { const r = dom.requestPointerLock({ unadjustedMovement: true }); if (r && r.catch) r.catch(() => { try { dom.requestPointerLock(); } catch (e) {} }); }
+    catch (e) { try { dom.requestPointerLock(); } catch (e2) {} }
   }
   detectPad(gp) {
     const id = (gp && gp.id || '').toLowerCase();
