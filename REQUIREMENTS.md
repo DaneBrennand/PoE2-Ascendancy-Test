@@ -497,6 +497,7 @@ UI
 
 ## 22 Dec 08:50 (user)
 - ❌ Human hair needs a proper anisotropic hair shader (better specular/sheen). (branch hair)
+- ✅ (transform4) Ascension burn per user feedback: the outfit burns smoothly and continuously from the face/hands/feet (pelvis-centred field) right up to a tight briefs region (navel to thigh tops, front and back). Thighs and the upper torso burn fully, and only the briefs are held, still burning at their edge, until the bone plates appear there; no stall at the thigh or mid-torso. Rigid burnables (char.humanWeapons, char.humanBurnables, any userData.humanBurn object such as scabbards) burn with the outfit in root space in the same extremities-to-pelvis order. PC (transform4_seq_3, merged master): V-key start, HUD ascend->bloodrage, Berserk after, 0 play-time programs over 3 transformations. Sheets: /tmp/out/transform/sheet_t4_front.png, sheet_t4_back_side.png.
 - ❌ Hair strand physics (the original hair attachment may already have bones for this). (branch hair)
 - ❌ Use the scabbard/sheath models from the linked weapon basetypes on the hip/back attachment points; swords slot perfectly into them. Stowed scabbard + sword get slight rigid sway physics while moving and never clip the body. (branch human4)
 - ❌ Scabbards and stowed weapons burn away during the transformation too. (branch human4 -> transform)
