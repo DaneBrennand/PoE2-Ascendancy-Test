@@ -13,7 +13,8 @@ export const TR = {
 };
 export const TR_LAYER = { cloth: 0, hair: 1, skin: 2, bone: 3 };
 
-// the field: domain-warped value-noise fbm + distance from the sternum (the power erupts from the chest outward).
+// the field: domain-warped value-noise fbm + distance from the pelvis, inverted: it all starts at the extremities (face,
+// hands, feet) and converges on the pelvis last, so the groin stays covered until the bone armour there is revealed.
 // Polynomial hash (no sin): transform.js evaluates the identical function on the CPU to place embers / blood at the
 // burning front, so the GPU and CPU fronts agree.
 export const TR_GLSL = /* glsl */`
@@ -28,8 +29,8 @@ export const TR_GLSL = /* glsl */`
     vec3 w = vec3(trN(q * 0.6 + vec3(1.3, 7.1, 3.7)), trN(q * 0.6 + vec3(5.2, 2.9, 8.4)), trN(q * 0.6 + vec3(9.1, 4.4, 1.6)));
     q += (w - 0.5) * 2.2;
     float n = trN(q) * 0.5 + trN(q * 2.07 + 5.3) * 0.3 + trN(q * 4.31 + 1.7) * 0.2;
-    float d = length((p - vec3(0.0, 1.32, 0.05)) * vec3(1.0, 0.8, 1.0));
-    return d * 0.6 + n * 0.55;
+    float d = length((p - vec3(0.0, 0.93, 0.02)) * vec3(1.0, 1.0, 1.3));   // distance from the pelvis: the extremities (face, hands, feet) go first, the pelvis last
+    return (1.25 - d) * 0.6 + n * 0.45;
   }
   // signed distance (field units) of this surface point from its layer's front: < 0 = gone (outfit / hair / skin
   // burned away; bone not yet revealed). 9.0 = idle (no transformation running for this layer)
@@ -100,9 +101,9 @@ const FRAG_NORMAL = /* glsl */`
 const FRAG_EMIT = /* glsl */`
   if (trEmb > 0.0 || trCrackK > 0.0) {
     float fl = 0.65 + 0.35 * trN(vec3(vTrP.xy * 30.0, uTrTime * 6.0));
-    vec3 ember = uTrLayer > 2.5 ? vec3(0.08, 0.7, 0.8) * 0.6 : mix(vec3(3.4, 0.5, 0.08), vec3(8.0, 3.4, 1.0), smoothstep(0.6, 1.2, trEmb));   // blackbody rim (bone: a cold ghost-light seam)
+    vec3 ember = uTrLayer > 2.5 ? vec3(0.0) : mix(vec3(3.4, 0.5, 0.08), vec3(8.0, 3.4, 1.0), smoothstep(0.6, 1.2, trEmb));   // blackbody rim (the revealed bone: no glow of its own - only wet blood)
     totalEmissiveRadiance += ember * trEmb * fl * uTrGlow;
-    totalEmissiveRadiance += vec3(0.1, 1.25, 1.35) * trCrackK * (0.45 + 0.4 * fl) * uTrGlow;   // bone light through the fissures (cyan)
+    totalEmissiveRadiance += vec3(1.1, 0.16, 0.03) * trCrackK * (0.35 + 0.35 * fl) * uTrGlow;   // the flesh splitting over molten heat (deep ember red - no cyan sheen on the body)
   }`;
 
 // vertex: the burning edge curls up and away (peels) and the melting skin sags (same field, same fronts)
@@ -117,8 +118,8 @@ const TR_VERT = /* glsl */`
     vec3 w = vec3(trNv(q * 0.6 + vec3(1.3, 7.1, 3.7)), trNv(q * 0.6 + vec3(5.2, 2.9, 8.4)), trNv(q * 0.6 + vec3(9.1, 4.4, 1.6)));
     q += (w - 0.5) * 2.2;
     float n = trNv(q) * 0.5 + trNv(q * 2.07 + 5.3) * 0.3 + trNv(q * 4.31 + 1.7) * 0.2;
-    float d = length((p - vec3(0.0, 1.32, 0.05)) * vec3(1.0, 0.8, 1.0));
-    return d * 0.6 + n * 0.55;
+    float d = length((p - vec3(0.0, 0.93, 0.02)) * vec3(1.0, 1.0, 1.3));
+    return (1.25 - d) * 0.6 + n * 0.45;
   }`;
 const VERT_DISP = /* glsl */`
   if (uTrLayer < 1.5) {
@@ -180,6 +181,6 @@ export function trFieldJS(p) {
   const wx = n3(qx * 0.6 + 1.3, qy * 0.6 + 7.1, qz * 0.6 + 3.7), wy = n3(qx * 0.6 + 5.2, qy * 0.6 + 2.9, qz * 0.6 + 8.4), wz = n3(qx * 0.6 + 9.1, qy * 0.6 + 4.4, qz * 0.6 + 1.6);
   qx += (wx - 0.5) * 2.2; qy += (wy - 0.5) * 2.2; qz += (wz - 0.5) * 2.2;
   const n = n3(qx, qy, qz) * 0.5 + n3(qx * 2.07 + 5.3, qy * 2.07 + 5.3, qz * 2.07 + 5.3) * 0.3 + n3(qx * 4.31 + 1.7, qy * 4.31 + 1.7, qz * 4.31 + 1.7) * 0.2;
-  const dx = p.x, dy = (p.y - 1.32) * 0.8, dz = p.z - 0.05;
-  return Math.sqrt(dx * dx + dy * dy + dz * dz) * 0.6 + n * 0.55;
+  const dx = p.x, dy = p.y - 0.93, dz = (p.z - 0.02) * 1.3;
+  return (1.25 - Math.sqrt(dx * dx + dy * dy + dz * dz)) * 0.6 + n * 0.45;
 }
