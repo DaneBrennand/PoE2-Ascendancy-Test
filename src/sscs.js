@@ -20,7 +20,7 @@ const TRACE_FS = /* glsl */`
   varying vec2 vUv;
   vec3 viewPos(vec2 uv){ float d = textureLod(tDepth, uv, 0.0).r; vec4 c = vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); vec4 v = uProjInv * c; return v.xyz / v.w; }
   float ign(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
-  float march(vec3 P, vec3 Nv, vec3 L, float len, float j){
+  float march(vec3 P, vec3 Nv, vec3 L, float len, float j, float slope){
     if (dot(Nv, L) < uNdl) return 0.0;                                 // facing away: the light term is already zero
     P += Nv * uLift * (1.0 + 0.4 * -P.z);                                  // lift off the surface (kills grazing self-occlusion)
     int N = uSteps; float occ = 0.0;
@@ -32,7 +32,13 @@ const TRACE_FS = /* glsl */`
       float sceneZ = viewPos(uv).z;                                     // (view z is negative)
       float dz = sceneZ - S.z;                                          // > 0: the scene surface is in front of the ray sample
       float thick = 0.03 + 0.06 * (-S.z) * 0.05;                        // thickness grows with distance (depth precision)
-      if (dz > uBias * (1.0 + 0.4 * -S.z) && dz < thick) { float edge = smoothstep(0.0, 0.08, min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y)));
+      // slope-aware bias: the half-res depth is point-sampled, so a sample landing anywhere inside a texel reads the
+      // depth at the texel's centre - on a floor seen at a grazing angle one texel spans many cm of depth, and the march
+      // toward a low moon read its OWN floor as an occluder (speckled false shadow that re-rolled with the per-frame
+      // jitter: the moonlit limestone flickered). The receiver's own depth step per texel (scaled to the sample's
+      // distance) is added to the bias, so only real occluders - which stand well in front of the ray - count
+      float sb = slope * (S.z * S.z) / max(P.z * P.z, 1e-4);
+      if (dz > uBias * (1.0 + 0.4 * -S.z) + sb && dz < thick + sb) { float edge = smoothstep(0.0, 0.08, min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y)));
         occ = max(occ, (1.0 - t * 0.85) * edge); }
     }
     return occ;
@@ -45,10 +51,13 @@ const TRACE_FS = /* glsl */`
     vec3 Py = viewPos(vUv + vec2(0.0, px.y)) - P, Py2 = P - viewPos(vUv - vec2(0.0, px.y));
     vec3 Nc = cross(abs(Px.z) < abs(Px2.z) ? Px : Px2, abs(Py.z) < abs(Py2.z) ? Py : Py2);   // least-discontinuity derivative
     vec3 Nv = dot(Nc, Nc) > 1e-12 ? normalize(Nc) : vec3(0.0, 0.0, 1.0);
-    float j = ign(gl_FragCoord.xy + uFrame * 5.588238);
+    // per-pixel jitter, fixed in time: without a temporal accumulation behind it, a per-frame re-roll only adds flicker
+    float j = ign(gl_FragCoord.xy);
+    // view-depth change across ~one texel around this pixel (least-discontinuity side, so silhouettes don't inflate it)
+    float slope = 0.6 * (min(abs(Px.z), abs(Px2.z)) + min(abs(Py.z), abs(Py2.z)));
     float len = uLen * clamp(-P.z * 0.08, 0.6, 2.0);                   // a little longer far away (pixels shrink)
-    float sun = 1.0 - march(P, Nv, normalize(uSunV), len, j);
-    float spot = uSpotOn > 0.5 ? 1.0 - march(P, Nv, normalize(uSpotV - P), len, j) : 1.0;
+    float sun = 1.0 - march(P, Nv, normalize(uSunV), len, j, slope);
+    float spot = uSpotOn > 0.5 ? 1.0 - march(P, Nv, normalize(uSpotV - P), len, j, slope) : 1.0;
     gl_FragColor = vec4(clamp(sun, 0.0, 1.0), clamp(spot, 0.0, 1.0), 1.0, 1.0);
   }`;
 const BLUR_FS = /* glsl */`
