@@ -42,7 +42,7 @@ export class Vanilla {
     const dir = swingDir.clone(); if (dir.lengthSq() < 1e-6) dir.set(0, -1, 0); dir.normalize();
     const n = Math.round(14 * power);
     for (let i = 0; i < n; i++) {
-      const v = dir.clone().multiplyScalar(1.2 + Math.random() * 2.4).add(_v.set(rnd(1.1), rnd(0.7) + 0.3, rnd(1.1)));
+      const v = dir.clone().multiplyScalar(0.5 + Math.random() * 1.1).add(_v.set(rnd(0.5), rnd(0.35) + 0.15, rnd(0.5)));
       this.dust(pos.clone().add(_w.set(rnd(0.08), rnd(0.1), rnd(0.08))), v, 0.35 + Math.random() * 0.45, 0.015 + Math.random() * 0.02);
     }
     const W = this.fx.world || (target && target.world) || null;
@@ -68,7 +68,7 @@ export class Vanilla {
     if (tip.y - gy < 0.9) {   // low swing: floor dust pushed out ahead
       for (let i = 0; i < Math.round(14 * scale); i++) {
         const p = new THREE.Vector3(tip.x + rnd(0.35), gy + 0.04 + Math.random() * 0.12, tip.z + rnd(0.35));
-        this.dust(p, fwd.clone().multiplyScalar((2 + Math.random() * 3) * scale).add(_v.set(rnd(0.8), 0.1 + Math.random() * 0.3, rnd(0.8))), 0.6 + Math.random() * 0.5, 0.03 + Math.random() * 0.03);
+        this.dust(p, fwd.clone().multiplyScalar((0.8 + Math.random() * 1.2) * scale).add(_v.set(rnd(0.8), 0.1 + Math.random() * 0.3, rnd(0.8))), 0.6 + Math.random() * 0.5, 0.03 + Math.random() * 0.03);
       }
       if (tip.y - gy < 0.35 && this.scorch) this.scorch.addLine(new THREE.Vector3(tip.x, gy, tip.z).addScaledVector(fwd, -0.3), gy, fwd, { speed: 40, halfWidth: 0.08 + 0.05 * scale, height: 1.0, phys: true, heat: 0, life: 0.3, length: 0.8 + 0.6 * scale });
     }
@@ -81,7 +81,7 @@ export class Vanilla {
     const n = Math.min(8, Math.round(dt * 150));
     for (let i = 0; i < n; i++) {
       const p = new THREE.Vector3(player.pos.x + rnd(0.3), gy + 0.03 + Math.random() * 0.1, player.pos.z + rnd(0.3)).addScaledVector(back, Math.random() * 0.6);
-      this.dust(p, back.clone().multiplyScalar(0.6 + Math.random() * 1.6).add(_v.set(rnd(0.6), 0.15 + Math.random() * 0.4, rnd(0.6))), 0.6 + Math.random() * 0.6, 0.03 + Math.random() * 0.035);
+      this.dust(p, back.clone().multiplyScalar(0.3 + Math.random() * 0.8).add(_v.set(rnd(0.6), 0.15 + Math.random() * 0.4, rnd(0.6))), 0.6 + Math.random() * 0.6, 0.03 + Math.random() * 0.035);
     }
   }
 
@@ -98,10 +98,10 @@ export class Vanilla {
     // dust ring rolling out along the floor + a column thrown up at the strike
     const nR = Math.round(70 * P);
     for (let i = 0; i < nR; i++) {
-      const a = Math.random() * 6.283, r = 0.2 + Math.random() * 0.5, sp = (3 + Math.random() * 4) * (0.7 + 0.4 * P);
+      const a = Math.random() * 6.283, r = 0.2 + Math.random() * 0.5, sp = (1.0 + Math.random() * 1.6) * (0.7 + 0.4 * P);   // slow: a rolling cloud, not streaks
       this.dust(new THREE.Vector3(c.x + Math.cos(a) * r, gy + 0.04 + Math.random() * 0.15, c.z + Math.sin(a) * r), new THREE.Vector3(Math.cos(a) * sp, 0.05 + Math.random() * 0.3, Math.sin(a) * sp), 0.7 + Math.random() * 0.7, 0.03 + Math.random() * 0.035);
     }
-    for (let i = 0; i < Math.round(22 * P); i++) this.dust(c.clone().add(_v.set(rnd(0.3), 0.05 + Math.random() * 0.2, rnd(0.3))), new THREE.Vector3(rnd(1.2), 1.5 + Math.random() * 2.5 * P, rnd(1.2)), 0.6 + Math.random() * 0.6, 0.03 + Math.random() * 0.04);
+    for (let i = 0; i < Math.round(22 * P); i++) this.dust(c.clone().add(_v.set(rnd(0.3), 0.05 + Math.random() * 0.2, rnd(0.3))), new THREE.Vector3(rnd(0.5), 0.6 + Math.random() * 0.9 * P, rnd(0.5)), 0.7 + Math.random() * 0.6, 0.03 + Math.random() * 0.04);
     const fx = this.fx;
     fx.addShake(0.4 * P); fx.hitstop = Math.max(fx.hitstop, 0.1); fx.post.slow = 0.35;   // weight: shake, hitstop, a beat of slow motion (no flash / light / aberration)
     if (player) {
@@ -142,9 +142,9 @@ export class Vanilla {
       const q = new THREE.Vector3().copy(f.o).addScaledVector(f.fwd, f.lastChip);
       this.debris.burst(q, Math.round((2 + 2 * f.tier) * K + Math.random() * 2), { speed: 1.2, up: 2.5 + 1.2 * f.tier, size: (0.05 + 0.03 * f.tier) * K, ring: f.hw * 0.6, groundY: f.gy, heat: 0, life: 3.5 });
       for (let i = 0; i < Math.round(9 * K); i++) {
-        const s = rnd(1), sp = 0.8 + Math.random() * 2.2;
+        const s = rnd(1), sp = 0.3 + Math.random() * 0.8;
         this.dust(q.clone().addScaledVector(f.side, s * f.hw).setY(f.gy + 0.04 + Math.random() * 0.1),
-          f.side.clone().multiplyScalar(Math.sign(s) * sp).addScaledVector(f.fwd, 0.6 + Math.random()).add(_w.set(0, 0.2 + Math.random() * 0.7, 0)), 0.7 + Math.random() * 0.7, (0.035 + Math.random() * 0.04) * (0.7 + 0.3 * K));
+          f.side.clone().multiplyScalar(Math.sign(s) * sp).addScaledVector(f.fwd, 0.2 + Math.random() * 0.4).add(_w.set(0, 0.1 + Math.random() * 0.35, 0)), 0.7 + Math.random() * 0.7, (0.035 + Math.random() * 0.04) * (0.7 + 0.3 * K));
       }
     }
     for (const dm of W.dummies) {
