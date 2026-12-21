@@ -1,0 +1,37 @@
+<!DOCTYPE html><html><head><style>body{margin:0;background:#222}</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/jsm/"}}</script></head>
+<body><script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { loadCharacter } from './src/character.js';
+import { loadAnimLib, Pose, applyPose } from './src/anim.js';
+const q=new URLSearchParams(location.search);
+const clips=q.get('clips').split(','); const K=parseInt(q.get('k')||'7'); const TS=parseInt(q.get('ts')||'200');
+const az=parseFloat(q.get('az')||'35')*Math.PI/180;
+const r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true}); r.setSize(K*TS,clips.length*TS); document.body.appendChild(r.domElement);
+r.toneMapping=THREE.ACESFilmicToneMapping; r.setScissorTest(true);
+const s=new THREE.Scene(); s.background=new THREE.Color(0x3a3a40);
+s.environment=new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(),0.04).texture; s.environmentIntensity=0.7;
+const d=new THREE.DirectionalLight(0xffeedd,2.5); d.position.set(2,4,3); s.add(d);
+const grid=new THREE.GridHelper(10,20,0x888888,0x555555); s.add(grid);
+const c=await loadCharacter(r); s.add(c.root);
+const lib=await loadAnimLib();
+const bone=n=>c.bones[c.meta.joints.indexOf(n)]; if(q.get('glovesonly')) c.root.traverse(o=>{ if(o.isMesh && o.name!=='Gloves') o.visible=false; });
+const pose=new Pose(lib.nj);
+const cam=new THREE.PerspectiveCamera(35,1,0.02,100);
+await new Promise(res=>setTimeout(res,2500));
+for(let row=0;row<clips.length;row++){
+  const clip=lib.clips[clips[row]]; const gs=clips[row].startsWith('gs/');
+  for(const w of Object.values(c.weapons)) w.parent&&w.parent.remove(w);
+  if(gs){ for(const n of ['Greatsword00','GS_SwordL','GS_SwordR']) bone('aux_R_Weapon_attachment_jntBnd').add(c.weapons[n]); }
+  else { bone('aux_R_Weapon_attachment_jntBnd').add(c.weapons.Sword1H_R); bone('aux_L_Weapon_attachment_jntBnd').add(c.weapons.Sword1H_L); }
+  for(let k=0;k<K;k++){
+    const t=clip.dur*k/(K-1); clip.sample(t,pose); applyPose(pose,c.bones);
+    c.root.updateMatrixWorld(true);
+    const hip=new THREE.Vector3(); bone('hip_jntBnd').getWorldPosition(hip); if(q.get('fixed')){hip.set(0,1.0,0.6);} if(q.get('focus')){bone(q.get('focus')).getWorldPosition(hip);}
+    const dist=parseFloat(q.get('dist')||'4.6'); cam.position.set(hip.x+Math.sin(az)*dist, Math.max(hip.y,0.9)+0.4, hip.z+Math.cos(az)*dist); cam.lookAt(hip.x,Math.max(hip.y,0.9),hip.z);
+    const x=k*TS, y=(clips.length-1-row)*TS; r.setViewport(x,y,TS,TS); r.setScissor(x,y,TS,TS); r.render(s,cam);
+  }
+}
+window.DONE=true;
+</script></body></html>

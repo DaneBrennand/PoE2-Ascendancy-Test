@@ -1,0 +1,261 @@
+// Character asset: loads the skinned BeastShell GLB, builds PBR materials from the packed texture sets,
+// attaches the BeastEdge weapons and exposes the skeleton for the animation system.
+import * as THREE from 'three';
+import { BERSERK, BERSERK_GLSL } from './berserk.js';
+import { THEME, GHOST_GLSL } from './theme.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const TEX = 'assets/tex/';
+const texLoader = new THREE.TextureLoader();
+const texCache = new Map();
+function tex(name, srgb, renderer) {
+  const key = name + srgb;
+  if (texCache.has(key)) return texCache.get(key);
+  const t = texLoader.load(TEX + name);
+  t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  t.flipY = false;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = renderer ? renderer.capabilities.getMaxAnisotropy() : 8;
+  texCache.set(key, t);
+  return t;
+}
+
+// shared subsurface uniforms (sun direction in view space, updated per frame by main.js)
+export const SSS_DIFFUSE = new WeakMap();
+export const SSS = { uSunDirView: { value: new THREE.Vector3(0, 1, 0) }, uSunColor: { value: new THREE.Color(1, 0.85, 0.7) }, uSssStrength: { value: 1.0 },
+  // per-form scatter profile (set each frame by main.js): mean free path per channel (m) and the scattered-light tint
+  uSssDist: { value: new THREE.Vector3(0.018, 0.015, 0.012) }, uSssTint: { value: new THREE.Color(1, 0.95, 0.85) }, uTransmit: { value: 1.0 }, uTapN: { value: 12 },
+  uSunRange: { value: 159 }, uSpotNF: { value: new THREE.Vector2(0.5, 18) }, uNBias: { value: new THREE.Vector2(0.012, 0.02) } };
+// GLSL: how much this texel scatters (the authored SSS map drives the amount; the per-form profile drives colour/distance)
+const SSS_AMOUNT = '#define sssAmount() clamp(dot(texture2D(uSssMap, vMapUv).rgb, vec3(0.6, 0.35, 0.05)) * 4.0, 0.0, 1.0)';   // a macro: vMapUv is declared after <common>
+export function addSSS(m, matName, renderer, opts = {}) {
+  const bz = opts.berserk !== false;   // the player's materials carry the Berserk blood/bleed layer; other characters don't
+  const sssTex = opts.sssTex || tex(matName + '_sss.webp', true, renderer);
+  const sssU = { value: sssTex };
+  const prev = m.onBeforeCompile;
+  m.onBeforeCompile = (sh, r) => {
+    if (prev) prev(sh, r);
+    sh.uniforms.uSssMap = sssU;
+    if (bz) {
+    sh.uniforms.uBerserk = BERSERK.uBerserk; sh.uniforms.uBTime = BERSERK.uBTime; sh.uniforms.uBzTint = BERSERK.uBzTint;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + BERSERK_GLSL.vertPars)
+      .replace('#include <project_vertex>', BERSERK_GLSL.vertMain + '\n#include <project_vertex>');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + BERSERK_GLSL.fragPars)
+      .replace('#include <map_fragment>', '#include <map_fragment>\n' + (m.userData.skirtDissolve ? BERSERK_GLSL.skirt : '') + BERSERK_GLSL.albedo)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + BERSERK_GLSL.rough)
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + BERSERK_GLSL.metal)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + BERSERK_GLSL.emissive);
+    }
+    if (opts.extra) opts.extra(sh); for (const k of Object.keys(SSS)) sh.uniforms[k] = SSS[k];
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uSssMap; uniform vec3 uSunDirView; uniform vec3 uSunColor; uniform float uSssStrength; uniform vec3 uSssDist; uniform vec3 uSssTint; uniform float uTransmit, uSunRange; uniform int uTapN; uniform vec2 uSpotNF, uNBias;\n' + SSS_AMOUNT)
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + TRANSMIT_GLSL)
+      .replace('#include <opaque_fragment>', `
+        #ifdef SSS_DIFFUSE_PASS
+          // subsurface diffuse only (sss.js): the lit diffuse that enters the material, tinted/weighted by the SSS
+          // colour map (metal never scatters); specular and emission are excluded - they stay sharp
+          // rgb: ALL the diffuse light that entered the (non-metal) surface - the pass diffuses it like a real subsurface
+          // profile; a: SSS surface mask (>0) + how strongly this texel scatters (authored SSS map)
+          gl_FragColor = vec4(totalDiffuse * (1.0 - metalnessFactor), 0.02 + 0.98 * sssAmount() * (1.0 - metalnessFactor));
+        #else
+          #include <opaque_fragment>
+        #endif`);
+  };
+  m.customProgramCacheKey = () => 'sss_' + (bz ? '' : 'nb_' + (opts.key || '')) + (m.userData.skirtDissolve ? 'skirt' : '') + (m.userData.dissolve ? 'd' : '');
+  // diffuse-only twin used by the screen-space SSS pass (same lighting code, same shared uniforms)
+  const v = m.clone(); v.defines = Object.assign({}, m.defines, { SSS_DIFFUSE_PASS: '' });
+  v.onBeforeCompile = m.onBeforeCompile; v.customProgramCacheKey = () => m.customProgramCacheKey() + '_sssD';
+  SSS_DIFFUSE.set(m, v);   // (a WeakMap, never userData: userData is JSON-cloned)
+}
+// Transmission (Jimenez-style translucency): light arriving from BEHIND passes through thin geometry. The thickness is
+// read from the light's shadow map (distance from the first surface the light hit to this point), and attenuated per
+// channel by the form's scatter distances - horn tips, plate rims, fins and the skull glow when backlit, thick parts don't.
+const TRANSMIT_GLSL = /* glsl */`
+  const vec2 TRANS_DISC[12] = vec2[12](vec2(-0.326,-0.406), vec2(-0.840,-0.074), vec2(-0.696,0.457), vec2(-0.203,0.621), vec2(0.962,-0.195), vec2(0.473,-0.480),
+    vec2(0.519,0.767), vec2(0.185,-0.893), vec2(0.507,0.064), vec2(0.896,0.412), vec2(-0.322,-0.933), vec2(-0.792,-0.598));
+  {
+    float sA = sssAmount() * (1.0 - metalnessFactor) * uTransmit;
+    vec3 Tk = 1.0 / max(uSssDist * 1.2, vec3(1e-4));
+    #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+    {
+      vec4 sc = vDirectionalShadowCoord[0]; sc.xyz /= sc.w;
+      if (sA > 0.0 && sc.x > 0.0 && sc.x < 1.0 && sc.y > 0.0 && sc.y < 1.0) {
+        // 12-tap rotated Poisson disc over ~2 texels: transmittance averaged, so the thickness reads smoothly (no
+        // shadow-map texel blocks) - light diffusing through the material is soft anyway
+        vec2 tx = 2.0 / directionalLightShadows[0].shadowMapSize; float ang = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) * 6.2832;
+        mat2 R = mat2(cos(ang), sin(ang), -sin(ang), cos(ang)); vec3 T = vec3(0.0);
+        for (int k = 0; k < uTapN; k++) {   // uniform bound (not unrolled)
+          vec2 o = R * TRANS_DISC[k];
+          float occ = unpackRGBAToDepth(textureLod(directionalShadowMap[0], sc.xy + o * tx, 0.0));
+          float th = max(0.0, (sc.z - occ) * uSunRange - uNBias.x);   // minus the shadow normal-bias offset baked into the coord
+          T += exp(-th * Tk);
+        }
+        T /= 12.0;
+        float back = clamp(0.25 - dot(normal, directionalLights[0].direction), 0.0, 1.0);
+        reflectedLight.directDiffuse += directionalLights[0].color * T * back * BRDF_Lambert(material.diffuseColor) * uSssTint * sA;
+      }
+    }
+    #endif
+    #if defined(USE_SHADOWMAP) && NUM_SPOT_LIGHT_SHADOWS > 0 && NUM_SPOT_LIGHT_COORDS > 0
+    {
+      vec4 sc = vSpotLightCoord[0]; sc.xyz /= sc.w;
+      if (sA > 0.0 && sc.x > 0.0 && sc.x < 1.0 && sc.y > 0.0 && sc.y < 1.0 && sc.z < 1.0) {
+        vec2 tx = 1.5 / spotLightShadows[0].shadowMapSize; float ang = fract(sin(dot(gl_FragCoord.xy, vec2(39.346, 11.135))) * 43758.5453) * 6.2832;
+        mat2 R = mat2(cos(ang), sin(ang), -sin(ang), cos(ang)); vec3 T = vec3(0.0); float fz = perspectiveDepthToViewZ(sc.z, uSpotNF.x, uSpotNF.y);
+        for (int k = 0; k < uTapN; k++) {   // uniform bound (not unrolled)
+          float occ = unpackRGBAToDepth(textureLod(spotShadowMap[0], sc.xy + R * TRANS_DISC[k] * tx, 0.0));
+          T += exp(-max(0.0, perspectiveDepthToViewZ(occ, uSpotNF.x, uSpotNF.y) - fz - uNBias.y) * Tk);
+        }
+        T /= 12.0;
+        vec3 lv = spotLights[0].position + vViewPosition; float ld = length(lv); vec3 L = lv / ld;
+        float att = getDistanceAttenuation(ld, spotLights[0].distance, spotLights[0].decay) * getSpotAttenuation(spotLights[0].coneCos, spotLights[0].penumbraCos, dot(L, spotLights[0].direction));
+        float back = clamp(0.25 - dot(normal, L), 0.0, 1.0);
+        reflectedLight.directDiffuse += spotLights[0].color * att * T * back * BRDF_Lambert(material.diffuseColor) * uSssTint * sA;
+      }
+    }
+    #endif
+  }
+`;
+const HAS_GLOW = new Set(['BeastShellBody_Double', 'BeastShellBody_Opaque', 'BeastShellHelmet']);
+
+// Shared uniforms used by dissolve/phase effects on weapons
+export const dissolveChunk = {
+  pars: /* glsl */`
+    uniform float uDissolve; uniform vec3 uEdgeColor; uniform float uEdgeWidth; uniform float uGlowBoost;
+    varying vec3 vObjPos;
+    float hash3(vec3 p){ p = fract(p*0.3183099+.1); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+    float vnoise(vec3 x){ vec3 i=floor(x); vec3 f=fract(x); f=f*f*(3.0-2.0*f);
+      return mix(mix(mix(hash3(i),hash3(i+vec3(1,0,0)),f.x),mix(hash3(i+vec3(0,1,0)),hash3(i+vec3(1,1,0)),f.x),f.y),
+                 mix(mix(hash3(i+vec3(0,0,1)),hash3(i+vec3(1,0,1)),f.x),mix(hash3(i+vec3(0,1,1)),hash3(i+vec3(1,1,1)),f.x),f.y),f.z); }
+    float fbm3(vec3 p){ return vnoise(p)*0.55 + vnoise(p*2.13)*0.3 + vnoise(p*4.7)*0.15; }
+  `,
+};
+
+function makeMaterial(matName, renderer) {
+  const isDouble = matName === 'BeastShellBody_Double';
+  const m = new THREE.MeshStandardMaterial({
+    map: tex(matName + '_albedo.webp', true, renderer),
+    normalMap: tex(matName + '_normal.webp', false, renderer),
+    roughnessMap: tex(matName + '_orm.webp', false, renderer),
+    metalnessMap: tex(matName + '_orm.webp', false, renderer),
+    aoMap: tex(matName + '_orm.webp', false, renderer),
+    roughness: 1, metalness: 1, aoMapIntensity: 1,
+  });
+  m.normalScale.set(1, -1); // source normals are DirectX (Y-down) convention
+  if (matName === 'BeastEdge') { // authored glow map, off by default; skills amplify it (emissiveIntensity)
+    m.emissiveMap = tex(matName + '_glow.webp', true, renderer); m.emissive.set(0xffffff); m.emissiveIntensity = 0;
+  }
+  if (HAS_GLOW.has(matName)) {
+    m.emissiveMap = tex(matName + '_glow.webp', true, renderer);
+    m.emissive.set(0xffffff);
+    m.emissiveIntensity = 2.0;
+  }
+  if (isDouble) {
+    m.side = THREE.DoubleSide;
+    m.alphaTest = 0.3; m.alphaToCoverage = true;   // smooth cutout edges with MSAA instead of hard aliased stair-steps
+    m.transparent = false;
+  }
+  if (HAS_GLOW.has(matName)) m.userData.glowBase = 4.0;   // Berserk body/skull glow: HDR emission (blooms and reads as light without swamping the silhouette), scaled by Berserk k   // body glow: Berserk only (scaled at runtime)
+  m.userData.skirtDissolve = isDouble;
+  addSSS(m, matName, renderer);
+  m.name = matName;
+  return m;
+}
+
+// Auxiliary passes (shadow depth, GTAO depth/normals feeding AO, soft particles, volumes, lens-flare occlusion) must respect
+// alpha cutouts, or the transparent gaps between skirt strands are treated as a solid sheet: AO and contact shadows behind
+// it get knocked out in a halo. This builds a variant of any depth/normal material that discards exactly like `src` does.
+const _cutCache = new WeakMap();
+export function cutoutVariant(base, src) {
+  const m = base; m.side = src.side;
+  m.userData.cutSrc = src;
+  const U = { uCutMap: { value: src.map }, uCutTest: { value: src.alphaTest }, uCutXf: { value: src.map ? src.map.matrix : new THREE.Matrix3() } };
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, U); sh.uniforms.uBerserk = BERSERK.uBerserk; sh.uniforms.uBTime = BERSERK.uBTime; sh.uniforms.uBzTint = BERSERK.uBzTint;
+    // inject before main(): not every built-in shader includes <common> (MeshNormalMaterial's fragment doesn't)
+    sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec2 vCutUv; uniform mat3 uCutXf;\n' + BERSERK_GLSL.vertPars + '\nvoid main() {')
+      .replace('#include <project_vertex>', 'vCutUv = (uCutXf * vec3(uv, 1.0)).xy;\n' + BERSERK_GLSL.vertMain + '\n#include <project_vertex>');
+    sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying vec2 vCutUv; uniform sampler2D uCutMap; uniform float uCutTest;\n' + BERSERK_GLSL.fragPars + '\nvoid main() {')
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+        if (texture2D(uCutMap, vCutUv).a < uCutTest) discard;
+        ${src.userData.skirtDissolve ? '{ vec4 diffuseColor = vec4(1.0); ' + BERSERK_GLSL.skirt + ' }' : ''}`);
+  };
+  m.customProgramCacheKey = () => 'cut_' + (src.userData.skirtDissolve ? 's' : '') + base.type;
+  return m;
+}
+// per-source cached variant of a shared override material (e.g. GTAO's MeshNormalMaterial)
+export function cutoutFor(overrideMat, src) {
+  let byOv = _cutCache.get(src); if (!byOv) { byOv = new Map(); _cutCache.set(src, byOv); }
+  let v = byOv.get(overrideMat);
+  if (!v) { v = cutoutVariant(overrideMat.clone(), src); byOv.set(overrideMat, v); }
+  return v;
+}
+
+export { tex as loadTex };
+export function addDissolve(material) {
+  const m = material.clone();
+  m.userData.dissolve = { value: 0 };
+  m.userData.edge = { value: new THREE.Color(3.0, 0.45, 0.15) };
+  m.userData.glow = { value: 0 };
+  const base = material.onBeforeCompile;
+  m.onBeforeCompile = (sh, r) => {
+    if (base) base(sh, r);
+    sh.uniforms.uDissolve = m.userData.dissolve;
+    sh.uniforms.uEdgeColor = m.userData.edge;
+    sh.uniforms.uEdgeWidth = { value: 0.08 };
+    sh.uniforms.uGlowBoost = m.userData.glow; sh.uniforms.uThemeRed = THEME.uThemeRed;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObjPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjPos = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uThemeRed;\n' + GHOST_GLSL + '\n' + dissolveChunk.pars)
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+        float dn = fbm3(vObjPos*9.0) * 0.85 + (vObjPos.y*0.25+0.5)*0.15;
+        float dEdge = dn - uDissolve;
+        if (dEdge < 0.0) discard;`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        {   // blade glow grade: deep blood red, high contrast - mid tones sink, only the brightest veins run hot
+          float eMax = max(max(emissive.r, emissive.g), emissive.b);
+          if (eMax > 1e-4) {
+            float Ln = clamp(max(max(totalEmissiveRadiance.r, totalEmissiveRadiance.g), totalEmissiveRadiance.b) / eMax, 0.0, 1.0);
+            float Lc = pow(Ln, 2.2);
+            vec3 tint = mix(vec3(0.62, 0.006, 0.012), vec3(1.35, 0.1, 0.05), smoothstep(0.8, 1.0, Ln));
+            totalEmissiveRadiance = tint * Lc * eMax * 1.25;
+          }
+        }
+        float edgeT = 1.0 - smoothstep(0.0, uEdgeWidth, dEdge);
+        totalEmissiveRadiance += uEdgeColor * edgeT * step(0.001, uDissolve) * 4.0;
+        totalEmissiveRadiance = ghostify(totalEmissiveRadiance, 1.0 - uThemeRed);   // bone form: cold cyan ghost light in the blades
+`);
+  };
+  m.customProgramCacheKey = () => 'dissolve_sss';
+  return m;
+}
+
+export async function loadCharacter(renderer) {
+  const gltf = await new GLTFLoader().loadAsync('assets/beastshell.glb');
+  const meta = await (await fetch('assets/skeleton.json')).json();
+  const root = gltf.scene;
+  const mats = {};
+  const getMat = (n) => (mats[n] ||= makeMaterial(n, renderer));
+  let skinned = null;
+  const weapons = {};
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    const matName = o.userData.material || (o.parent && o.parent.userData.material);
+    o.material = getMat(matName || 'BeastShellBody_Opaque');
+    o.castShadow = true; o.receiveShadow = true;
+    // cutout surfaces (skirt strands): shadow maps see exactly what the shaded pass sees - same alpha cutout and Berserk dissolve
+    if (o.material.alphaTest > 0) o.customDepthMaterial = cutoutVariant(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), o.material);
+    if (o.isSkinnedMesh) { skinned = o; o.frustumCulled = false; }
+  });
+  // collect weapon meshes (unskinned) and detach them
+  for (const n of ['Sword1H_R', 'Sword1H_L', 'GS_SwordR', 'GS_SwordL', 'Greatsword00', 'Greatsword01', 'Greatsword02']) {
+    const o = root.getObjectByName(n);
+    const mesh = o.isMesh ? o : o.children.find((c) => c.isMesh);
+    o.parent.remove(o);
+    mesh.material = addDissolve(getMat('BeastEdge'));
+    mesh.castShadow = true;
+    weapons[n] = o;
+  }
+  const skeleton = skinned.skeleton;
+  const bones = meta.joints.map((n) => skeleton.bones.find((b) => b.name === n));
+  return { root, skeleton, bones, meta, weapons, materials: mats, makeWeaponMat: () => addDissolve(getMat('BeastEdge')) };
+}

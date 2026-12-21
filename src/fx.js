@@ -1,0 +1,498 @@
+// FX: blade swipe trails (spline ribbons sampled along each blade), sparks/embers, ground impact
+// (shockwave ring, crack decal, debris, dust), stance-swap flashes, camera shake + hitstop.
+import * as THREE from 'three';
+import { Corruption } from './corruption.js';
+import { THEME, GHOST_GLSL, themeColor, ghostK } from './theme.js';
+
+// ---------------------------------------------------------------- swipe trail
+const TRAIL_VS = /* glsl */`
+  attribute float aAge; attribute float aSpan; attribute float aTail; attribute float aW; varying float vAge; varying float vSpan; varying float vTail; varying float vW; varying vec3 vWorld;
+  void main(){ vAge=aAge; vSpan=aSpan; vTail=aTail; vW=aW; vec4 w=modelMatrix*vec4(position,1.0); vWorld=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`;
+// Slash trail, modelled on modern action-RPG sword trails (FFXV-style): a crisp, anti-aliased bright crescent
+// along the path of the blade tip, a smooth crimson gradient that fills in behind the blade and fades toward the
+// hilt, and a tail that thins and dissolves gently. Only low-frequency flow distorts it, so it never reads as
+// stripes. Every boundary is feathered: the ribbon has feather rows inside the hilt and just past the tip.
+const TRAIL_SHAPE = /* glsl */`
+  uniform vec3 uCore; uniform vec3 uEdge; uniform float uTime; uniform float uIntensity; varying float vAge; varying float vSpan; varying float vTail; varying float vW; varying vec3 vWorld;
+  float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
+  float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
+  float fbm(vec2 p){ return n2(p)*0.6 + n2(p*2.03+7.1)*0.3 + n2(p*4.1+3.7)*0.1; }
+  // returns: x = body coverage, y = crescent edge, z = flow noise
+  vec3 slash(){
+    float age = clamp(vAge, 0.0, 1.0); float u = vSpan;      // u: -0.08 hilt feather .. 1 tip .. 1.1 outer feather
+    float n = fbm(vec2(u * 2.2, age * 2.0 - uTime * 0.9));   // low-frequency flow only
+    // the crescent: the tip's path, sharp but anti-aliased (width in screen pixels via fwidth)
+    float w = max(fwidth(u) * 1.2, 0.006);
+    float tipD = u - (0.985 - age * 0.05);                    // edge creeps inward slightly as it ages: the arc thins
+    float crest = 1.0 - smoothstep(0.0, w * 2.0 + age * 0.02, tipD);   // outer boundary: crisp
+    // body: fills behind the blade, gradient toward the hilt, gentle flow
+    // Every termination ALONG the trail is per-stroke, never per-column: a column of the ribbon is a straight line
+    // (the blade at one instant), so any fade that is uniform across it reads as a hard slice. Instead each painted
+    // stroke (a band of u, constant along the arc) gets its own length and its own start, the inner strokes die before
+    // the cutting edge, and multi-scale flow noise frays the boundaries - like brush strokes of different lengths.
+    float sid = fbm(vec2(u * 17.0, 1.7));                     // stroke id (fine bands)
+    float sid2 = fbm(vec2(u * 6.0 + 11.0, 5.3));              // stroke group (broad bands)
+    float fray = fbm(vec2(u * 31.0, age * 5.0 - uTime * 1.3)) - 0.5;
+    float lead = smoothstep(0.0, 0.2 + sid * 0.18, age + (n - 0.5) * 0.16 + fray * 0.08) * smoothstep(0.0, 0.03, age);
+    float lifeEnd = 0.62 + (sid2 - 0.5) * 0.5 + (sid - 0.5) * 0.3 + smoothstep(0.6, 1.0, u) * 0.22;   // edge outlives the body
+    float life = 1.0 - smoothstep(lifeEnd - 0.4, lifeEnd, age + (n - 0.5) * 0.18 + fray * 0.12);
+    float tailT = vTail - (1.0 - smoothstep(0.35, 1.0, u)) * 0.3 - (sid2 - 0.5) * 0.45 - (sid - 0.5) * 0.25 + fray * 0.12;
+    float ends = smoothstep(0.0, 0.32, tailT) * smoothstep(0.0, 0.1, vTail);
+    float headK = max(0.03, sid * 0.5 + (sid2 - 0.5) * 0.3);             // strokes ignite at different swing strengths
+    float sw = smoothstep(headK, headK + 0.45, vW + fray * 0.18);
+    float taper = (1.0 - smoothstep(0.0, 0.45, vTail)) * 0.85;   // old end narrows to a point (only the edge survives)
+    float inner = smoothstep(0.05 + age * 0.25 + taper, 0.55 + taper * 0.5, u + (n - 0.5) * 0.12);
+    float body = inner * crest * lead * life * ends * sw;
+    // the white-hot edge tapers to a needle at both ends rather than stopping: thinner AND dimmer as the envelope drops
+    float swE = smoothstep(0.05, 0.9, vW); float endE = smoothstep(0.0, 0.5, vTail);
+    float e = exp(-pow(tipD / ((0.016 + age * 0.012) * (0.25 + 0.75 * swE * endE)), 2.0))
+            * (1.0 - smoothstep(0.0, 0.85, age)) * smoothstep(0.0, 0.06, age) * swE * swE * endE;
+    return vec3(body, e, n);
+  }`;
+const TRAIL_FS = TRAIL_SHAPE + 'uniform float uThemeRed, uReady;' + GHOST_GLSL + /* glsl */`
+  // liquid-smeared slash (painted VFX style): streak noise stretched along the arc, white-hot inner band, hot red and
+  // crimson body, black streaks cutting through, eroding into broken frayed streaks toward the tail and hilt
+  void main(){
+    vec3 s = slash(); float age = clamp(vAge, 0.0, 1.0); float u = vSpan;
+    // streak field: high frequency ACROSS the ribbon, very low ALONG it (the arc) -> long smeared strokes; liquid warp
+    vec2 sq = vec2(u * 9.0, age * 1.4 - uTime * 0.35);
+    float warp = fbm(vec2(u * 3.0, age * 2.0 + uTime * 0.6)) - 0.5;
+    float st = fbm(vec2(sq.x + warp * 2.2, sq.y));
+    float st2 = fbm(vec2(u * 22.0 + warp * 4.0, age * 2.6 + 4.0));
+    float stri = smoothstep(0.35, 0.65, fbm(vec2(u * 38.0 + warp * 6.0, age * 1.1 + uTime * 0.2)));   // fine painted striations
+    // erosion: threshold rises with age and toward the hilt -> broken, frayed strokes at the tail and inner edge
+    float thr = smoothstep(0.15, 1.0, age) * 0.75 + (1.0 - smoothstep(0.25, 0.7, u)) * 0.45;
+    float body = s.x * smoothstep(thr, thr + 0.18, st * 0.7 + st2 * 0.45);
+    // palette: black demonic smoke and deep arterial red, with a flash of hotter red that burns out quickly.
+    // No broad white/orange: the only white is the thin gleam on the cutting edge.
+    float flash = (1.0 - smoothstep(0.0, 0.3, age));                                  // brief red flash right behind the blade
+    vec3 col = mix(vec3(0.16, 0.0, 0.008), vec3(0.78, 0.012, 0.02), smoothstep(0.3, 0.85, st + (u - 0.55) * 0.7));
+    col += vec3(1.1, 0.04, 0.03) * flash * smoothstep(0.55, 0.95, u) * smoothstep(0.4, 0.7, st);
+    // black streaks and a smoky black underbelly toward the hilt / older part: they DARKEN what is behind
+    float dark = clamp(smoothstep(0.45, 0.66, st2) * (0.55 + 0.45 * smoothstep(0.05, 0.45, age))
+               + (1.0 - smoothstep(0.2, 0.65, u)) * 0.6 * smoothstep(0.05, 0.4, age), 0.0, 1.0);
+    float gk = 1.0 - uThemeRed;   // bone form: mostly black shadow smoke, the ghost light only in thin licks near the edge
+    dark = mix(dark, clamp(dark * 1.3 + 0.35 * (1.0 - smoothstep(0.55, 0.92, u)) + 0.25 * smoothstep(0.1, 0.5, age), 0.0, 1.0), gk);
+    col *= mix(1.0, 0.8, gk);
+    col = mix(col, vec3(0.012, 0.0, 0.003), dark * 0.92);
+    col *= 0.6 + 0.6 * stri;
+    vec3 outc = col * body * uIntensity;
+    // thin sharp gleam: white-hot centre line, red halo
+    float g = s.y; float gc = g * g * g;
+    outc += vec3(2.6, 2.1, 2.0) * gc * 0.75 + vec3(2.2, 0.06, 0.04) * g * 0.55;
+    float cov = clamp(body * (0.55 + dark * 0.4) + g * 0.25, 0.0, 0.96);
+    outc = ghostify(outc, gk);
+    // Berserk unlocked (bone form only): a thin blood-red tracer threads through the ghostfire just inside the edge,
+    // and the gleam gets a red under-glow - the attacks themselves tell you the beast is ready
+    float rb = exp(-pow((u - 0.9 + warp * 0.05) / 0.035, 2.0)) * smoothstep(0.35, 0.7, st) * s.x * (1.0 - smoothstep(0.1, 0.6, age));
+    outc += (vec3(1.6, 0.03, 0.02) * rb + vec3(1.3, 0.02, 0.02) * g * 0.45) * uReady * gk;
+
+    gl_FragColor = vec4(outc, cov);   // premultiplied
+  }`;
+// distortion: the same shape written as a height field; a post pass refracts the frame through its gradient
+const TRAIL_DIST_FS = '#include <packing>\n' + TRAIL_SHAPE + /* glsl */`
+  uniform sampler2D tDepth; uniform vec2 uScreen; uniform float uNear, uFar;
+  void main(){
+    // occluded by anything in front of the sweep (the character from behind, walls): no shimmer there
+    float sd = texture2D(tDepth, gl_FragCoord.xy / uScreen).r;
+    float sceneZ = perspectiveDepthToViewZ(sd, uNear, uFar), myZ = perspectiveDepthToViewZ(gl_FragCoord.z, uNear, uFar);
+    float vis = clamp((myZ - sceneZ) / 0.08 + 1.0, 0.0, 1.0);
+    vec3 s = slash();
+    // heat shimmer only inside the sweep: fine animated ripples, faded away from the edge and the hilt
+    float interior = smoothstep(0.25, 0.6, vSpan) * (1.0 - smoothstep(0.82, 0.96, vSpan));
+    float m = s.x * interior * vis;
+    vec2 rip = vec2(n2(vWorld.xz * 11.0 + vWorld.y * 7.0 + uTime * 7.0), n2(vWorld.zy * 13.0 - vWorld.x * 5.0 - uTime * 8.0)) - 0.5;
+    gl_FragColor = vec4(rip * 2.0 * m, m, 1.0); }`;   // rg: signed shimmer offset, b: mask
+export const DISTORT_SCENE = new THREE.Scene();
+export const TRAIL_DEPTH = { tTDepth: { value: null }, uTScreen: { value: new THREE.Vector2(1, 1) }, uTNear: { value: 0.05 }, uTFar: { value: 600 } };
+export const DIST_DEPTH = { tDepth: { value: null }, uScreen: { value: new THREE.Vector2(1, 1) }, uNear: { value: 0.05 }, uFar: { value: 600 } };
+
+class SwipeTrail {
+  constructor(scene, rows = 7, maxCols = 64) {
+    this.rows = rows; this.max = maxCols; this.hist = []; // [{pts:[Vector3], t}]
+    this.sub = 4; // spline subdivisions between captured frames
+    this.IN = 1; this.OUT = 2; this.RO = rows + this.IN + this.OUT;   // feather rows inside the hilt and beyond the tip
+    const nv = this.RO * maxCols * this.sub;
+    const g = new THREE.BufferGeometry();
+    this.pos = new Float32Array(nv * 3); this.age = new Float32Array(nv); this.span = new Float32Array(nv); this.tail = new Float32Array(nv); this.wgt = new Float32Array(nv);
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('aAge', new THREE.BufferAttribute(this.age, 1).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('aSpan', new THREE.BufferAttribute(this.span, 1).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('aTail', new THREE.BufferAttribute(this.tail, 1).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('aW', new THREE.BufferAttribute(this.wgt, 1).setUsage(THREE.DynamicDrawUsage));
+    const idx = [];
+    const cols = maxCols * this.sub;
+    const RO = this.RO;
+    for (let c = 0; c < cols - 1; c++) for (let r = 0; r < RO - 1; r++) {
+      const a = c * RO + r, b = a + 1, d = a + RO, e = d + 1; idx.push(a, d, b, b, d, e);
+    }
+    g.setIndex(idx); this.geo = g;
+    this.mat = new THREE.ShaderMaterial({ vertexShader: TRAIL_VS, fragmentShader: TRAIL_FS, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+      uniforms: { uThemeRed: THEME.uThemeRed, uReady: THEME.uReady, uCore: { value: new THREE.Color(0.72, 0.004, 0.02) }, uEdge: { value: new THREE.Color(0.14, 0.0, 0.006) }, uTime: { value: 0 }, uIntensity: { value: 1 } } });
+    this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; scene.add(this.mesh);
+    this.distMat = new THREE.ShaderMaterial({ vertexShader: TRAIL_VS, fragmentShader: TRAIL_DIST_FS, transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending, uniforms: Object.assign({}, this.mat.uniforms, DIST_DEPTH) });
+    this.distMesh = new THREE.Mesh(g, this.distMat); this.distMesh.frustumCulled = false; DISTORT_SCENE.add(this.distMesh);
+    this.life = 0.46; this.active = false; this.time = 0;
+  }
+  // records continuously while the blade has swing strength; the strength (0..1) is stored per sample, so the trail
+  // grows in and fades out smoothly along its length instead of starting/stopping with a hard cut
+  push(pts, strength, dt) {
+    this.time += dt; this.mat.uniforms.uTime.value = this.time;
+    if (typeof strength === 'boolean') strength = strength ? 1 : 0;
+    if (strength > 0.005 && pts.length) this.hist.unshift({ pts: pts.map((p) => p.clone()), t: this.time, w: strength });
+    this.hist = this.hist.filter((h) => this.time - h.t < this.life).slice(0, this.max);
+    this.build();
+  }
+  build() {
+    const H = this.hist, R = this.rows, RO = this.RO, IN = this.IN, OUT = this.OUT; let col = 0;
+    const cr = (p0, p1, p2, p3, t, out) => { // catmull-rom
+      const t2 = t * t, t3 = t2 * t;
+      out.x = 0.5 * ((2 * p1.x) + (-p0.x + p2.x) * t + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3);
+      out.y = 0.5 * ((2 * p1.y) + (-p0.y + p2.y) * t + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3);
+      out.z = 0.5 * ((2 * p1.z) + (-p0.z + p2.z) * t + (2 * p0.z - 5 * p1.z + 4 * p2.z - p3.z) * t2 + (-p0.z + 3 * p1.z - 3 * p2.z + p3.z) * t3);
+    };
+    const row = []; for (let r = 0; r < R; r++) row.push(new THREE.Vector3());
+    const d = new THREE.Vector3();
+    const writeCol = (age) => {   // row[] holds the blade samples for this column; add feather rows around them
+      d.subVectors(row[R - 1], row[0]);   // hilt -> tip
+      const a = Math.min(1, Math.max(0, age));
+      for (let j = 0; j < IN; j++) { const k = col * RO + j, f = -0.1 * (IN - j) / IN; this._w(k, d.clone().multiplyScalar(f).add(row[0]), age, f); }
+      for (let r = 0; r < R; r++) this._w(col * RO + IN + r, row[r], age, r / (R - 1));
+      const ext = 0.1;   // tight outer feather
+      for (let j = 1; j <= OUT; j++) { const f = ext * j / OUT; this._w(col * RO + IN + R - 1 + j, d.clone().multiplyScalar(f).add(row[R - 1]), age, 1 + f); }
+      col++;
+    };
+    if (H.length >= 2) {
+      for (let i = 0; i < H.length - 1; i++) {
+        const h0 = H[Math.max(0, i - 1)], h1 = H[i], h2 = H[i + 1], h3 = H[Math.min(H.length - 1, i + 2)];
+        for (let s = 0; s < this.sub; s++) {
+          const t = s / this.sub; const age = ((this.time - h1.t) + (h1.t - h2.t) * t) / this.life; this._cw = h1.w + (h2.w - h1.w) * t;   // h2 is OLDER: age must grow monotonically along the ribbon (the old sign made a sawtooth = radial slices)
+          for (let r = 0; r < R; r++) cr(h0.pts[r], h1.pts[r], h2.pts[r], h3.pts[r], t, row[r]);
+          writeCol(age);
+        }
+      }
+      const last = H[H.length - 1];
+      for (let r = 0; r < R; r++) row[r].copy(last.pts[r]);
+      this._cw = 0; writeCol(1);
+    }
+    for (let c = 0; c < col; c++) { const f = col > 1 ? 1 - c / (col - 1) : 1; for (let r = 0; r < RO; r++) this.tail[c * RO + r] = f; }
+    this.geo.attributes.aTail.needsUpdate = true;
+    this.geo.setDrawRange(0, Math.max(0, (col - 1)) * (RO - 1) * 6);
+    this.geo.attributes.position.needsUpdate = true; this.geo.attributes.aAge.needsUpdate = true; this.geo.attributes.aSpan.needsUpdate = true; this.geo.attributes.aW.needsUpdate = true;
+  }
+  _w(k, p, age, span) { this.pos[k * 3] = p.x; this.pos[k * 3 + 1] = p.y; this.pos[k * 3 + 2] = p.z; this.age[k] = age; this.span[k] = span; this.wgt[k] = this._cw ?? 1; }
+}
+
+// ---------------------------------------------------------------- particles (sparks / embers / dust / debris)
+class Particles {
+  constructor(scene, max = 1500) {
+    this.max = max; this.n = 0;
+    this.p = new Float32Array(max * 3); this.v = new Float32Array(max * 3); this.life = new Float32Array(max); this.maxLife = new Float32Array(max);
+    this.size = new Float32Array(max); this.kind = new Float32Array(max); this.col = new Float32Array(max * 3);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(this.p, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('aCol', new THREE.BufferAttribute(this.col, 3).setUsage(THREE.DynamicDrawUsage));
+    this.aSize = new Float32Array(max); this.aAlpha = new Float32Array(max);
+    g.setAttribute('aSize', new THREE.BufferAttribute(this.aSize, 1).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('aAlpha', new THREE.BufferAttribute(this.aAlpha, 1).setUsage(THREE.DynamicDrawUsage));
+    this.geo = g;
+    this.mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: `attribute vec3 aCol; attribute float aSize; attribute float aAlpha; varying vec3 vC; varying float vA;
+        void main(){ vC=aCol; vA=aAlpha; vec4 mv=modelViewMatrix*vec4(position,1.0); gl_PointSize=aSize*(300.0/-mv.z); gl_Position=projectionMatrix*mv; }`,
+      fragmentShader: `varying vec3 vC; varying float vA; void main(){ vec2 d=gl_PointCoord-0.5; float r=length(d); float a=smoothstep(0.5,0.0,r); gl_FragColor=vec4(vC*a*vA, a*vA); }` });
+    this.points = new THREE.Points(g, this.mat); this.points.frustumCulled = false; scene.add(this.points);
+    // dust uses normal blending
+    this.dustMat = this.mat.clone(); this.dustMat.blending = THREE.NormalBlending;
+    this.dustMat.fragmentShader = `varying vec3 vC; varying float vA; void main(){ vec2 d=gl_PointCoord-0.5; float r=length(d); float a=smoothstep(0.5,0.1,r)*0.55; gl_FragColor=vec4(vC, a*vA); }`;
+    this.dust = new Particles.Sub(scene, this.dustMat, 600);
+  }
+  emit(pos, vel, life, size, col, opts = {}) {
+    const S = opts.dust ? this.dust : this; if (S.n >= S.max) return;
+    const i = S.n++; S.p.set([pos.x, pos.y, pos.z], i * 3); S.v.set([vel.x, vel.y, vel.z], i * 3);
+    S.life[i] = life; S.maxLife[i] = life; S.size[i] = size; S.col.set([col.r, col.g, col.b], i * 3); S.kind[i] = opts.gravity ?? 1;
+  }
+  update(dt) { Particles.step(this, dt); Particles.step(this.dust, dt); }
+  static step(S, dt) {
+    let j = 0;
+    for (let i = 0; i < S.n; i++) {
+      S.life[i] -= dt; if (S.life[i] <= 0) continue;
+      if (j !== i) { S.p.copyWithin(j * 3, i * 3, i * 3 + 3); S.v.copyWithin(j * 3, i * 3, i * 3 + 3); S.col.copyWithin(j * 3, i * 3, i * 3 + 3); S.life[j] = S.life[i]; S.maxLife[j] = S.maxLife[i]; S.size[j] = S.size[i]; S.kind[j] = S.kind[i]; }
+      const g = S.kind[j];
+      S.v[j * 3 + 1] -= 9.8 * g * dt; const drag = Math.exp(-dt * (g < 0.5 ? 2.5 : 0.8));
+      S.v[j * 3] *= drag; S.v[j * 3 + 1] *= drag; S.v[j * 3 + 2] *= drag;
+      S.p[j * 3] += S.v[j * 3] * dt; S.p[j * 3 + 1] += S.v[j * 3 + 1] * dt; S.p[j * 3 + 2] += S.v[j * 3 + 2] * dt;
+      if (S.p[j * 3 + 1] < 0.02 && g > 0.5) { S.p[j * 3 + 1] = 0.02; S.v[j * 3 + 1] *= -0.3; S.v[j * 3] *= 0.6; S.v[j * 3 + 2] *= 0.6; }
+      const t = S.life[j] / S.maxLife[j]; S.aAlpha[j] = g < 0.5 ? Math.sin(t * Math.PI) : t; S.aSize[j] = S.size[j] * (g < 0.5 ? (1.6 - t * 0.6) : 1);
+      j++;
+    }
+    S.n = j; S.geo.setDrawRange(0, j);
+    for (const k of ['position', 'aCol', 'aSize', 'aAlpha']) S.geo.attributes[k].needsUpdate = true;
+  }
+}
+Particles.Sub = class {
+  constructor(scene, mat, max) {
+    this.max = max; this.n = 0;
+    this.p = new Float32Array(max * 3); this.v = new Float32Array(max * 3); this.life = new Float32Array(max); this.maxLife = new Float32Array(max);
+    this.size = new Float32Array(max); this.kind = new Float32Array(max); this.col = new Float32Array(max * 3); this.aSize = new Float32Array(max); this.aAlpha = new Float32Array(max);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(this.p, 3)); g.setAttribute('aCol', new THREE.BufferAttribute(this.col, 3));
+    g.setAttribute('aSize', new THREE.BufferAttribute(this.aSize, 1)); g.setAttribute('aAlpha', new THREE.BufferAttribute(this.aAlpha, 1));
+    this.geo = g; const pts = new THREE.Points(g, mat); pts.frustumCulled = false; scene.add(pts);
+  }
+};
+
+export class FX {
+  constructor(scene, camera) {
+    this.scene = scene; this.camera = camera;
+    this.trails = {}; this.parts = new Particles(scene);
+    this.shake = 0; this.shakeT = 0; this.hitstop = 0; this.time = 0;
+    // fixed light pool: adding/removing lights at runtime recompiles every shader (big hitches)
+    this.lights = []; for (let i = 0; i < 4; i++) { const l = new THREE.PointLight(0xffffff, 0, 1, 2); scene.add(l); this.lights.push({ light: l, t: 1, dur: 1, i0: 0 }); }
+    this.rings = []; this.decals = []; this.waves = [];
+    this.post = { pulse: 0, ca: 0, slow: 0 };   // post-fx energy cues (decay in main)
+    this.cx = new Corruption(scene, camera, this);
+    this.gp = null;   // GPU particles (set by main once the renderer exists)
+    this.tipLight = new THREE.PointLight(0xff1a0a, 0, 4, 2); scene.add(this.tipLight);   // flashes on the extreme tracers
+    // crescent for wave slashes: local +X = travel direction (convex edge), local Y = along the blade
+    { const seg = 40, A = 1.15; const pos = [], uv = [], idx = [];
+      for (let i = 0; i <= seg; i++) { const u = i / seg, a = -A + 2 * A * u; const th = Math.sin(Math.PI * u) * 0.32 + 0.02;
+        pos.push(Math.cos(a), Math.sin(a), 0, Math.cos(a) * (1 - th) - 0.08, Math.sin(a) * (1 - th), 0); uv.push(u, 1, u, 0);
+        if (i < seg) { const b = i * 2; idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); } }
+      this.waveMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+        uniforms: { uFade: { value: 0 } },
+        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: `uniform float uFade; varying vec2 vUv;
+          void main(){ float along = max(sin(3.14159 * vUv.x), 0.0); float edge = smoothstep(0.0, 1.0, vUv.y);
+            vec3 c = mix(vec3(1.6, 0.35, 0.08), vec3(3.2, 2.2, 1.4), edge * edge);
+            gl_FragColor = vec4(c * along * (0.25 + edge * 0.75) * uFade, 1.0); }` });
+      this.waveGeo = new THREE.BufferGeometry(); this.waveGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); this.waveGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); this.waveGeo.setIndex(idx);
+      const warm = new THREE.Mesh(this.waveGeo, this.waveMat); warm.frustumCulled = false; warm.scale.setScalar(0.001); warm.userData.noVelocity = true; this.scene.add(warm); }   // pre-compiles the shader (no hitch on first use)
+    this.ringGeo = new THREE.RingGeometry(0.6, 1.0, 64, 1); this.ringGeo.rotateX(-Math.PI / 2);
+    this.crackTex = this.makeCrackTexture();
+    this.tmp = new THREE.Vector3();
+  }
+  makeCrackTexture() {
+    const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d');
+    g.translate(256, 256);
+    const rays = 14;
+    for (let i = 0; i < rays; i++) {
+      let a = i / rays * Math.PI * 2 + Math.random() * 0.3; let x = 0, y = 0; let w = 9;
+      g.strokeStyle = 'rgba(255,255,255,1)'; g.lineCap = 'round';
+      for (let s = 0; s < 9; s++) {
+        const l = 18 + Math.random() * 18; const nx = x + Math.cos(a) * l, ny = y + Math.sin(a) * l;
+        g.lineWidth = w; g.beginPath(); g.moveTo(x, y); g.lineTo(nx, ny); g.stroke(); x = nx; y = ny; a += (Math.random() - 0.5) * 0.7; w *= 0.8;
+        if (Math.random() < 0.3) { g.lineWidth = w * 0.6; g.beginPath(); g.moveTo(x, y); const b = a + (Math.random() - 0.5) * 1.6; g.lineTo(x + Math.cos(b) * 40, y + Math.sin(b) * 40); g.stroke(); }
+      }
+    }
+    const grd = g.createRadialGradient(0, 0, 0, 0, 0, 70); grd.addColorStop(0, 'rgba(255,255,255,0.9)'); grd.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = grd; g.beginPath(); g.arc(0, 0, 70, 0, 7); g.fill();
+    const t = new THREE.CanvasTexture(c); return t;
+  }
+  trail(key) { return this.trails[key] ||= new SwipeTrail(this.scene); }
+  // teleport dash: the body's surface sheds a dense streak of fine filaments laid along the path travelled this
+  // frame (so the streak is continuous however far you moved), left hanging in the air behind you
+  dashStreak(player, dir, dt, shake = true) {
+    if (!this.gp || !this.surf || !this.surf.length) return;
+    const moved = player._streakPrev ? player.pos.distanceTo(player._streakPrev) : 0; player._streakPrev = player.pos.clone();
+    const v = new THREE.Vector3(), back = dir.clone().setY(0).normalize();
+    const n = 420;
+    for (let i = 0; i < n; i++) {
+      const sm = this.surf[(Math.random() * this.surf.length) | 0]; if (!sm.mesh.visible) continue;
+      sm.mesh.getVertexPosition(sm.i, v); sm.mesh.localToWorld(v);
+      v.addScaledVector(back, -Math.random() * Math.min(moved, 2.5));
+      const vel = back.clone().multiplyScalar(-(0.3 + Math.random() * 1.2)); vel.y += (Math.random() - 0.3) * 0.4;
+      this.gp.emit(v, vel, 0.35 + Math.random() * 0.45, 6, 0.0022 + Math.random() * 0.0016);
+    }
+    if (shake) this.addShake(0.08);
+  }
+  update(dt, player, weapons) {
+    this.time += dt;
+    // blade trails
+    const blades = weapons.bladeSamples(7);
+    const active = player.action && player.action.trail;
+    const keys = new Set();
+    // per-blade gate: only a blade that is actually swinging draws a trail (the idle blade in a one-handed swing doesn't)
+    // swing speed measured in the character's own frame (body translation and turning removed), so a blade that the
+    // body merely carries along never counts as swinging - only the blade the arm actually swings
+    player.group.updateMatrixWorld();
+    const inv = new THREE.Matrix4().copy(player.group.matrixWorld).invert();
+    const tipSp = blades.map((b) => { const tr = this.trail(b.key), tip = b.pts[b.pts.length - 1].clone().applyMatrix4(inv); const s = tr.lastTipL && dt > 0 ? tip.distanceTo(tr.lastTipL) / dt : 0; tr.lastTipL = tip; return s; });
+    const maxSp = Math.max(0, ...tipSp);
+    for (let bi = 0; bi < blades.length; bi++) {
+      const b = blades[bi];
+      const tr = this.trail(b.key); keys.add(b.key);
+      const swinging = tipSp[bi] > Math.max(3.0, maxSp * 0.75) || (tr.on && tipSp[bi] > Math.max(2.0, maxSp * 0.5));   // hysteresis: a started stroke finishes
+      const allowed = !player.action || !player.action.swing || !!player.action.swing[b.key];   // authored-clip decision: never a resting blade
+      tr.on = !!(active && swinging && allowed);
+      const spK = Math.min(1, Math.max(0, (tipSp[bi] - 2.0) / 6.0));   // strength also follows blade speed
+      tr.env = tr.env ?? 0; tr.env += ((tr.on ? spK : 0) - tr.env) * Math.min(1, dt * (tr.on ? 14 : 4.5)); if (!tr.on && tr.env < 0.03) tr.env = 0;
+      tr.mat.uniforms.uIntensity.value = b.key === 'gs' ? 0.8 + weapons.tier * 0.35 : 0.65;
+      tr.push(b.pts, tr.env, dt);
+      if (tr.on) {   // blood droplets flung off the blade, glowing red, falling
+        const tip = b.pts[b.pts.length - 1], prev = tr.prevTip || tip.clone();
+        const v = tip.clone().sub(prev).divideScalar(Math.max(dt, 1e-3)); tr.prevTip = tip.clone();
+        const sp = v.length();
+        // the swing's mass: the swept surface sheds thousands of fine filament particles (distributed between last
+        // frame's blade and this one so the band is continuous); they carry some of the blade's momentum, then ride
+        // the shared flow field and braid into drifting threads behind the arc
+        if (false && this.gp && dt > 0 && sp > 2.5 && tr.prevPts) {   // (arc motes retired: the slash is a painted liquid ribbon)
+          // a handful of fixed "nozzles" along the blade each lay a continuous line of motes between last frame and
+          // this one: successive frames from the same nozzle chain into a coherent thread that then curls on the flow
+          const N = b.pts.length - 1, P0 = tr.prevPts, P1 = b.pts, q = this.tmp, a0 = new THREE.Vector3(), a1 = new THREE.Vector3(), vv = new THREE.Vector3();
+          const n = Math.min(240, Math.round(sp * (b.key === 'gs' ? 10 : 7)));
+          for (let j = 0; j < n; j++) {
+            const u = 0.35 + Math.pow(Math.random(), 0.6) * 0.65;              // continuous along the blade, denser at the tip
+            const k = Math.min(N - 1e-3, u * N), i0 = Math.floor(k), f = k - i0;
+            a0.copy(P0[i0]).lerp(P0[i0 + 1], f); a1.copy(P1[i0]).lerp(P1[i0 + 1], f);
+            q.copy(a0).lerp(a1, Math.random());
+            // laid ON the arc: only a gentle drift along the blade's direction of travel (no spray), streaks aligned to the arc
+            vv.copy(v).normalize().multiplyScalar(0.5 + Math.random() * 0.6);
+            vv.x += (Math.random() - 0.5) * 0.06; vv.y += (Math.random() - 0.5) * 0.06; vv.z += (Math.random() - 0.5) * 0.06;
+            this.gp.emit(q, vv, 0.35 + Math.random() * 0.3, 8, 0.0016 + Math.random() * 0.001);
+          }
+        }
+        tr.prevPts = b.pts.map((p) => p.clone());
+        if (player.berserk && sp > 4) {   // Berserk: blood flung off the swinging blade, abyssal shadow streaming behind it
+          if (this.bz && Math.random() < dt * 22) this.bz.drops.fling(tip.clone(), v.clone().multiplyScalar(0.22).add(new THREE.Vector3((Math.random() - 0.5) * 1.5, Math.random() * 1.2, (Math.random() - 0.5) * 1.5)), 0.004 + Math.random() * 0.005);
+          if (this.gp) for (let i = 0; i < 40; i++) { const k = Math.random(), j = Math.min(b.pts.length - 2, Math.floor(k * (b.pts.length - 1))); const p = b.pts[j].clone().lerp(b.pts[j + 1], Math.random());
+            this.gp.emit(p, v.clone().multiplyScalar(0.03).add(new THREE.Vector3((Math.random() - 0.5) * 0.4, Math.random() * 0.3, (Math.random() - 0.5) * 0.4)), 0.6 + Math.random() * 0.6, 10, 0.012 + Math.random() * 0.01); }
+        }
+        if (!player.berserk && sp > 4 && this.gp) {   // bone form: the swing tears spirit out of the air - shadow smoke and ectoplasm wisps left on the arc
+          for (let i = 0; i < 18; i++) { const k = Math.random(), j = Math.min(b.pts.length - 2, Math.floor(k * (b.pts.length - 1))); const p = b.pts[j].clone().lerp(b.pts[j + 1], Math.random());
+            this.gp.emit(p, v.clone().multiplyScalar(0.025).add(new THREE.Vector3((Math.random() - 0.5) * 0.3, Math.random() * 0.25, (Math.random() - 0.5) * 0.3)), 0.7 + Math.random() * 0.6, 10, 0.01 + Math.random() * 0.008); }
+          for (let i = 0; i < 14; i++) { const k = 0.3 + Math.random() * 0.7, j = Math.min(b.pts.length - 2, Math.floor(k * (b.pts.length - 1))); const p = b.pts[j].clone().lerp(b.pts[j + 1], Math.random());
+            this.gp.emit(p, v.clone().multiplyScalar(0.05).add(new THREE.Vector3((Math.random() - 0.5) * 0.25, 0.1 + Math.random() * 0.3, (Math.random() - 0.5) * 0.25)), 0.6 + Math.random() * 0.6, 13, 0.0015 + Math.random() * 0.0015); }
+          const ready = THEME.uReady.value;   // Berserk unlocked: red embers threaded into the swing
+          if (ready > 0.05) for (let i = 0; i < Math.round(12 * ready); i++) { const k = 0.5 + Math.random() * 0.5, j = Math.min(b.pts.length - 2, Math.floor(k * (b.pts.length - 1))); const p = b.pts[j].clone().lerp(b.pts[j + 1], Math.random());
+            this.gp.emit(p, v.clone().multiplyScalar(0.06).add(new THREE.Vector3((Math.random() - 0.5) * 0.2, Math.random() * 0.2, (Math.random() - 0.5) * 0.2)), 0.3 + Math.random() * 0.35, 14, 0.0012 + Math.random() * 0.001); }
+        }
+        if (sp > 5) { themeColor(0xff1a0a, this.tipLight.color); this.tipLight.position.copy(tip); this.tipLight.intensity = Math.max(this.tipLight.intensity, Math.min(5, (sp - 5) * 0.45)); }
+        if (false) for (let i = 0; i < Math.min(4, sp * dt * 6); i++) {   // droplet sprites removed (read as confetti)
+          const p = b.pts[3 + Math.floor(Math.random() * (b.pts.length - 3))];
+          const vv = v.clone().multiplyScalar(0.35 + Math.random() * 0.3).add(new THREE.Vector3((Math.random() - 0.5) * 1.5, Math.random() * 1.2, (Math.random() - 0.5) * 1.5));
+          this.parts.emit(p, vv, 0.45 + Math.random() * 0.35, 0.02 + Math.random() * 0.025, new THREE.Color(1.8, 0.02, 0.15), { gravity: 1.6 });
+        }
+      } else { tr.prevTip = null; tr.prevPts = null; }
+    }
+    for (const [k, tr] of Object.entries(this.trails)) if (!keys.has(k)) tr.push([], false, dt);
+    this.tipLight.intensity *= Math.exp(-dt * 18);
+    // corruption crackle on the blades: skills crackle, charging builds a storm around the blade
+    if (player.action) {
+      const a = player.action; let I = 0;
+      if (a.mv.skill) I = 0.5;
+      if (a.charge && !a.charge.released) I = 0.9 + weapons.tier * 0.8;
+      else if (a.mv.splitter) I = 1.2;
+      if (a.trail) I += 0.4;
+      if (I > 0) this.cx.bladeCrackle(weapons, I, dt);
+    }
+    for (const d of player.world.dummies) if (d.corrupt > 0.15 && Math.random() < d.corrupt * dt * 30) {
+      const p = d.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.5, (Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 0.5));
+      this.cx.bolts.add(p, p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.6, Math.random() * 0.5, (Math.random() - 0.5) * 0.6)), { jitter: 0.7, life: 0.06, width: 0.02, branch: 0.3 });
+    }
+    this.cx.update(dt, player.world);
+    this.parts.update(dt);
+    // rings
+    for (const w of this.waves) {
+      w.t += dt; const k = w.t / w.dur;
+      w.mesh.position.addScaledVector(w.vel, dt); w.vel.multiplyScalar(Math.exp(-dt * 1.5));
+      w.mesh.scale.setScalar(w.s * (1 + k * 0.8)); w.mesh.material.uniforms.uFade.value = Math.min(1, w.t / 0.04) * (1 - k) * (1 - k);
+      if (false) { const e = new THREE.Vector3((Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 1.6, 0).applyQuaternion(w.mesh.quaternion).multiplyScalar(w.mesh.scale.x).add(w.mesh.position);
+        this.parts.emit(e, w.vel.clone().multiplyScalar(0.3), 0.5, 0.05, new THREE.Color(3, 0.9, 0.3), {}); }
+      for (const d of this.world ? this.world.dummies : []) if (!w.hitSet.has(d) && d.pos.distanceTo(w.mesh.position) < 1.0 * w.mesh.scale.x + (d.extra || 0)) { w.hitSet.add(d); this.world.hitTarget(d, 30, d.pos, 'wave'); d.flash = 1; d.wobV.x += w.vel.x * 0.3; d.wobV.y += w.vel.z * 0.3; this.hitSpark(d.pos.clone().setY(w.mesh.position.y), 2, null); }
+    }
+    this.waves = this.waves.filter((w) => { if (w.t >= w.dur) { this.scene.remove(w.mesh); w.mesh.material.dispose(); return false; } return true; });
+    for (const r of this.rings) { r.t += dt; const k = r.t / r.dur; r.mesh.scale.setScalar(r.r0 + (r.r1 - r.r0) * (1 - (1 - k) ** 3)); r.mesh.material.opacity = (1 - k) * r.op; }
+    this.rings = this.rings.filter((r) => { if (r.t >= r.dur) { this.scene.remove(r.mesh); r.mesh.material.dispose(); return false; } return true; });
+    for (const d of this.decals) { d.t += dt; d.mesh.material.opacity = Math.min(1, d.t * 8) * Math.max(0, 1 - Math.max(0, d.t - d.hold) / 2.5); d.mesh.material.emissiveIntensity = Math.max(0, 3 - d.t * 2.2); }
+    this.decals = this.decals.filter((d) => { if (d.t > d.hold + 2.5) { this.scene.remove(d.mesh); d.mesh.material.dispose(); return false; } return true; });
+    for (const l of this.lights) { l.t += dt; l.light.intensity = l.i0 * Math.max(0, 1 - l.t / l.dur) ** 2; }
+    this.shake = Math.max(0, this.shake - dt * 2.2);
+    // ember drift from the glowing skirt
+    if (false && Math.random() < dt * 14) {   // skirt ember drift removed (stray floating dots)
+      const p = player.group.position; const a = Math.random() * 6.28, r = 0.2 + Math.random() * 0.3;
+      this.parts.emit(this.tmp.set(p.x + Math.cos(a) * r, p.y + 0.1 + Math.random() * 0.7, p.z + Math.sin(a) * r), new THREE.Vector3((Math.random() - 0.5) * 0.2, 0.25 + Math.random() * 0.4, (Math.random() - 0.5) * 0.2), 1.2 + Math.random(), 0.035, new THREE.Color(2.2, 0.5, 0.1), { gravity: -0.02 });
+    }
+  }
+  addShake(a) { this.shake = Math.min(1.6, this.shake + a); }
+  flashLight(pos, color, intensity, dist, dur) {
+    let L = this.lights[0]; for (const l of this.lights) if (l.light.intensity < L.light.intensity) L = l;   // reuse the dimmest
+    themeColor(color, L.light.color, this.gp ? this.gp.forceRed : null); L.light.distance = dist;   // lights follow the element of whatever made them
+    intensity = Math.min(intensity, 40);   // capped: a flash lights the scene, it never whites it out
+    L.light.position.copy(pos); L.t = 0; L.dur = dur; L.i0 = intensity; L.light.intensity = intensity;
+  }
+  burst(pos, n, speed, col, life = 0.6, size = 0.05, gravity = 1, spread = 1, up = 0.5) {
+    return;   // CPU spark bursts retired (read as sparks/confetti)
+    for (let i = 0; i < n; i++) {
+      const v = new THREE.Vector3(Math.random() - 0.5, Math.random() * up + (1 - up) * (Math.random() - 0.5), Math.random() - 0.5).normalize().multiplyScalar(speed * (0.4 + Math.random() * 0.8) * spread);
+      this.parts.emit(pos, v, life * (0.6 + Math.random() * 0.6), size * (0.6 + Math.random() * 0.8), col, { gravity });
+    }
+  }
+  hitSpark(pos, dmg, player, dir = null, target = null) {
+    this.cx.hit(pos, dir || new THREE.Vector3(0, -1, 0), Math.min(2, 0.6 + dmg * 0.3), target);
+    this.hitstop = Math.max(this.hitstop, 0.045 + dmg * 0.012);
+    this.addShake(0.15 + dmg * 0.08);
+  }
+  ring(pos, r0, r1, dur, color, op = 0.9) {
+    const m = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    m.position.copy(pos); m.position.y += 0.04; this.scene.add(m); this.rings.push({ mesh: m, t: 0, dur, r0, r1, op });
+  }
+  crack(pos, size, hold = 3) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshStandardMaterial({ color: 0x050302, map: this.crackTex, alphaMap: this.crackTex, transparent: true, depthWrite: false, roughness: 1,
+      emissive: new THREE.Color(1, 0.25, 0.05), emissiveMap: this.crackTex, emissiveIntensity: 3, polygonOffset: true, polygonOffsetFactor: -4 }));
+    m.rotation.x = -Math.PI / 2; m.rotation.z = Math.random() * 6.28; m.position.copy(pos); m.position.y += 0.015; m.receiveShadow = true;
+    this.scene.add(m); this.decals.push({ mesh: m, t: 0, hold });
+  }
+  dust(pos, n, radius, col = new THREE.Color(0.35, 0.32, 0.3)) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * 6.28; const v = new THREE.Vector3(Math.cos(a), 0.15 + Math.random() * 0.4, Math.sin(a)).multiplyScalar(1 + Math.random() * radius * 2);
+      this.parts.emit(new THREE.Vector3(pos.x + Math.cos(a) * 0.2, pos.y + 0.1, pos.z + Math.sin(a) * 0.2), v, 0.9 + Math.random() * 0.8, 0.35 + Math.random() * 0.4, col, { dust: true, gravity: 0.05 });
+    }
+  }
+  // ground effects disabled for now (per art direction): no footstep dust, cracks, rings or debris
+  footstep() {}
+  landDust() {}
+  // ground impact exactly where the blade meets the ground; size scales with the splitter tier
+  bladeImpact(player, pos, tier, big) {   // impact feel only (shake / hitstop / dummy reaction) - no ground visuals
+    const S = big ? (0.8 + tier * 0.55) : 0.7;
+    this.addShake(0.45 + tier * 0.35); this.hitstop = Math.max(this.hitstop, 0.05 + tier * 0.025);
+    for (const d of player.world.dummies) {
+      const dist = Math.hypot(d.pos.x - pos.x, d.pos.z - pos.z);
+      if (dist < 1.8 * S + (d.extra || 0)) { player.world.hitTarget(d, (40 + tier * 45) * Math.max(0.3, 1 - dist / (1.8 * S + (d.extra || 0))), pos, 'impact'); const k = (1 - Math.min(1, dist / (1.8 * S))) * (3 + tier * 2); d.wobV.x += (d.pos.x - pos.x) / (dist + 0.1) * k; d.wobV.y += (d.pos.z - pos.z) / (dist + 0.1) * k; d.flash = 1; }
+    }
+  }
+  // airborne wave slash: a crescent of energy released along the blade's swing, flying forward
+  waveSlash(player, scale = 1, opts = {}) { return this.cx.wave(player, { scale, ...opts }); }
+  tierUp(player, tier) {
+    const w = player.weapons.bladeSamples(5)[0]; const p = w.pts[4];
+    this.burst(p, 40 + tier * 30, 3, new THREE.Color(3, 0.8, 0.25), 0.7, 0.06, -0.1, 1, 0.5);
+    this.flashLight(p, 0xff6a2a, 10 + tier * 8, 6, 0.35); this.addShake(0.2 + tier * 0.15);
+    for (const pt of w.pts) this.burst(pt, 6, 1.2, new THREE.Color(2.5, 0.5, 0.15), 0.6, 0.05, -0.2, 1, 0.5);
+  }
+  // the tear / join instant of a weapon swap: a lens flash and a burst of energy at the point between the hands
+  // (the greatsword's grip) - sparks of crackle flying outward along the blade line, a bright light, a little punch
+  swapJoin(player, to) {
+    // flare where the blades ARE: the middle of the greatsword it forms into, or the middle of each blade torn out
+    player.group.updateMatrixWorld(true);
+    const blades = player.weapons.bladeSamples(7);
+    blades.forEach((b, i) => {
+      const p = b.pts[3].clone(); const dir = b.pts[6].clone().sub(b.pts[0]).normalize();
+      this.flashLight(p, 0xff5a2a, to === 'gs' ? 26 : 16, 5, 0.22);
+      if (i === 0) this.post.burst = { p: p.clone(), I: Math.max(this.post.burst ? this.post.burst.I : 0, to === 'gs' ? 0.75 : 0.6) };
+      if (this.gp) {
+        this.gp.flowBurst(p, to === 'gs' ? 700 : 420, to === 'gs' ? 2.2 : 3.0, 0.45, { radius: 0.05, size: 0.0016, kind: 7, per: 12 });
+        for (let k = 0; k < 50; k++) { const s = Math.random() < 0.5 ? 1 : -1; const q = b.pts[1 + ((Math.random() * 5) | 0)].clone();
+          this.gp.emit(q, dir.clone().multiplyScalar(s * (3 + Math.random() * 5)).add(new THREE.Vector3((Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 1.2)), 0.1 + Math.random() * 0.14, 8, 0.0014 + Math.random() * 0.001); }
+      }
+    });
+    this.addShake(to === 'gs' ? 0.18 : 0.13);   // (no hitstop: a swap must never hitch)
+  }
+  swapFlash(player, to) {
+    player.group.updateMatrixWorld(true);
+    const p = new THREE.Vector3().setFromMatrixPosition(player.weapons.handR.matrixWorld);
+    this.flashLight(p, 0xff7a3a, 14, 5, 0.3);
+    this.burst(p, 40, to === 'gs' ? 3.5 : 5, new THREE.Color(3, 1.0, 0.35), 0.45, 0.05, 0.4, 1, 0.5);
+    this.addShake(to === 'gs' ? 0.25 : 0.18);
+  }
+}
+export { SwipeTrail };

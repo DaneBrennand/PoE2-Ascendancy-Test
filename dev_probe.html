@@ -1,0 +1,23 @@
+<!DOCTYPE html><html><head><script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/jsm/"}}</script></head><body><script type="module">
+import * as THREE from 'three';
+import { loadCharacter } from './src/character.js';
+import { loadAnimLib, Pose, applyPose } from './src/anim.js';
+const r=new THREE.WebGLRenderer(); const c=await loadCharacter(r); const lib=await loadAnimLib();
+const bone=n=>c.bones[c.meta.joints.indexOf(n)];
+const out={};
+const glove=c.root.getObjectByName('Gloves'); const sk=glove.isSkinnedMesh?glove:glove.children.find(x=>x.isSkinnedMesh);
+out.gloveType = glove.type; out.skType = sk && sk.type; out.nbones = sk.skeleton.bones.length;
+out.boneOrderOK = c.meta.joints.every((n,i)=>sk.skeleton.bones[i].name===n);
+function probe(tag){
+  c.root.updateMatrixWorld(true); sk.skeleton.update();
+  const w=new THREE.Vector3(); bone('R_wrist_jntBnd').getWorldPosition(w);
+  const p=new THREE.Vector3(); let best=1e9;
+  const pos=sk.geometry.attributes.position;
+  for(let i=0;i<pos.count;i+=3){ sk.getVertexPosition(i,p); p.applyMatrix4(sk.matrixWorld); best=Math.min(best,p.distanceTo(w)); }
+  out[tag]={wrist:w.toArray().map(x=>+x.toFixed(3)), nearestGloveVert:+best.toFixed(3)};
+}
+probe('bind');
+const pose=new Pose(lib.nj); lib.clips['gs/idle'].sample(0,pose); applyPose(pose,c.bones); probe('gsidle');
+out.rootParent = c.bones[0].parent && c.bones[0].parent.type; out.skBindMode=sk.bindMode;
+window.OUT=out; window.DONE=true;
+</script></body></html>

@@ -1,0 +1,120 @@
+// Bone form ambience: frost & chill, spirit and ghostfire.
+//  - cyan ghostfire eyes burning inside the skull's sockets: soft volumetric glow spheres (depth-tested, the skull
+//    occludes them), a faint cyan light on the face, no lens flares
+//  - spirit wisps (ectoplasm, particle kind 13) streaming from the eyes and trailing behind the head as it moves
+//  - ghostfire licking off the blades (kind 12 re-lit cyan by the theme), shadow mist and wisps falling off the body
+//  - Berserk unlocked: red embers (kind 14, never re-themed) mix into the eye wisps and off the blades
+// Everything fades out as the Berserk transformation takes over (bone = 1 - bz.k).
+import * as THREE from 'three';
+
+const GLOW_VS = 'varying vec3 vN; varying vec3 vV; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vN = normalize(mat3(modelMatrix) * normal); vV = cameraPosition - w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }';
+// a ball of light seen through itself: brightness ~ optical depth through a sphere (thickest at the centre, zero at
+// the silhouette), so it reads as a soft volumetric glow from every angle instead of a flat sprite
+const GLOW_FS = `uniform vec3 uCol; uniform float uI, uPow; varying vec3 vN; varying vec3 vV;
+  void main(){ float mu = max(dot(normalize(vN), normalize(vV)), 0.0); float depth = pow(mu, uPow);
+    gl_FragColor = vec4(uCol * depth * uI, 0.0); }`;
+
+export class Spirit {
+  constructor(scene, char, fx, weapons, bz) {
+    this.fx = fx; this.weapons = weapons; this.bz = bz; this.t = 0; this.acc = {};
+    // skull socket centres (bind pose) -> head-bone local space
+    const helm = char.root.getObjectByName('Helmet');
+    const hm = helm && (helm.isSkinnedMesh ? helm : helm.children.find((c) => c.isSkinnedMesh));
+    this.head = char.bones[char.meta.joints.indexOf('head_jntBnd')];
+    this.eyeLocal = [-1, 1].map((s) => {
+      const p = new THREE.Vector3(0.034 * s, 1.778, 0.095);   // socket centres (verified on a front + 3/4 render: sits inside each socket, visible past the rim)
+      if (hm) { const hi = hm.skeleton.bones.indexOf(this.head); if (hi >= 0) return p.applyMatrix4(hm.bindMatrix).applyMatrix4(hm.skeleton.boneInverses[hi]); }
+      return p.applyMatrix4(new THREE.Matrix4().copy(this.head.matrixWorld).invert());
+    });
+    const mk = (pow) => new THREE.ShaderMaterial({ vertexShader: GLOW_VS, fragmentShader: GLOW_FS, transparent: true, depthWrite: false, depthTest: true,
+      blending: THREE.AdditiveBlending, uniforms: { uCol: { value: new THREE.Color(0.22, 2.05, 2.2) }, uI: { value: 0 }, uPow: { value: pow } } });
+    const geo = new THREE.SphereGeometry(1, 20, 14);
+    this.eyes = [0, 1].map(() => {
+      const outer = new THREE.Mesh(geo, mk(1.6)), inner = new THREE.Mesh(geo, mk(3.0));
+      for (const m of [outer, inner]) { m.frustumCulled = false; m.userData.noVelocity = true; m.renderOrder = 6; scene.add(m); }
+      outer.scale.setScalar(0.013); inner.scale.setScalar(0.0062);
+      return { outer, inner, p: new THREE.Vector3(), prev: null };
+    });
+    this.eyeLight = new THREE.PointLight(0x3cf2ff, 0, 1.0, 2); scene.add(this.eyeLight);
+    this.bladeLight = new THREE.PointLight(0x3cf2ff, 0, 3.0, 2); scene.add(this.bladeLight);
+    bz.boneEyes = [new THREE.Vector3(), new THREE.Vector3()];
+  }
+  // fractional-rate emission without per-frame jitter in the count
+  rate(key, perSec, dt) { const a = (this.acc[key] || 0) + perSec * dt; const n = Math.floor(a); this.acc[key] = a - n; return n; }
+
+  update(dt, player) {
+    this.t += dt;
+    const bz = this.bz, gp = this.fx.gp;
+    const bone = Math.max(0, 1 - bz.k * 1.6);
+    this.head.updateWorldMatrix(true, false);
+    const ready = bz.readyK * bone;
+    // ---- eyes
+    const flick = 0.85 + 0.15 * Math.sin(this.t * 13.0) * Math.sin(this.t * 7.3 + 1.0);
+    this.eyes.forEach((e, i) => {
+      e.p.copy(this.eyeLocal[i]).applyMatrix4(this.head.matrixWorld);
+      bz.boneEyes[i].copy(e.p);
+      for (const m of [e.outer, e.inner]) { m.position.copy(e.p); m.visible = bone > 0.01; }
+      e.outer.material.uniforms.uI.value = 2.6 * bone * flick;
+      e.inner.material.uniforms.uI.value = 9.0 * bone * flick;   // HDR: blooms like a real light source
+      // ready: the cores run hotter (the red flare itself comes from the lens pass, Berserk.eyeData)
+      e.inner.material.uniforms.uCol.value.setRGB(0.25 + 1.4 * ready, 1.5 - 0.5 * ready, 2.3 - 0.9 * ready);
+      const v = e.prev ? e.p.clone().sub(e.prev).divideScalar(Math.max(dt, 1e-3)) : new THREE.Vector3(); e.prev = e.p.clone();
+      // wisps leave through the socket opening (not the skull): born at the rim, pushed out along the face before they rise
+      const out = player.facingVec(new THREE.Vector3()), rim = e.p.clone().addScaledVector(out, 0.04);
+      if (gp && bone > 0.05) {
+        // spirit wisps pouring from the sockets, left behind as the head moves (they lag the motion: ghostly trails)
+        // Berserk ready: the same wisps pour from the sockets in blood red, mixed into (and partly replacing) the cyan
+        for (let k = this.rate('rw' + i, 14 * ready, dt); k > 0; k--) {
+          const vv = v.clone().multiplyScalar(-0.15).addScaledVector(out, 0.22 + Math.random() * 0.12).add(new THREE.Vector3((Math.random() - 0.5) * 0.08, 0.1 + Math.random() * 0.16, (Math.random() - 0.5) * 0.08));
+          gp.emit(rim.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.008, (Math.random() - 0.5) * 0.006, (Math.random() - 0.5) * 0.008)), vv, 0.5 + Math.random() * 0.6, 15, 0.0013 + Math.random() * 0.0013);
+        }
+        for (let k = this.rate('ew' + i, 12 * bone * (1 - 0.55 * ready), dt); k > 0; k--) {
+          const vv = v.clone().multiplyScalar(-0.15).addScaledVector(out, 0.22 + Math.random() * 0.12).add(new THREE.Vector3((Math.random() - 0.5) * 0.08, 0.1 + Math.random() * 0.16, (Math.random() - 0.5) * 0.08));
+          gp.emit(rim.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.008, (Math.random() - 0.5) * 0.006, (Math.random() - 0.5) * 0.008)), vv, 0.5 + Math.random() * 0.6, 13, 0.0012 + Math.random() * 0.0012);
+        }
+        for (let k = this.rate('er' + i, 16 * ready, dt); k > 0; k--) {   // Berserk ready: red embers bleed into the ghostfire
+          const vv = v.clone().multiplyScalar(-0.1).addScaledVector(out, 0.25 + Math.random() * 0.15).add(new THREE.Vector3((Math.random() - 0.5) * 0.14, 0.15 + Math.random() * 0.3, (Math.random() - 0.5) * 0.14));
+          gp.emit(rim.clone(), vv, 0.35 + Math.random() * 0.4, 14, 0.0011 + Math.random() * 0.001);
+        }
+      }
+    });
+    const mid = this.eyes[0].p.clone().add(this.eyes[1].p).multiplyScalar(0.5);
+    const fwd = player.facingVec(new THREE.Vector3());
+    this.eyeLight.position.copy(mid).addScaledVector(fwd, 0.08);
+    this.eyeLight.intensity = 0.55 * bone * flick;   // a faint socket light only (it was blowing out the brow)   // lights the socket rims, cheekbones and brow
+    this.glowData = this.eyes.map((e) => ({ p: e.p, I: bone * flick }));   // soft screen glow (main.js grade pass, depth-occluded)
+    // ---- blades: ghostfire licking off the edges, a cold light on the steel, shadow mist sinking off them
+    const blades = this.weapons.bladeSamples(7);
+    let lp = null;
+    for (const b of blades) {
+      if (!gp || bone < 0.05) break;
+      lp = b.pts[3];
+      for (let k = this.rate('bf' + b.key, 14 * bone, dt); k > 0; k--) {
+        const u = 0.25 + Math.random() * 0.75, f = u * (b.pts.length - 1), i0 = Math.min(b.pts.length - 2, Math.floor(f));
+        const p = b.pts[i0].clone().lerp(b.pts[i0 + 1], f - i0);
+        gp.emit(p, new THREE.Vector3((Math.random() - 0.5) * 0.2, 0.25 + Math.random() * 0.45, (Math.random() - 0.5) * 0.2), 0.35 + Math.random() * 0.35, 12, 0.0012 + Math.random() * 0.0012);
+      }
+      for (let k = this.rate('bw' + b.key, 4 * bone, dt); k > 0; k--) {
+        const p = b.pts[2 + Math.floor(Math.random() * 5)].clone();
+        gp.emit(p, new THREE.Vector3((Math.random() - 0.5) * 0.15, 0.12 + Math.random() * 0.2, (Math.random() - 0.5) * 0.15), 0.9 + Math.random() * 0.6, 13, 0.0016 + Math.random() * 0.0014);
+      }
+      for (let k = this.rate('bs' + b.key, 5 * bone, dt); k > 0; k--) {
+        const p = b.pts[1 + Math.floor(Math.random() * 6)].clone();
+        gp.emit(p, new THREE.Vector3((Math.random() - 0.5) * 0.2, -0.15 - Math.random() * 0.2, (Math.random() - 0.5) * 0.2), 1.0 + Math.random() * 0.7, 10, 0.006 + Math.random() * 0.005);
+      }
+      for (let k = this.rate('br' + b.key, 10 * ready, dt); k > 0; k--) {
+        const p = b.pts[2 + Math.floor(Math.random() * 5)].clone();
+        gp.emit(p, new THREE.Vector3((Math.random() - 0.5) * 0.2, 0.3 + Math.random() * 0.4, (Math.random() - 0.5) * 0.2), 0.3 + Math.random() * 0.3, 14, 0.001 + Math.random() * 0.001);
+      }
+    }
+    if (lp) this.bladeLight.position.copy(lp);
+    this.bladeLight.intensity = lp ? 1.6 * bone * (0.85 + 0.15 * Math.sin(this.t * 17.0)) : 0;
+    // ---- body: cold shadow mist pooling off the bones toward the ground
+    if (gp && bone > 0.05) {
+      for (let k = this.rate('mist', 6 * bone, dt); k > 0; k--) {
+        const p = player.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.5, 0.15 + Math.random() * 1.2, (Math.random() - 0.5) * 0.5));
+        gp.emit(p, new THREE.Vector3((Math.random() - 0.5) * 0.3, -0.05 - Math.random() * 0.12, (Math.random() - 0.5) * 0.3), 1.4 + Math.random() * 0.8, 10, 0.008 + Math.random() * 0.006);
+      }
+    }
+  }
+}

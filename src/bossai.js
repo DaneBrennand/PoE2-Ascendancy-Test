@@ -1,0 +1,532 @@
+// THE ARBITER OF DIVINITY - the fight.
+// Phase I (the Arbiter): spear thrusts and sweeps, the Swooping Dash (takes wing and dives on you), Spear of Heaven (soars
+// high, hurls the spear: holy lightning detonation), Holy Lightning (a storm of telegraphed strikes), Divine Ire (a
+// channelled beam that sweeps after you), Righteous Fire (an aura of white-gold flame).
+// At 55% health: Soul Release - the sanctum is corrupted, he ascends (wrath): faster, longer combos, blinks through
+// lightning, a permanent burning aura, bigger storms, double Divine Ire sweeps.
+// Poise: damage builds stagger; small flinches out of neutral, a full posture break knocks him down (bonus damage).
+import * as THREE from 'three';
+import { HOLY } from './boss.js';
+import { HolyGround, HolyLightning, SpearTrail, DivineBeam, LightShafts, applyHolyGround } from './bossfx.js';
+import { ARENA_C, ARENA_R } from './arena.js';
+
+const BOSS_DMG = 0.5;   // global boss damage scale (halved by request: his hits now take ~8-10 to kill you)
+const V = () => new THREE.Vector3();
+const _a = V(), _b = V(), _c = V(), _d = V(), _e = V();
+const angDiff = (a, b) => { let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };
+// closest distance between segment p0-p1 and segment q0-q1
+function segSeg(p0, p1, q0, q1) {
+  const d1 = _a.subVectors(p1, p0), d2 = _b.subVectors(q1, q0), r = _c.subVectors(p0, q0);
+  const a = d1.dot(d1), e = d2.dot(d2), f = d2.dot(r); let s, t;
+  if (a < 1e-9 && e < 1e-9) return p0.distanceTo(q0);
+  if (a < 1e-9) { s = 0; t = THREE.MathUtils.clamp(f / e, 0, 1); }
+  else { const c = d1.dot(r); if (e < 1e-9) { t = 0; s = THREE.MathUtils.clamp(-c / a, 0, 1); } else { const b = d1.dot(d2), den = a * e - b * b; s = den > 1e-9 ? THREE.MathUtils.clamp((b * f - c * e) / den, 0, 1) : 0; t = (b * s + f) / e; if (t < 0) { t = 0; s = THREE.MathUtils.clamp(-c / a, 0, 1); } else if (t > 1) { t = 1; s = THREE.MathUtils.clamp((b - c) / a, 0, 1); } } }
+  return _d.copy(p0).addScaledVector(d1, s).distanceTo(_e.copy(q0).addScaledVector(d2, t));
+}
+
+// attack table. hits: [t0, t1, dmg, opts]; moves: [t0, t1, metres toward the target]; track: windows where he turns to you
+const P1 = 1, P2 = 2;
+const ATTACKS = {
+  thrust:   { clip: 'attack_01', ph: [P1], range: [0, 3.9], cd: 2.6, w: 3, track: [[0, 0.24], [0.5, 0.82]], moves: [[0.1, 0.33, 2.4], [0.64, 0.9, 1.8]],
+              hits: [[0.25, 0.38, 140], [0.84, 0.98, 160]], recover: 0.75, sfx: 'spear' },
+  sweep:    { clip: 'attack_02', ph: [P1], range: [0, 3.6], cd: 3.2, w: 2.5, track: [[0, 0.3], [0.62, 0.82]], moves: [[0.25, 0.5, 1.2]],
+              hits: [[0.34, 0.56, 170, { low: true }], [0.85, 1.0, 150]], recover: 0.85, sfx: 'spear' },
+  swoop:    { clip: 'swooping_dash_01', ph: [P1, P2], range: [5.5, 40], cd: 10, w: 3, track: [[0, 2.45]], swoop: true,
+              hits: [[2.6, 2.84, 260, { body: 1.7, heavy: true }], [3.92, 4.06, 220, { slam: 3.0, heavy: true }]], recover: 1.1 },
+  heaven:   { clip: 'spear_throw_01', ph: [P1, P2], range: [6, 40], cd: 16, w: 2, track: [[0, 3.7]], ev: { 3.84: 'release' }, air: [1.1, 4.9], recover: 0.9 },
+  lightning:{ clip: 'spellcast_01', ph: [P1, P2], range: [3.5, 40], cd: 12, w: 2.2, track: [[0, 1.3]], ev: { 1.38: 'storm', 1.95: 'storm2' }, recover: 0.6 },
+  ire:      { ire: true, ph: [P1, P2], range: [4, 40], cd: 22, w: 1.6 },
+  fire:     { clip: 'orbit_totem_01', ph: [P1, P2], range: [0, 9], cd: 30, w: 1.4, ev: { 1.1: 'ignite' }, recover: 0.5, cond: (b) => !b.fireOn },
+  // ascended
+  aThrust:  { clip: 'ascended_attack_01', ph: [P2], range: [0, 4.2], cd: 2.2, w: 3, track: [[0, 0.65]], moves: [[0.45, 0.78, 2.2], [1.45, 1.62, 1.0]], auto: true, dmg: 175, recover: 0.55, sfx: 'spear' },
+  grand:    { clip: 'extended_spear_combo_01', ph: [P1], range: [0, 4.5], cd: 24, w: 0.9, track: [[0, 1.2], [2.0, 2.3], [4.6, 5.0], [8.8, 9.3], [11.5, 11.8]], moves: [[1.1, 1.4, 1.5], [4.8, 5.05, 1.8], [9.1, 9.35, 1.6], [11.6, 11.9, 1.6]], auto: true, dmg: 135, recover: 1.0, sfx: 'spear' },
+  aSweep:   { clip: 'ascended_attack_02', ph: [P2], range: [0, 4.2], cd: 2.8, w: 2.5, track: [[0, 0.7], [1.0, 1.25], [2.3, 2.7]], moves: [[0.6, 0.88, 1.6], [1.15, 1.4, 1.2], [2.6, 2.88, 1.6]], auto: true, dmg: 185, recover: 0.6, sfx: 'spear' },
+  aCombo:   { clip: 'ascended_spear_combo_01', ph: [P2], range: [0, 5], cd: 9, w: 2.2, track: [[0, 1.1], [2.0, 2.3], [3.1, 3.45], [4.8, 5.2]], moves: [[1.05, 1.35, 1.8], [2.2, 2.45, 1.4], [3.3, 3.55, 1.6], [5.0, 5.3, 1.8]], auto: true, dmg: 150, recover: 1.0, sfx: 'spear' },
+  aHeaven:  { clip: 'ascended_spear_throw_01', ph: [P2], range: [6, 40], cd: 13, w: 1.8, track: [[0, 99]], ev: { auto: 'release' }, recover: 0.7 },
+  aStorm:   { clip: 'ascended_spellcast_01', ph: [P2], range: [3, 40], cd: 10, w: 2.2, track: [[0, 1.2]], ev: { 1.2: 'storm', 1.8: 'storm2', 2.4: 'storm' }, recover: 0.5 },
+  blink:    { clip: 'storm_blink_start_01', ph: [P2], range: [7, 40], cd: 8, w: 1.5, blink: true, recover: 0.2 },
+};
+
+export class Arbiter {
+  constructor({ model, scene, camera, world, fx, combat, player, arena, rig, hud }) {
+    Object.assign(this, { model, scene, camera, world, fx, combat, player, arena, rig, hud });
+    this.gp = fx.gp;
+    this.displayName = 'Arbiter of Divinity';
+    this.maxHp = 3400; this.hp = this.maxHp; this.hpChip = this.maxHp; this.staggerMax = 520; this.stagger = 0;
+    this.pos = ARENA_C.clone().add(new THREE.Vector3(0, 0, -6)); this.yaw = 0; this.hover = 0;
+    scene.add(model.root); model.root.visible = false;
+    this.ground = new HolyGround(); applyHolyGround(arena.floorMat);
+    this.bolts = new HolyLightning(scene, camera); this.trail = new SpearTrail(scene); this.beam = new DivineBeam(scene, fx.gp); this.ground.shafts = new LightShafts(scene); this.ground.gp = fx.gp; this.ground.groundY = ARENA_C.y;
+    this.light = new THREE.PointLight(0xffd7a0, 0, 12, 2); scene.add(this.light);
+    // the lock-on / hit target the player's attacks look for
+    const self = this;
+    this.target = { isBoss: true, pos: V(), radius: 0.85, extra: 0.45, extraH: 1.1, wobV: new THREE.Vector2(), corrupt: 0, hitCooldown: 0, group: model.root,
+      get flash() { return 0; }, set flash(v) {}, onHit: (dmg, p, kind) => self.onHit(dmg, p, kind), get dead() { return self.state === 'dead' || self.state === 'gone' || !self.engaged; } };
+    this.cd = {}; this.recentHits = 0; this.fireOn = false; this.fireT = 0; this.t = 0; this.phase = P1;
+    this.reset();
+  }
+  reset() {
+    this.hp = this.maxHp; this.hpChip = this.maxHp; this.stagger = 0; this.phase = P1; this.cd = {}; this.fireOn = false; this.fireT = 0; this.wrath = 0; this.gone = false;
+    this.pos.copy(ARENA_C).add(new THREE.Vector3(0, 0, -7)); this.yaw = 0; this.hover = 0;
+    this.state = 'dormant'; this.engaged = false; this.act = null; this.stateT = 0; this.storm = []; this.proj = []; this.ireS = null;
+    this.ground.clear(); this.arena.U.uCorrupt.value = 0; HOLY.uWrath.value = 0; HOLY.uBurn.value = 0; HOLY.uDissolve.value = 0;
+    this.model.root.visible = this.arena.active;
+    // dormant: standing at the end of the sanctum, barely breathing, waiting (the emergence cine lies on the floor
+    // for most of its length, so it is not used)
+    this.model.play('idle_01', { fade: 0, t: 0, rate: 0.45, loop: true });
+    this.beam.set(this.pos, this.pos, 0.1, 0, 0); this.model.resetPhysics();
+    const i = this.world.dummies.indexOf(this.target); if (i >= 0) this.world.dummies.splice(i, 1);
+  }
+  get ppos() { return this.player.pos; }
+  dist() { return Math.hypot(this.ppos.x - this.pos.x, this.ppos.z - this.pos.z); }
+  faceTo(p) { return Math.atan2(p.x - this.pos.x, p.z - this.pos.z); }
+  turn(target, rate, dt) { const d = angDiff(this.yaw, target); this.yaw += THREE.MathUtils.clamp(d, -rate * dt, rate * dt); return Math.abs(d); }
+  fwd(out = V()) { return out.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)); }
+  // ------------------------------------------------------------------ damage taken
+  onHit(dmg, p, kind) {
+    if (!this.engaged || this.state === 'dead' || this.state === 'phase' || this.state === 'intro') return;
+    const knocked = this.state === 'down';
+    const d = dmg * (knocked ? 1.6 : 1) * (this.act && this.act.def.air && this.act.t > this.act.def.air[0] && this.act.t < this.act.def.air[1] ? 0.4 : 1);
+    this.hp = Math.max(0, this.hp - d); this.recentHits += 1; this.lastHitT = this.t;
+    if (!knocked) this.stagger += d * (kind === 'melee' ? 1.0 : 0.6);
+    // holy blood: gold light bleeding out of the wound
+    const hp = (p || this.target.pos).clone();
+    for (let i = 0; i < 10; i++) this.gp.emit(hp, new THREE.Vector3((Math.random() - 0.5) * 3, Math.random() * 2.5, (Math.random() - 0.5) * 3), 0.4 + Math.random() * 0.4, 18, 0.006);
+    this.gp.flowBurst(hp, 160, 2.2, 0.5, { radius: 0.05, size: 0.0016, kind: 19, per: 10 });
+    if (this.hp <= 0) { this.die(); return; }
+    if (this.phase === P1 && this.hp < this.maxHp * 0.55 && this.state !== 'phase') { this.startPhase(); return; }
+    if (this.stagger >= this.staggerMax && !knocked) { this.knockdown(); return; }
+    // flinch only out of neutral (no hyper-armour then): small stagger every ~180 damage
+    if ((this.state === 'neutral' || (this.act && this.act.recovering)) && this.stagger > (this.flinchAt || 180)) {
+      this.flinchAt = this.stagger + 200;
+      const sd = Math.sign(Math.sin(angDiff(this.yaw, this.faceTo(this.ppos))));
+      this.doAct({ clip: ['flinch_fwd_01', 'flinch_left_01', 'flinch_right_01', 'hit_reaction'][sd > 0.3 ? 1 : sd < -0.3 ? 2 : (Math.random() < 0.5 ? 0 : 3)], recover: 0.15, flinch: true }, 'flinch');
+    }
+  }
+  knockdown() {
+    this.stagger = 0; this.flinchAt = 180; this.state = 'down';
+    this.doAct({ clip: this.phase === P2 && this.model.clips.ascended_knockdown_bwd_01 ? 'ascended_knockdown_bwd_01' : 'knockdown_bwd_01', recover: 0.3, down: true }, 'down');
+    this.fx.addShake(0.5); this.fx.hitstop = Math.max(this.fx.hitstop, 0.12); this.fx.post.flash = Math.max(this.fx.post.flash || 0, 0.08);
+    this.combat.hud && this.combat.hud.toast && 0;
+  }
+  // ------------------------------------------------------------------ main update
+  update(dt) {
+    this.t += dt; HOLY.uTime.value = this.t; this.stateT += dt;
+    this.ground.update(dt); this.bolts.update(dt);
+    if (!this.arena.active) { this.model.root.visible = false; return; }
+    this.model.root.visible = !this.gone && !(this.state === 'dormant' || (this.state === 'intro' && this.introT < 1.2));
+    if (this.state === 'dormant') {
+      this.place(); this.model.update(dt); this.place();
+      // he is not here yet: a faint column of light hangs where he will land
+      if (Math.random() < dt * 10) this.gp.emit(this.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.6, 0.2 + Math.random() * 6, (Math.random() - 0.5) * 1.6)), new THREE.Vector3(0, -0.4, 0), 2 + Math.random() * 2, 17, 0.004);
+      if (this.dist() < 17 && !this.combat.dead) this.intro();
+      return;
+    }
+    if (this.state === 'intro') this.introFx(dt);
+    this.stagger = Math.max(0, this.stagger - dt * (this.state === 'down' ? 0 : 22));
+    if (this.hpChip > this.hp) { this.chipT = (this.chipT || 0) + dt; if (this.chipT > 0.8) this.hpChip = Math.max(this.hp, this.hpChip - dt * this.maxHp * 0.3); } else { this.hpChip = this.hp; this.chipT = 0; }
+    for (const k in this.cd) this.cd[k] -= dt;
+    this.recentHits = Math.max(0, this.recentHits - dt * 0.6);
+    if (this.state === 'dead') { this.updateDeath(dt); this.place(); this.model.update(dt); this.place(); this.updateTrail(dt); return; }
+    if (this.combat.dead) { if (this.state !== 'idleWin') { this.state = 'idleWin'; this.act = null; this.model.play(this.idleClip(), { fade: 0.4 }); } this.place(); this.model.update(dt); this.place(); this.ambient(dt); this.updateFire(dt); this.updateTrail(dt); return; }
+    if (this.act) this.updateAct(dt); else this.think(dt);
+    this.place(); this.model.update(dt * (this.act && this.act.rate || 1)); this.place();
+    this.updateProjectiles(dt); this.updateStorm(dt); this.updateIre(dt); this.updateFire(dt);
+    this.updateTrail(dt); this.ambient(dt);
+  }
+  idleClip() { return this.phase === P2 && this.model.clips.ascended_idle_01 ? 'ascended_idle_01' : 'idle_01'; }
+  place() {
+    // keep inside the sanctum
+    const dx = this.pos.x - ARENA_C.x, dz = this.pos.z - ARENA_C.z, r = Math.hypot(dx, dz), R = ARENA_R - 1.6;
+    if (r > R) { this.pos.x = ARENA_C.x + dx / r * R; this.pos.z = ARENA_C.z + dz / r * R; }
+    this.model.root.position.set(this.pos.x, this.pos.y + this.hover, this.pos.z); this.model.root.rotation.y = this.yaw;
+    this.model.physOn = this.model.root.visible; this.model.groundY = this.pos.y;   // always simulating while he is present (rotation-only + clamped: it cannot stretch)
+    if (this.rig) this.rig.bigFoe = { active: this.engaged && !this.gone && this.arena.active, pos: this.pos };
+    this.model.root.updateMatrixWorld(true);
+    // hit target follows the body (the hips, which leave the ground when he flies)
+    this.model.bonePos('spine_2_jntBnd', this.target.pos); this.target.pos.y -= 0.35;
+    // his glow light sits in FRONT of him and above (was inside the chest: inner faces at ~0 distance gave crunchy
+    // artifacts), so it falls down across his front
+    this.light.position.copy(this.target.pos); this.light.position.x += Math.sin(this.yaw) * 1.2; this.light.position.z += Math.cos(this.yaw) * 1.2; this.light.position.y += 1.5;
+    this.light.intensity = 2.5 + 4 * this.wrath + (this.fireOn ? 4 : 0);
+  }
+  // ------------------------------------------------------------------ intro
+  intro() {
+    this.state = 'intro'; this.engaged = true; this.combat.boss = this;
+    if (!this.world.dummies.includes(this.target)) this.world.dummies.push(this.target);
+    this.yaw = this.faceTo(this.ppos);
+    // the descent: the light gathers, he falls out of it and lands in a holy blast (timeline in introFx)
+    this.introT = 0; this.introEv = new Set(); this.hover = 9;
+    this.doAct({ clip: 'ascended_idle_01', t0: 0, end: 5.0, rate: 1, intro: true, recover: 0.2, track: [[0, 5.2]] }, 'intro');
+    HOLY.uDissolve.value = 1;
+  }
+  introFx(dt) {
+    const t = (this.introT += dt), ev = this.introEv, c = this.pos, once = (k) => (ev.has(k) ? false : (ev.add(k), true));
+    const top = c.clone().setY(c.y + 26);
+    // 0 - 1.2: the column of light intensifies; motes and filaments surge down onto the sigil
+    if (t < 2.05) {
+      const k = Math.min(1, t / 1.2);
+      for (let i = 0, n = Math.floor(dt * (60 + 260 * k)); i < n; i++) {
+        const a = Math.random() * 6.28, r = Math.random() * (1.8 - k * 0.9);
+        this.gp.emit(c.clone().add(new THREE.Vector3(Math.cos(a) * r, 2 + Math.random() * 12, Math.sin(a) * r)), new THREE.Vector3(0, -(6 + Math.random() * 10) * (0.4 + k), 0), 0.4 + Math.random() * 0.5, Math.random() < 0.6 ? 19 : 17, 0.004 + Math.random() * 0.004);
+      }
+      this.beam.set(top, c, 0.25 + k * 0.5, 0.35 + k * 0.9, 0);   // Divine column (the Ire beam, pointed straight down)
+    }
+    if (t > 0.35 && once('b1')) { this.bolts.strike(top, c.clone().add(new THREE.Vector3(1.2, 0, 0.4)), { life: 0.35, width: 0.07, forks: 4 }); this.fx.flashLight(c.clone().setY(3), 0xffe6c0, 10, 12, 0.25); }
+    if (t > 0.8 && once('b2')) { this.bolts.strike(top, c.clone().add(new THREE.Vector3(-0.9, 0, -0.6)), { life: 0.35, width: 0.08, forks: 5 }); this.fx.flashLight(c.clone().setY(3), 0xffe6c0, 14, 12, 0.25); }
+    // 1.2 - 2.05: he falls out of the light, materialising as he comes
+    if (t >= 1.2 && t < 2.05) { const u = (t - 1.2) / 0.85; this.hover = 9 * (1 - u * u); HOLY.uDissolve.value = Math.max(0, 1 - u * 1.25); }
+    // 2.05: impact - a holy blast surging out from where he lands
+    if (t >= 2.05 && once('land')) {
+      this.hover = 0; HOLY.uDissolve.value = 0; this.beam.set(c, c, 0.1, 0, 0);
+      this.model.play('spellcast_01', { fade: 0.18, t: 0.35 });
+      this.ground.scar(c, 5.5, 16, 1.4);
+      this.bolts.strike(top, c.clone(), { life: 0.5, width: 0.14, forks: 9 });
+      for (let i = 0; i < 8; i++) { const a = (i / 8) * 6.28 + Math.random() * 0.4, r = 3 + Math.random() * 3; this.bolts.strike(c.clone().setY(c.y + 0.3), c.clone().add(new THREE.Vector3(Math.cos(a) * r, 0.1, Math.sin(a) * r)), { life: 0.4, width: 0.05, forks: 3 }); }
+      this.gp.flowBurst(c.clone().setY(c.y + 0.25), 2200, 9, 0.9, { ring: true, radius: 0.6, size: 0.0024, kind: 19, per: 44 });
+      for (let i = 0; i < 160; i++) { const a = Math.random() * 6.28, v = 3 + Math.random() * 7; this.gp.emit(c.clone().setY(c.y + 0.15), new THREE.Vector3(Math.cos(a) * v, 0.4 + Math.random() * 1.2, Math.sin(a) * v), 0.6 + Math.random() * 0.8, 17, 0.004 + Math.random() * 0.004); }
+      this.fx.flashLight(c.clone().setY(c.y + 1.6), 0xfff0d0, 22, 18, 0.5);
+      this.fx.post.burst = { p: c.clone().setY(c.y + 1.4), I: 0.55 };   // lens flare flash
+      this.fx.addShake(0.42);
+    }
+    if (t > 2.45 && once('ring2')) { this.gp.flowBurst(c.clone().setY(c.y + 0.2), 900, 5, 0.7, { ring: true, radius: 0.4, size: 0.002, kind: 19, per: 30 }); }
+  }
+  // ------------------------------------------------------------------ decision making
+  think(dt) {
+    const dist = this.dist(); const want = this.faceTo(this.ppos);
+    if (this.state !== 'neutral') { this.state = 'neutral'; this.stateT = 0; this.model.play(this.idleClip(), { fade: 0.3 }); this.moveMode = 'idle'; }
+    const off = this.turn(want, this.phase === P2 ? 3.6 : 3.0, dt);
+    // pick an attack after a short beat (punish window after recovery) - only once he is actually facing you
+    const minWait = this.phase === P2 ? 0.25 : 0.55;
+    if (this.stateT > minWait && off < 0.45) {
+      const pick = this.choose(dist);
+      if (pick) { this.start(pick); return; }
+    }
+    // otherwise advance: walk in at mid range, run when far
+    let speed = 0, clip = this.idleClip();
+    if (dist > 3.4) { speed = dist > 9 ? 5.2 : 2.1; clip = dist > 9 ? 'run_01' : 'walk_01'; }
+    else if (off > 0.5) { speed = 0.35; clip = 'walk_01'; }   // big turn in place: he steps around instead of spinning on planted feet
+    if (this.moveMode !== clip) { this.moveMode = clip; this.model.play(clip, { fade: 0.35 }); }
+    if (speed > 0) { this.fwd(_a); this.pos.addScaledVector(_a, speed * dt * (this.phase === P2 ? 1.15 : 1)); }
+  }
+  choose(dist) {
+    const opts = [];
+    for (const [k, a] of Object.entries(ATTACKS)) {
+      if (!a.ph.includes(this.phase)) continue;
+      if (a.clip && !this.model.clips[a.clip]) continue;
+      if ((this.cd[k] || 0) > 0) continue;
+      if (dist < a.range[0] || dist > a.range[1]) continue;
+      if (a.cond && !a.cond(this)) continue;
+      let w = a.w;
+      if (k === 'fire' && this.phase === P2) w *= 3;
+      if (this.recentHits > 2.5 && (k === 'blink' || k === 'swoop')) w *= 2;   // being pressured: break away
+      opts.push([k, w]);
+    }
+    if (!opts.length) return null;
+    let s = opts.reduce((x, o) => x + o[1], 0) * Math.random();
+    for (const [k, w] of opts) { s -= w; if (s <= 0) return k; }
+    return opts[0][0];
+  }
+  force(key) { if (!this.engaged) this.intro(); this.hover = 0; HOLY.uDissolve.value = 0; this.introT = 99; this.act = null; this.ireS = null; this.state = 'neutral'; this.start(key); }
+  start(key) {
+    const a = ATTACKS[key]; this.cd[key] = a.cd * (this.phase === P2 ? 0.75 : 1);
+    if (a.ire) { this.startIre(); return; }
+    if (a.blink) { this.startBlink(); return; }
+    this.doAct(a, key);
+  }
+  doAct(def, key) {
+    const clip = this.model.clips[def.clip];
+    this.act = { def, key, t: def.t0 || 0, end: def.end || (clip ? clip.dur : 1), hit: new Set(), ev: new Set(), rate: def.rate || (this.phase === P2 && !def.intro && !def.down ? 1.12 : 1), recovering: false };
+    if (key !== 'flinch' && key !== 'down' && key !== 'intro' && key !== 'phase' && key !== 'death') this.state = 'attack';
+    this.model.play(def.clip, { fade: def.intro ? 0.4 : 0.18, t: def.t0 || 0 });
+    if (def.swoop) { this.act.swoopFrom = this.pos.clone(); this.act.swoopTo = null; }
+  }
+  updateAct(dt) {
+    const A = this.act, d = A.def; const rate = A.rate; const t0 = A.t; A.t += dt * rate; const t = A.t;
+    // tracking (he turns to follow you only during windups - committed swings don't)
+    // wind-ups track you right up to the first strike (so circling his back does not leave him swinging at air), the
+    // authored track windows still apply later in combos, and recovery turns slowly to find you again
+    let tracked = false;
+    const firstHit = d.firstHit ?? (d.firstHit = (Array.isArray(d.moves) && d.moves.length ? d.moves[0][0] : (A.def.hits && A.def.hits[0] ? A.def.hits[0][0] : 0)));
+    if (!d.intro && !d.swoop && firstHit > 0.12 && t < firstHit - 0.08) { this.turn(this.faceTo(this.ppos), this.phase === P2 ? 4.8 : 3.8, dt); tracked = true; }
+    if (!tracked && d.track) for (const [a, b] of d.track) if (t >= a && t <= b) { this.turn(this.faceTo(this.ppos), this.phase === P2 ? 4.5 : 3.4, dt); tracked = true; break; }
+    if (!tracked && A.recovering) this.turn(this.faceTo(this.ppos), 1.2, dt);
+    // lunges toward the target (closing distance), never past it
+    if (Array.isArray(d.moves)) for (const [a, b, m] of d.moves) {
+      if (t > a && t0 < b) { const span = Math.min(t, b) - Math.max(t0, a); const room = Math.max(0, this.dist() - 1.25); this.fwd(_a); this.pos.addScaledVector(_a, Math.min(room, m * span / (b - a))); }
+    }
+    // swooping dash: up on the wings, then a dive along a line through where you were
+    if (d.swoop) this.swoopMove(t0, t, dt);
+    // strike windows
+    const hits = d.hits ? d.hits : d.auto ? (this.model.meta.clips[d.clip].hits || []).filter((h) => h[2] > 18).map((h) => [h[0], h[1] + 0.03, d.dmg]) : [];
+    hits.forEach((h, i) => {
+      if (t >= h[0] && t <= h[1] && !A.hit.has(i)) { if (this.strike(h[2], h[3] || {})) A.hit.add(i); }
+      if (t >= h[0] && t0 < h[0]) this.strikeFx(h[3] || {}, d);
+    });
+    // timed events
+    if (d.ev) for (const [k, ev] of Object.entries(d.ev)) {
+      const at = k === 'auto' ? ((this.model.meta.clips[d.clip].hits || []).reduce((m, h) => (h[2] > m[0] ? [h[2], h[3]] : m), [0, 1])[1]) : +k;
+      if (t >= at && !A.ev.has(k)) { A.ev.add(k); this.event(ev); }
+    }
+    if (d.down && t > 0.6 && t < A.end - 0.8) this.downFx = true; else this.downFx = false;
+    if (t >= A.end) {
+      if (d.intro) { this.act = null; this.state = 'neutral'; this.stateT = -0.6; this.model.play(this.idleClip(), { fade: 0.4 }); return; }
+      if (d.phaseAct) { this.act = null; this.finishPhase(); return; }
+      if (!A.recovering) { A.recovering = true; A.recT = 0; this.model.play(this.idleClip(), { fade: 0.35 }); }
+      A.recT += dt;
+      if (A.recT >= (d.recover || 0.5) * (this.phase === P2 ? 0.7 : 1)) { this.act = null; this.state = 'neutral'; this.stateT = 0; if (d.down) this.stagger = 0; }
+    }
+  }
+  // ------------------------------------------------------------------ hitting the player
+  spearSeg(p0, p1) {
+    const w = this.model.B('WPN_root_jntBnd'); w.updateWorldMatrix(true, false);
+    p0.set(0, -1.2, 0).applyMatrix4(w.matrixWorld); p1.set(0, 1.62, 0).applyMatrix4(w.matrixWorld);
+  }
+  strike(dmg, o) {
+    const P = this.player.pos; const q0 = _c.set(P.x, P.y + 0.25, P.z).clone(), q1 = new THREE.Vector3(P.x, P.y + 1.65, P.z);
+    let hit = false; const from = this.pos.clone();
+    if (o.slam) {
+      const p0 = V(), p1 = V(); this.spearSeg(p0, p1); const c = p1.clone().setY(this.pos.y);
+      hit = Math.hypot(P.x - c.x, P.z - c.z) < o.slam && P.y < c.y + 1.4; from.copy(c);
+    } else if (o.body) {
+      hit = this.target.pos.distanceTo(_d.set(P.x, P.y + 1.0, P.z)) < o.body + 0.4;
+    } else {
+      const p0 = V(), p1 = V(); this.spearSeg(p0, p1);
+      const sd = segSeg(p0, p1, q0, q1);
+      hit = sd < 0.5 + 0.38;
+      if (o.low && P.y > 0.5) hit = false;
+    }
+    if (!hit) return false;
+    const ok = this.combat.playerHit(dmg * BOSS_DMG * (this.phase === P2 ? 1.12 : 1), from, { heavy: o.heavy, knock: o.heavy ? 1.5 : 0.5 });
+    if (ok) { this.fx.hitstop = Math.max(this.fx.hitstop, 0.07); this.recentHits = Math.max(0, this.recentHits - 1); }
+    return true;
+  }
+  strikeFx(o, d) {
+    const p0 = V(), p1 = V(); this.spearSeg(p0, p1);
+    // a flash of holy light rides the spear's edge as it strikes
+    this.gp.flowBurst(p1, 260, 3.5, 0.45, { radius: 0.06, size: 0.0018, kind: 19, per: 16 });
+    for (let i = 0; i < 8; i++) this.gp.emit(p1.clone(), new THREE.Vector3((Math.random() - 0.5) * 4, Math.random() * 2, (Math.random() - 0.5) * 4), 0.2 + Math.random() * 0.2, 18, 0.005);
+    if (o.slam) this.slamFx(p1.clone().setY(this.pos.y));
+  }
+  slamFx(c) {
+    this.ground.scar(c, 3.2, 12, 1.0);
+    for (let i = 0; i < 5; i++) { const a = Math.random() * 6.28; this.bolts.strike(c.clone().setY(c.y + 0.1), c.clone().add(new THREE.Vector3(Math.cos(a) * (2 + Math.random() * 2), 0.1, Math.sin(a) * (2 + Math.random() * 2))), { life: 0.3, width: 0.07, forks: 2, jitter: 0.25 }); }
+    this.gp.flowBurst(c.clone().setY(c.y + 0.2), 900, 7, 0.7, { ring: true, radius: 0.4, size: 0.0022, kind: 19, per: 30 });
+    this.fx.flashLight(c.clone().setY(c.y + 1), 0xffe2b0, 14, 8, 0.3); this.fx.addShake(0.32);
+  }
+  // ------------------------------------------------------------------ attacks with their own logic
+  swoopMove(t0, t, dt) {
+    const A = this.act;
+    // rise (1.0-1.7): he lifts off; dive (2.4-2.8): along the line toward where you stood at 2.3
+    if (t >= 2.3 && !A.swoopTo) {
+      const to = this.ppos.clone(); const dir = to.clone().sub(this.pos).setY(0); const L = dir.length(); dir.normalize();
+      A.swoopTo = this.pos.clone().addScaledVector(dir, Math.min(L + 3.5, 22)); A.swoopFrom = this.pos.clone(); this.yaw = Math.atan2(dir.x, dir.z);
+      this.ground.telegraph(this.ppos, 1.6, 0.4, 0.8);
+    }
+    if (A.swoopTo && t > 2.4 && t < 2.86) {
+      const k = THREE.MathUtils.smoothstep((t - 2.4) / 0.46, 0, 1);
+      this.pos.lerpVectors(A.swoopFrom, A.swoopTo, k);
+      // holy lightning crackles behind him along the dive
+      if (Math.random() < dt * 40) { const p = this.target.pos.clone(); this.gp.emit(p, new THREE.Vector3((Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2), 0.5, 18, 0.006); }
+      if (Math.random() < dt * 14) this.ground.scar(this.pos.clone(), 1.2, 6, 0.8);
+    }
+    if (t >= 2.86 && t0 < 2.86) { this.slamFx(this.pos.clone()); }
+  }
+  event(ev) {
+    if (ev === 'release') this.throwSpear();
+    else if (ev === 'storm' || ev === 'storm2') this.lightningStorm(ev === 'storm2');
+    else if (ev === 'ignite') this.ignite();
+  }
+  throwSpear() {
+    const p0 = V(), p1 = V(); this.spearSeg(p0, p1);
+    const target = this.ppos.clone().add(this.player.vel.clone().setY(0).multiplyScalar(0.35));
+    const from = p1.clone(); const dur = 0.42;
+    this.ground.telegraph(target, 3.4, dur + 0.05, 1.3);
+    this.proj.push({ from, to: target, t: 0, dur, kind: 'spear' });
+    this.fx.flashLight(from.clone(), 0xffe6b8, 12, 10, 0.25);
+  }
+  updateProjectiles(dt) {
+    for (const p of this.proj) {
+      p.t += dt; const k = Math.min(1, p.t / p.dur);
+      const pos = p.from.clone().lerp(p.to, k * k);
+      // the spear of light: a lightning-wrapped streak
+      const back = p.from.clone().lerp(p.to, Math.max(0, k * k - 0.12));
+      this.bolts.strike(back, pos, { life: 0.06, width: 0.1, forks: 1, restrikes: 0, jitter: 0.05 });
+      this.gp.flowBurst(pos, 60, 1.2, 0.35, { radius: 0.05, size: 0.0016, kind: 19, per: 6 });
+      if (k >= 1 && !p.done) {
+        p.done = true; const c = p.to.clone();
+        this.detonate(c, 3.4, 260, true);
+      }
+    }
+    this.proj = this.proj.filter((p) => !p.done);
+  }
+  detonate(c, R, dmg, big) {
+    this.ground.scar(c, R * 1.1, 16, 1.3);
+    for (let i = 0; i < (big ? 9 : 4); i++) { const a = Math.random() * 6.28, r = R * (0.5 + Math.random() * 0.6); this.bolts.strike(c.clone().setY(c.y + 0.2), c.clone().add(new THREE.Vector3(Math.cos(a) * r, 0.15, Math.sin(a) * r)), { life: 0.35, width: 0.08, forks: 3 }); }
+    this.bolts.strike(c.clone().setY(c.y + 30), c.clone(), { life: 0.4, width: 0.11, forks: 7 });
+    this.gp.flowBurst(c.clone().setY(c.y + 0.2), big ? 800 : 450, big ? 8 : 5, 0.8, { ring: true, radius: 0.5, size: 0.0024, kind: 19, per: 40 });
+    for (let i = 0; i < 40; i++) this.gp.emit(c.clone().add(new THREE.Vector3((Math.random() - 0.5) * R, 0.1, (Math.random() - 0.5) * R)), new THREE.Vector3(0, 0.8 + Math.random() * 1.4, 0), 0.6 + Math.random() * 0.6, 16, 0.024);   // a low sheet of holy flame over the scar
+    this.fx.flashLight(c.clone().setY(c.y + 1.5), 0xffe6c0, big ? 12 : 7, R * 3, 0.3);
+    this.fx.addShake(big ? 0.4 : 0.22); this.fx.post.flash = Math.max(this.fx.post.flash || 0, big ? 0.06 : 0.03);
+    const P = this.ppos; if (Math.hypot(P.x - c.x, P.z - c.z) < R && P.y < c.y + 2) this.combat.playerHit(dmg * BOSS_DMG, c, { heavy: big, knock: 1.5 });
+  }
+  // Holy Lightning: telegraphed strikes chasing you (predicted), then a final ring
+  lightningStorm(second) {
+    const n = (this.phase === P2 ? 7 : 5) - (second ? 2 : 0);
+    for (let i = 0; i < n; i++) this.storm.push({ at: this.t + 0.25 + i * (this.phase === P2 ? 0.28 : 0.38), placed: false, lead: 0.55 + i * 0.05 });
+  }
+  updateStorm(dt) {
+    for (const s of this.storm) {
+      if (!s.placed && this.t >= s.at) {
+        s.placed = true; s.pos = this.ppos.clone().add(this.player.vel.clone().setY(0).multiplyScalar(s.lead)); s.pos.y = 0;
+        s.charge = this.phase === P2 ? 0.75 : 0.9; s.hitAt = this.t + s.charge; this.ground.telegraph(s.pos, 1.9, s.charge, 1.1);
+      }
+      if (s.placed && !s.done && this.t >= s.hitAt) {
+        s.done = true; this.detonate(s.pos, 2.0, 190, false);
+        if (this.phase === P2 && Math.random() < 0.6) { const prev = this.storm.find((o) => o.done && o !== s && o.pos.distanceTo(s.pos) < 9); if (prev) this.bolts.strike(prev.pos.clone().setY(0.6), s.pos.clone().setY(0.6), { life: 0.3, width: 0.08, forks: 3 }); }
+      }
+    }
+    this.storm = this.storm.filter((s) => !s.done || this.t - s.hitAt < 0.1);
+  }
+  // Divine Ire: gather (start clip), a searing beam that sweeps after you (loop), then dissipate (end clip, cut short)
+  startIre() {
+    this.state = 'attack';
+    const loops = this.phase === P2 ? 7 : 5;
+    this.ireS = { stage: 0, t: 0, loops, dir: this.yaw, hitT: 0, I: 0 };
+    this.act = { def: { clip: 'unleash_divine_start_01', track: [[0, 1.6]] }, key: 'ire', t: 0, end: 1e9, hit: new Set(), ev: new Set(), rate: 1 };
+    this.model.play('unleash_divine_start_01', { fade: 0.2 });
+  }
+  updateIre(dt) {
+    const S = this.ireS; if (!S) { this.beam.set(this.pos, this.pos, 0.1, 0, this.t); return; }
+    S.t += dt;
+    const startDur = 2.5, loopDur = this.model.clips.unleash_divine_loop_01 ? this.model.clips.unleash_divine_loop_01.dur : 0.77;
+    if (S.stage === 0) {
+      // gathering: light pours into him
+      if (Math.random() < dt * 60) { const a = Math.random() * 6.28, r = 4 + Math.random() * 5; const p = this.target.pos.clone().add(new THREE.Vector3(Math.cos(a) * r, Math.random() * 3, Math.sin(a) * r)); this.gp.emit(p, this.target.pos.clone().sub(p).multiplyScalar(1.6), 0.6, 19, 0.006); }
+      if (S.t > 1.72) { S.stage = 1; S.t = 0; S.dir = this.yaw; this.model.play('unleash_divine_loop_01', { fade: 0.15, loop: true }); this.act.def = { track: [] }; this.fx.addShake(0.35); this.fx.post.flash = Math.max(this.fx.post.flash || 0, 0.05); }
+    } else if (S.stage === 1) {
+      // channel: the beam sweeps toward you at a limited rate (you can outrun it by moving across, or roll through)
+      const want = this.faceTo(this.ppos); S.dir += THREE.MathUtils.clamp(angDiff(S.dir, want), -(this.phase === P2 ? 0.75 : 0.55) * dt, (this.phase === P2 ? 0.75 : 0.55) * dt);
+      this.yaw = S.dir;
+      S.I = Math.min(1, S.I + dt * 6);
+      if (S.t > loopDur * S.loops) { S.stage = 2; S.t = 0; this.model.play('unleash_divine_end_01', { fade: 0.25 }); }
+    } else {
+      S.I = Math.max(0, S.I - dt * 2.5);
+      if (S.t > 2.0) { this.ireS = null; this.act = { def: { recover: 0.7 }, key: 'ire', t: 99, end: 0, hit: new Set(), ev: new Set(), rate: 1, recovering: true, recT: 0 }; this.model.play(this.idleClip(), { fade: 0.4 }); }
+    }
+    if (!this.ireS) { this.beam.set(this.pos, this.pos, 0.1, 0, this.t); return; }
+    // beam geometry: from the chest, down-forward onto the ground and across the sanctum
+    const from = this.target.pos.clone().add(this.fwd(_a).multiplyScalar(0.7)).setY(this.target.pos.y + 0.55);
+    const dir = new THREE.Vector3(Math.sin(S.dir), -0.16, Math.cos(S.dir)).normalize();   // angled down: it carves a burning furrow across the floor
+    let L = 30; // stop at the sanctum edge
+    const to = from.clone().addScaledVector(dir, L);
+    this.beam.set(from, to, 0.32 + 0.05 * Math.sin(this.t * 40), S.I, this.t);
+    if (S.I > 0.2) {
+      // searing the floor along its path + streams of light down the beam
+      const g = from.clone().addScaledVector(dir, Math.min(L, (from.y - 0.05) / Math.max(0.05, -dir.y)));
+      if (Math.random() < dt * 20) this.ground.scar(g.clone().setY(0), 1.0, 8, 0.8);
+      for (let i = 0; i < 3; i++) { const k = Math.random(); const p = from.clone().lerp(to, k); this.gp.emit(p, dir.clone().multiplyScalar(14).add(new THREE.Vector3((Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2)), 0.25, 19, 0.007); }
+      if (Math.random() < dt * 8) this.bolts.strike(from.clone().lerp(to, Math.random() * 0.6), from.clone().lerp(to, 0.6 + Math.random() * 0.4).add(new THREE.Vector3((Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2)), { life: 0.12, width: 0.05, forks: 1 });
+      // damage ticks
+      S.hitT -= dt;
+      const P = this.ppos; const q0 = new THREE.Vector3(P.x, P.y + 0.3, P.z), q1 = new THREE.Vector3(P.x, P.y + 1.6, P.z);
+      if (S.hitT <= 0 && segSeg(from, to, q0, q1) < 0.75 + 0.35) { S.hitT = 0.28; this.combat.playerHit(58 * BOSS_DMG, from, { grace: 0.0, knock: 0.2, tick: true }); }
+    }
+  }
+  // Righteous Fire: an aura of white-gold flame around him; the ground under him burns
+  ignite() {
+    this.fireOn = true; this.fireT = this.phase === P2 ? 1e9 : 18; this.fireTick = 0;
+    this.ground.fireDisc(this.pos, 3.1, this.fireT > 1e8 ? 1e8 : this.fireT, 1.0);
+    this.gp.flowBurst(this.target.pos.clone(), 1200, 5, 0.8, { ring: true, radius: 0.6, size: 0.0024, kind: 19, per: 30 });
+    this.fx.flashLight(this.target.pos.clone(), 0xffd090, 20, 9, 0.45); this.fx.addShake(0.25);
+  }
+  updateFire(dt) {
+    if (!this.fireOn) { HOLY.uBurn.value = Math.max(0, HOLY.uBurn.value - dt); return; }
+    this.fireT -= dt; HOLY.uBurn.value = Math.min(1, HOLY.uBurn.value + dt);
+    this.ground.moveFire(this.pos);
+    // flames licking up around him: ring at his feet, tongues off the wings and spear
+    const n = Math.floor(dt * 160 + Math.random());
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * 6.28, r = 0.9 + Math.random() * 1.9;
+      this.gp.emit(new THREE.Vector3(this.pos.x + Math.cos(a) * r, this.pos.y + 0.05, this.pos.z + Math.sin(a) * r), new THREE.Vector3(Math.cos(a) * 0.3, 1.0 + Math.random(), Math.sin(a) * 0.3), 0.55 + Math.random() * 0.4, 16, 0.026 + Math.random() * 0.02);
+    }
+    if (Math.random() < dt * 30) { const p0 = V(), p1 = V(); this.spearSeg(p0, p1); this.gp.emit(p0.lerp(p1, Math.random()), new THREE.Vector3(0, 1.2, 0), 0.4, 16, 0.02); }
+    if (Math.random() < dt * 8) this.gp.emit(this.target.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2, 0.5, (Math.random() - 0.5) * 2)), new THREE.Vector3(0, 1.5, 0), 2.5, 20, 0.02);
+    this.fireTick -= dt;
+    if (this.fireTick <= 0 && this.dist() < 3.0 && this.player.pos.y < 1.5) { this.fireTick = 0.5; this.combat.playerHit(38 * BOSS_DMG, this.pos, { grace: 0, knock: 0, tick: true }); }
+    if (this.fireT <= 0) { this.fireOn = false; this.ground.fire = -1; }
+  }
+  // Storm Blink (ascended): he becomes lightning and strikes down behind you
+  startBlink() {
+    this.state = 'attack';
+    this.act = { def: { clip: 'storm_blink_start_01', recover: 0 }, key: 'blink', t: 0, end: 1e9, hit: new Set(), ev: new Set(), rate: 1.2, blinkT: 0 };
+    this.model.play('storm_blink_start_01', { fade: 0.15 });
+    this.act.def.track = [[0, 1.2]];
+    this._blink = { at: this.t + 1.0 };
+  }
+  // ------------------------------------------------------------------ phase two
+  startPhase() {
+    this.state = 'phase'; this.stagger = 0; this.storm = []; this.ireS = null;
+    this.doAct({ clip: this.model.clips.soul_release_01 ? 'soul_release_01' : 'idle_01', recover: 0, phaseAct: true, ev: { 1.6: 'ascend' } }, 'phase');
+    this.act.def = Object.assign({}, this.act.def); this.phaseT = 0;
+  }
+  finishPhase() {
+    this.phase = P2; this.state = 'neutral'; this.stateT = 0; this.staggerMax = 640;
+    this.model.play(this.idleClip(), { fade: 0.4 }); this.ignite();
+  }
+  ascendFx() {
+    this.fx.post.flash = 0.12; this.fx.addShake(0.6); this.fx.hitstop = Math.max(this.fx.hitstop, 0.12);
+    const c = this.target.pos.clone();
+    this.gp.flowBurst(c, 2400, 9, 1.2, { ring: true, radius: 0.8, size: 0.0026, kind: 19, per: 50 });
+    for (let i = 0; i < 16; i++) { const a = i / 16 * 6.28; this.bolts.strike(c.clone(), c.clone().add(new THREE.Vector3(Math.cos(a) * 9, -c.y + 0.1, Math.sin(a) * 9)), { life: 0.5, width: 0.1, forks: 3 }); }
+    for (let i = 0; i < 8; i++) this.bolts.strike(c.clone().add(new THREE.Vector3((Math.random() - 0.5) * 14, 30, (Math.random() - 0.5) * 14)), ARENA_C.clone().add(new THREE.Vector3((Math.random() - 0.5) * 30, 0, (Math.random() - 0.5) * 30)), { life: 0.6, width: 0.11, forks: 6 });
+    this.ground.scar(this.pos, 6, 20, 1.5);
+    const P = this.ppos; if (this.dist() < 5) this.combat.playerHit(200 * BOSS_DMG, this.pos, { heavy: true, knock: 2 });
+  }
+  // ------------------------------------------------------------------ death
+  die() {
+    this.state = 'dead'; this.act = null; this.ireS = null; this.storm = []; this.fireOn = false; this.deathT = 0;
+    this.model.play('death_bwd_01', { fade: 0.25 });
+    this.fx.post.slow = 1.6; this.fx.post.flash = 0.15; this.fx.addShake(0.6);
+    const i = this.world.dummies.indexOf(this.target); if (i >= 0) this.world.dummies.splice(i, 1);
+    if (this.player.lock === this.target) this.player.lock = null;
+    if (this.onDefeat) this.onDefeat();
+  }
+  updateDeath(dt) {
+    this.deathT += dt;
+    // he crumbles into light: the body dissolves away from 3s, motes stream up into the broken halo
+    if (this.deathT > 3.0) HOLY.uDissolve.value = Math.min(1, (this.deathT - 3.0) / 3.5);
+    if (this.deathT > 2.6 && this.deathT < 7) for (let i = 0; i < 6; i++) { const p = this.target.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 2.2, (Math.random() - 0.5) * 1.6)); this.gp.emit(p, new THREE.Vector3((Math.random() - 0.5), 2 + Math.random() * 3, (Math.random() - 0.5)), 2 + Math.random() * 2, 17, 0.008); }
+    this.arena.U.uCorrupt.value = Math.max(0, this.arena.U.uCorrupt.value - dt * 0.15);
+    if (this.deathT > 7) { this.gone = true; this.model.root.visible = false; this.engaged = false; }
+  }
+  // ------------------------------------------------------------------ every frame dressing
+  ambient(dt) {
+    // wrath glow, the corruption spreading through the floor in phase two
+    this.wrath += ((this.phase === P2 ? 1 : 0) - this.wrath) * Math.min(1, dt * 0.8); HOLY.uWrath.value = this.wrath;
+    if (this.phase === P2) this.arena.U.uCorrupt.value = Math.min(1, this.arena.U.uCorrupt.value + dt * 0.12);
+    if (!this.model.root.visible) return;
+    // motes of light drift off his wings
+    if (Math.random() < dt * 20) { const w = this.model.B(Math.random() < 0.5 ? 'WNG_L_wing_tip_1_jntBnd' : 'WNG_R_wing_tip_1_jntBnd'); if (w) { const p = w.getWorldPosition(V()); this.gp.emit(p, new THREE.Vector3((Math.random() - 0.5) * 0.4, 0.6, (Math.random() - 0.5) * 0.4), 2 + Math.random() * 2, this.wrath > 0.5 && Math.random() < 0.4 ? 20 : 17, 0.006); } }
+    // phase-transition event handling (soul release)
+    if (this.act && this.act.def.phaseAct && this.act.t > 1.6 && !this.act.ascended) { this.act.ascended = true; this.ascendFx(); }
+    // blink resolution
+    if (this._blink && this.t >= this._blink.at) {
+      const B = this._blink; this._blink = null;
+      const from = this.target.pos.clone();
+      const back = this.player.facingVec ? this.player.facingVec(V()).multiplyScalar(-2.6) : V();
+      const to = this.ppos.clone().add(back); to.y = 0;
+      this.bolts.strike(from.clone().setY(from.y + 1), from.clone().setY(30), { life: 0.35, width: 0.18, forks: 4 });
+      this.pos.copy(to); this.yaw = this.faceTo(this.ppos); this.model.resetPhysics();
+      this.bolts.strike(to.clone().setY(30), to.clone(), { life: 0.4, width: 0.22, forks: 6 });
+      this.detonate(to.clone(), 2.2, 150, false);
+      this.act = null; this.state = 'neutral'; this.stateT = 0.4; const k = Math.random() < 0.5 ? 'aThrust' : 'aSweep'; if (this.model.clips[ATTACKS[k].clip]) this.start(k);
+    }
+  }
+  updateTrail(dt) {
+    const p0 = V(), p1 = V(); this.spearSeg(p0, p1);
+    const A = this.act; let on = false;
+    if (A && A.def) { const hits = A.def.hits || (A.def.auto && A.def.clip ? this.model.meta.clips[A.def.clip].hits : []) || []; for (const h of hits) if (A.t > h[0] - 0.12 && A.t < h[1] + 0.06) on = true; }
+    this.trail.push(p0.lerp(p1, 0.45), p1, this.t, on);
+  }
+}

@@ -1,0 +1,177 @@
+// GPU blood on the ground: a simulated thickness field (ping-pong half-float targets) covering the arena, fed by
+// drips / footsteps / smears, that spreads like a viscous fluid (only where thick enough to flow), creeps with
+// organic noise, and slowly dries. Ground materials sample it: wet blood darkens and saturates the albedo,
+// drops roughness to a glossy film, gets its own normal from the thickness gradient (meniscus edges), and shows
+// a planar reflection of the scene (rendered at half resolution each frame while blood exists).
+import * as THREE from 'three';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+
+const SIZE = 2048, EXTENT = 64;   // 64 m square centred on the origin -> ~3 cm per texel
+const MAXSPLAT = 48;
+const QUAD_VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
+
+export const BLOOD = {
+  tBlood: { value: null }, uExtent: { value: EXTENT }, uTexel: { value: 1 / SIZE },
+  tReflect: { value: null }, uReflMat: { value: new THREE.Matrix4() }, uReflOn: { value: 0 }, uBTime2: { value: 0 },
+};
+
+// injected into ground/world materials
+export function applyBloodToMaterial(mat) {
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (sh, r) => {
+    if (prev) prev(sh, r);
+    Object.assign(sh.uniforms, BLOOD);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBloodW;')
+      .replace('#include <project_vertex>', 'vBloodW = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#include <project_vertex>');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+      uniform sampler2D tBlood; uniform float uExtent; uniform float uTexel; uniform sampler2D tReflect; uniform mat4 uReflMat; uniform float uReflOn; uniform float uBTime2;
+      varying vec3 vBloodW;
+      vec2 bloodUv(vec3 w){ return w.xz / uExtent + 0.5; }
+      float bloodH(vec2 uv){ return texture2D(tBlood, uv).r; }`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+      vec2 buv = bloodUv(vBloodW);
+      float bH = bloodH(buv);
+      float upFacing = smoothstep(0.6, 0.9, normalize(cross(dFdx(vBloodW), dFdy(vBloodW))).y);
+      // thin film: translucent stain at the feathered edges (the floor shows through, tinted), opaque deep red
+      // only where it actually pools
+      float bWet = smoothstep(0.0015, 0.05, bH) * upFacing;
+      float bThick = smoothstep(0.03, 0.16, bH);
+      float bDry = texture2D(tBlood, buv).g;   // 0 fresh -> 1 dried
+      vec3 tinted = diffuseColor.rgb * vec3(0.42, 0.03, 0.03);
+      vec3 pooled = mix(vec3(0.06, 0.0, 0.002), vec3(0.03, 0.002, 0.002), bDry);
+      diffuseColor.rgb = mix(diffuseColor.rgb, mix(tinted, pooled, bThick), bWet);`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+      roughnessFactor = mix(roughnessFactor, mix(mix(0.5, 0.08, bThick), 0.65, bDry), bWet);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      if (bWet > 0.001) {
+        float hx = bloodH(buv + vec2(uTexel * 2.5, 0.0)) - bloodH(buv - vec2(uTexel * 2.5, 0.0));
+        float hz = bloodH(buv + vec2(0.0, uTexel * 2.5)) - bloodH(buv - vec2(0.0, uTexel * 2.5));
+        vec3 bn = normalize(vec3(-hx * 1.6, 1.0, -hz * 1.6));            // very shallow film normal: soft meniscus, no bevel
+        vec3 bnv = normalize((viewMatrix * vec4(bn, 0.0)).xyz);
+        normal = normalize(mix(normal, bnv, bWet));
+      }`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      if (uReflOn > 0.5 && bWet > 0.01) {      // planar reflection in the wet film, distorted by the film normal
+        vec4 rc = uReflMat * vec4(vBloodW, 1.0);
+        vec2 ruv = rc.xy / rc.w + normal.xz * 0.02;
+        vec3 refl = texture2D(tReflect, ruv).rgb;
+        float NoV = clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0);
+        float fr = 0.04 + 0.96 * pow(1.0 - NoV, 5.0);
+        totalEmissiveRadiance += refl * mix(0.12, 0.9, fr) * bWet * (0.35 + 0.65 * bThick) * (1.0 - bDry * 0.8) * vec3(1.0, 0.4, 0.4);
+      }`);
+  };
+  mat.customProgramCacheKey = () => 'blood_' + (mat.map ? 'm' : '');
+  mat.needsUpdate = true;
+}
+
+export class BloodField {
+  constructor(renderer, scene, camera) {
+    this.renderer = renderer; this.scene = scene; this.camera = camera;
+    const opt = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping };
+    this.rt = [new THREE.WebGLRenderTarget(SIZE, SIZE, opt), new THREE.WebGLRenderTarget(SIZE, SIZE, opt)]; this.cur = 0;
+    const prev = renderer.getRenderTarget();
+    for (const t of this.rt) { renderer.setRenderTarget(t); renderer.setClearColor(0x000000, 0); renderer.clear(); }
+    renderer.setRenderTarget(prev);
+    this.splats = []; this.any = false; this.time = 0;
+    this.sim = new FullScreenQuad(new THREE.ShaderMaterial({ vertexShader: QUAD_VS,
+      uniforms: { tPrev: { value: null }, uDt: { value: 0 }, uTime: { value: 0 }, uTexel: { value: 1 / SIZE }, uExtent: { value: EXTENT },
+        uSplat: { value: Array.from({ length: MAXSPLAT }, () => new THREE.Vector4()) }, uSplatDir: { value: Array.from({ length: MAXSPLAT }, () => new THREE.Vector4()) }, uN: { value: 0 } },
+      fragmentShader: `uniform sampler2D tPrev; uniform float uDt, uTime, uTexel, uExtent; uniform vec4 uSplat[${MAXSPLAT}]; uniform vec4 uSplatDir[${MAXSPLAT}]; uniform int uN; varying vec2 vUv;
+        float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
+        float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
+        void main(){
+          vec4 c = texture2D(tPrev, vUv);
+          float H = c.r;
+          // viscous spreading: a film only flows where it is thick enough; flow follows a slowly-varying noise
+          // "terrain" so pools creep out in organic fingers instead of perfect circles
+          vec2 o = vec2(uTexel);
+          float acc = 0.0, wsum = 0.0;
+          // mass-conserving flux between neighbours; only liquid above a film threshold moves, and only while fresh
+          // (blood flows for a few seconds, then sticks and stains)
+          float th = 0.022;
+          float mobile = 1.0 - smoothstep(0.02, 0.09, c.g);
+          for (int k = 0; k < 4; k++) {
+            vec2 d = k == 0 ? vec2(o.x, 0.0) : k == 1 ? vec2(-o.x, 0.0) : k == 2 ? vec2(0.0, o.y) : vec2(0.0, -o.y);
+            vec4 nb = texture2D(tPrev, vUv + d);
+            float mob = min(mobile, 1.0 - smoothstep(0.02, 0.09, nb.g));
+            float rough = 0.55 + 0.9 * n2((vUv + d * 0.5) * 260.0);          // floor micro-roughness: uneven, fingered spread
+            acc += (max(0.0, nb.r - th) - max(0.0, H - th)) * rough * mob; wsum += 1.0;
+          }
+          H += acc / wsum * min(1.0, uDt * 6.0);
+          // new blood
+          vec2 w = (vUv - 0.5) * uExtent;
+          for (int i = 0; i < uN; i++) {   // uniform bound: compiled as a real loop, not unrolled
+            vec4 s = uSplat[i]; vec4 sd = uSplatDir[i];
+            vec2 d = w - s.xy;
+            vec2 dir = length(sd.xy) > 0.5 ? normalize(sd.xy) : vec2(1.0, 0.0); float str = sd.z;                  // smear: stretch along movement
+            float along = dot(d, dir), across = dot(d, vec2(-dir.y, dir.x));
+            float r2 = (along * along) / (1.0 + str * 3.0) + across * across;
+            float edge = s.z * (0.8 + 0.4 * n2(d * 18.0 / max(s.z, 0.01) + s.xy));
+            H += s.w * exp(-r2 / (edge * edge));
+            c.g = mix(c.g, 0.0, exp(-r2 / (edge * edge)));   // fresh blood re-wets dried patches
+          }
+          H = min(H, 0.35);
+          H *= exp(-uDt * 0.004);                                // very slow loss
+          float dry = clamp(c.g + uDt * 0.012, 0.0, 1.0);          // c.g = age: stops flowing ~5 s, dried in ~80 s
+          if (H < 0.0008) { H = 0.0; dry = 0.0; }
+          gl_FragColor = vec4(H, dry, 0.0, 1.0);
+        }` }));
+    // planar reflection (half res)
+    this.reflRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 2 });
+    this.reflCam = new THREE.PerspectiveCamera();
+    this.plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.002);
+    this.bias = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
+    BLOOD.tReflect.value = this.reflRT.texture;
+    BLOOD.tBlood.value = this.rt[0].texture;
+  }
+  setSize(w, h) { this.reflRT.setSize(Math.max(4, Math.floor(w / 2)), Math.max(4, Math.floor(h / 2))); }
+  // x,z world position, radius (m), amount (thickness), optional movement dir for smears
+  splat(x, z, r, amount, dx = 0, dz = 0, stretch = 0) {
+    if (this.splats.length >= MAXSPLAT) this.splats.shift();
+    const l = Math.hypot(dx, dz);
+    if (l < 1e-4) { dx = 1; dz = 0; stretch = 0; } else { dx /= l; dz /= l; }
+    this.splats.push([x, z, r, amount, dx, dz, stretch]); this.any = true;
+  }
+  update(dt) {
+    if (!this.any) return;
+    this.time += dt;
+    const r = this.renderer; const prev = r.getRenderTarget();
+    const u = this.sim.material.uniforms;
+    u.tPrev.value = this.rt[this.cur].texture; u.uDt.value = Math.min(dt, 1 / 30); u.uTime.value = this.time; u.uN.value = this.splats.length;
+    this.splats.forEach((s, i) => { u.uSplat.value[i].set(s[0], s[1], s[2], s[3]); u.uSplatDir.value[i].set(s[4], s[5], s[6], 0); });
+    this.splats.length = 0;
+    this.cur = 1 - this.cur; r.setRenderTarget(this.rt[this.cur]); this.sim.render(r);
+    r.setRenderTarget(prev);
+    BLOOD.tBlood.value = this.rt[this.cur].texture; BLOOD.uBTime2.value = this.time;
+  }
+  // render the mirrored scene for reflections in the blood (call before the main render)
+  renderReflection(hide = []) {
+    if (!this.any) { BLOOD.uReflOn.value = 0; return; }
+    const r = this.renderer, cam = this.camera, rc = this.reflCam;
+    cam.updateMatrixWorld();
+    // mirrored virtual camera (same approach as three's Reflector), with an oblique near plane = the ground plane
+    const camPos = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld);
+    const look = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.getWorldQuaternion(new THREE.Quaternion())).add(camPos);
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.getWorldQuaternion(new THREE.Quaternion()));
+    rc.position.set(camPos.x, -camPos.y, camPos.z);
+    rc.up.set(up.x, -up.y, up.z);
+    rc.lookAt(look.x, -look.y, look.z);
+    rc.near = cam.near; rc.far = cam.far; rc.fov = cam.fov; rc.aspect = cam.aspect; rc.updateProjectionMatrix();
+    rc.updateMatrixWorld(); rc.matrixWorldInverse.copy(rc.matrixWorld).invert();
+    BLOOD.uReflMat.value.copy(this.bias).multiply(rc.projectionMatrix).multiply(rc.matrixWorldInverse);
+    const cp = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.002).applyMatrix4(rc.matrixWorldInverse);
+    const clip = new THREE.Vector4(cp.normal.x, cp.normal.y, cp.normal.z, cp.constant);
+    const P = rc.projectionMatrix.elements; const q = new THREE.Vector4(
+      (Math.sign(clip.x) + P[8]) / P[0], (Math.sign(clip.y) + P[9]) / P[5], -1.0, (1.0 + P[10]) / P[14]);
+    clip.multiplyScalar(2.0 / clip.dot(q));
+    P[2] = clip.x; P[6] = clip.y; P[10] = clip.z + 1.0; P[14] = clip.w;
+    const vis = hide.map((o) => o.visible); hide.forEach((o) => { o.visible = false; });
+    const prevRT = r.getRenderTarget(), prevAuto = r.shadowMap.autoUpdate;
+    r.shadowMap.autoUpdate = false;
+    BLOOD.uReflOn.value = 0;                     // no recursive reflections
+    r.setRenderTarget(this.reflRT); r.clear(); r.render(this.scene, rc);
+    r.setRenderTarget(prevRT); r.shadowMap.autoUpdate = prevAuto;
+    hide.forEach((o, i) => { o.visible = vis[i]; });
+    BLOOD.uReflOn.value = 1;
+  }
+}

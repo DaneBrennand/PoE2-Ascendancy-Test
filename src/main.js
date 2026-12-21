@@ -1,0 +1,611 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
+import { LungeBeam } from './lunge.js';
+import { DebugViews, DEBUG_VIEW_MODES } from './debugview.js';
+import { VolumetricLightPass } from './volumetric.js';
+import { loadCharacter, SSS, cutoutFor } from './character.js';
+import { PhotoMode } from './photomode.js';
+import { Combat } from './combat.js';
+import { Arena, ARENA_C, ARENA_R } from './arena.js';
+import { BossModel } from './boss.js';
+import { Arbiter } from './bossai.js';
+import { THEME, GHOST_GLSL } from './theme.js';
+import { Spirit } from './spirit.js';
+import { SSSPass } from './sss.js';
+import { ContactShadowPass, applyContactShadows, SSCS } from './sscs.js';
+import { GPUParticles } from './gpuparticles.js';
+import { Berserk } from './berserk.js';
+import { Afterimages } from './afterimage.js';
+import { ScorchField, applyScorchToMaterial, loadCharTextures, CHAR_TEX } from './scorchfield.js';
+import { VolumeFire, VolumePass } from './volume.js';
+import { BloodField, applyBloodToMaterial } from './blood.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { loadAnimLib } from './anim.js';
+import { Input } from './input.js';
+import { World } from './world.js';
+import { Player } from './player.js';
+import { Skirt } from './skirt.js';
+import { Weapons } from './weapons.js';
+import { DISTORT_SCENE, DIST_DEPTH, TRAIL_DEPTH } from './fx.js';
+import { FX } from './fx.js';
+import { CameraRig } from './camera.js';
+import { HUD } from './hud.js';
+import { MotionBlurPass } from './motionblur.js';
+
+// Spotlights with no visible edge: three's falloff is a smoothstep across the penumbra, which still reads as a disc on
+// the floor. Raising it to ~2.2 gives a gaussian-like pool - flat in the middle, a long soft tail, no ring.
+THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin.replace(
+  'return smoothstep( coneCosine, penumbraCosine, angleCosine );',
+  'float t = clamp( ( 1.0 - angleCosine ) / max( 1.0 - coneCosine, 1e-4 ), 0.0, 1.0 ); return exp( -t * 4.6 ) * ( 1.0 - smoothstep( 0.7, 1.0, t ) );');
+// ^ gaussian over the cone (t ~ normalised angle squared): peak only at the very centre, ~50% a third of the way out,
+//   ~5% two thirds out, reaching zero smoothly at the edge - no flat top, no shoulder, no visible circle
+// Effect lights as small sphere lights: closer than ~0.35 m the falloff stops growing. A punctual light a few cm from a
+// polished surface (hit sparks and spell flashes spawned ON the boss's chest armour) otherwise gives values in the
+// hundreds of thousands - past half-float range, so a block of pixels stored as Inf and came out as a black square.
+THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin.replace(
+  'float distanceFalloff = 1.0 / max( pow( lightDistance, decayExponent ), 0.01 );',
+  'float distanceFalloff = 1.0 / max( pow( lightDistance, decayExponent ), 0.12 );');
+// and every lit surface writes a finite colour inside half-float range (NaN -> 0, overflow -> bright but finite)
+THREE.ShaderChunk.opaque_fragment = THREE.ShaderChunk.opaque_fragment.replace(
+  'gl_FragColor = vec4( outgoingLight, diffuseColor.a );',
+  'outgoingLight = min( max( outgoingLight, vec3( 0.0 ) ), vec3( 30000.0 ) ); gl_FragColor = vec4( outgoingLight, diffuseColor.a );');
+
+const params = new URLSearchParams(location.search);
+const loading = document.getElementById('loading');
+window.__loadT = {}; const __t0 = performance.now(); const mark = (k) => { window.__loadT[k] = Math.round(performance.now() - __t0); };
+// any failure during load is shown on the loading screen (never a silent hang)
+addEventListener('error', (e) => { const el = document.getElementById('load-status'); if (el && document.getElementById('loading')) { el.style.textTransform = 'none'; el.textContent = 'Error: ' + (e.message || e.error); } });
+addEventListener('unhandledrejection', (e) => { const el = document.getElementById('load-status'); if (el && document.getElementById('loading')) { el.style.textTransform = 'none'; el.textContent = 'Error: ' + (e.reason && e.reason.message || e.reason); } });
+const setStatus = (s) => { const e = document.getElementById('load-status'); if (e) e.textContent = s; };
+
+// ---------------------------------------------------------------- renderer
+// the canvas itself is not multisampled: the scene renders into the composer's 4x MSAA target and the frame ends with SMAA
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+// Render resolution: never more than ~1440p worth of pixels however big the window / DPI (the full-res passes scale
+// with pixel count), times a dynamic scale that drops when frames run long and recovers when there is headroom.
+const PIX_BUDGET = 3.7e6; let renderScale = 1;
+function targetPR() { const base = Math.min(devicePixelRatio, params.has('lowres') ? 1 : 1.5); return Math.max(0.4, Math.min(base, Math.sqrt(PIX_BUDGET / (innerWidth * innerHeight))) * renderScale); }
+renderer.setPixelRatio(targetPR());
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x07090d);
+scene.fog = new THREE.FogExp2(0x0a0d12, 0.011);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.09;
+// sky dome gradient
+const sky = new THREE.Mesh(new THREE.SphereGeometry(300, 32, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false,
+  vertexShader: 'varying vec3 vP; void main(){ vP=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+  uniforms: { uA: { value: new THREE.Color(0.010, 0.013, 0.022) }, uB: { value: new THREE.Color(0.035, 0.045, 0.068) }, uC: { value: new THREE.Color(0.075, 0.09, 0.12) } },
+  fragmentShader: 'uniform vec3 uA, uB, uC; varying vec3 vP; void main(){ float h=vP.y; vec3 col=mix(uB,uA,smoothstep(0.0,0.6,h)); col=mix(uC*0.6,col,smoothstep(-0.05,0.12,h)); gl_FragColor=vec4(col,1.0); }' }));
+scene.add(sky);
+
+const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.05, 600);
+const sun = new THREE.DirectionalLight(0xa8bcdc, 1.35);   // cool midnight moonlight
+sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.00015; sun.shadow.normalBias = 0.012;
+const SC = sun.shadow.camera; SC.left = -45; SC.right = 45; SC.top = 45; SC.bottom = -45; SC.near = 1; SC.far = 160;   // whole arena casts shadows
+scene.add(sun, sun.target);
+const hemi = new THREE.HemisphereLight(0x4a5a7a, 0x0c0d10, 0.12); scene.add(hemi);
+const rim = new THREE.DirectionalLight(0x8a9ab8, 0.55); rim.position.set(-20, 10, -25); scene.add(rim);
+// focus light: a soft overhead spot that follows the character and pulls the eye to them
+const focus = new THREE.SpotLight(0xe2e8f2, 120, 18, 0.95, 1.0, 2)   // wide cone, full penumbra: a soft pool with no visible edge;
+focus.castShadow = true; focus.shadow.mapSize.set(1024, 1024); focus.shadow.bias = -0.0004; focus.shadow.normalBias = 0.02; focus.shadow.radius = 4;
+scene.add(focus, focus.target);
+
+const _pr = renderer.getPixelRatio();
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth * _pr, innerHeight * _pr, { type: THREE.HalfFloatType, samples: 4 }));   // MSAA scene buffer (alpha-to-coverage on cutouts)
+const sscsPass = new ContactShadowPass(scene, camera, { sun, spot: focus }); sscsPass.enabled = !params.has('nosscs'); SSCS.uSSCSOn.value = sscsPass.enabled ? 1 : 0;
+sscsPass.setSize(innerWidth * _pr, innerHeight * _pr); composer.addPass(sscsPass);   // screen-space contact shadows (feeds the material lighting)
+composer.addPass(new RenderPass(scene, camera));
+const sssPass = new SSSPass(scene, camera); composer.addPass(sssPass);   // screen-space subsurface scattering (world-space profile)
+const gtao = new GTAOPass(scene, camera, innerWidth, innerHeight);
+gtao.updateGtaoMaterial({ radius: 0.45, distanceExponent: 1.4, thickness: 1.2, scale: 1.0, samples: 16, distanceFallOff: 1.0 });
+gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
+gtao.blendIntensity = 0.85; gtao.enabled = !params.has('noao');
+composer.addPass(gtao);
+// volumetric lighting: the key spotlight (with its shadows), pooled lights and the holy beam scattering in the haze
+const volLight = new VolumetricLightPass(camera, gtao.depthTexture, { spot: focus, poolLights: [] }); volLight.enabled = !params.has('novol'); composer.addPass(volLight);
+// GTAO's depth/normal prepass is the depth buffer every later effect reads (AO, soft particles, volumes, distortion, flare
+// occlusion). A global override material would draw cutout surfaces as solid sheets, so the gaps between the skirt strands
+// would occlude what is behind them (the AO / contact-shadow halo). Render it per object instead: cutout materials get a
+// variant that discards exactly like the shaded pass, and translucent effects (afterimages, trails, particles) are left out entirely.
+{
+  const _swap = [];
+  gtao.renderOverride = function (renderer, overrideMaterial, renderTarget, clearColor, clearAlpha) {
+    renderer.getClearColor(this.originalClearColor);
+    const oa = renderer.getClearAlpha(), oac = renderer.autoClear;
+    renderer.setRenderTarget(renderTarget); renderer.autoClear = false;
+    clearColor = overrideMaterial.clearColor || clearColor; clearAlpha = overrideMaterial.clearAlpha || clearAlpha;
+    if (clearColor !== undefined && clearColor !== null) { renderer.setClearColor(clearColor); renderer.setClearAlpha(clearAlpha || 0.0); renderer.clear(); }
+    _swap.length = 0;
+    this.scene.traverseVisible((o) => {
+      const m = o.material; if (!m || Array.isArray(m) || !(o.isMesh || o.isPoints || o.isLine)) return;
+      if (m.transparent || m.colorWrite === false || m.depthWrite === false || o.isPoints || o.isLine) { _swap.push(o, m, 1); o.visible = false; return; }
+      _swap.push(o, m, 0);
+      o.material = (m.alphaTest > 0 && m.map) ? cutoutFor(overrideMaterial, m) : overrideMaterial;
+    });
+    renderer.render(this.scene, this.camera);
+    for (let i = 0; i < _swap.length; i += 3) { const o = _swap[i]; if (_swap[i + 2]) o.visible = true; else o.material = _swap[i + 1]; }
+    renderer.autoClear = oac; renderer.setClearColor(this.originalClearColor); renderer.setClearAlpha(oa);
+  };
+}
+const fire = new VolumeFire(renderer, undefined, { emitLift: 0.9 });
+// heat-haze refraction from sword trails: trails write a height field at half resolution, and the frame is
+// refracted through its gradient with a slight chromatic split (like modern action-RPG slash distortion)
+const distRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+const distortPass = new (class extends Pass {
+  constructor() { super(); this.q = new FullScreenQuad(new THREE.ShaderMaterial({
+    uniforms: { tColor: { value: null }, tH: { value: distRT.texture }, uTexel: { value: new THREE.Vector2() }, uAmt: { value: 0.0035 } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: `uniform sampler2D tColor, tH; uniform vec2 uTexel; uniform float uAmt; varying vec2 vUv;
+      void main(){
+        vec2 g = texture2D(tH, vUv).rg;
+        vec2 off = g * uAmt;
+        gl_FragColor = texture2D(tColor, vUv - off); }` })); }
+  render(r, w, rb) {
+    if (!DISTORT_SCENE.children.some((m) => m.geometry.drawRange.count > 0)) { this.q.material.uniforms.uAmt.value = 0; }
+    else this.q.material.uniforms.uAmt.value = 0.0035;
+    const W = Math.max(4, rb.width >> 1), H = Math.max(4, rb.height >> 1);
+    if (distRT.width !== W || distRT.height !== H) distRT.setSize(W, H);
+    const cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha();
+    DIST_DEPTH.tDepth.value = gtao.depthTexture; DIST_DEPTH.uScreen.value.set(W, H); DIST_DEPTH.uNear.value = camera.near; DIST_DEPTH.uFar.value = camera.far;
+    r.setRenderTarget(distRT); r.setClearColor(0x000000, 0); r.clear(true, false, false);
+    r.render(DISTORT_SCENE, camera); r.setClearColor(cc, ca);
+    const u = this.q.material.uniforms; u.tColor.value = rb.texture; u.uTexel.value.set(1 / W, 1 / H);
+    r.setRenderTarget(this.renderToScreen ? null : w); this.q.render(r);
+  }
+})();
+composer.addPass(distortPass);
+const volPass = new VolumePass(fire, camera, gtao.depthTexture); composer.addPass(volPass);
+const blast = new VolumeFire(renderer, new THREE.Vector3(6, 5, 6), { emitLift: 0.3, cool: 4.0 });   // fast, violent flame bursts   // explosion volume
+const blastPass = new VolumePass(blast, camera, gtao.depthTexture); composer.addPass(blastPass);
+// soft particles: GPU particles live in their own scene and are composited after the depth pre-pass, fading against geometry
+const fxScene = new THREE.Scene();
+// accumulated-field particles: every particle renders into an HDR density buffer at half resolution, which is diffused
+// with a multi-scale blur and composited as one continuous luminous field - dense regions build into glowing mass,
+// thin regions dissipate into haze, and no individual particle ever reads as a stick or a dot
+const pOpt = { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
+const pSharp = new THREE.WebGLRenderTarget(4, 4, pOpt), pAcc = new THREE.WebGLRenderTarget(4, 4, pOpt), pB1 = new THREE.WebGLRenderTarget(4, 4, pOpt), pB2 = new THREE.WebGLRenderTarget(4, 4, pOpt), pQ1 = new THREE.WebGLRenderTarget(4, 4, pOpt), pQ2 = new THREE.WebGLRenderTarget(4, 4, pOpt);
+const blurMat = new THREE.ShaderMaterial({ uniforms: { tIn: { value: null }, uDir: { value: new THREE.Vector2() } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+  fragmentShader: `uniform sampler2D tIn; uniform vec2 uDir; varying vec2 vUv;
+    void main(){ vec4 c = texture2D(tIn, vUv) * 0.2270270270;
+      c += (texture2D(tIn, vUv + uDir * 1.3846153846) + texture2D(tIn, vUv - uDir * 1.3846153846)) * 0.3162162162;
+      c += (texture2D(tIn, vUv + uDir * 3.2307692308) + texture2D(tIn, vUv - uDir * 3.2307692308)) * 0.0702702703;
+      gl_FragColor = c; }` });
+const compMat = new THREE.ShaderMaterial({ uniforms: { tScene: { value: null }, tA: { value: null }, tB: { value: null }, tC: { value: null }, tS: { value: null } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+  fragmentShader: `uniform sampler2D tScene, tA, tB, tC, tS; varying vec2 vUv;
+    void main(){
+      vec4 base = texture2D(tScene, vUv);
+      // density field: a little of the raw accumulation for definition, mostly the diffused field for soft mass
+      vec4 a = texture2D(tA, vUv), b = texture2D(tB, vUv), c = texture2D(tC, vUv);
+      vec4 sh = texture2D(tS, vUv);   // crisp streaks (kind 8): sharp, with only a faint halo from the field
+      vec3 f = a.rgb * 0.45 + b.rgb * 0.8 + c.rgb * 0.55 + sh.rgb * 1.3;
+      float cov = clamp(a.a * 0.45 + b.a * 0.6 + c.a * 0.2, 0.0, 0.95);   // premultiplied coverage: dark streaks darken the scene
+      // soft-saturating response: thin haze stays faint, dense streams build to a hot glow without clipping
+      vec3 g = f / (1.0 + dot(f, vec3(0.1)));
+      gl_FragColor = vec4(base.rgb * (1.0 - cov) + g, base.a); }` });
+const pQuad = new FullScreenQuad(blurMat), cQuad = new FullScreenQuad(compMat);
+const particlePass = new (class extends Pass { constructor(){ super(); this.needsSwap = true; }
+  render(r, w, rb) {
+    const W = Math.max(4, rb.width >> 1), H = Math.max(4, rb.height >> 1);
+    if (pAcc.width !== W || pAcc.height !== H) { pAcc.setSize(W, H); pSharp.setSize(rb.width, rb.height); pB1.setSize(W >> 1, H >> 1); pB2.setSize(W >> 1, H >> 1); pQ1.setSize(W >> 2, H >> 2); pQ2.setSize(W >> 2, H >> 2); }
+    const m = fx.gp.mat.uniforms; m.tDepth.value = gtao.depthTexture; m.uScreen.value.set(W, H); m.uNear.value = camera.near; m.uFar.value = camera.far;
+    TRAIL_DEPTH.tTDepth.value = gtao.depthTexture; TRAIL_DEPTH.uTScreen.value.set(W, H); TRAIL_DEPTH.uTNear.value = camera.near; TRAIL_DEPTH.uTFar.value = camera.far;
+    const cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha();
+    r.setClearColor(0x000000, 0); r.setRenderTarget(pAcc); r.clear(true, false, false); m.uSharp.value = 0; r.render(fxScene, camera);
+    // crisp pass at full resolution: motion-stretched streaks stay sharp lines instead of diffusing into haze
+    m.uScreen.value.set(rb.width, rb.height); r.setRenderTarget(pSharp); r.clear(true, false, false); m.uSharp.value = 1; r.render(fxScene, camera); m.uSharp.value = 0; m.uScreen.value.set(W, H);
+    r.setClearColor(cc, ca);
+    const blur = (src, tmp, dst, px) => {
+      pQuad.material = blurMat; blurMat.uniforms.tIn.value = src.texture; blurMat.uniforms.uDir.value.set(px / src.width, 0); r.setRenderTarget(tmp); pQuad.render(r);
+      blurMat.uniforms.tIn.value = tmp.texture; blurMat.uniforms.uDir.value.set(0, px / tmp.height); r.setRenderTarget(dst); pQuad.render(r);
+    };
+    blur(pAcc, pB2, pB1, 1.0);   // quarter res: soft body
+    blur(pB1, pQ2, pQ1, 1.5);    // eighth res: wide luminous haze
+    compMat.uniforms.tScene.value = rb.texture; compMat.uniforms.tA.value = pAcc.texture; compMat.uniforms.tB.value = pB1.texture; compMat.uniforms.tC.value = pQ1.texture; compMat.uniforms.tS.value = pSharp.texture;
+    r.setRenderTarget(this.renderToScreen ? null : w); cQuad.render(r);
+  } })();
+composer.addPass(particlePass);
+const mblur = new MotionBlurPass(scene, camera, renderer, { strength: 0.4, cameraStrength: 0.4 });
+mblur.enabled = !params.has('nomb');
+composer.addPass(mblur);
+// NaN / Inf kill before bloom: one bad pixel otherwise spreads through the bloom mip chain into a white square
+const NANKILL = { uniforms: { tDiffuse: { value: null }, uTexel: { value: new THREE.Vector2(1 / (innerWidth * renderer.getPixelRatio()), 1 / (innerHeight * renderer.getPixelRatio())) } }, vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  // a non-finite / overflowing pixel is repaired from its finite neighbours (not painted black), so nothing downstream
+  // (SSS / AO blurs, bloom mips) can ever grow it into a square
+  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 uTexel; varying vec2 vUv;
+    bool isnan4(vec4 c){ return any(bvec4(c.r != c.r, c.g != c.g, c.b != c.b, c.a != c.a)); }
+    bool bad(vec4 c){ return isnan4(c) || any(greaterThan(abs(c.rgb), vec3(6e4))); }
+    void main(){ vec4 c = texture2D(tDiffuse, vUv); if (!bad(c)) { gl_FragColor = max(c, vec4(0.0)); return; }
+      // overflow (Inf / huge, no NaN): it is a hot highlight - keep it bright and finite, never black
+      if (!isnan4(c)) { gl_FragColor = vec4(clamp(c.rgb, vec3(0.0), vec3(3e4)), 1.0); return; }
+      // NaN: average the finite neighbours, searching wider rings (1.5, 4, 10, 24 px) before giving up
+      vec4 acc = vec4(0.0); float n = 0.0;
+      for (int r = 0; r < 4; r++) { float rad = r == 0 ? 1.5 : r == 1 ? 4.0 : r == 2 ? 10.0 : 24.0;
+        for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { if (x == 0 && y == 0) continue;
+          vec4 q = textureLod(tDiffuse, vUv + vec2(float(x), float(y)) * uTexel * rad, 0.0); if (!isnan4(q)) { acc += clamp(q, vec4(0.0), vec4(3e4)); n += 1.0; } }
+        if (n > 0.0) break; }
+      gl_FragColor = n > 0.0 ? acc / n : vec4(0.0, 0.0, 0.0, 1.0); }` };
+const nanKill = new ShaderPass(NANKILL);
+const nanKillEarly = new ShaderPass(NANKILL);   // right after the scene render, before SSS / AO / blur passes
+composer.addPass(nanKill);
+composer.insertPass(nanKillEarly, composer.passes.findIndex((q) => q instanceof RenderPass) + 1);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.4, 0.5, 0.9); composer.addPass(bloom);
+composer.addPass(new OutputPass());
+// final grade: subtle radial chromatic aberration, smooth vignette, fine grain + dither (no visible ring / banding)
+const gradePass = new ShaderPass({ uniforms: { uThemeRed: { value: 0 }, uGlow0: { value: new THREE.Vector4() }, uGlow1: { value: new THREE.Vector4() }, tDiffuse: { value: null }, uStrength: { value: 0.3 }, uCA: { value: 0.0018 }, uTime: { value: 0 }, uPulse: { value: 0 }, uFlash: { value: 0 },
+    tDepth: { value: null }, uNear: { value: 0.05 }, uFar: { value: 600 }, uAspect: { value: 1 }, uEye0: { value: new THREE.Vector4() }, uEye1: { value: new THREE.Vector4() }, uEyeBurst: { value: 0 }, uDark: { value: 0 }, uBurst: { value: new THREE.Vector4() } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+  fragmentShader: `#include <packing>
+    uniform sampler2D tDiffuse; uniform float uStrength; uniform float uCA; uniform float uTime; uniform float uPulse; uniform float uFlash; varying vec2 vUv;
+    uniform sampler2D tDepth; uniform float uNear, uFar, uAspect, uEyeBurst, uDark; uniform vec4 uBurst; uniform vec4 uEye0, uEye1;   // eye: xy = screen uv, z = view distance, w = intensity
+    float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
+    // per-eye occlusion: the eye is visible only where nothing in the depth buffer sits in front of it (soft, 13 taps)
+    float eyeVis(vec4 e){
+      if (e.w <= 0.0 || e.x < -0.1 || e.x > 1.1 || e.y < -0.1 || e.y > 1.1) return 0.0;
+      float v = 0.0;
+      for (int i = 0; i < 13; i++) { float a = float(i) * 2.39996; float r = sqrt(float(i) / 13.0) * 0.006;
+        vec2 uv = e.xy + vec2(cos(a), sin(a)) * r * vec2(1.0 / uAspect, 1.0);
+        float sz = -perspectiveDepthToViewZ(texture2D(tDepth, clamp(uv, 0.001, 0.999)).r, uNear, uFar);
+        v += smoothstep(e.z - 0.05, e.z - 0.01, sz); }
+      return v / 13.0; }
+    // physical-ish anamorphic lens response for one bright point: hot core, bloom halo, long horizontal streak, ghosts
+    uniform float uThemeRed;
+    ${GHOST_GLSL}
+    uniform vec4 uGlow0, uGlow1;
+    // bone form eyes: a soft glowing light in each skull socket - bright core, soft halo spilling over the socket rim,
+    // sized in world units (scales with distance), occluded by the depth buffer. No streaks, no ghosts: not a lens flare.
+    vec3 eyeGlow(vec4 e, float vis){
+      if (vis <= 0.001) return vec3(0.0);
+      vec2 d = (vUv - e.xy) * vec2(uAspect, 1.0); float r = length(d) * e.z / 3.0; float I = e.w * vis;
+      return vec3(0.2, 1.9, 2.05) * (exp(-r * r / 0.0000022) * 2.2 + exp(-r / 0.0042) * 0.65 + exp(-r / 0.015) * 0.12) * I; }
+    vec3 eyeFlare(vec4 e, float vis){
+      if (vis <= 0.001) return vec3(0.0);
+      vec2 d = (vUv - e.xy) * vec2(uAspect, 1.0); float r = length(d); float I = e.w * vis;
+      float L = 0.22 + uEyeBurst * 1.7;                                         // streak length grows with the burst (huge on the transform)
+      float core = exp(-r * r / 0.000012) * 3.0;
+      float halo = exp(-r / 0.012) * 0.55 + exp(-r / 0.05) * 0.12 + uEyeBurst * (exp(-r / 0.06) * 0.45 + exp(-r / 0.2) * 0.12);
+      float rays = uEyeBurst * exp(-abs(d.y) / 0.0045) * exp(-abs(d.x) / 0.9) * 0.9;   // transform: a long filmic anamorphic streak across the frame
+      float streak = exp(-abs(d.y) / (0.0016 + 0.005 * uEyeBurst)) * exp(-pow(abs(d.x) / L, 0.8) * 3.0);
+      float streak2 = exp(-abs(d.y) / 0.006) * exp(-abs(d.x) / (L * 0.35)) * 0.25;   // soft wider sheath
+      vec2 c = vec2(0.5); vec2 g1 = c - (e.xy - c) * 0.55, g2 = c - (e.xy - c) * 1.15;
+      float ghost = smoothstep(0.03, 0.02, length((vUv - g1) * vec2(uAspect, 1.0))) * 0.05 + exp(-length((vUv - g2) * vec2(uAspect, 1.0)) / 0.04) * 0.04;
+      vec3 hot = vec3(1.0, 0.62, 0.52), red = vec3(1.0, 0.04, 0.02), deep = vec3(0.55, 0.0, 0.01);
+      return (hot * core * (1.0 + uEyeBurst) + red * (halo + streak * 1.6 + rays) + deep * (streak2 + ghost)) * I; }
+    void main(){ vec2 d = (vUv - 0.5) * vec2(1.0, 0.82); vec2 off = (vUv - 0.5) * dot(d, d) * uCA * 8.0;
+      vec4 c = texture2D(tDiffuse, vUv); c.r = texture2D(tDiffuse, vUv + off).r; c.b = texture2D(tDiffuse, vUv - off).b;
+      { float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722)); c.rgb = max(mix(vec3(l), c.rgb, 1.18), 0.0); }   // gentle saturation after AgX
+      c.rgb += (h(gl_FragCoord.xy + uTime) - 0.5) * 0.018 * (1.0 - dot(c.rgb, vec3(0.33)));
+      float v = 1.0 - (uStrength + uPulse * 0.45) * smoothstep(0.0, 1.0, pow(dot(d, d) * 2.2, 1.35));
+      c.rgb *= v;
+      { float L = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722)); vec3 hc = max((c.rgb - 0.22) * (1.0 + 0.45 * uDark) + 0.22, 0.0); c.rgb = mix(c.rgb, hc * (1.0 - 0.3 * uDark * (1.0 - smoothstep(0.3, 1.0, L))), uDark); }   // charge: the world dims a little and the contrast hardens as power builds
+      // power pulse: the world drains toward blood red at the edges while energy gathers / releases
+      float edge = smoothstep(0.05, 0.6, dot(d, d) * 2.2) * uPulse; float lum = dot(c.rgb, vec3(0.3, 0.55, 0.15));
+      c.rgb = mix(c.rgb, ghostify(vec3(lum * 1.1, lum * 0.08, lum * 0.08), 1.0 - uThemeRed), edge * 0.7);
+      c.rgb = mix(c.rgb, vec3(1.0, 0.82, 0.8), uFlash * 0.75) + vec3(0.6, 0.02, 0.02) * uFlash * 0.4;   // transformation flash
+      c.rgb += eyeFlare(uEye0, eyeVis(uEye0)) + eyeFlare(uEye1, eyeVis(uEye1));
+      c.rgb += eyeGlow(uGlow0, eyeVis(uGlow0)) + eyeGlow(uGlow1, eyeVis(uGlow1));
+      if (uBurst.w > 0.001) {   // impact lens flash: blinding core, wide anamorphic streak, ghosts, exposure bloom
+        float bv = eyeVis(vec4(uBurst.xyz, 1.0)); vec2 bd = (vUv - uBurst.xy) * vec2(uAspect, 1.0); float br = length(bd); float I = uBurst.w * bv;
+        float core = exp(-br * br / 0.0012) * 4.0 + exp(-br / 0.05) * 0.9 + exp(-br / 0.22) * 0.25;
+        float streak = exp(-abs(bd.y) / 0.004) * exp(-abs(bd.x) / 0.55) * 1.6 + exp(-abs(bd.y) / 0.02) * exp(-abs(bd.x) / 0.25) * 0.35;
+        vec2 cc = vec2(0.5); float gh = exp(-length((vUv - (cc - (uBurst.xy - cc) * 0.7)) * vec2(uAspect, 1.0)) / 0.05) * 0.25 + exp(-length((vUv - (cc - (uBurst.xy - cc) * 1.3)) * vec2(uAspect, 1.0)) / 0.09) * 0.12;
+        c.rgb += ghostify((vec3(1.0, 0.75, 0.62) * core + vec3(1.0, 0.12, 0.05) * streak + vec3(0.9, 0.05, 0.03) * gh) * I + vec3(0.35, 0.06, 0.04) * I * 0.6 * bv, 1.0 - uThemeRed);   // + exposure flash; bone form: ghost cyan
+      }   // lens response happens in the lens: after the scene, unaffected by vignette
+      c.rgb += (h(gl_FragCoord.xy) - 0.5) / 255.0; gl_FragColor = c; }` });
+composer.addPass(gradePass);
+// final edge anti-aliasing on the graded image (the scene itself is already 4x MSAA; this catches post / thin-edge aliasing)
+const smaaPass = new SMAAPass(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio()); composer.addPass(smaaPass);
+
+const _sunV = new THREE.Vector3();
+addEventListener('resize', () => {
+  const pr = targetPR(); renderer.setPixelRatio(pr); composer.setPixelRatio(pr);
+  if (typeof blood !== 'undefined') blood.setSize(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio());
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); gtao.setSize(innerWidth, innerHeight); sscsPass.setSize(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio()); for (const q of [nanKill, nanKillEarly]) q.uniforms.uTexel.value.set(1 / (innerWidth * renderer.getPixelRatio()), 1 / (innerHeight * renderer.getPixelRatio()));
+});
+
+// ---------------------------------------------------------------- game
+setStatus('Loading');
+const char = await loadCharacter(renderer); mark('character');
+setStatus('Loading');
+const lib = await loadAnimLib(); mark('anims');
+const feetBaked = fetch('assets/foot_tables.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);   // baked foot-matching tables
+setStatus('Loading');
+const world = new World(scene);
+const blood = new BloodField(renderer, scene, camera); blood.setSize(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio());
+for (const m of [world.matFloor, world.matBlock, world.matAccent, world.matDark]) applyBloodToMaterial(m);
+const input = new Input(renderer.domElement);
+const fx = new FX(scene, camera);
+fx.gp = new GPUParticles(renderer, scene); scene.remove(fx.gp.points); fxScene.add(fx.gp.points); fx.fieldScene = fxScene;
+const weapons = new Weapons(char, scene);
+const hud = new HUD(document.getElementById('hud'));
+const player = new Player({ char, lib, world, input, fx, weapons, scene, hud });
+const photo = new PhotoMode({ camera, dom: renderer.domElement, player, char, weapons, input });
+const skirt = new Skirt(char, world);
+const rig = new CameraRig(camera, world);
+player.pos.set(0, 0, -2); player.yaw = 0;
+// hide alt helmet set (Berserk) for now
+for (const n of ['BerserkHelmet', 'BerserkGorget', 'BerserkVisor']) { const o = char.root.getObjectByName(n); if (o) o.visible = false; }
+const bz = new Berserk(scene, char, fx, world); bz.blood = blood; fx.blood = blood; bz.vol = fire; fx.blast = blast;
+player.onTransform = () => { const on = bz.toggle(player); if (on) { rig.boom(2.0, 14); fx.addShake(0.9); fx.hitstop = Math.max(fx.hitstop, 0.1); input.rumble(1, 1, 320); } else rig.boom(0.6, 4); };   // one punchy beat at the blade apex
+fx.surf = bz.surf; fx.bz = bz;
+const spirit = new Spirit(scene, char, fx, weapons, bz);   // bone form: ghostfire eyes, spirit wisps, blade ghostfire
+player.onSwing = () => bz.addSwing(); hud.bz = bz;
+bz.onReady = () => { player.input.rumble(0.8, 0.5, 260); };   // no banner: the eyes, embers and red tracers say it
+const ghosts = new Afterimages(char, scene);
+const scorch = new ScorchField(); fx.cx.scorchField = scorch; loadCharTextures();
+for (const m of [world.matFloor, world.matBlock, world.matAccent, world.matDark]) applyScorchToMaterial(m);   // body surface samples (used by the dash streak)
+// ---- the Sanctum of the Arbiter (boss arena), combat (health / stamina / death), the boss
+const arena = new Arena(scene, world, fx.gp); applyScorchToMaterial(arena.floorMat);
+const ZONES = {
+  hub: { sun: { color: 0xa8bcdc, intensity: 1.35, dir: new THREE.Vector3(22, 9, 10) }, hemi: { sky: 0x4a5a7a, ground: 0x0c0d10, intensity: 0.06 }, rim: { color: 0x8a9ab8, intensity: 0.55 },
+    focus: { color: 0xe2e8f2, intensity: 95 }, fog: { color: 0x040507, density: 0.011 }, bg: 0x030405, sky: { a: [0.003, 0.004, 0.007], b: [0.009, 0.012, 0.018], c: [0.02, 0.025, 0.034] }, envI: 0.04 },
+  arena: arena.profile() };
+const _sF = new THREE.Vector3(), _sR = new THREE.Vector3(), _sU = new THREE.Vector3(), _sP = new THREE.Vector3(), _sUp = new THREE.Vector3(0, 1, 0), _sX = new THREE.Vector3(1, 0, 0);
+const _fc = new THREE.Vector3(), _fcAt = new THREE.Vector3(); let _fcInit = false, _fcR = 6;
+let lunge = null, _lungeT = 0; let zone = 'hub'; let _ftAvg = 1 / 60, _drsT = 0, _drsUp = 0; const _lockW = new THREE.Vector3(); let _lockFor = null, _lockS = null; let _bzWas = false; const sunDir = ZONES.hub.sun.dir.clone().normalize().multiplyScalar(62);
+function applyZone(z) {
+  const Z = ZONES[z]; zone = z;
+  sun.color.set(Z.sun.color); sun.intensity = Z.sun.intensity; sunDir.copy(Z.sun.dir).normalize().multiplyScalar(62);
+  hemi.color.set(Z.hemi.sky); hemi.groundColor.set(Z.hemi.ground); hemi.intensity = Z.hemi.intensity; rim.color.set(Z.rim.color); rim.intensity = Z.rim.intensity;
+  focus.color.set(Z.focus.color); focus.intensity = Z.focus.intensity; scene.fog.color.set(Z.fog.color); scene.fog.density = Z.fog.density; scene.background.set(Z.bg);
+  sky.material.uniforms.uA.value.setRGB(...Z.sky.a); sky.material.uniforms.uB.value.setRGB(...Z.sky.b); sky.material.uniforms.uC.value.setRGB(...Z.sky.c); scene.environmentIntensity = Z.envI;
+  volLight.density = z === 'arena' ? 0.03 : 0.012; volLight.floorY = z === 'arena' ? ARENA_C.y : 0;
+  arena.active = z === 'arena'; arena.group.visible = arena.active; if (!arena.active) for (const L of arena.lights) L.intensity = 0; world.group.visible = !arena.active; hud.inArena = arena.active;
+  for (const d of world.dummies) if (d.group && !d.isBoss) d.group.visible = !arena.active;
+  if (window.__lightTest && window.__lightTest.saved) window.__lightTest.saved = null;
+}
+function teleport(p, yaw) {
+  // hard cut (under the black veil): the camera's follow state jumps with the player - no drift across the map
+  const dp = new THREE.Vector3().subVectors(p, player.pos); rig.pivot.add(dp); rig.anchor.add(dp); rig.lockAim.add(dp); rig.bigK = 0;
+  player.pos.copy(p); player.vel.set(0, 0, 0); player.yaw = yaw; player.action = null; player.lock = null;
+  player.group.position.copy(p); skirt.inited = false; rig.yaw = yaw + Math.PI; rig.pitch = 0.2;
+  if (mblur.reset) mblur.reset();
+}
+const ARENA_SPAWN = ARENA_C.clone().add(new THREE.Vector3(0, 0, ARENA_R - 4)), HUB_SPAWN = new THREE.Vector3(0, 0, -2);
+let boss = null;
+const combat = new Combat({ player, bz, hud, fx, world, input, scene, onReset: () => {
+  if (zone === 'arena') { teleport(ARENA_SPAWN, Math.PI); if (boss) boss.reset(); } else teleport(HUB_SPAWN, 0);
+} });
+combat.bloodHit = (p, dir, dmg) => { if (!bz.drops) return; for (let i = 0; i < 4 + dmg / 60; i++) bz.drops.fling(p.clone(), dir.clone().multiplyScalar(1.5 + Math.random() * 2).add(new THREE.Vector3((Math.random() - 0.5) * 2, Math.random() * 2, (Math.random() - 0.5) * 2)), 0.006); };
+let warp = null;   // fade through black between the training grounds and the sanctum
+function startWarp() { if (warp || combat.dead) return; warp = { t: 0, to: zone === 'arena' ? 'hub' : 'arena', done: false }; }
+function updateWarp(dt) {
+  if (!warp) return;
+  warp.t += dt; const v = document.getElementById('veil');
+  if (!warp.done) { v.style.opacity = Math.min(1, warp.t / 0.6); if (warp.t >= 0.65) {
+    warp.done = true; warp.t = 0; applyZone(warp.to);
+    if (warp.to === 'arena') { teleport(ARENA_SPAWN, Math.PI); if (boss) boss.reset(); } else { teleport(HUB_SPAWN, 0); if (boss) { boss.reset(); combat.boss = null; } }
+    combat.hp = combat.maxHp; combat.st = combat.maxSt;
+  } } else { v.style.opacity = Math.max(0, 1 - Math.max(0, warp.t - 0.25) / 0.8); if (warp.t > 1.05) warp = null; }   // hold black a beat after the cut, then fade in
+}
+const bossReady = BossModel.load(renderer).then((m) => {
+  boss = new Arbiter({ model: m, scene, camera, world, fx, combat, player, arena, rig, hud });
+  boss.onDefeat = () => { combat.felled(); };
+  window.GAME.boss = boss; volLight.beam = boss.beam;
+  lunge = new LungeBeam(scene, fx.gp); volLight.beams = [boss.beam, lunge.beam];   // Lunging Strike's frost lance (bone form)
+}).catch((e) => console.error('boss load failed', e));
+// ---- point-light pool: every effect keeps its own PointLight (position / colour / intensity), but those are
+// "virtual" (never rendered); each frame the POOL_N most significant ones near the camera are copied into a fixed set
+// of real lights. Every lit shader is therefore compiled for exactly POOL_N point lights (instead of ~20 unrolled
+// loops): far faster shader compiles at load, cheaper pixels every frame, and the light count can never change.
+const POOL_N = 6; const _plVirtual = [], _plReal = [], _plTmp = new THREE.Vector3();
+function setupLightPool() {
+  scene.traverse((o) => { if (o.isPointLight && !o.userData.pool) { o.visible = false; _plVirtual.push(o); } });
+  for (let i = 0; i < POOL_N; i++) { const L = new THREE.PointLight(0xffffff, 0, 1, 2); L.userData.pool = true; scene.add(L); _plReal.push(L); }
+  volLight.poolLights = _plReal;
+}
+function updateLightPool() {
+  const cam = camera.position, live = [];
+  for (const v of _plVirtual) { if (v.intensity <= 0.01) continue; let vis = true; for (let o = v.parent; o; o = o.parent) if (!o.visible) { vis = false; break; } if (!vis) continue;
+    v.getWorldPosition(_plTmp); const d2 = _plTmp.distanceToSquared(cam); live.push([v.intensity * (v.distance > 0 ? v.distance * v.distance : 100) / (1 + d2 * 0.04), v, _plTmp.clone()]); }
+  live.sort((a, b) => b[0] - a[0]);
+  for (let i = 0; i < POOL_N; i++) { const R = _plReal[i], e = live[i];
+    if (!e) { R.intensity = 0; continue; }
+    const v = e[1]; R.position.copy(e[2]); R.color.copy(v.color); R.intensity = v.intensity; R.distance = v.distance; R.decay = v.decay; }
+}
+// every lit material gets the contact-shadow term (new materials - boss, arena, weapons - are picked up as they appear)
+let _sscsScan = 0;
+function scanContactShadows() { scene.traverse((o) => { if (o.isMesh && o.material && !Array.isArray(o.material) && o.receiveShadow !== false) applyContactShadows(o.material); }); }
+const debugView = new DebugViews(renderer, scene, camera);
+window.GAME = { debugView, sscsPass, SSCS, photo, combat, arena, applyZone, startWarp, sssPass, fire, blood, bz, mblur, player, skirt, world, weapons, fx, rig, lib, char, renderer, scene, camera, input, composer, gradePass, blast };
+
+let slow = 1; let paused = false;
+const debugInfo = () => {
+  const a = player.action;
+  const t = (k, v) => `<label><input type="checkbox" data-k="${k}" ${v ? 'checked' : ''}> ${k}</label>`;
+  return `<b>DEBUG</b><br>state: ${a ? a.key + ' t=' + a.t.toFixed(2) : 'locomotion'}<br>speed: ${player.speed.toFixed(2)} m/s · stride ${player.strideK.toFixed(2)}<br>
+    planter ${player.planterW.toFixed(2)} · hipDrop ${player.hipDrop.toFixed(3)}<br>stance ${player.stance} · tier ${weapons.tier}<br>fps ${fps.toFixed(0)}<br>
+    <div class="toggles">${t('ik', player.debug.ik)}${t('planter', player.debug.planter)}${t('lean', player.debug.lean)}${t('warp', player.debug.warp)}${t('cloth', skirt.enabled)}</div>
+    <div>view (F4): <select data-view>${DEBUG_VIEW_MODES.map((m) => `<option ${m === debugView.mode ? 'selected' : ''}>${m}</option>`).join('')}</select></div>
+    <div>motion blur: M · slow-mo: P / dpad-down · Berserk: V / L3 / dpad-up</div>`;
+};
+document.getElementById('hud').addEventListener('change', (e) => {
+  if (e.target.dataset && 'view' in e.target.dataset) { debugView.set(e.target.value); return; }
+  const k = e.target.dataset && e.target.dataset.k; if (!k) return;
+  if (k === 'cloth') { skirt.enabled = e.target.checked; skirt.inited = false; } else player.debug[k] = e.target.checked;
+});
+
+let last = performance.now(), fps = 60, berserk = false;
+const lockScreen = new THREE.Vector3();
+function frame(now) {
+  requestAnimationFrame(frame);
+  const rawFt = (now - last) / 1000;
+  { // dynamic resolution: watch the smoothed frame time; step the render scale down when frames run long, back up with headroom
+    _ftAvg = _ftAvg * 0.95 + Math.min(0.1, Math.max(0, rawFt)) * 0.05; _drsT += Math.max(0, rawFt);
+    if (_drsT > 2.0 && !document.getElementById('loading')) {
+      let ns = renderScale; if (_ftAvg > 0.0205 && renderScale > 0.6) ns = renderScale - 0.1; else if (_ftAvg < 0.0175 && renderScale < 1) { _drsUp += _drsT; if (_drsUp > 6) { ns = renderScale + 0.1; _drsUp = 0; } } else _drsUp = 0;
+      _drsT = 0; if (Math.abs(ns - renderScale) > 0.01) { renderScale = Math.round(ns * 10) / 10; dispatchEvent(new Event('resize')); }
+    }
+  }
+  let dt = Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;   // (the first rAF timestamp can predate the startup clock: never a negative step) fps = fps * 0.95 + (1 / Math.max(dt, 1e-4)) * 0.05;
+  input.update(dt);
+  const PH = photo.on; let gdt = 0;   // photo mode: the whole game is frozen, only the free camera moves
+  if (PH) { input.pressed('camMode'); input.pressed('mblur'); input.pressed('slow'); }
+  if (!PH && input.pressed('camMode')) { const m = rig.toggleMode(); hud.toast(m === 'iso' ? 'Isometric camera' : 'Third-person camera'); }
+  if (!PH && input.pressed('mblur')) { mblur.enabled = !mblur.enabled; hud.toast(mblur.enabled ? 'Motion blur on' : 'Motion blur off'); }
+  if (!PH && (input.pressed('slow') || input.pressed('dpadDown'))) { slow = slow === 1 ? 0.25 : 1; hud.toast(slow < 1 ? 'Slow motion' : 'Normal speed'); }
+  const canStart = () => !player.action || (player.action.mv.cancel && player.action.t >= (player.action.mv.cancel.attack ?? 9));
+  // Berserk: entering it restores you to full health; while it burns it slowly drains you (never below 1 HP itself)
+  if (bz.active && !_bzWas) { combat.hp = combat.maxHp; combat.hpChip = combat.maxHp; }
+  if (bz.active && !combat.dead && !PH) combat.hp = Math.max(Math.min(combat.hp, 1), combat.hp - combat.maxHp * 0.015 * dt * slow);
+  _bzWas = bz.active;
+  bz.arenaRules = arena.active; combat.staminaRules = arena.active; if (!arena.active) combat.st = combat.maxSt;   // hit-based Berserk only in the Sanctum; swing-based in the test area
+  if (!PH && (input.pressed('arena') || input.pressed('dpadRight'))) startWarp();
+  if (!PH && (input.pressed('helmet') || input.pressed('dpadUp') || input.pressed('berserk')) && canStart()) {
+    if (bz.active || bz.ready) player.startAction(player.stance + (bz.active ? '/calm' : '/berserk'), { blendIn: 0.15 });
+  }
+  // Berserk runs on a timer: when it burns out, the beast recedes by itself (power-down as soon as you're free to)
+  if (!PH && bz.active && (bz.timer <= 0 || bz.broken) && (canStart() || bz.broken) && !combat.dead && !(player.action && /\/(calm|berserk)$/.test(player.action.key))) player.startAction(player.stance + '/calm', { blendIn: 0.2 });
+  if (!PH) {
+  fx.post.slow = Math.max(0, fx.post.slow - dt);
+  gdt = dt * slow * (window.__timeScale ?? 1) * (fx.post.slow > 0 ? 0.3 : 1);   // release slow-mo   // __timeScale: dev hook for capturing frames
+  if (fx.hitstop > 0) { fx.hitstop -= dt; gdt *= 0.05; }
+  player.berserk = bz.active;
+  weapons.setBaseTier(bz.active || (player.morphEarly && player.action && player.action.mv.transformAt !== undefined && player.action.mv.clip !== 'calm') ? 1 : 0);   // Berserk: the greatsword rests in its 2nd phase
+  fx.gp.setGridCenter(player.pos);
+  if (!combat.dead) { player.update(gdt * (bz.active ? 1.15 : 1), camera); combat.postPose(); }
+  if (lunge) { _lungeT += gdt; lunge.update(player, gdt, _lungeT); }
+  world.artsMul = bz.active ? 1.5 : 1;   // Berserk: everything about you runs ~15% faster
+  combat.update(gdt, dt);
+  if (boss) boss.update(gdt); arena.update(gdt, performance.now() / 1000, player.pos);
+  ghosts.update(gdt, player, bz.active);
+  skirt.update(gdt);
+  weapons.update(gdt);
+  world.update(gdt);
+  fx.update(gdt, player, weapons);
+  spirit.update(gdt, player); bz.update(gdt, player);
+  blood.update(gdt);
+  if (blast.burstPos) { if (blast.noFire) { blast.shock = Math.max(0, blast.shock - gdt * 1.6); blast.time += gdt; } else blast.update(gdt, blast.anchor, 0); }
+  fx.gp.update(gdt, renderer.getPixelRatio(), innerHeight);
+  rig.update(dt, player, input, fx);
+  } else { input.mouseDX = input.mouseDY = 0; input.wheel = 0; photo.updateCamera(); }
+  updateWarp(dt); sky.position.copy(camera.position);
+  const gdtF = PH ? 0 : gdt;
+  for (const ev of player.events) {
+    // (tier changes are shown by the charge pips and the blade itself - no banner)
+  }
+  player.events.length = 0;
+  // shadow follows player
+  const p = player.group.position;
+  {   // texel-snapped shadow camera: it follows the player only in whole shadow-map texels (in light space), so static
+      // geometry rasterises identically every frame - no crawling / reshaping shadow edges as you move
+    const texel = (SC.right - SC.left) / sun.shadow.mapSize.x;
+    _sF.copy(sunDir).normalize().negate(); _sR.crossVectors(_sF, Math.abs(_sF.y) > 0.99 ? _sX : _sUp).normalize(); _sU.crossVectors(_sR, _sF);
+    const r = Math.round(p.dot(_sR) / texel) * texel, u = Math.round(p.dot(_sU) / texel) * texel, f = p.dot(_sF);
+    _sP.copy(_sR).multiplyScalar(r).addScaledVector(_sU, u).addScaledVector(_sF, f);
+    sun.position.copy(_sP).add(sunDir); sun.target.position.copy(_sP);
+  }
+  if (window.__lightTest) {   // DEV ONLY (tests): a strong light straight behind the character, opposite the camera, others dimmed
+    const t = window.__lightTest; if (!t.saved) t.saved = { s: sun.intensity, f: focus.intensity, r: rim.intensity };
+    const dx = p.x - camera.position.x, dz = p.z - camera.position.z, l = Math.hypot(dx, dz) || 1;
+    sun.position.set(p.x + dx / l * 40, p.y + (t.h ?? 6), p.z + dz / l * 40); sun.intensity = t.I ?? 8; focus.intensity = t.f ?? 0; rim.intensity = 0;
+  } else if (window.__lightTestOff) { const t = window.__lightTestOff; sun.intensity = t.s; focus.intensity = t.f; rim.intensity = t.r; window.__lightTestOff = null; }
+  // one key-light behaviour everywhere (the hub's, which reads right): a soft gaussian pool riding just above the
+  // player, brightest at the centre; in the Sanctum its volumetric beam and dust hang in the same cone
+  focus.angle = 0.72; focus.penumbra = 1.0; focus.distance = 18;
+  focus.position.set(p.x + 0.8, p.y + 7.5, p.z + 1.2); focus.target.position.set(p.x, p.y + 0.6, p.z);
+  if (zone === 'arena') arena.setShaft(p.x + 0.4, p.z + 0.6, Math.tan(focus.angle) * 7.5 * 0.7, 1, 7.5);
+
+  _sunV.copy(sun.position).sub(sun.target.position).normalize().transformDirection(camera.matrixWorldInverse); SSS.uSunDirView.value.copy(_sunV);
+  {   // subsurface profile per form: bone = waxy white jade (near-white light spreading wide and soft); Berserk = blood and
+      // flesh (red travels far, green/blue are absorbed quickly) - same physical model, different material
+    const r = THEME.uThemeRed.value;
+    sssPass.distance.set(0.028 + (0.036 - 0.028) * r, 0.026 + (0.0085 - 0.026) * r, 0.022 + (0.0045 - 0.022) * r);
+    SSS.uSssDist.value.copy(sssPass.distance);
+    SSS.uSssTint.value.setRGB(0.9 + 0.1 * r, 1.0 - 0.75 * r, 0.96 - 0.86 * r);   // bone: cool white-jade light; Berserk: blood red
+    SSS.uNBias.value.set(sun.shadow.normalBias, focus.shadow.normalBias);
+    SSS.uSunRange.value = sun.shadow.camera.far - sun.shadow.camera.near; SSS.uSpotNF.value.set(focus.shadow.camera.near, focus.shadow.camera.far);
+  } SSS.uSunColor.value.copy(sun.color).multiplyScalar(sun.intensity);
+  // lock marker
+  if (player.lock) {
+    // steady reticle: a smoothed world anchor (no animation bob), projected with the final camera, eased on screen
+    if (_lockFor !== player.lock) { _lockFor = player.lock; _lockW.copy(player.lock.pos); _lockS = null; }
+    _lockW.lerp(player.lock.pos, 1 - Math.exp(-8 * dt)); camera.updateMatrixWorld();
+    lockScreen.copy(_lockW).project(camera);
+    if (lockScreen.z < 1) { const x = (lockScreen.x * 0.5 + 0.5) * innerWidth, y = (-lockScreen.y * 0.5 + 0.5) * innerHeight;
+      if (!_lockS) _lockS = { x, y }; const k = 1 - Math.exp(-28 * dt); _lockS.x += (x - _lockS.x) * k; _lockS.y += (y - _lockS.y) * k; hud.lockMarker(_lockS); }
+    else { hud.lockMarker(null); _lockFor = null; }
+  }
+  else hud.lockMarker(null);
+  if (!PH) hud.update(dt, player, input, debugInfo);
+  if (PH !== photo._mbWas) { if (PH) { photo._mb = mblur.enabled; mblur.enabled = false; } else mblur.enabled = photo._mb ?? mblur.enabled; photo._mbWas = PH; }
+  mblur.prepare(dt);
+  fx.post.pulse = Math.max(0, fx.post.pulse - dt * 1.6); fx.post.ca = Math.max(0, fx.post.ca - dt * 2.5);
+  {   // eye lens flares: project the berserk eyes to the screen each frame
+    const U = gradePass.uniforms; U.tDepth.value = gtao.depthTexture; U.uNear.value = camera.near; U.uFar.value = camera.far; U.uAspect.value = camera.aspect; U.uEyeBurst.value = bz.eyeBurst || 0; U.uThemeRed.value = THEME.uThemeRed.value;
+    const eyes = bz.eyeData || [];
+    [U.uEye0, U.uEye1].forEach((u, i) => { const e = eyes[i]; if (!e || e.I <= 0.001) { u.value.set(0, 0, 0, 0); return; }
+      const q = e.p.clone().project(camera); const dist = -e.p.clone().applyMatrix4(camera.matrixWorldInverse).z;
+      u.value.set(q.x * 0.5 + 0.5, q.y * 0.5 + 0.5, q.z < 1 && dist > 0 ? dist : -1, q.z < 1 && dist > 0 ? e.I : 0); });
+    const gl = spirit.glowData || [];
+    [U.uGlow0, U.uGlow1].forEach((u, i) => { const e = gl[i]; if (!e || e.I <= 0.001) { u.value.set(0, 0, 0, 0); return; }
+      const q = e.p.clone().project(camera); const dist = -e.p.clone().applyMatrix4(camera.matrixWorldInverse).z;
+      u.value.set(q.x * 0.5 + 0.5, q.y * 0.5 + 0.5, q.z < 1 && dist > 0 ? dist : -1, q.z < 1 && dist > 0 ? e.I : 0); });
+  }
+  scorch.update(gdtF);
+  fx.post.dark = Math.max(0, (fx.post.dark || 0) - dt * 1.2); gradePass.uniforms.uDark.value = fx.post.dark;
+  {   // impact lens flash: project and decay
+    const B = fx.post.burst; const U = gradePass.uniforms.uBurst.value;
+    if (B && B.I > 0.001) { const q = B.p.clone().project(camera); const dist = -B.p.clone().applyMatrix4(camera.matrixWorldInverse).z; U.set(q.x * 0.5 + 0.5, q.y * 0.5 + 0.5, dist, q.z < 1 && dist > 0 ? B.I : 0); B.I *= Math.exp(-dt * 9); }
+    else U.w = 0;
+  }
+  gradePass.uniforms.uPulse.value = fx.post.pulse; fx.post.flash = Math.max(0, (fx.post.flash || 0) - dt * 3.5); gradePass.uniforms.uFlash.value = fx.post.flash; gradePass.uniforms.uCA.value = 0.0009 + fx.post.ca * 0.006;   // halved by request
+  // volume passes only run while there is something to draw (a full-screen ray-march is expensive)
+  distortPass.enabled = DISTORT_SCENE.children.some((m) => m.geometry.drawRange.count > 0);   // only while a trail exists
+  volPass.enabled = (fire.alive && !fire.noFire) || fire.shock > 0.001;
+  blastPass.enabled = (blast.alive && !blast.noFire) || blast.shock > 0.001;
+  blood.renderReflection([fx.gp.points]);
+  updateLightPool();
+  if (--_sscsScan <= 0) { _sscsScan = 90; scanContactShadows(); }
+  if (debugView.active) debugView.render(); else composer.render();   // F4: material-ID / mesh-ID / normals / lighting / wireframe
+}
+// warm-up behind the loading screen: every hidden mesh (berserk helmet/gorget/visor, skirt), the fluid fire and blast
+// simulations, particles, blood and every post pass are compiled/allocated now, so toggling Berserk never hitches
+mark('pre-boss'); await bossReady; mark('boss');   // the boss is part of the load: nothing streams in (or compiles) after the curtain lifts
+{
+  // Every shader the session can ever need is compiled here, behind the loading screen, with the scene's final light
+  // set (the light count is part of every program, so lights never appear/disappear later): the hub, the Sanctum,
+  // the Arbiter and all his effects, every hidden mesh (berserk helmet, skirt, VFX), shadow-depth and contact-shadow
+  // depth variants, particles and every post pass. KHR_parallel_shader_compile keeps the loading screen animating.
+  for (const k of ['r', 'l', 'gs']) fx.trail(k);   // swing trails (and their distortion meshes) exist before the first swing
+  scanContactShadows();
+  setupLightPool();
+  const shown = [];
+  scene.traverse((o) => { if (!o.isLight && !o.visible) { shown.push([o, o.frustumCulled]); o.visible = true; o.frustumCulled = false; } else if (o.isMesh || o.isPoints || o.isLine) { shown.push([o, o.frustumCulled, true]); o.frustumCulled = false; } });
+  const c = player.pos.clone(), dt0 = 1 / 60;
+  fire.update(dt0, c, 0.5); blast.update(dt0, c, 0.5);
+  for (const kind of [0, 1, 3, 5]) fx.gp.emit(c.clone().setY(-50), new THREE.Vector3(), 0.02, kind, 0.01);
+  blood.update(dt0);
+  renderer.setRenderTarget(composer.renderTarget1);   // compile the variants actually used (linear HDR target), not canvas ones
+  mark('warm-start'); try { const all = (async () => { await renderer.compileAsync(scene, camera); await renderer.compileAsync(fxScene, camera); await renderer.compileAsync(DISTORT_SCENE, camera); })();
+    await Promise.race([all, new Promise((r) => setTimeout(r, 12000))]);   // never wait forever on the driver
+  } catch (e) { renderer.compile(scene, camera); renderer.compile(fxScene, camera); renderer.compile(DISTORT_SCENE, camera); }
+  renderer.setRenderTarget(null); mark('compiled');
+  for (let i = 0; i < 3; i++) { blood.renderReflection([fx.gp.points]); composer.render(); }
+  mark('rendered');
+  for (const [o, fc, keep] of shown) { if (!keep) o.visible = false; o.frustumCulled = fc; }
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));   // let the GPU finish linking before the reveal
+  try { player.precomputeFeet(await feetBaked); } catch (e) { console.warn(e); }
+  window.__bakeFeet = () => JSON.stringify(player.bakeFeet());
+  mark('feet');
+  for (const v of [fire, blast]) { v.alive = false; v.k = 0; v.shock = 0; v.fade = 99; }   // warm-up done: volumes back to sleep
+}
+mark('done'); console.log('load timings', JSON.stringify(window.__loadT)); loading.classList.add('done');
+setTimeout(() => loading.remove(), 1200);
+
+requestAnimationFrame(frame);
