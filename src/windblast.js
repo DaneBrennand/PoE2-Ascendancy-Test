@@ -9,7 +9,8 @@
 //   - refraction: the wave writes into the slash-distortion height field (DISTORT_SCENE, main.js), so the world bends
 //     across the sheet (pushed forward + shimmer)
 //   - the body is mostly refraction (strong at the edge, falling off behind) with a thin compressed-air edge highlight and
-//     smooth flow-noise speed lines streaming back; fine motion-blurred wind strands peel off the edge and stream behind,
+//     smooth flow-noise speed lines streaming back; a dense field of fine shimmering wind motes is shed off the edge and
+//     carried behind it by the particle sim's curl flow (user 13:34: perlin-like gusts, no zigzag sticks),
 //     a soft turbulent wake of air / dust curls behind it, and dust + grit kick up beneath its foot (user 13:15)
 // Programs: 2 materials (visible + refraction) ; the meshes always exist (drawRange
 // 0 while idle), so the load-time compile + prewarm discovery cover them - nothing compiles during play. Loop-free.
@@ -151,14 +152,15 @@ export class WindBlast {
       const x0 = B.x; B.x = B.range * e; u.uT.value = B.t; u.uTravel.value = B.x;
       const gp = this.fx.gp; if (!gp || dt <= 0) continue;
       const live = 1 - B.t / B.life, spd = (B.x - x0) / dt, H = u.uH.value, Rc = H * 0.78, amax = Math.asin(Math.min(1, 0.5 * H / Rc));
-      // fine, fast, motion-blurred wind strands peeling off the crescent's edge and streaming back along the travel
-      B.emitE += dt * (260 + 160 * B.k) * live;
+      // a dense field of fine wind motes shed along the crescent's edge; the particle sim's curl flow carries them into
+      // swirling gusts streaming behind the wave (soft, shimmering, fading - no stretched streaks)
+      B.emitE += dt * (900 + 500 * B.k) * live;
       while (B.emitE >= 1) {
         B.emitE -= 1;
         const a = (Math.random() * 1.9 - 0.95) * amax, ex = B.x - Rc + Math.cos(a) * Rc, ey = H * 0.5 + Math.sin(a) * Rc;
-        const p = B.o.clone().addScaledVector(B.f, ex - Math.random() * 0.3).addScaledVector(B.side, rnd(0.12)).setY(B.gy + Math.max(0.04, ey));
-        const v = B.f.clone().multiplyScalar(spd * (0.55 + Math.random() * 0.45)).addScaledVector(B.side, rnd(0.6)).setY(Math.sin(a) * 1.2 + rnd(0.3));
-        gp.emit(p, v, 0.18 + Math.random() * 0.22, 4.07, 0.018 + Math.random() * 0.018);
+        const p = B.o.clone().addScaledVector(B.f, ex - Math.random() * 0.5).addScaledVector(B.side, rnd(0.25)).setY(B.gy + Math.max(0.04, ey));
+        const v = B.f.clone().multiplyScalar(spd * (0.25 + Math.random() * 0.35)).addScaledVector(B.side, rnd(0.8)).setY(Math.sin(a) * 0.8 + rnd(0.4));
+        gp.emit(p, v, 0.45 + Math.random() * 0.55, 4.07, 0.012 + Math.random() * 0.014);
       }
       // a soft turbulent wake of air and dust curling behind it, and dust + grit kicked up beneath its foot
       B.emitT += dt * (90 + 60 * B.k) * live;
