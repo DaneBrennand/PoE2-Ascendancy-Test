@@ -574,3 +574,9 @@ UI
 - ❌ (12:18) Human-form World Splitter: add a white wind-blast shockwave on impact; replace its weird sounds with a big mega slice sound. (branch hsplit)
 - ❌ (12:20) De-transform from bone form back to human form. (branch detransform)
 - ❌ (12:20) When Berserk is ready, the cyan eyes turn into red lens flares with a cyan offset / blue-shift fringe. (branch eyes)
+
+## 22 Dec 12:20 / 12:29 - Berserk-ready cue: red eyes + red energy in the bone attacks (branch eyes)
+- ✅ Bone form, Berserk ready (not yet activated): skull eyes (glow spheres, screen glow, socket light, wisps) turn cyan -> red with a short lens glint: red streak sized by the head on screen with a thin cyan/blue ghost offset a few px (main.js eyeReady, uniforms uEyeReady / uEyeSize in the existing grade material). 0.4 s ease in and out (Berserk.eyeK); held red through activation until the beast covers the eyes; cyan again when not ready / after Berserk; nothing in human form or during the Ascension. Verified on the PC (eyes_v_2): close / mid / gameplay / back, transition, activation, human.
+- ✅ Red accents on bone attacks while ready (THEME.uReady = the same ease, off during Berserk): swing trails get a red tracer inside the edge plus a broken red streak (they replace the cyan there, never add to white), faint deep-red embers in the wake, two of the Frost Lance's four filaments run red, ~30% of the attack motes keep red. Verified on the PC: twin + greatsword lights, lacerate, lunge (eyes_t_2, eyes_w_1); 0 new programs after load.
+- 🟡 Red tint in the hottest parts of the themed wave meshes (theme.js themeShader, uReady): compiled and running, not clearly seen in a frame yet.
+- Note (not changed): in the test area ten swings sum to 0.9999999, so Berserk unlocks on the 11th swing, not the 10th.

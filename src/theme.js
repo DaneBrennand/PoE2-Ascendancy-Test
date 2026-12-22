@@ -27,11 +27,13 @@ export function themeShader(mat) {
     let fs = mat.fragmentShader;
     const i = fs.search(/void\s+main\s*\(\s*\)/);
     if (i < 0) return mat;
-    fs = fs.slice(0, i) + 'uniform float uThemeRed;\n' + GHOST_GLSL + '\nvoid main_themed_inner()' + fs.slice(fs.indexOf(')', i) + 1);
-    fs += '\nvoid main(){ main_themed_inner(); gl_FragColor.rgb = ghostify(gl_FragColor.rgb, 1.0 - uThemeRed); }\n';
+    fs = fs.slice(0, i) + 'uniform float uThemeRed, uReady;\n' + GHOST_GLSL + '\nvoid main_themed_inner()' + fs.slice(fs.indexOf(')', i) + 1);
+    // Berserk ready (uReady, bone form): the hottest parts of the energy keep some of their authored red - frost first
+    fs += '\nvoid main(){ main_themed_inner(); vec3 raw = gl_FragColor.rgb; float g = 1.0 - uThemeRed;'
+      + ' gl_FragColor.rgb = mix(ghostify(raw, g), raw * vec3(1.0, 0.04, 0.04), uReady * g * 0.55 * smoothstep(0.2, 1.0, raw.r)); }\n';
     mat.fragmentShader = fs; mat.userData.themed = true; mat.needsUpdate = true;
   }
-  mat.uniforms.uThemeRed = THEME.uThemeRed;
+  mat.uniforms.uThemeRed = THEME.uThemeRed; mat.uniforms.uReady = THEME.uReady;
   return mat;
 }
 
