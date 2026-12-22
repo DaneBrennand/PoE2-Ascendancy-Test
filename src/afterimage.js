@@ -28,11 +28,25 @@ const NOISE = /* glsl */ `
   }
   vec3 gn3(vec3 p){ return vec3(gn(p), gn(p + vec3(31.4, 17.1, 5.7)), gn(p + vec3(8.3, 47.2, 23.9))); }`;
 
+// layering: the skirt's Layering (layering.js). It rewrites the live BodyOpaque / BodyDouble bind-space positions EVERY
+// frame through the inverse of that frame's skin matrices, so those positions are only valid with the live pose. A copy
+// drawn with its frozen (older) bone matrices maps them elsewhere - where the blended skin matrix is near-singular, tens
+// of metres away: one-frame bright red slivers shooting across the screen. The copies therefore draw their own static
+// geometry: every attribute shared with the source except the positions, which are the authored (uncorrected) ones.
 export class Afterimages {
-  constructor(char, scene) {
+  constructor(char, scene, layering = null) {
     this.scene = scene; this.slots = []; this.t = 0; this.spawnT = 0; this.prev = null;
     const sources = []; char.root.traverse((o) => { if (o.isSkinnedMesh) sources.push(o); });
     this.sources = sources;
+    const L = layering, geos = new Map();
+    for (const src of sources) {
+      const sg = src.geometry, base = L && src === L.opaque ? L.O.P0 : L && src === L.cloth ? L.C.P0 : null;
+      if (!base && !(L && (src === L.opaque || src === L.cloth))) { geos.set(src, sg); continue; }   // never rewritten: share it
+      const g = new THREE.BufferGeometry(); g.setIndex(sg.index);
+      for (const [k, a] of Object.entries(sg.attributes)) g.setAttribute(k, k === 'position' ? new THREE.BufferAttribute(Float32Array.from(base || a.array), 3) : a);
+      for (const gr of sg.groups) g.addGroup(gr.start, gr.count, gr.materialIndex);
+      g.drawRange = { ...sg.drawRange }; geos.set(src, g);
+    }
     for (let s = 0; s < SLOTS; s++) {
       const uni = { uFade: { value: 0 }, uTime: { value: 0 }, uDir: { value: new THREE.Vector3() }, uSmear: { value: 0 }, uSeed: { value: Math.random() * 10 } };
       const mat = new THREE.MeshBasicMaterial({ color: 0xff1a10, transparent: true, depthWrite: false, depthFunc: THREE.LessEqualDepth, side: THREE.FrontSide });
@@ -78,9 +92,9 @@ export class Afterimages {
       for (const src of sources) {
         const skel = new THREE.Skeleton(src.skeleton.bones, src.skeleton.boneInverses);
         skel.update = () => {};   // frozen: matrices are copied in at spawn
-        const m = new THREE.SkinnedMesh(src.geometry, mat);
+        const m = new THREE.SkinnedMesh(geos.get(src), mat);
         m.bind(skel, src.bindMatrix); m.frustumCulled = false; m.userData.noVelocity = true; m.renderOrder = 41 + s * 2;
-        const d = new THREE.SkinnedMesh(src.geometry, pre);
+        const d = new THREE.SkinnedMesh(geos.get(src), pre);
         d.bind(skel, src.bindMatrix); d.frustumCulled = false; d.userData.noVelocity = true; d.renderOrder = 40 + s * 2;
         group.add(d); group.add(m); parts.push({ m, d, src, skel });
       }
