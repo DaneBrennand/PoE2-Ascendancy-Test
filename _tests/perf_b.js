@@ -7,6 +7,8 @@ export default async function (T) {
   await sleep(1); await cap('b_bone_idle');
   await report(T, P, 'bone_idle', await P.measure(3, H.orbit));
   await report(T, P, 'bone_attacks', await P.measure(4, H.attackSpam(3, true)));
+  bz.ready = true; bz.meter = 1; bz.readyBurst = 1; await sleep(0.5);
+  await report(T, P, 'bone_berserk_ready_attacks', await P.measure(4, () => { bz.ready = true; H.attackSpam(3, true)(); })); await cap('b_ready');
   await sleep(1.2);
   bz.ready = true; bz.meter = 1; Pl.startAction(Pl.stance + '/berserk', { blendIn: 0.15 });
   const keep = () => { if (bz.active) bz.timer = 10; };
