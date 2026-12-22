@@ -71,7 +71,7 @@ const COMMON = /* glsl */`
     if (kind > 22.5) { sc = 1.2; ts = 0.5; amp = 0.8 + age * 1.3; drag = 2.0; off = vec3(23.3); extra = vec3(0.0, -1.4, 0.0); }   // blood mist: heavy, sinking, slowly curling
     else if (kind > 21.5) { sc = 2.2; ts = 1.0; amp = 2.6 + age * 2.0; drag = 1.3; off = vec3(17.3); extra = vec3(0.0, 2.2, 0.0); }                       // flame ember: light, rising, jittering
     else if (kind > 20.5) { sc = 1.1; ts = 0.35; amp = 1.1 + age * 1.2; drag = 2.6; off = vec3(15.7); extra = vec3(0.0, -0.35, 0.0); }        // frost mote: slow, settling glitter
-    else if (kind > 19.5) { sc = 1.5; ts = 0.5; amp = 2.2 + age * 2.0; drag = 2.0; off = vec3(11.0); extra = vec3(0.0, 1.2, 0.0); if (fract(kind) > 0.3) extra = vec3(0.0, -0.25, 0.0); }   // 20.4 frost vapour: heavy, rolling low                        // corrupted ash: slow, smouldering, rising
+    else if (kind > 19.5) { sc = 1.5; ts = 0.5; amp = 2.2 + age * 2.0; drag = 2.0; off = vec3(11.0); extra = vec3(0.0, 1.2, 0.0); if (fract(kind) > 0.3) extra = vec3(0.0, -0.25, 0.0); if (fract(kind) > 0.42) { sc = 2.6; ts = 0.7; amp = 2.8 + age * 1.5; drag = 2.4; off = vec3(29.1); extra = vec3(0.0, -0.12, 0.0); } }   // 20.45 fine frost mist: a tighter curl field herds the tiny motes into streams and sheets   // 20.4 frost vapour: heavy, rolling low                        // corrupted ash: slow, smouldering, rising
     else if (kind > 18.5) { sc = 3.0; ts = 0.6; amp = 2.4; drag = 4.5; off = vec3(4.4); }                                                    // divine filament: tight streamlines
     else if (kind > 17.5) { sc = 2.8; ts = 1.2; amp = 3.5; drag = 1.6; off = vec3(6.1); extra = vec3(0.0, -7.0, 0.0); }   // holy spark: thrown, crackling, falls                                                    // holy lightning spark: jittering, fast-dying
     else if (kind > 16.5) { sc = 1.2; ts = 0.5; amp = 1.6 + age; drag = 1.4; off = vec3(8.8); extra = vec3(0.0, 1.4, 0.0); }                 // holy mote: drifts up like ash of light
@@ -221,6 +221,8 @@ export class GPUParticles {
             float tw = 0.55 + 0.9 * fract(sin(seed * 63.1 + floor(age * 18.0 + seed * 5.0) * 7.3) * 4375.5);
             c = mix(vec3(2.7, 3.2, 3.3), vec3(0.25, 1.45, 1.6), smoothstep(0.0, 0.5, age)) * 0.24 * tw;   // bone-form cyan
             a = smoothstep(0.0, 0.1, age) * (1.0 - smoothstep(0.45, 1.0, age)); stretch = 0.02;
+          } else if (kind > 19.5 && fract(kind) > 0.42) { // 20.45: fine frost mist (the ghostflame / frost nova): many tiny low-alpha motes that the curl field herds into rolling streams - never puffs
+            c = mix(vec3(1.1, 1.7, 1.8), vec3(0.2, 0.48, 0.55), smoothstep(0.0, 0.6, age)) * 0.3; a = smoothstep(0.0, 0.1, age) * (1.0 - smoothstep(0.35, 1.0, age)) * 0.55; stretch = 0.02; size *= 1.0 + age * 0.8;
           } else if (kind > 19.5 && fract(kind) > 0.3) { // 20.4: freezing vapour - pale frost mist rolling off a frost detonation
             c = mix(vec3(0.9, 1.5, 1.6), vec3(0.18, 0.42, 0.48), smoothstep(0.0, 0.5, age)) * 0.3; a = smoothstep(0.0, 0.12, age) * (1.0 - smoothstep(0.4, 1.0, age)); stretch = 0.02; size *= 0.9 + age * 2.4;
           } else if (kind > 19.5) { // corrupted ash: the holy fire's residue - dark umber-red smoke with a dying ember glint
@@ -277,7 +279,7 @@ export class GPUParticles {
           vKind = kind; vAgeK = age; vSeed = seed; vAge = age;
           if ((kind < 2.5 || kind > 4.5) && kind < 13.5 && !(kind > 5.5 && kind < 9.5 && fract(seed * 37.7) < 0.3 * uReady)) vCol.rgb = ghostify(vCol.rgb, 1.0 - formRed);   // per-particle element (stamped at birth); kind 14/15 = always red   // bone form: ghostfire cyan (blood stays blood)
           float vl = length(V.xyz); vec3 vdir = vl > 0.05 ? V.xyz / vl : vec3(0.0, 1.0, 0.0);
-          bool smoky = (kind > 9.5 && kind < 10.5) || (kind > 19.5 && kind < 20.5) || kind > 22.5;   // shadow smoke / ash: billowing noise-eroded puffs (Niagara-style smoke), not dots
+          bool smoky = (kind > 9.5 && kind < 10.5) || (kind > 19.5 && kind < 20.42) || (kind > 22.5 && fract(kind) < 0.1);   // (20.45 frost mist / 23.25 revert blood mist: fine motes, never puffs)   // shadow smoke / ash: billowing noise-eroded puffs (Niagara-style smoke), not dots
           if (smoky) { size *= 3.2; vCol *= 0.16; }
           bool round = (kind > 4.5 && kind < 5.5) || (kind > 15.5 && kind < 17.5) || kind > 19.5 || smoky;   // smoke / holy flame / holy mote / ash: round soft sprites, never velocity sticks
           if (kind > 17.5 && kind < 18.5) stretch = min(stretch, 0.012);                             // holy sparks: short glinting trails
@@ -337,7 +339,7 @@ export class GPUParticles {
             gl_FragColor = vec4(vCol.rgb * (body * 0.75 + core * 0.9), vCol.a * body) * softFade();
             return;
           }
-          if ((vKind > 9.5 && vKind < 10.5) || (vKind > 19.5 && vKind < 20.5) || vKind > 22.5) {
+          if ((vKind > 9.5 && vKind < 10.5) || (vKind > 19.5 && vKind < 20.42) || (vKind > 22.5 && fract(vKind) < 0.1)) {
             // smoke puff: domain-warped fbm body, slowly rotating, eaten from the thin parts as it dissipates
             vec2 q = vec2(x, y * 2.0 - 1.0); float r = length(q); if (r > 1.0) discard;
             float ang = vSeed * 6.28 + uTime * (0.2 + vSeed * 0.3) * (vSeed > 0.5 ? 1.0 : -1.0);
@@ -441,6 +443,8 @@ export class GPUParticles {
             if (vKind > 13.5 && vKind < 14.5 && fract(vKind) > 0.1) {   // 14.25: a smouldering eye / blade ember (bone form, Berserk ready): deep blood red, never white-hot, a slow glow instead of a strobing twinkle
               tw = 0.8 + 0.2 * sin(vSeed * 91.0 + vAge * 9.0);
               c = mix(vec3(1.15, 0.06, 0.03), vec3(0.42, 0.0, 0.012), smoothstep(0.0, 0.8, vAge)) * 0.7; }
+            if (vKind > 21.5 && fract(vKind) > 0.1) {   // 22.25: a ghostflame ember (the Ascension's burning outfit): pale spectral blue-white cooling to deep ghost cyan
+              c = mix(vec3(1.9, 2.7, 3.0), vec3(0.04, 0.55, 0.62), smoothstep(0.0, 0.6, vAge)) * 0.9; }
             gl_FragColor = vec4(c * f * tw * soft * vEnergy, 0.0); return;
           }
           vec2 uv = vUv; if (fract(vSeed * 3.17) > 0.5) uv.x = 1.0 - uv.x;
@@ -454,9 +458,11 @@ export class GPUParticles {
           float heat = Te * ((holy ? 0.88 : 1.1) - 0.45 * vAge);
           vec3 col = holy ? holyRamp(heat) : hellRamp(heat);
           if (!holy) col = ghostify(col, 1.0 - vRed);
+          if (vKind > 12.3 && vKind < 12.5) {   // 12.35: the Ascension's fire turning to ghostflame on the bared flesh - orange, a white-hot flash, then cyan, within its life
+            vec3 hot = hellRamp(heat); col = mix(hot, ghostify(hot, 1.0) * 0.63, smoothstep(0.22, 0.55, vAge)) + vec3(1.25, 1.2, 1.15) * heat * exp(-pow((vAge - 0.3) / 0.11, 2.0)); }
           float smoke = clamp(D - T * 1.6, 0.0, 1.0) * smoothstep(0.15, 0.6, vAge) * (holy ? 0.12 : 0.3);
           float k = fin * soft * uFlameI;
-          gl_FragColor = vec4(col * Te * (holy ? 0.62 : (vRed > 0.5 ? 0.95 : 0.6)) * k, smoke * k);
+          gl_FragColor = vec4(col * Te * (holy ? 0.62 : (vRed > 0.5 || (vKind > 12.3 && vKind < 12.5) ? 0.95 : 0.6)) * k, smoke * k);
         }` });
     this.flames = new THREE.Mesh(g, this.flameMat); this.flames.frustumCulled = false; this.flames.renderOrder = 7; this.flames.userData.noVelocity = true;
   }

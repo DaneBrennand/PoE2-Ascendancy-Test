@@ -555,12 +555,19 @@ export class Corruption {
       }
       if (Math.random() < 0.4 * fade) gp.emit(p.clone().add(new THREE.Vector3(rnd(0.15), rnd(0.25), rnd(0.15))), new THREE.Vector3(Math.sin(a), 0.15, Math.cos(a)).multiplyScalar(n.speed * 0.7), 0.3 + Math.random() * 0.3, 7, 0.0018 + Math.random() * 0.001);
       if (Math.random() < 0.3 * fade) gp.emit(p.clone().add(new THREE.Vector3(rnd(0.3), rnd(0.4), rnd(0.3))).addScaledVector(new THREE.Vector3(Math.sin(a), 0, Math.cos(a)), -0.6), new THREE.Vector3(Math.sin(a), 0.1, Math.cos(a)).multiplyScalar(1.2), 0.9 + Math.random() * 0.6, 10, 0.014 + Math.random() * 0.012);
-      if (!n.red) {   // ghostflame: a frosty mist rolling out low behind the front (freezing vapour, heavy, curling along the floor) + ice glints in it
-        const fm = (1.1 * fade + 0.25) * dt * 60;
-        for (let j = fm + Math.random(); j >= 1; j--) {
-          const aj = a + ((Math.random() - 0.5) / 48) * Math.PI * 2, rj = n.R - 0.2 - Math.random() * (0.6 + 1.4 * (1 - k)), dir = new THREE.Vector3(Math.sin(aj), 0, Math.cos(aj));
-          const y = n.g + 0.1 + Math.pow(Math.random(), 1.8) * 0.8;
-          gp.emit(new THREE.Vector3(n.c.x + dir.x * rj, y, n.c.z + dir.z * rj), dir.multiplyScalar(n.speed * (0.25 + 0.3 * Math.random())).add(new THREE.Vector3(0, 0.25 + Math.random() * 0.5, 0)), 0.8 + Math.random() * 0.7, 20.4, 0.009 + Math.random() * 0.008);   // fine: many small puffs merge into a thin rolling sheet (big ones read as cotton balls)
+      if (!n.red) {   // ghostflame / frost nova mist (user 13:56: never puffballs): dense clusters of tiny low-alpha motes laid in noise-
+        // broken streams behind the front (a drifting angular noise picks where the filaments are and leaves gaps between them);
+        // the curl field (kind 20.45) then rolls each cluster outward into streaks and sheets along the floor
+        const ns = n.ns || (n.ns = [Math.random() * 6.28, Math.random() * 6.28, Math.random() * 6.28]);
+        const sn = (x) => 0.5 + 0.5 * Math.sin(x * 9 + ns[0] + Math.sin(x * 4 + ns[1] + n.t * 0.9) * 1.8) * (0.6 + 0.4 * Math.sin(x * 23 + ns[2] - n.t * 1.7));
+        const cl = (1.4 * fade + 0.35) * dt * 60;
+        for (let j = cl + Math.random(); j >= 1; j--) {
+          const aj = a + ((Math.random() - 0.5) / 48) * Math.PI * 2, st = sn(aj); if (Math.random() > st * st * 1.6) continue;   // filaments and gaps
+          const rj = n.R - 0.15 - Math.pow(Math.random(), 1.5) * (0.5 + 1.6 * (1 - k)), dir = new THREE.Vector3(Math.sin(aj), 0, Math.cos(aj));
+          const cy = n.g + 0.04 + Math.pow(Math.random(), 2.2) * 0.75, cx = n.c.x + dir.x * rj, cz = n.c.z + dir.z * rj;
+          const vb = dir.clone().multiplyScalar(n.speed * (0.18 + 0.28 * st)).add(new THREE.Vector3(0, 0.1 + Math.random() * 0.35, 0)), life = 0.9 + Math.random() * 0.8;
+          for (let m = 0, M = 5 + ((Math.random() * 5) | 0); m < M; m++)   // one cluster: tiny motes sharing a velocity, a few cm apart
+            gp.emit(new THREE.Vector3(cx + rnd(0.07), cy + rnd(0.035), cz + rnd(0.07)), vb.clone().add(new THREE.Vector3(rnd(0.25), rnd(0.1), rnd(0.25))), life * (0.85 + Math.random() * 0.3), 20.45, 0.0035 + Math.random() * 0.003);
         }
         if (Math.random() < 0.5 * fade * dt * 60) gp.emit(p.clone().add(new THREE.Vector3(rnd(0.3), rnd(0.5) - 0.3, rnd(0.3))), new THREE.Vector3(Math.sin(a), 0.2, Math.cos(a)).multiplyScalar(n.speed * 0.35), 0.7 + Math.random() * 0.6, 21, 0.004 + Math.random() * 0.003);
       }
