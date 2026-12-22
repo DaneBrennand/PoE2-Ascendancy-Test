@@ -216,7 +216,9 @@ const STRAND_FS = GHOST_GLSL + GF_GLSL + /* glsl */`
     float prof = exp(-ax * ax * 3.0) * (1.0 - smoothstep(0.6, 1.0, abs(x)));
     float lifeK = 0.62 + 0.33 * fract(sin(k * 12.9898 + 4.1) * 437.585);
     float ends = smoothstep(0.0, 0.06 + 0.14 * n, age) * (1.0 - smoothstep(lifeK - 0.45, lifeK, age + (n - 0.5) * 0.45)) * smoothstep(0.0, 0.3, vTail + (n - 0.5) * 0.15);
-    float erode = smoothstep(0.22 + 0.38 * age, 0.62 + 0.25 * age, n + prof * 0.2);
+    float erode = smoothstep(0.3 + 0.35 * age, 0.68 + 0.2 * age, n + prof * 0.15);
+    float fine = gfF(vec2(vArc * 4.2 + k * 3.1, x * 1.8 - uTime * 1.1 + age * 2.0) + w2 * 1.6, 0.0);   // finer wisps inside each strand
+    erode *= 0.35 + 0.9 * smoothstep(0.3, 0.8, fine);
     float env = smoothstep(0.02, 0.45, vW) * vFace;
     float body = prof * erode * ends * env;
     float spine = exp(-x * x * 30.0) * smoothstep(0.45, 0.8, n) * ends * env * (1.0 - smoothstep(0.05, 0.5, age));
@@ -316,7 +318,8 @@ class SwipeTrail {
       for (let j = 0; j < IN; j++) { const k = col * RO + j, f = -0.1 * (IN - j) / IN; this._w(k, d.clone().multiplyScalar(f).add(row[0]), age, f); }
       for (let r = 0; r < R; r++) this._w(col * RO + IN + r, row[r], age, r / (R - 1));
       if (this.gsOn && col < this.gsC) { const S = this.strands, M = this.gsMeta; M[col * 3] = age; M[col * 3 + 1] = this._ca ?? 0; M[col * 3 + 2] = this._cw ?? 1;
-        for (let k = 0; k < S.length; k++) { const sp = S[k].userData.span, A = this.gsSpine[k]; A[col * 3] = row[0].x + d.x * sp; A[col * 3 + 1] = row[0].y + d.y * sp; A[col * 3 + 2] = row[0].z + d.z * sp; } }
+        const arcC = this._ca ?? 0; for (let k = 0; k < S.length; k++) { const sp = S[k].userData.span + 0.17 * Math.sin(arcC * 1.9 + k * 2.1) + 0.08 * Math.sin(arcC * 4.3 + k * 5.0), A = this.gsSpine[k];   // spans wander along the arc: strands cross / merge, never parallel rings
+          A[col * 3] = row[0].x + d.x * sp; A[col * 3 + 1] = row[0].y + d.y * sp; A[col * 3 + 2] = row[0].z + d.z * sp; } }
       const ext = 0.3;   // outer feather (bone ghostflame: room for the licks peeling off the edge; the crimson slash's crest ends at the tip)
       for (let j = 1; j <= OUT; j++) { const f = ext * j / OUT; this._w(col * RO + IN + R - 1 + j, d.clone().multiplyScalar(f).add(row[R - 1]), age, 1 + f); }
       col++;
@@ -556,6 +559,19 @@ export class FX {
               const u = 0.55 + Math.random() * 0.45, k = Math.min(N1 - 1e-3, u * N1), i0 = Math.floor(k), f = k - i0;
               q.copy(b.pts[i0]).lerp(b.pts[i0 + 1], f); if (P0) { q2.copy(P0[i0]).lerp(P0[i0 + 1], f); q.lerp(q2, Math.random()); }
               GF.flame(this.gp, q, vv.copy(v).multiplyScalar(0.03).add(q2.set((Math.random() - 0.5) * 0.3, 0.2 + Math.random() * 0.4, (Math.random() - 0.5) * 0.3)), 0.0045 + Math.random() * 0.0035, 0.26);
+            }
+            {   // DENSE STREAM LAYER (user 20:04): tens of thousands of fine soft points laid on the swept band (and past the tip),
+              // advected by the broad nested curl flow (kind 20.85) so they bunch into moving caustic filaments over the strands
+              // and spill off the tail as wisps. Distance LOD: full within 6 m, none beyond ~22 m (the strands / flipbooks stay)
+              const camD = this.camera ? this.camera.position.distanceTo(b.pts[N1]) : 0, lod = 1 - THREE.MathUtils.smoothstep(camD, 6, 22);
+              if (P0 && lod > 0.01) for (let i = 0, n = Math.min(2400, Math.floor(dt * 70000 * lod * sk * nm + Math.random())); i < n; i++) {
+                const u = 0.4 + Math.pow(Math.random(), 0.8) * 1.0, k = Math.min(N1 - 1e-3, Math.min(u, 1) * N1), i0 = Math.floor(k), f = k - i0;
+                q.copy(b.pts[i0]).lerp(b.pts[i0 + 1], f); q2.copy(P0[i0]).lerp(P0[i0 + 1], f); q.lerp(q2, Math.random());
+                if (u > 1) q.addScaledVector(vv.subVectors(b.pts[N1], b.pts[0]), u - 1);   // past the tip
+                q.x += (Math.random() - 0.5) * 0.05; q.y += (Math.random() - 0.5) * 0.05; q.z += (Math.random() - 0.5) * 0.05;
+                vv.copy(v).multiplyScalar(0.03 + Math.random() * 0.03); vv.y += 0.15 + Math.random() * 0.35;
+                this.gp.emit(q, vv, 0.6 + Math.random() * 0.6, 20.85, 0.0011 + Math.random() * 0.0008);
+              }
             }
             for (let i = 0, n = Math.floor(dt * 12 * sk + Math.random()); i < n; i++) {   // a few sparse embers
               const j = Math.min(N1 - 1, Math.floor((0.5 + Math.random() * 0.5) * N1)); q.copy(b.pts[j]).lerp(b.pts[j + 1], Math.random());
