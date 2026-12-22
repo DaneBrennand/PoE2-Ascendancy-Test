@@ -618,3 +618,4 @@ UI
 - ❌ (13:38) Bone-form nova / ice nova (and the ghostflame nova) need a more defined edge to the expanding front; Berserk nova is fine. (branch detransform2/ghostnova)
 - ❌ (13:38) Ghostflame/ice nova must be the Berserk nova (same defined edge/front - the Berserk nova is fine) re-coloured cyan, plus extra frosty mist. (branch detransform2/ghostnova)
 - ❌ (13:26/13:47) Motion blur: a GENERAL increase of object/per-vertex motion blur (everything a bit more; fast actions naturally get more) - not a fast-only boost. (branch mblur2)
+- ❌ (13:54) Ascension: stray flames appear high up in the air - flames must only come from the burning clothes (on the body). (branch detransform2)
