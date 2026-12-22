@@ -612,3 +612,8 @@ UI
 - 🟡 (13:30) Isometric camera less top-down: pitch 0.88 rad (~50°) -> 0.68 rad (~39°).
 - 🟡 (13:32) Isometric zoom: pad R3 click toggles close (12.5 m) / wide (21 m) in isometric view (R3 stays lock-on in third-person); PC: hold C (or Arrow-Down) 0.35 s in isometric toggles the zoom; a tap still switches camera modes (now on release).
 - 🟡 (13:34) Removed the swing-gust wind/dust streaks from ordinary human-form swings (they showed as silly zigzag streaks once dust was re-enabled). Wind particles only on the big blast / wind-slash attacks, redone as dense perlin-driven shimmering wind fields. (branch hsplit2)
+- ❌ (13:36) Berserk transform sound has harsh treble hiss/crackle - remove the fizz, keep it dark and heavy. (branch bzsound3)
+- ❌ (13:36) Berserk-ready indicator: one-shot big red anamorphic lens-flare flash from the eyes at the moment it becomes ready, then back to the normal ready eye flare. (branch eyes2)
+- ❌ (13:38) Ice (ghostflame) nova and Berserk nova need a more defined edge: a crisp advancing shock front with distortion and particles bunched at the edge, noise-broken. (branch detransform2/ghostnova)
+- ❌ (13:38) Bone-form nova / ice nova (and the ghostflame nova) need a more defined edge to the expanding front; Berserk nova is fine. (branch detransform2/ghostnova)
+- ❌ (13:38) Ghostflame/ice nova must be the Berserk nova (same defined edge/front - the Berserk nova is fine) re-coloured cyan, plus extra frosty mist. (branch detransform2/ghostnova)
