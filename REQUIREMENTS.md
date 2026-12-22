@@ -590,3 +590,8 @@ UI
 - ✅ Red accents on bone attacks while ready (THEME.uReady = the same ease, off during Berserk): swing trails get a red tracer inside the edge plus a broken red streak (they replace the cyan there, never add to white), faint deep-red embers in the wake, two of the Frost Lance's four filaments run red, ~30% of the attack motes keep red. Verified on the PC: twin + greatsword lights, lacerate, lunge (eyes_t_2, eyes_w_1); 0 new programs after load.
 - ✅ The hottest parts of the themed wave meshes (theme.js themeShader, uReady) run red inside the cyan; verified on the PC (eyes_x_2, gs lacerate wave). Other themed effects (nova, ground marks, World Splitter) share the path but were not captured.
 - Note (not changed): in the test area ten swings sum to 0.9999999, so Berserk unlocks on the 11th swing, not the 10th.
+
+## 22 Dec 13:12 (user)
+- 🟡 Title renamed: "Soulslayer - Duelist Ascendancy Prototype" (loading screen, window title, controls panel, PLAY.bat). Beast Shell is the name of the ascended form.
+- ❌ Berserk transformation: one-shot "hell opening" impact - big explosion, hellish hissing, a choir of horror (dissonant, not musical); powerful, not persistent. (branch bzsound2)
+- ❌ Berserk transformation impact: brief screen-edge radial blur/distortion burst (realtimevfx local screen-space radial blur), on top of everything. (branch radial)
