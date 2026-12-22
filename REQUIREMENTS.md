@@ -865,3 +865,27 @@ _tests/boss2_obs.js). Problems found -> fixes:
   grand max 12-14 ms (one 47 ms frame seen once before the emitters stopped allocating; not seen again in 2 grand runs).
   Before/after sheets: /tmp/out/boss2/cmp_swoop.png, cmp_heaven.png, cmp_grand.png, cmp_sigil_lab.png.
 
+
+## 23 Dec 02:27 (user, overnight) - performance: frame rate + load times, no quality loss (branch perf3; merged with boss2 in `overnight`)
+Measured on the PC (RTX 4070 Ti SUPER, D3D11, Chrome uncapped, muted). Cold = fresh browser profile (a first launch);
+warm launches were already ~4 s (the browser keeps the compiled shaders) and are unchanged.
+- ✅ Found the first-launch long pole: the environment stone shader (limestone + blood + scorch layers, 120-140 KB) takes
+  the D3D shader compiler 20-30 s, and the loader then sat on a fixed 20 s wait for it that achieved nothing (on D3D11
+  its compile completes at its first draw). Per-draw timing of the warm-up frames: _tests/loadperf.js with ?loadprof.
+- 🟡 prewarm.js: the program wait ends after 1 s without progress instead of a fixed 20 s timeout (the warm-up frames
+  still draw everything before the reveal, so nothing compiles during play: programs 173-174 before and after).
+- 🟡 limestone.js: the three triplanar faces are one rolled loop (same math; ?limeold for the old copy-pasted faces).
+  Same-camera captures of 9 environment views: identical apart from JPEG noise and flickering torches.
+- 🟡 main.js / blood.js: the sanctum stone shares the temple stone's program (its blood layer is present but gated off:
+  it never shows blood, as before) - one big compile fewer (?limevariants for the old separate program).
+- Result (cold, perf3 alone): ~54-57 s -> ~34-40 s to the reveal. With boss2 merged: ~48-52 s, because boss2's
+  holy-ground layer (new sigils / lane / inlay, in the sanctum floor shader) adds ~10-16 s of D3D compile on a first
+  launch (A/B: overnight minus boss2's arena.js 45-46 s, full overnight 52 s). Warm launches unaffected.
+- Tried, no measurable gain, reverted: scorch fracture loops bounded by uniforms; scorch slot loop split in two;
+  renderer.debug.checkShaderErrors off; Float32 vertex attributes. (Bisect: the scorch layer's slot loop is the bulk of
+  the stone shader's compile cost - stripping it gives a 19 s first launch - but no part of it dominates.)
+- 🟡 Frame time (no visual change): blood mirror skipped when no blood is inside the view (frustum test of the cells
+  blood was laid in; was rendered every frame once any blood existed, ~1-1.5 ms GPU + 1.5 ms CPU), skirt solver and
+  motion-blur velocity pass allocation-free, skin-layering uploads only the changed vertex span. Measured: frame times
+  within run-to-run noise (+-0.5 ms) of the live build, allocations ~5-15 % lower; motion blur stills identical.
+- Evaluation build: Build/SlayerAscendancyDemo_Overnight (its own browser profile: %LOCALAPPDATA%\SlayerAscendancyDemo_Overnight).
