@@ -732,3 +732,4 @@ UI
 - (19:10) Workshop the ghostflame method on ONE skill first (twin-blade light swing trail, cell 1), get user approval, then roll out to the other effects. (branch ghostfx)
 - 🟡 (19:54) Load screen: SkullKnight (left) and DemonKnight (right) transparent portraits anchored to the screen edges, full height. (19:55) Load-screen images snapped to whole device pixels; logo sized to whole pixels and served from pre-resampled Lanczos+light-unsharp 1100/880 px sources (1:1 at 1440p) for a sharp logo.
 - ❌ (20:00) World Splitter ghost arms: ~50% of current size, more numerous, spawning along the whole fissure path. (branch gsarms)
+- ❌ (20:01) Swing trail ribbons: thin + hard mesh cutoffs visible at angles — need voluminous, soft-edged (all borders + view-angle fade), large-scale perlin vertex/UV distortion that billows and breaks strands into wisps, closer to the reference. (branch ghostfx)
