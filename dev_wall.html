@@ -11,12 +11,24 @@ const S = new THREE.Scene(); S.background = new THREE.Color(0x050807);
 const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshBasicMaterial({ color: 0x141a19 })); floor.rotation.x = -Math.PI / 2; S.add(floor);
 const cam = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.05, 200);
 const gltf = await new GLTFLoader().loadAsync('assets/beastshell.glb');
-const F = new SplitterFlame(S, null, cam, { root: gltf.scene });
+const tex = new THREE.TextureLoader().load('assets/tex/flame_flipbook.webp'); tex.colorSpace = THREE.NoColorSpace;
+const U = (o) => Object.assign({ tDepth: { value: null }, uScreen: { value: new THREE.Vector2(innerWidth, innerHeight) }, uNear: { value: 0.05 }, uFar: { value: 200 } }, o);
+const gp = { mat: { uniforms: U({ uSharp: { value: 0 } }) }, flameMat: { uniforms: U({ tFlame: { value: tex } }) }, points: { visible: true }, emit() {} };
+const dt = new THREE.DepthTexture(innerWidth, innerHeight); const rtD = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { depthTexture: dt });
+gp.mat.uniforms.tDepth.value = dt; gp.flameMat.uniforms.tDepth.value = dt;
+const F = new SplitterFlame(S, S, gp, cam, { root: gltf.scene });
+await new Promise((r) => setTimeout(r, 1500));
 const w = { fwd: new THREE.Vector3(1, 0, 0) }; const side = new THREE.Vector3(0, 0, 1);
 for (let u = 0; u < 30; u += 0.32) F.lay({ p: new THREE.Vector3(u - 4, 0, 0), t: u * 0.014, life: 6, seed: Math.random() * 100, side, acc: 0, red: false }, w, u);
 const T = +(q.get('T') || 1.2);
 for (let t = 0; t <= T; t += 1 / 30) F.update(1 / 30, t);
 cam.position.set(+(q.get('cx') || 3), +(q.get('cy') || 2.2), +(q.get('cz') || 7)); cam.lookAt(+(q.get('lx') || 4), 1.0, 0);
-R.render(S, cam);
+const mode = q.get('mode') || 'both';
+const hide = []; S.traverse((o) => { if (o.isMesh && o !== floor && o.material.isShaderMaterial) hide.push(o); });
+hide.forEach((o) => (o._v = o.visible));
+F.warm = true; F.sheet.visible = F.tongue.visible = false; R.setRenderTarget(rtD); R.render(S, cam); R.setRenderTarget(null); F.warm = false;
+R.autoClear = false; R.clear();
+gp.points.visible = true; R.render(S, cam);
+if (mode !== 'field') { gp.points.visible = false; floor.visible = false; S.background = null; F.arms.pool.forEach(a => a.g.visible = false); R.render(S, cam); }
 window.DONE = { n: F.pts.length, arms: F.arms.pool.filter(a => a.live).length };
 </script></body></html>

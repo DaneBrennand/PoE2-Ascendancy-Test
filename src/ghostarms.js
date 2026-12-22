@@ -202,7 +202,7 @@ export class GhostArms {
     const a = this.pool.find((s) => !s.live) || this.pool.reduce((x, y) => (x.t0 < y.t0 ? x : y));
     Object.assign(a, { live: true, t0: this.time + delay, pos: pos.clone(), yaw: Math.atan2(face.x, face.z), scale, mirror, life,
       seed: Math.random() * 100, rise: 0.3 + Math.random() * 0.2, claw: 1.2 + Math.random() * 0.8, per: 0.65 + Math.random() * 0.35,
-      lean0: 0.02 + Math.random() * 0.18, tiltZ: rnd(0.3), emitAcc: 0 });
+      lean0: Math.random() * 0.12, tiltZ: rnd(0.3), emitAcc: 0 });
     a.burnDur = Math.max(0.6, life - a.rise - a.claw);
     a.g.visible = false;
     for (const m of [a.body, a.shell]) { const u = m.material.uniforms; u.uSeed.value = a.seed; u.uScale.value = scale; u.uGround.value = pos.y; }
@@ -216,7 +216,7 @@ export class GhostArms {
     const reach = 0.5 + 0.5 * Math.sin(ph);   // 1: reaching out (open, extended), 0: pulling in (clawed)
     const wr = (k, f = 1) => nz(t * f + k, s + k) * act;
     // root: up out of the ground, leaning into the claw, swaying, writhing
-    const lean = (a.lean0 + (cl > 0 ? 0.32 * reach * sm(0, 0.4, cl) : 0) + wr(1.1, 1.3) * 0.12) * (0.4 + 0.6 * rise);
+    const lean = (a.lean0 + (cl > 0 ? 0.22 * reach * sm(0, 0.4, cl) : 0) + wr(1.1, 1.3) * 0.12) * (0.4 + 0.6 * rise);
     const q = _q.setFromEuler(new THREE.Euler(lean, wr(2.7, 0.9) * 0.35, a.tiltZ + wr(4.1, 1.1) * 0.2, 'YXZ'));
     W[0].makeRotationFromQuaternion(q).multiply(R.A).multiply(R.L[0]);
     const rot = (i, ax, ang) => W[i].multiply(_m.makeRotationAxis(ax, ang));
