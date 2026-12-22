@@ -312,7 +312,10 @@ export class Corruption {
         if (this.wall.length >= 420) return;
         const p = S.riftAt(w.cut, u + s.K, new THREE.Vector3()); p.y = world.groundAt(p.x, p.z, s.o.y + 1.5).y;
         if (Math.abs(p.y - s.o.y) > 2.5) return;
-        this.wall.push({ red, p, t: this.time, life: 5.0 + Math.random() * 2.0, seed: Math.random() * 100, side, acc: 0 });
+        const q = { red, p, t: this.time, life: red ? 5.0 + Math.random() * 2.0 : 9.0 + Math.random() * 2.5,   // (bone: the ghostflame wall lingers while its arms claw)
+           seed: Math.random() * 100, side, acc: 0 };
+        this.wall.push(q);
+        if (!red && this.splitFx) this.splitFx.lay(q, w, u);   // bone: the ghostflame wall + ghost arms (splitterflame.js)
       };
       const hi = S.opened(w.cut) - s.K;   // opened so far, in first-touch coordinates
       if (w.wallHi === undefined) { w.wallHi = w.wallLo = 0; lay(0); }
@@ -391,6 +394,9 @@ export class Corruption {
           const p = q.p.clone().add(new THREE.Vector3(0, 1.6 + Math.random() * 1.0, 0)).addScaledVector(q.side, (Math.random() - 0.5) * 0.4);
           gp.emit(p, new THREE.Vector3((Math.random() - 0.5) * 0.4, 0.8 + Math.random() * 0.6, (Math.random() - 0.5) * 0.4), 1.4 + Math.random() * 0.8, 10, 0.006 + Math.random() * 0.004);
         }
+      } else if (this.splitFx) {
+        // BONE - a WALL OF GHOSTFLAME (18:52): flame sheets + fine-point tongues + embers + ghost arms (splitterflame.js)
+        budget -= Math.ceil(this.splitFx.emit(q, env, clump, near, big, dt, budget * 4) / 4);   // (fine points: 4 per flipbook-sprite unit of the budget)
       } else {
         // BONE - a wall of MISTY GHOST FLAME: lower, slower cold flames (re-lit cyan) wreathed in ectoplasm mist that
         // creeps along the ground and curls up off the line, with spirit wisps drifting away
@@ -414,7 +420,7 @@ export class Corruption {
       if (used.some((u) => u.distanceTo(q.p) < 4.5)) continue;
       const L = this.wallLights[li++]; used.push(q.p);
       const fl = 0.75 + 0.25 * Math.sin(T * 23 + q.seed) * Math.sin(T * 9.3 + q.seed * 2.0);
-      if (q.red) L.color.set(0xff220a); else L.color.set(GHOST_LIGHT); L.position.copy(q.p).y += 0.7; L.intensity = 26 * q.env * fl; L.distance = 8;
+      if (q.red) L.color.set(0xff220a); else L.color.set(GHOST_LIGHT); L.position.copy(q.p).y += 0.7; L.intensity = (q.red ? 26 : 12) * q.env * fl;   // (bone: the ghostflame wall glows less - no teal wash over the scene) L.distance = 8;
     }
   }
   // (puffballs retired) -> streaming filament mass
@@ -862,6 +868,7 @@ export class Corruption {
       mk.m.scale.x *= 1 + dt * 3; if (k >= 1) mk.m.visible = false;
     }
     this.updateWall(dt);
+    if (this.splitFx) this.splitFx.update(dt, this.time);
     this.shells.update(dt); this.flares.update(dt);
     this.bolts.update(dt, this.camera);
   }
