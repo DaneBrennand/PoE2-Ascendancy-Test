@@ -117,7 +117,9 @@ export class Arena {
       if (!broken) { const c = new THREE.Mesh(capG, gold); c.position.set(x, C.y + 0.8 + H + 0.45, z); c.castShadow = true; G.add(c); }
       else {   // the snapped-off drum lies in pieces nearby
         for (let k = 0; k < 3; k++) { const d = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 1.4 + k * 0.4, 32), stone2); d.rotation.set(Math.PI / 2, a + k, 0, 'YXZ');   // lying flat on the floor (along a line), not propped up at one end
-          d.position.set(x + Math.cos(a + 1.2 + k) * (1.8 + k), C.y + 0.85, z + Math.sin(a + 1.2 + k) * (1.8 + k)); d.castShadow = d.receiveShadow = true; G.add(d); }
+          d.position.set(x + Math.cos(a + 1.2 + k) * (1.8 + k), C.y + 0.85, z + Math.sin(a + 1.2 + k) * (1.8 + k)); d.castShadow = d.receiveShadow = true; G.add(d);
+          this.world.addCollider({ x: d.position.x, z: d.position.z, y: C.y, w: 1.7, d: 1.4 + k * 0.4, h: 1.7, yaw: a + k });   // (the fallen drums block: the body ran straight through them)
+        }
       }
       const pc = this.world.addCollider({ x, z, w: 2.0, d: 2.0, h: 1.6 + H });
       pc.cyl = { y0: C.y - 3, y1: C.y + 0.8 + H, r: 0.92 }; pc.vTop = C.y + 0.8 + H + (broken ? 0 : 0.9);   // blade contact: the round shaft (the base is wider: see cylBase)
@@ -138,7 +140,7 @@ export class Arena {
       const a = i / 8 * Math.PI * 2 + 0.2, R = ARENA_R - 2.4; const x = C.x + Math.cos(a) * R, z = C.z + Math.sin(a) * R;
       const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.32, 1.5, 24), dark); stem.position.set(x, C.y + 0.75, z); stem.castShadow = true; G.add(stem);
       const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.3, 0.42, 32, 1, true), gold); bowl.position.set(x, C.y + 1.65, z); bowl.material.side = THREE.DoubleSide; bowl.castShadow = true; G.add(bowl);
-      this.world.addCollider({ x, z, w: 0.7, d: 0.7, h: 1.9 });
+      this.world.addCollider({ x, z, w: 1.2, d: 1.2, h: 1.9 });   // (the 1.24 m bowl: a 0.7 m box let the torso pass into it)
       this.braziers.push(new THREE.Vector3(x, C.y + 1.75, z));
     }
     // brazier light (a few, flickering) - shadows off: the key light carries shadows

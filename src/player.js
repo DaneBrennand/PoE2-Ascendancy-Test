@@ -27,6 +27,10 @@ const STRAFE_GAITS = [[0, 'idle'], [1.6, 'walk'], [3.1, 'jog']];
 const DIRS = ['f', 'l', 'bl', 'b', 'br', 'r'];
 
 const _hv0 = new THREE.Vector3(0, -0.085, 0), _fdA = new THREE.Vector3(), _fdB = new THREE.Vector3(), _fdC = new THREE.Vector3(), _fqY = new THREE.Quaternion();
+// idle stance draw-in (fraction of the authored lateral spread removed): 0.45 -> 0.21 with the leg bind fix (character.js),
+// so the idle stance sits midway between the old human and bone looks (user 14:58)
+const IDLE_IN = 0.29;
+const _lftV = new THREE.Vector3();
 export class Player {
   constructor({ char, lib, world, input, fx, weapons, scene, hud }) {
     Object.assign(this, { char, lib, world, input, fx, weapons, scene, hud });
@@ -1203,9 +1207,14 @@ export class Player {
       // the run direction (below), so narrowing never turns them inward.
       if (inLoco && msp > 1.8) {
         const d2 = ank.clone().sub(hipW); d2.y = 0; const along2 = d2.dot(mdir); const lat2 = d2.addScaledVector(mdir, -along2); const lw = lat2.length();
-        const half = 0.03;   // half track width at a run (m): feet land nearly on the centre line (slight crossover look)
+        // each foot runs on its own line HALF to its side of the hips' line (narrowed or widened to it). Was a 0.03 m cap
+        // (feet nearly on the centre line), tuned while the BeastShell boots rode ~10 cm outboard of the ankles (a bind error,
+        // character.js); with both forms skinned on the joints, a 12 cm track sits midway between the old human (~3 cm) and
+        // bone (~21 cm) looks (user 14:58)
+        const half = 0.06;
         const rk = smooth(1.8, 3.4, msp);
-        if (lw > half) ank.addScaledVector(lat2, -(1 - half / lw) * rk);
+        const lft = _lftV.set(mdir.z, 0, -mdir.x), cur = lat2.dot(lft), want = side === 'L' ? half : -half;
+        ank.addScaledVector(lft, (want - cur) * rk);
         // the back-kick is reined in a little: the foot may trail ~0.52 m behind the hips, beyond that the excess is
         // mostly folded forward, so the leg reaches back properly without over-extending
         const back = -along2 - 0.52;
@@ -1229,8 +1238,8 @@ export class Player {
         const th = worldPos(leg.thigh, new THREE.Vector3()); const d = ank.clone().sub(th); const lat = d.dot(r), fwd = d.dot(f);
         const D = ank.distanceTo(th);
         const h0 = Math.hypot(lat, fwd);
-        ank.addScaledVector(r, -lat * 0.45 * this.idleNarrowW).addScaledVector(f, -fwd * 0.12 * this.idleNarrowW);
-        const h1 = Math.hypot(lat * (1 - 0.45 * this.idleNarrowW), fwd * (1 - 0.12 * this.idleNarrowW));
+        ank.addScaledVector(r, -lat * IDLE_IN * this.idleNarrowW).addScaledVector(f, -fwd * 0.12 * this.idleNarrowW);
+        const h1 = Math.hypot(lat * (1 - IDLE_IN * this.idleNarrowW), fwd * (1 - 0.12 * this.idleNarrowW));
         // the same leg extension (same knee bend) with the foot closer in means the hips sit higher
         if (D > h0) narrowRaise = Math.min(narrowRaise, Math.sqrt(D * D - h1 * h1) - Math.sqrt(D * D - h0 * h0));
       }
@@ -1674,7 +1683,7 @@ export class Player {
     // planted landing: the touchdown plant holds through the crouch, but once it is absorbed (0.2 s) a foot the landing clip
     // walks away from its touchdown spot (the flip's recovery steps it ~0.6 m into the stance) re-steps to it - before, it was
     // held 58 cm off and slid across when the plant let go (an attack chained from the landing)
-    const landStep = landHold && this.time - this.landLockT > 0.2 && !other.step;
+    const landStep = landHold && this.time - this.landLockT > 0.1 && !other.step;
     if (F.lock && (!landHold || landStep) && !jc && !F.step) {   // (also with no root travel: clips whose in-place lunge slides the 'planted' foot away)
       const lagH = Math.hypot(F.pos.x - desired.x, F.pos.z - desired.z);
       if (lagH > (landStep ? 0.15 : spd > 0.8 ? 0.15 : 0.2)) { F.step = { from: F.pos.clone(), to: desired.clone(), t: 0, dur: Math.min(0.16, 0.09 + lagH * 0.1), h: Math.min(0.1, 0.04 + lagH * 0.15), q0: F.quat.clone(), chase: true }; F.w = 1; return; }
