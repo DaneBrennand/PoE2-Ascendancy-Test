@@ -104,6 +104,14 @@ const LANCE_FS = /* glsl */`
     }
     float hv = uBz * smoothstep(-0.04, 0.12, tS - tc) * smoothstep(0.3, 0.9, sc) * smoothstep(0.45, 0.22, dd);
     hel *= hv; helF = min(helF * hv, 1.0);
+    // Berserk ready (bone form): the blade tracer's deep-red treatment in the lance - a thin deep-red line running along
+    // the edge of the bright core, broken red streaks on the other side, and two of the writhing filaments; in both
+    // passes they REPLACE the cyan where they run (cyan + red adds up to white)
+    float rwB = max(0.012, px * 1.0);
+    float rlB = exp(-pow((lat - 0.075) / rwB, 2.0)) * (0.6 + 0.4 * surge);
+    float rbB = exp(-pow((lat + 0.1 + (n(vec2(sc * 1.1 - uT * 9.0, 31.0)) - 0.5) * 0.05) / 0.026, 2.0)) * smoothstep(0.48, 0.72, n(vec2(sc * 0.9 - uT * 18.0, 37.0)));
+    float rmB = clamp((rlB * 1.3 + rbB) * vis * smoothstep(0.35, 0.12, dd) + filR, 0.0, 1.0) * rdy;
+    vec3 deepB = mix(vec3(0.9, 0.0, 0.03), vec3(1.7, 0.012, 0.04), clamp(rlB + filR, 0.0, 1.0));
     float hitG = ball(uB, 0.26, ro, rd, tS) * uHit, hitC = ball(uB, 0.07, ro, rd, tS) * uHit * (1.0 - 0.55 * uBz);   // (Berserk: the strike point never blooms to white)
     float srcG = ball(uA, 0.1, ro, rd, tS);
     float flick = 0.85 + 0.15 * sin(uT * 47.0) * sin(uT * 23.0);
@@ -111,18 +119,12 @@ const LANCE_FS = /* glsl */`
     if (uSharp > 0.5) {   // full resolution: the crisp parts
       col = uCCore * core * (0.7 + 0.45 * surge) * 0.85 + uCFil * fil * (0.5 + 0.5 * surge) * 0.8 * (1.0 - 0.6 * dark) + uCBody * body * 0.12 * (0.6 + 0.6 * surge) * (1.0 - 0.8 * dark)
           + uCCore * (hitC * 0.6 * flick + srcG * 0.3);
-      // Berserk ready (bone form): the blade tracer's deep-red treatment in the lance - a thin deep-red line running just
-      // inside the core's edge, broken red streaks further out, and two of the writhing filaments; all REPLACE the cyan
-      // where they run (cyan + red adds up to white)
-      float rwB = max(0.009, px * 0.9);
-      float rlB = exp(-pow((lat - 0.045) / rwB, 2.0)) * (0.55 + 0.45 * surge);
-      float rbB = exp(-pow((lat + 0.085 + (n(vec2(sc * 1.1 - uT * 9.0, 31.0)) - 0.5) * 0.05) / 0.022, 2.0)) * smoothstep(0.5, 0.75, n(vec2(sc * 0.9 - uT * 18.0, 37.0)));
-      float rmB = clamp((rlB * 1.2 + rbB + filR) * vis * smoothstep(0.3, 0.1, dd), 0.0, 1.0) * rdy;
-      col = mix(col, mix(vec3(0.5, 0.0, 0.016), vec3(0.95, 0.008, 0.022), clamp(rlB + filR, 0.0, 1.0)) * (0.8 + 0.3 * surge), rmB);
+      col = mix(col, deepB * (0.8 + 0.3 * surge), rmB);
       col = col * (1.0 - 0.95 * helF) + vec3(0.7, 0.0, 0.02) * max(hel - helF, 0.0) * 0.7;   // in front: black smoke over the beam; behind: its crimson glow
     } else {              // half resolution, diffused into the field: the luminous body and haze
       col = uCBody * body * (0.3 + 0.4 * surge) * (0.8 + 0.4 * shim) * (1.0 - 0.85 * dark) + mix(uCHaze, vec3(0.3, 0.0, 0.012), rdy * smoothstep(0.35, 0.75, shim)) * haze * (0.1 + 0.08 * surge) * (1.0 + 1.4 * uBz) * (1.0 - 0.9 * dark)
           + uCBody * hitG * 0.45 * flick + uCCore * hitC * 0.15 + uCBody * srcG * 0.25;
+      col = mix(col, vec3(0.32, 0.0, 0.012), rmB * 0.85);   // (the soft cyan glow gives way under the red lines too)
       col = col * (1.0 - 0.9 * helF) + vec3(0.25, 0.0, 0.01) * max(hel - helF, 0.0) * 0.4;
     }
     gl_FragColor = vec4(col * uI * ends * nearC, 0.0);   // purely additive in the field's premultiplied blend
