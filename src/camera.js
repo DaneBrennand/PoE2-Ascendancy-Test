@@ -25,6 +25,7 @@ export class CameraRig {
     this.kF = this.kFv = this.kD = this.kDv = 0; this.modeBlend = this.mode === 'iso' ? 1 : 0;
     this.distCur = this.mode === 'iso' ? this.isoDist : this.dist; this.fov = this.mode === 'iso' ? 34 : 55;
   }
+  toggleIsoZoom() { this.isoZoom = !this.isoZoom; this.isoDist = this.isoZoom ? 12.5 : 21; return this.isoZoom; }   // close / wide isometric framing (eased by the existing distance damping)
   toggleMode() { this.mode = this.mode === 'third' ? 'iso' : 'third'; return this.mode; }
   update(dt, player, input, fx) {
     const look = input.look;
