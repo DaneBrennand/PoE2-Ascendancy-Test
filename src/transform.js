@@ -414,7 +414,7 @@ export class Ascension {
         w.copy(o).applyAxisAngle(up, (Math.random() - 0.5) * 1.6).multiplyScalar(r).add(tg); w.y += (Math.random() - 0.4) * 0.3;
         const k = 1.4 / (1 - Math.exp(-1.4 * life)), vin = tg.clone().sub(w).multiplyScalar(k / 1.0);
         vin.addScaledVector(new THREE.Vector3().crossVectors(up, o).normalize(), 0.6 + Math.random() * 0.6);
-        if (i < nE) gp.emit(w, vin, life, 4, 0.003 + Math.random() * 0.003);   // fine grey ash flecks (no embers: healing, not burning)
+        if (i < nE) gp.emit(w, vin, life, 4.015, 0.003 + Math.random() * 0.003);   // fine grey ash flecks (no embers: healing, not burning)
         else gp.emit(w, vin.multiplyScalar(0.8), life * 1.2, 10, 0.007 + Math.random() * 0.007);   // dark ash drawn in (soft near-black puffs)
       }
     }
