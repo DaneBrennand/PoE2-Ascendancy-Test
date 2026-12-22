@@ -40,6 +40,7 @@ export default async function (T) {
     }
     await sleep(4.5);
   };
+  await log('perf idle before', JSON.stringify(await perf(1.5)));
   for (const p of ['A', 'B', 'C', 'D']) await run(p);
   P.input.down = origDown;
   await log('perf idle', JSON.stringify(await perf(1.5)), 'wallPts', G.fx.cx.splitFx.pts.length, 'armsLive', G.fx.cx.splitFx.arms.active, 'hidden', document.hidden);

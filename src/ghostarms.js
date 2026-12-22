@@ -72,7 +72,7 @@ const FS = /* glsl */`
     } else {
       // translucent ghost body: dim emerald interior with drifting flame flow, bright mint rim
       float body = 0.16 + 0.4 * ch * ch + 0.5 * smoothstep(0.45, 0.85, fl);
-      c = deep * body * 2.0 + mid * (pow(F, 2.0) * 0.75 + smoothstep(0.55, 0.9, fl) * 0.35 * (0.4 + F)) + hot * pow(F, 7.0) * 0.3;
+      c = deep * body * 2.6 + mid * (pow(F, 2.0) * 1.0 + smoothstep(0.55, 0.9, fl) * 0.35 * (0.4 + F)) + hot * pow(F, 7.0) * 0.3;
       a = body + F;
       c += mix(mid, hot, edge) * edge * 0.9;   // the burning edge
     }
@@ -255,7 +255,7 @@ export class GhostArms {
       // flame licks + embers: at the hand while it claws, along the burn front while it burns away
       gp.forceRed = false;
       const front = 1.05 - burnT * 1.25, M = a.g.matrixWorld;
-      a.emitAcc += dt * (burnT > 0 ? 900 : 160) * fade;
+      a.emitAcc += dt * (burnT > 0 ? 900 : 320) * fade;
       let n = Math.floor(a.emitAcc); a.emitAcc -= n; n = Math.min(n, 120);
       const R = this.rig;
       for (let k = 0; k < n; k++) {

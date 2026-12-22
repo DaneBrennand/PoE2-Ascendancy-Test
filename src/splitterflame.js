@@ -80,7 +80,7 @@ const SHEET_FS = '#include <packing>\n' + /* glsl */`
     ${PAL}
     float dens = smoothstep(0.0, 0.12, shape), body = smoothstep(0.1, 0.45, shape);
     vec3 c = deep * dens * 1.2 + mid * body * 0.5 + hot * rg * rg * rg * body * 0.2;
-    c *= win * 0.16 * eo * uInt * softAt(0.25) * smoothstep(0.0, 0.08, y + 0.02);
+    c *= win * 0.12 * eo * uInt * softAt(0.25) * smoothstep(0.0, 0.08, y + 0.02);
     gl_FragColor = vec4(c, 0.0);
   }`;
 
@@ -93,7 +93,7 @@ const TONGUE_VS = /* glsl */`
   void main(){
     float age = uTime - iA.w, t = uTime; float s = iA.x * 0.7071 + iA.z * 0.7071;
     vEnv = wallEnv(age, iB.x, s, t);
-    float H = iB.w * (0.08 + 1.05 * clumpH(s, t)) * (0.35 + 0.65 * vEnv), Wd = iB.z * (0.75 + 0.25 * vEnv);
+    float H = iB.w * (0.05 + 1.15 * clumpH(s, t)) * (0.35 + 0.65 * vEnv), Wd = iB.z * (0.75 + 0.25 * vEnv);
     vec3 view = normalize(iA.xyz - cameraPosition);
     vec3 camR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
     float sw = sin(t * 1.7 + iC.y) * 0.08 + sin(t * 3.1 + iC.y * 2.3) * 0.05;
@@ -127,7 +127,7 @@ const TONGUE_FS = '#include <packing>\n' + /* glsl */`
     c = mix(c, hot * 0.85, smoothstep(0.5, 0.82, T)); c = mix(c, core, smoothstep(0.85, 1.0, T));
     float a = smoothstep(0.0, 0.25, T);
     float fl = 0.85 + 0.15 * sin(vFrame * 1.7 + vSeed * 40.0);   // flicker
-    gl_FragColor = vec4(c * a * fl * uInt * softAt(vSoft) * vFade * vAlong * 0.4, 0.0);
+    gl_FragColor = vec4(c * a * fl * uInt * softAt(vSoft) * vFade * vAlong * 0.75, 0.0);
   }`;
 
 // ---- 4. heat shimmer (distortion pass height field: rg = signed offset, b = mask)
@@ -201,11 +201,11 @@ export class SplitterFlame {
     // its flipbook tongues: random positions around the point (points are 0.32 m apart: these overlap and scatter)
     q.tg = [];
     const nT = 1 + (Math.random() < 0.55 ? 1 : 0);
-    for (let i = 0; i < nT; i++) q.tg.push({ a: rnd(0.3), s: rnd(0.16), w: 0.45 + Math.random() * 0.5, h: 1.0 + Math.random() * 1.5, rate: 18 + Math.random() * 14, ph: Math.random() * 6.28, mir: Math.random() < 0.5 ? 1 : 0, lean: rnd(0.06), seed: Math.random(), dt: Math.random() * 0.08 });
+    for (let i = 0; i < nT; i++) q.tg.push({ a: rnd(0.3), s: rnd(0.16), w: 0.4 + Math.random() * 0.4, h: 1.3 + Math.random() * 1.2, rate: 18 + Math.random() * 14, ph: Math.random() * 6.28, mir: Math.random() < 0.5 ? 1 : 0, lean: rnd(0.06), seed: Math.random(), dt: Math.random() * 0.08 });
     // ghost arms claw up out of the wall, staggered along its first stretch
     const A = w.gsArms || (w.gsArms = { n: 0, next: 0.9 + Math.random() * 0.8, side: Math.random() < 0.5 ? 1 : -1 });
-    if (u >= A.next && u < 24 && A.n < 9) {
-      A.next = u + 1.5 + Math.random() * 1.4; A.n++; A.side = -A.side;
+    if (u >= A.next && u < 20 && A.n < 10) {
+      A.next = u + 1.2 + Math.random() * 1.1; A.n++; A.side = -A.side;
       const off = A.side * (0.18 + Math.random() * 0.3);
       const p = q.p.clone().addScaledVector(q.side, off);
       const yw = rnd(0.7); const f = q.side.clone().multiplyScalar(A.side); const c = Math.cos(yw), s = Math.sin(yw);
