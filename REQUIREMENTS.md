@@ -751,3 +751,4 @@ UI
 - ✅ (21:14) User: jump (landing) working great — done.
 - ❌ (21:24) Remove the dodge/roll body ghostflame trail. Eye glow streams: subtle short length (~10–25 cm), depth-tested, never clipping through the body (shorter/dimmer at speed). (branch ghostfx)
 - (21:37) User will wait for a 'final' build: finish novas, make wave-arc ghostflame layers visible, final atlas/Berserk/perf check, then ship everything together.
+- ❌ (21:45) Novas: remove the stacked little particle tufts; the expanding rim must shed a big continuous trailing flow (wide billowing flame sheet + dense caustic streams trailing back/up from the rim), defined rim kept. (branch ghostfx)
