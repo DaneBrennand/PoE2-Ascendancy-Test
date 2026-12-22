@@ -225,6 +225,7 @@ export class GPUParticles {
               // in sheets - density makes the colour; deep crimson cooling to near-black red, a few sparse brighter glints
               float gl = step(0.965, fract(seed * 91.7));
               c = mix(vec3(0.55, 0.0, 0.02), vec3(0.16, 0.0, 0.008), smoothstep(0.0, 0.7, age)) * (1.0 + gl * 1.6);
+              if (fract(kind) > 0.43) c = mix(vec3(0.7, 1.9, 2.1), vec3(0.08, 0.6, 0.7), smoothstep(0.0, 0.7, age)) * 0.55 * (1.0 + gl * 1.6);   // 23.45: the same fine points in frost cyan (bone beam's charge along the blade)
               a = smoothstep(0.0, 0.06, age) * (1.0 - smoothstep(0.45, 1.0, age)); stretch = 0.0; }
           } else if (kind > 20.5) { // frost mote: ice-white glint cooling to glacial blue, twinkling
             float tw = 0.55 + 0.9 * fract(sin(seed * 63.1 + floor(age * 18.0 + seed * 5.0) * 7.3) * 4375.5);

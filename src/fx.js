@@ -398,7 +398,7 @@ export class FX {
             this.gp.emit(q, vv, 0.35 + Math.random() * 0.3, 8, 0.0016 + Math.random() * 0.001);
           }
         }
-        tr.prevPts = b.pts.map((p) => p.clone());
+        tr.lastPts = tr.prevPts; tr.prevPts = b.pts.map((p) => p.clone());
         if (player.berserk && sp > 4) {   // Berserk: blood flung off the swinging blade, abyssal shadow streaming behind it
           if (this.bz && Math.random() < dt * 22) this.bz.drops.fling(tip.clone(), v.clone().multiplyScalar(0.22).add(new THREE.Vector3((Math.random() - 0.5) * 1.5, Math.random() * 1.2, (Math.random() - 0.5) * 1.5)), 0.004 + Math.random() * 0.005);
           if (this.gp) for (let i = 0; i < 40; i++) { const k = Math.random(), j = Math.min(b.pts.length - 2, Math.floor(k * (b.pts.length - 1))); const p = b.pts[j].clone().lerp(b.pts[j + 1], Math.random());
@@ -410,12 +410,15 @@ export class FX {
             this.gp.emit(p, v.clone().multiplyScalar(0.025).add(new THREE.Vector3((Math.random() - 0.5) * 0.3, Math.random() * 0.25, (Math.random() - 0.5) * 0.3)), 0.7 + Math.random() * 0.6, 10, 0.01 + Math.random() * 0.008); }
           {   // Berserk ready: deep-crimson blood STREAMS following the frost - very fine points (23.4, ~1-2 px) laid in a sheet
               // just behind the arc between last frame and this one; the nested curl flow then rolls the sheet into ribbons
-            const R = THEME.uReady.value, N1 = b.pts.length - 1, vd = this._vd || (this._vd = new THREE.Vector3());
-            if (R > 0.01) for (let i = 0, n = Math.min(1400, Math.floor(R * dt * 60000 + Math.random())); i < n; i++) {
-              const u = 0.3 + Math.pow(Math.random(), 0.7) * 0.7, k = Math.min(N1 - 1e-3, u * N1), i0 = Math.floor(k), f = k - i0;
-              const p = b.pts[i0].clone().lerp(b.pts[i0 + 1], f).addScaledVector(v, -dt * u * (0.3 + Math.random() * 1.6));   // swept back over the last frame's arc: lagging the blade
-              vd.copy(v).multiplyScalar(0.035 + Math.random() * 0.02); vd.x += (Math.random() - 0.5) * 0.08; vd.y += (Math.random() - 0.5) * 0.08; vd.z += (Math.random() - 0.5) * 0.08;
-              this.gp.emit(p, vd, 0.6 + Math.random() * 0.4, 23.4, 0.0011 + Math.random() * 0.0009);
+            const R = THEME.uReady.value, N1 = b.pts.length - 1, P0 = tr.lastPts, vd = this._vd || (this._vd = new THREE.Vector3()), a0 = this._a0 || (this._a0 = new THREE.Vector3()), a1 = this._a1 || (this._a1 = new THREE.Vector3());
+            // fixed "nozzles" along the blade each lay a continuous line between last frame's blade and this one's: the lines
+            // stack into a sheet swept behind the arc, which the flow then rolls into ribbons (density from the number of points)
+            if (R > 0.01 && P0 && P0.length === b.pts.length) for (let i = 0, n = Math.min(2600, Math.floor(R * dt * 150000 + Math.random())); i < n; i++) {
+              const nz = Math.floor(Math.random() * 28), u = 0.28 + (nz + 0.5) / 28 * 0.72 + (Math.random() - 0.5) * 0.006, k = Math.min(N1 - 1e-3, u * N1), i0 = Math.floor(k), f = k - i0;
+              a0.copy(P0[i0]).lerp(P0[i0 + 1], f); a1.copy(b.pts[i0]).lerp(b.pts[i0 + 1], f);
+              const p = a0.clone().lerp(a1, Math.random()).addScaledVector(v, -dt * u * 0.6);   // on the swept band, just behind the blade
+              vd.copy(v).multiplyScalar(0.04); vd.x += (Math.random() - 0.5) * 0.02; vd.y += (Math.random() - 0.5) * 0.02; vd.z += (Math.random() - 0.5) * 0.02;
+              this.gp.emit(p, vd, 0.6 + Math.random() * 0.4, 23.4, 0.0011 + Math.random() * 0.0008);
             }
           }
           for (let i = 0; i < Math.round(14 * fireK); i++) { const k = 0.3 + Math.random() * 0.7, j = Math.min(b.pts.length - 2, Math.floor(k * (b.pts.length - 1))); const p = b.pts[j].clone().lerp(b.pts[j + 1], Math.random());
