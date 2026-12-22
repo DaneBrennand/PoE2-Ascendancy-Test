@@ -244,7 +244,7 @@ function iconBase(id, st) {
   switch (id) {
     case 'lb': return gs ? 'twohandparry' : 'parry';                    // Ready Stance (hold)
     case 'lt': return 'swordstormrain';                                  // Sword Arts (hold: R-buttons become the arts)
-    case 'du': return st.human ? 'ascend' : 'bloodrage';                // Ascend (human base form, transform.js) / Berserk
+    case 'du': return st.human ? 'ascend_b' : 'bloodrage_z';   // Ascend into the bone form = cyan; Berserk (demon form) = red (user 17:06)                // Ascend (human base form, transform.js) / Berserk
     case 'dr': return 'debug';                                           // debug panel (toggle; lit while open)
     case 'dd': return 'camera';                                          // camera: third-person / isometric
     case 'dl': return st.inArena ? 'warp_hub' : 'warp_sanctum';          // warp: shows where it takes you (Sanctum portal / recall to the test area)
@@ -297,7 +297,7 @@ export class PlayerHUD {
     this.pr = 0;
     // preload + upload every icon of all three form sets during the load, so a form / stance swap never decodes or uploads
     for (const [k, names] of Object.entries(ICON_SETS)) for (const n of names) tex('icons/' + n + '_' + k + '.webp', { r: F.r });
-    for (const n of ['ascend', 'bloodrage', 'debug', 'camera', 'warp_hub', 'warp_sanctum']) tex('icons/' + n + '.webp', { r: F.r });
+    for (const n of ['ascend_b', 'bloodrage_z', 'debug', 'camera', 'warp_hub', 'warp_sanctum']) tex('icons/' + n + '.webp', { r: F.r });
   }
   setIcon(s, name) {
     if (s.icon === name) return;
