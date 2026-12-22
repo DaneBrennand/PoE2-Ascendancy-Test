@@ -812,3 +812,48 @@ UI
 ## 23 Dec 01:48 (user) - lean distributable build
 - 🟡 Build/SlayerAscendancyDemo (tools/dist/build_dist.py): "Play SLAYER.bat" + README.txt + game/ (index.html, game.js = src + the three.js modules used, esbuild-bundled + minified, test harness cut; assets = only the 270 files the game fetches, recorded across a full play-through on the PC + logo size variants + licence texts; models / animation data / code stored gzip, served Content-Encoding gzip). 275 files, 99.7 MB (dev: src 1.7 MB + vendor 3.5 MB + 305 assets 121 MB + tools / maya / tests). Launcher: game/launch.ps1 - a PowerShell TCP server (no Python, no admin, loopback only) + Chrome / Edge app window with its own profile in %LOCALAPPDATA%, server exits when the window closes. Also Build/SlayerAscendancyDemo.zip.
 - ✅ PC check: every asset served == source data (the dev copies carry a C2PA provenance chunk the build doesn't), index / game.js 200, 404 for missing, headless GPU Chrome loads the build to READY.
+
+## 23 Dec 02:30 (user, overnight) - Arbiter pass: effects, hitboxes, attacks, glitches; ground sigils (branch boss2)
+Observed first on the PC (frame-stepped captures of every attack, side + near views, hit geometry logged per frame:
+_tests/boss2_obs.js). Problems found -> fixes:
+- 🟡 Ground sigils (telegraphs) were crude: thick tally-mark "runes", hexagram lines running past their circle, flat glow.
+  New sigil (bossfx.js HolyGround type 1, in the floor shader): bold boundary = the exact damage edge, companion hairlines,
+  graduation ticks (turning), a band of real runic glyphs (futhark-like alphabet built from strokes, counter-turning), an
+  {8/3} star with jewelled nodes, a hexagram medallion, a crown of rays. Every line box-filtered by its pixel footprint
+  (no shimmer), engraving worn unevenly by noise, light pulses streaming round the rings. Timing reads: the rings snap in
+  at once, inner layers inscribe themselves with a hot pen-head, and a charge front sweeps from the centre to reach the
+  edge exactly at the strike, then a last blaze. The ring of thin light-shaft "sticks" round the edge is gone (fine motes
+  stream up off the edge and the charge front instead); the centre column of light at the strike is kept.
+- 🟡 Swooping Dash: the old sigil (1.6 m at your feet) matched neither of its hits; the dive hit only from 2.6 s (the first
+  third of the dive could pass through you harmlessly); the landing blew a 3.2 m crater that did no damage; the spear's
+  slash ribbon was drawn across the sky during the dive (a big hooked "contrail"). Now: a LANE sigil (new capsule sigil,
+  type 6: rune bands down both sides, chevrons, a charge front racing along in step with him) = exactly the strip his body
+  sweeps (half width 1.7 m, swept per frame, landing included); landing crater sized to the lane end; the slam that
+  follows gets its own sigil at the slam point (predicted from the clip, PC-measured: predicted vs real spear tip within
+  2 cm) and the slam's damage + crater land exactly on it; no slash ribbon during the dive; he stops turning when the dive
+  locks (2.3 s).
+- 🟡 Spear of Heaven: the sigil appeared only 0.47 s before impact. Now his sigil marks you ~0.9 s before the release,
+  follows where you are heading, locks at the release and the spear lands on it as its charge completes (same dodge
+  window after the lock as before). Blast radius = sigil radius = crater radius (the crater was 5 % bigger).
+  The hurled spear was a row of beads of light (one particle burst per frame): now a burning white-gold streak
+  (flame-shaded ribbon), lightning-wrapped, shedding a continuous stream of fine sparks along its whole path.
+- 🟡 Grand combo dive slam: no telegraph, damage 3.6 m but a 6.2 m crater flash. Now a sigil from take-off that follows the
+  landing spot (his drift and lunge included) - slam, crater and sigil all 4.5 m and centred on the same point.
+- 🟡 Storm Blink (phase 2): he struck behind you with no warning: a sigil now burns in behind you 0.45 s before he lands
+  on it (follows your back, kept inside the sanctum). Slash ribbon cleared on the teleport.
+- 🟡 Soul Release (phase change): the ascension blast (5 m) hit with no warning and a 6 m scar: sigil under him for the
+  whole wind-up, scar = blast radius.
+- 🟡 Divine Ire: the beam ran on 30 m under the floor - it hurt you several metres past where it visibly struck the
+  ground and its impact flare sat underground. Now it ends where it meets the floor (impact flare, sparks and the burning
+  furrow there), and its reach follows your distance at a limited rate (like its sweep) so the furrow burns toward you.
+- 🟡 Area hits use the player's body radius (0.3 m): you are hit when you overlap the drawn edge (detonations, slams, lane,
+  ascension). Melee spear hits were checked against the spear's swept segment per frame (thrust/sweep/aThrust/aSweep/
+  aCombo/grand): hit windows open within a frame of visible contact - left as they were.
+- 🟡 White blotches / confetti: the take-off and slam "dust" (kind-4 wisps, 3.5-8 cm) read as white smudges on the PC
+  captures. Now clusters of fine grains (4.03, like the World Splitter's stone dust) threaded into floor-hugging streams.
+- 🟡 Standing order 23:34 (no flame sprites on the floor): crater rim fires, the laps' rim flares and the Spear of Heaven
+  scar's flame sheet were separate flipbook flame clumps on the floor - now tongues of fine burning points (embers +
+  motes) the curl flow threads into ribbons. (If the old rim flames were liked, bossai.js fireTongue is the one switch.)
+- 🟡 Sanctum floor inlay: the rune band was noise blocks (read as a gold "ladder"): now engraved glyphs with lozenges
+  and border hairlines (same radii/layout).
+- 🟡 A charging telegraph can no longer be evicted from the 16 ground-mark slots by scars / slash marks.
