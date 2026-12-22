@@ -581,3 +581,4 @@ UI
 - ❌ (12:29) While Berserk is ready, all bone-form attacks get an added red tracer/glow mixed with the cyan frost (slashes, waves, etc.) to cue readiness. (branch eyes)
 - 🟡 (12:31) Berserk lifesteal: every landed hit in Berserk heals (melee 22% of damage dealt, beam 12%, waves/arts 10%; max 45 HP per hit and 90 HP per frame, max HP 1000). combat.js heal().
 - ❌ (12:49) Feet on some lunging/dashing attacks don't travel properly and get stuck behind the character. (branch feetfix)
+- ❌ (12:49/12:57) Human World Splitter wind blast: ONE vertical slice/air-blast wave in the cut plane (not horizontal along the ground), a single clean crescent - no multiple air blades, no squiggly line patterns inside it. (branch hsplit)
