@@ -1,4 +1,4 @@
-// the Berserk-ready flash, frame by frame (game time stepped slowly): gameplay cam behind, front, close; &bone
+// the Berserk-ready flash, frame by frame (frozen game time): gameplay cam behind, front, close. Run with extra='&bone'
 export default async function (T) {
   const { G, frame, cap, log } = T;
   const { bz, player: P, rig: R } = G;
@@ -9,10 +9,10 @@ export default async function (T) {
     const view = async () => { R.yaw = P.yaw + yo; R.dist = d; R.pitch = pt; R.recenterT = 0; await frame(); };
     window.__timeScale = 1; set(false); const e = performance.now() + 1500; while (performance.now() < e) await view();
     window.__timeScale = 0.04; await view(); await cap(tag + '_00'); set(true);
-    let t = 0;
-    for (const at of [0.03, 0.07, 0.15, 0.3, 0.5, 0.9]) {
-      window.__timeScale = 1; for (let f = 0; f < 200 && bz.flashT < at - 0.02; f++) { window.__timeScale = bz.flashT < at - 0.08 ? 0.6 : 0.15; await view(); }
-      window.__timeScale = 0.04; await view(); const n = tag + '_' + String(Math.round(at * 100)).padStart(2, '0'); await cap(n);
+    // exact envelope times: game time frozen, the flash clock (and the 0.4 s red ease) set directly
+    for (const ms of [30, 65, 150, 300, 500, 900]) {
+      window.__timeScale = 0; bz.flashT = ms / 1000; bz.eyeLin = Math.min(1, ms / 400); await view(); await view();
+      const n = tag + '_' + String(Math.round(ms / 10)).padStart(2, '0'); await cap(n);
       await log(n, 't', bz.flashT.toFixed(3), 'flash', U.uEyeFlash.value.toFixed(2), 'eyeReady', U.uEyeReady.value.toFixed(2));
     }
     window.__timeScale = 1;
