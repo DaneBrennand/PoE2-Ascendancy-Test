@@ -579,3 +579,4 @@ UI
 - ❌ (12:23) Performance pass, especially Berserk: find the most aggressive performance costs and fix them without visible quality loss. (branch perf)
 - ❌ (12:25) The revert to human must feel like a reversal/healing: flesh and blood absorbed back onto the bone form, clothes and weapons re-forming as a reverse of the burn-off, as if blood and ashes rebuild the human. (branch detransform)
 - ❌ (12:29) While Berserk is ready, all bone-form attacks get an added red tracer/glow mixed with the cyan frost (slashes, waves, etc.) to cue readiness. (branch eyes)
+- 🟡 (12:31) Berserk lifesteal: every landed hit in Berserk heals (melee 22% of damage dealt, beam 12%, waves/arts 10%; max 45 HP per hit and 90 HP per frame, max HP 1000). combat.js heal().
