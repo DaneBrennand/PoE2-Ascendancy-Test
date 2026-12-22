@@ -1,0 +1,49 @@
+// gsarms cell6: bone World Splitter at full charge - the ghostflame wall + ghost arms. Atlas cell-6 framing (photo-mode
+// shots, frozen) at several times after the impact, a gameplay-camera strip, a close shot of the arms, frame time and
+// new programs created during the test. Muted.
+export default async function (T) {
+  const { G, THREE, sleep, frame, cap, log, perf } = T; const P = G.player, rig = G.rig;
+  if (G.audio && G.audio.setMuted) G.audio.setMuted(true);
+  const progs0 = new Set(G.renderer.info.programs.map((p) => p.cacheKey));
+  await log('programs at load', G.renderer.info.programs.length, 'splitFx', !!G.fx.cx.splitFx, 'armTris', G.fx.cx.splitFx && G.fx.cx.splitFx.arms.rig && G.fx.cx.splitFx.arms.rig.tris);
+  const d0 = G.world.dummies[0].pos;
+  const tp = (x, z, yaw, side = 0.6, dist = 4.5, pitch = 0.22) => { const y = G.world.groundAt(x, z, 50).y; const p = new THREE.Vector3(x, y, z); const dp = new THREE.Vector3().subVectors(p, P.pos); rig.pivot.add(dp); rig.anchor.add(dp); if (rig.lockAim) rig.lockAim.add(dp);
+    P.pos.copy(p); P.visualY = y; P.vel.set(0, 0, 0); P.yaw = yaw; P.action = null; P.lock = null; P.group.position.copy(p); G.skirt.inited = false; rig.yaw = yaw + Math.PI - side; rig.pitch = pitch; rig.dist = dist; rig.recenterT = 0; };
+  const shot = async (tag, tgt, yawOff, dist, pitch = 0.1) => { G.photo.enter(); const ph = document.getElementById('photo'); if (ph) ph.style.display = 'none'; const Ph = G.photo; Ph.target.copy(tgt); Ph.dist = dist; Ph.pitch = pitch; Ph.yaw = P.yaw + yawOff; Ph.updateCamera(); await frame(); await frame(); await frame(); await cap(tag); G.photo.exit(); await frame(); };
+  const chest = (dy = 1.1) => P.pos.clone().setY(P.pos.y + dy);
+  if (G.char.setHuman) G.char.setHuman(false); P.human = false; await sleep(1.0);
+  if (P.stance !== 'gs') { P.trySwap(); await sleep(1.8); }
+  const origDown = P.input.down.bind(P.input); let hold = false; P.input.down = (b) => (b === 'heavy' ? hold : origDown(b));
+  const fwdV = () => new THREE.Vector3(Math.sin(P.yaw), 0, Math.cos(P.yaw));
+  const run = async (pass) => {
+    tp(d0.x - 8, d0.z, Math.PI / 2, 0.75, 5, 0.2); await sleep(0.8);
+    hold = true; P.startAction('gs/splitter', { btn: 'heavy' }); const a = P.action;
+    for (let i = 0; i < 300 && !(a.charge && a.charge.tier >= 2); i++) await sleep(0.05);
+    await sleep(0.1); hold = false;
+    for (let i = 0; i < 900 && !(a.charge && a.charge.released && a.impactDone); i++) await frame();
+    const t0 = performance.now(); const el = () => (performance.now() - t0) / 1000;
+    await log(pass, 'impact; tier', a.charge.tier);
+    if (pass === 'A') {   // atlas framing at several times (each shot freezes the game for a few frames)
+      for (let i = 0; i < 6; i++) await frame();
+      await shot('cell6_a_imp', chest(0.6).addScaledVector(fwdV(), 4.0), 1.5, 8.0, 0.3);
+      for (const t of [0.5, 0.9, 1.4, 2.0, 2.7, 3.5]) { while (el() < t) await frame(); await shot('cell6_t' + t.toFixed(1), chest(0.6).addScaledVector(fwdV(), 5.0), 1.5, 8.0, 0.28); }
+    } else if (pass === 'B') {   // gameplay camera strip + perf
+      // frozen game time, stepped at a fixed 1/60 s: exact game times regardless of the capture cost
+      window.__fixedDt = 0; await frame();
+      const step = () => new Promise((r) => { window.__fixedDt = 1 / 60; window.__afterRender = () => { window.__fixedDt = 0; window.__afterRender = null; r(); }; });
+      for (let f = 1; f <= 270; f++) { await step(); if (f % 18 === 0) await cap('play_t' + (f / 60).toFixed(2)); }
+      window.__fixedDt = undefined;
+    } else if (pass === 'C') {   // perf over the whole effect, then close views
+      await log('perf wall 0-2.5s', JSON.stringify(await perf(2.5)));
+    } else {
+      for (const t of [0.9, 1.6, 2.4]) { while (el() < t) await frame(); await shot('close_t' + t.toFixed(1), chest(1.2).addScaledVector(fwdV(), 4.5), 1.25, 4.2, 0.12); }
+    }
+    await sleep(4.5);
+  };
+  for (const p of ['A', 'B', 'C', 'D']) await run(p);
+  P.input.down = origDown;
+  await log('perf idle', JSON.stringify(await perf(1.5)), 'wallPts', G.fx.cx.splitFx.pts.length, 'armsLive', G.fx.cx.splitFx.arms.active, 'hidden', document.hidden);
+  await sleep(3); await log('perf idle2', JSON.stringify(await perf(1.5)));
+  const nw = G.renderer.info.programs.filter((p) => !progs0.has(p.cacheKey)).map((p) => p.name + '|' + p.cacheKey.slice(0, 40));
+  await log('new programs during test', nw.length, JSON.stringify(nw));
+}
