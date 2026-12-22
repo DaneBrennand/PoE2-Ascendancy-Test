@@ -882,30 +882,37 @@ export class Corruption {
         // (00:19) no even columns: each of the 7 ribbons lives a random while at a random spot on the crescent, then is cut and
         // reborn elsewhere; while alive its root wanders and circles (its own frequencies), so the trails it leaves wave and
         // curl, cross and part, at uneven spacing and length
+        // (01:14) arcing trails, not columns: each ribbon's root SWEEPS along the crescent while it lives (its own speed and
+        // direction), so the trail it leaves curves round the blade's arc; and every laid sample keeps drifting OUTWARD from the
+        // arc and on along it (flung off a spinning blade), so the trails fan out and curl as they fall behind
         if (!w.gfR) w.gfR = Array.from({ length: 7 }, () => ({ until: -1 }));
-        for (let j = 0; j < 7; j++) { const R = w.gfR[j];
-          if (w.t > R.until) { if (R.until >= 0) this.gfWave.cut(si * 7 + j); R.t0 = w.t; R.a = gss(1.0); R.r = 0.5 + Math.random() * 0.35; R.until = w.t + 0.12 + Math.random() * 0.35; R.f = 4 + Math.random() * 7; R.ph = Math.random() * 6.3; R.amp = 0.08 + Math.random() * 0.14; R.da = rnd(0.9); }
-          const ph = w.t * R.f + R.ph, a = R.a + R.da * (w.t - R.t0) + Math.sin(ph) * R.amp, r0 = R.r + Math.cos(ph * 0.83) * R.amp * 0.7;
-          const p = _v.set(Math.cos(a) * r0, Math.sin(a), Math.sin(ph * 1.3) * R.amp * 0.8).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position);
-          const life = Math.min(1, (R.until - w.t) / 0.08) * Math.min(1, (w.t - R.t0) / 0.05 + 0.15);   // ease in / out: no hard ribbon ends
-          this.gfWave.push(si * 7 + j, p, fade * Math.max(0, life) * Math.pow(Math.max(0, Math.cos(a * 1.2)), 0.5)); }
+        if (false) for (let j = 0; j < 7; j++) {   // (01:16: ribbons read as jet contrails - retired on the travelling blades; the torn rim particles below carry the trail) const R = w.gfR[j];
+          if (w.t > R.until) { if (R.until >= 0) this.gfWave.cut(si * 7 + j); R.t0 = w.t; R.a = gss(0.9); R.r = 0.62 + Math.random() * 0.3; R.until = w.t + 0.22 + Math.random() * 0.4;
+            R.da = (Math.random() < 0.5 ? -1 : 1) * (1.4 + Math.random() * 2.2); if (R.a * R.da > 0.4) R.da = -R.da;   // sweep toward the middle / across, not straight off a tip
+            R.vr = 0.7 + Math.random() * 1.1; R.vt = 0.3 + Math.random() * 0.6; R.f = 5 + Math.random() * 6; R.ph = Math.random() * 6.3; }
+          const tt = w.t - R.t0, a = R.a + R.da * tt + Math.sin(w.t * R.f + R.ph) * 0.06, r0 = R.r + Math.sin(w.t * R.f * 0.7 + R.ph) * 0.05;
+          const p = _v.set(Math.cos(a) * r0, Math.sin(a), 0).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position);
+          const sg = Math.sign(R.da), dr = _u.set(Math.cos(a) * R.vr - Math.sin(a) * R.vt * sg, Math.sin(a) * R.vr + Math.cos(a) * R.vt * sg, 0).applyQuaternion(m.quaternion).multiplyScalar(sc);
+          const life = Math.min(1, (R.until - w.t) / 0.08) * Math.min(1, tt / 0.05 + 0.15);   // ease in / out: no hard ribbon ends
+          this.gfWave.push(si * 7 + j, p, fade * Math.max(0, life) * Math.pow(Math.max(0, Math.cos(a * 1.1)), 0.5), dr); }
         const gp = this.fx.gp, lod = 1 - THREE.MathUtils.smoothstep(this.camera.position.distanceTo(m.position), 6, 22);
         if (gp && lod > 0.01) for (let i = 0, n = Math.min(2600, Math.floor(dt * 85000 * lod * fade + Math.random())); i < n; i++) {
-          // (00:19) not a square ribbon: bell-shaped spread across and along the crescent (soft ragged borders, some well past
-          // the tips), density in drifting bands, and each point thrown out of the sheet at its own rate (radially and off its
-          // plane) so the edges fray and the trail swells and wavers instead of keeping the blade's outline
-          let a = gss(1.25); for (let r = 0; r < 3; r++) { if (Math.random() < 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(a * 5.0 + w.t * 9.0) * Math.sin(a * 2.3 - w.t * 4.0 + 1.7))) break; a = gss(1.25); }
-          const r0 = 0.62 + gss(0.3), zz = gss(0.12);
+          // (01:16) TORN OFF THE RIM: the points are shed from the crescent's own edge band, each keeping a random share of the
+          // blade's speed (the slow ones fall behind first), so the trail is the blade's arc echoing behind it and stretching;
+          // tears (gaps) open in drifting bands along the arc and each point is flung outward / along the arc at its own rate
+          let a = gss(1.3); for (let r = 0; r < 5; r++) { const tear = 0.5 + 0.5 * Math.sin(a * 6.3 + w.t * 11.0 + w.s * 3.0) * Math.sin(a * 2.9 - w.t * 5.7 + 1.3); if (Math.random() < 0.08 + 0.92 * tear * tear) break; a = gss(1.3); }
+          const r0 = 0.93 + gss(0.09), zz = gss(0.05);
           const p = _v.set(Math.cos(a) * r0, Math.sin(a), zz).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position).addScaledVector(w.vel, -dt * Math.random());
-          const out = _u.set(Math.cos(a) * gss(0.9), Math.sin(a) * gss(0.9), zz * 6 + gss(0.5)).applyQuaternion(m.quaternion);
-          gp.emit(p, _w.copy(w.vel).multiplyScalar(0.02 + Math.random() * 0.05).add(out).add(_u.set(0, 0.2, 0)), 0.45 + Math.random() * 0.6, 20.85, 0.0011 + Math.random() * 0.0008);
+          const vr = 0.15 + Math.random() * 0.8, vt = gss(0.5); const out = _u.set(Math.cos(a) * vr - Math.sin(a) * vt, Math.sin(a) * vr + Math.cos(a) * vt, zz * 6 + gss(0.25)).applyQuaternion(m.quaternion).multiplyScalar(sc);
+          const keep = Math.pow(Math.random(), 1.6) * 0.55;   // share of the blade's velocity it keeps
+          gp.emit(p, _w.copy(w.vel).multiplyScalar(keep).add(out), 0.35 + Math.random() * 0.55, 20.85, 0.0011 + Math.random() * 0.0008);
         }
       }
       if (w.gf && this.fx.gp) {   // GHOSTFLAME: licks torn off the burning crescent - coherent strands from the leading edge, left
         // behind as it flies and rising (kind 20.6), embers flicking out of it
         for (let i = 0, n = Math.floor(dt * 900 * fade + Math.random()); i < n; i++) {
-          const a = gss(1.3), r0 = 0.8 + gss(0.25); const p = _v.set(Math.cos(a) * r0, Math.sin(a), gss(0.15)).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position).addScaledVector(w.vel, -dt * Math.random());
-          const v = _w.copy(w.vel).multiplyScalar(0.06 + Math.random() * 0.08).add(_u.set(rnd(0.5), 0.6 + Math.random() * 1.0, rnd(0.5)));
+          const a = gss(1.3), r0 = 0.9 + gss(0.12); const p = _v.set(Math.cos(a) * r0, Math.sin(a), gss(0.08)).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position).addScaledVector(w.vel, -dt * Math.random());
+          const v = _w.copy(w.vel).multiplyScalar(Math.pow(Math.random(), 1.5) * 0.45).add(_u.set(Math.cos(a) * (0.2 + Math.random() * 0.6), Math.sin(a) * (0.2 + Math.random() * 0.6), 0).applyQuaternion(m.quaternion).multiplyScalar(sc)).add(_u.set(rnd(0.2), 0.3 + Math.random() * 0.5, rnd(0.2)));   // (01:16) torn off the rim, lagging at its own rate
           GF.tongue(this.fx.gp, p, v, { n: 8, len: 0.08, life: 0.35 + Math.random() * 0.3, size: 0.0022 + Math.random() * 0.0012 });
         }
         for (let i = 0, n = Math.floor(dt * 160 * fade + Math.random()); i < n; i++) {
@@ -931,7 +938,7 @@ export class Corruption {
           const r0 = 0.84 + gss(0.22), zz = gss(0.08);
           const p = _v.set(Math.cos(a) * r0, Math.sin(a), zz).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position).addScaledVector(w.vel, -dt * Math.random()).clone();
           const out = new THREE.Vector3(Math.cos(a) * gss(0.7) + 0.1, Math.sin(a) * gss(0.7), zz * 5 + gss(0.4)).applyQuaternion(m.quaternion);
-          this.fx.gp.emit(p, w.vel.clone().multiplyScalar(0.02 + Math.random() * 0.04).add(out), 0.4 + Math.random() * 0.6, 23.4, 0.0011 + Math.random() * 0.0008);
+          this.fx.gp.emit(p, w.vel.clone().multiplyScalar(Math.pow(Math.random(), 1.6) * 0.5).add(out), 0.4 + Math.random() * 0.6, 23.4, 0.0011 + Math.random() * 0.0008);
         } }
       if (w.rend) { this.rendUpdate(w, sc, dt, world); continue; }   // full-charge splitter: grinds through everything
       if (w.groundRun && w.cut) this.cutFront(w, sc, world.groundAt(m.position.x, m.position.z, m.position.y + 0.5).y);   // a ground-running wave (lower-tier splitter) carves its furrow as it goes
