@@ -51,7 +51,11 @@ export class Weapons {
     for (const p of swordPts) { p[0] *= HS; p[1] *= HS; }
     this.sheathCfg = {
       hipPos: [0.25, 0.106, 0.164], hipDir: [-0.08, -0.76, -0.45], falchionRoll: Math.PI,   // (user 11:18: hung ON the belt at the side of the hip, the body lying against the thigh: fitted on the bind-pose skin + outfit surface - throat / buckle gaps 0.4 / 0.8 cm, tip leaning ~5 deg in toward the leg; ~30 deg back)
-      backOff: [0, 0, -0.035], backRoll: 1.0, backLift: 0.02,   // Montante mount: socket-space offset, roll about the blade axis (rad)
+      backOff: [0, 0, -0.035], backRoll: 1.0, backLift: 0.02,   // (legacy draw-frame mount, unused since 00:31)
+      // (user 00:31: was too high, hilt clipping the head / neck, guard angled off the back) Montante laid FLAT on the back:
+      // blade flat facing backward, hilt over the right shoulder, tip down toward the left hip (tilt from vertical, rad);
+      // grip point dropped below the neck base, offset to the right and out behind the back (m)
+      backTilt: 0.5, backDrop: 0.27, backSide: 0.11, backOut: 0.15,
       hipRoll: Math.PI,   // (user 10:18: the hip scabbards read upside down) turned 180 deg about the blade axis, sword re-seated with it
       R1: { pivot: 0.13 * HS, com: 0.45 * HS, out: 0.91 * HS, freq: 1.5, zeta: 0.42, ka: 0.45, kal: 0.25, twist: 0.3, max: 0.21, lim: [0.21, 0.02, 0.17, 0.07], hardMax: 0.45, rad: 0.03, samples: swordPts },
       L1: { pivot: 0.13 * HS, com: 0.45 * HS, out: 0.925 * HS, freq: 1.5, zeta: 0.42, ka: 0.45, kal: 0.25, twist: 0.3, max: 0.21, lim: [0.21, 0.02, 0.17, 0.07], hardMax: 0.45, rad: 0.03, samples: swordPts },
@@ -107,8 +111,22 @@ export class Weapons {
     // hand's mirrored weapon frame (its mesh is baked rotY180), then turned about the blade so its rings face forward too
     const S = new THREE.Matrix4().makeScale(-1, 1, 1), Zf = new THREE.Matrix4().makeScale(1, 1, -1);
     const L1 = S.clone().multiply(R1).multiply(Zf).multiply(new THREE.Matrix4().makeRotationY(this.sheathCfg.falchionRoll));
-    const GS0 = rel(Wg, 'aux_Back_attachment', 'aux_R_Weapon_attachment_jntBnd');   // the hand at the draw clip's first frame,
-    GS0.premultiply(new THREE.Matrix4().makeTranslation(...this.sheathCfg.backOff)).multiply(new THREE.Matrix4().makeRotationY(this.sheathCfg.backRoll)).multiply(new THREE.Matrix4().makeTranslation(0, -this.sheathCfg.backLift, 0));   // off the back, guard turned flatter to it (clears the tunic's shoulder piece)
+    // Montante on the back (00:31): placed in the BIND pose (A-pose, upright, the body's own axes - the draw clip's first
+    // frame has the torso twisted by the reach back) and expressed in the back socket's bind frame (skinned mesh inverse
+    // bind matrices). Body axes: up = world up, forward = jaw ahead of the head joint, left = up x forward.
+    const GS0 = new THREE.Matrix4();
+    { const C = this.sheathCfg; let sk = null; this.char.root.traverse((o) => { if (!sk && o.isSkinnedMesh && o.skeleton.bones.includes(this.sockBack)) sk = o; });
+      const bindW = (bone) => { const k = sk.skeleton.bones.indexOf(bone); return new THREE.Matrix4().copy(sk.bindMatrix).multiply(sk.skeleton.boneInverses[k].clone().invert()); };
+      const bone = (n) => this.char.bones[this.char.meta.joints.indexOf(n)];
+      const pos = (n) => new THREE.Vector3().setFromMatrixPosition(bindW(bone(n)));
+      const up = new THREE.Vector3(0, 1, 0), neck = pos('neck_jntBnd');
+      const fwd = pos('jaw_jntBnd').sub(pos('head_jntBnd')); fwd.y = 0; if (fwd.lengthSq() < 1e-8) fwd.set(0, 0, 1); fwd.normalize();
+      const Lv = new THREE.Vector3().crossVectors(up, fwd).normalize();
+      const Y = up.clone().multiplyScalar(-Math.cos(C.backTilt)).addScaledVector(Lv, Math.sin(C.backTilt)).normalize();   // toward the tip: down + to the left
+      const Z = fwd.clone().negate(), X = new THREE.Vector3().crossVectors(Y, Z).normalize(); Z.crossVectors(X, Y).normalize();   // the blade's flat faces backward
+      const o = neck.clone().addScaledVector(up, -C.backDrop).addScaledVector(Lv, -C.backSide).addScaledVector(fwd, -C.backOut);
+      GS0.copy(bindW(this.sockBack)).invert().multiply(new THREE.Matrix4().makeBasis(X, Y, Z).setPosition(o));
+      this._backDbg = { fwd: fwd.toArray().map((x) => +x.toFixed(3)), o: o.toArray().map((x) => +x.toFixed(3)), neck: neck.toArray().map((x) => +x.toFixed(3)) }; }
     this.stowLocal = { R1, L1, GS0: GS0.multiply(this.hgrip.GS0) };
     this.stowSock = { R1: this.sockHip, L1: this.sockHip, GS0: this.sockBack };
     this.stowHand = { R1: this.handR, L1: this.handL, GS0: this.handR };

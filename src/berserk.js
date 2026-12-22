@@ -3,6 +3,7 @@
 // (GPU particles), blood dripping off the armour onto the ground where it splats and spreads, and smeared bloody
 // footprints / drag streaks that trail behind you and slowly dry.
 import * as THREE from 'three';
+import { HeadAnchor } from './headanchor.js';
 import { THEME, themeColor } from './theme.js';
 
 // shared uniforms injected into every character / weapon material (see character.js addSSS chain)
@@ -266,6 +267,7 @@ export class Berserk {
       const toHead = hi >= 0 ? new THREE.Matrix4().multiplyMatrices(vm.skeleton.boneInverses[hi], vm.bindMatrix) : null;
       this.visorEyes = [-1, 1].map((sd) => { const p = new THREE.Vector3(0.0564 * sd, 1.7815, 0.112); return toHead ? p.applyMatrix4(toHead) : null; });
       this.visorFwd = toHead ? new THREE.Vector3(0, 0, 1).transformDirection(toHead) : null;   // the face's forward, in head space
+      this.visorAnchor = [-1, 1].map((sd) => (vm ? new HeadAnchor(vm, new THREE.Vector3(0.0564 * sd, 1.7815, 0.112).applyMatrix4(vm.bindMatrix), this.head, 12, 0.03) : null));   // (00:34) on the visor's skinned surface
     }
     const fl = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: true, blending: THREE.AdditiveBlending,
       uniforms: { uI: { value: 0 }, uT: { value: 0 }, uAspect: { value: 1 } },
@@ -414,7 +416,7 @@ export class Berserk {
       const cam = this.fx.camera; const toCam = cam.position.clone().sub(hp).normalize();
       const hf = new THREE.Vector3(0, 0, 1).applyQuaternion(this.headFwdQ ? hq.clone().multiply(this.headFwdQ) : hq);
       let facing = Math.max(0, fwd.dot(toCam.clone().setY(0).normalize()));
-      this.head.updateWorldMatrix(true, false);
+      this.head.updateWorldMatrix(true, true);
       if (this.visorFwd) { const f = this.visorFwd.clone().transformDirection(this.head.matrixWorld); facing = Math.max(0, f.dot(toCam)); }   // the eyes' own facing
       this.eyeData = [];
       for (const e of this.eyes) {
@@ -429,6 +431,7 @@ export class Berserk {
         e.m.position.copy(hp).addScaledVector(fwd, 0.12).addScaledVector(right, 0.034 * e.side).add(new THREE.Vector3(0, 0.035, 0));
         const ve = this.visorEyes[e.side < 0 ? 0 : 1];
         if (ve) e.m.position.copy(ve).applyMatrix4(this.head.matrixWorld);   // locked to the visor's glowing eye points
+        { const va = this.visorAnchor && this.visorAnchor[e.side < 0 ? 0 : 1]; if (va) va.get(e.m.position); }   // (00:34) on the skinned visor itself
         if (this.boneEyes && this.k < 0.5) e.m.position.copy(this.boneEyes[e.side < 0 ? 0 : 1]);   // skull sockets (spirit.js)
         this.eyeData.push({ p: e.m.position.clone(), I });
         e.m.quaternion.copy(cam.quaternion);

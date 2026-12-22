@@ -105,6 +105,17 @@ const TRAIL_FS = TRAIL_SHAPE + 'uniform float uThemeRed, uReady, uHuman;' + GHOS
       float g = s.y; float gc = g * g * g;
       vec3 cE = vec3(0.86, 0.85, 0.81) * gc + vec3(0.5, 0.44, 0.34) * (g - gc) * 0.9;                // white-hot core -> beige halo
       float aE = clamp(g * 0.85, 0.0, 1.0) * I;
+      // (00:36) the swoosh BODY along the blade's length: a translucent air-smear sheet from ~1/5 up the blade to the edge,
+      // textured with long wind-streaks fixed in the world along the arc (vArc) and fine striations across, densest just
+      // behind the blade and tearing apart into separate streaks as it ages - gives the slice mass, not just an edge line
+      float back = max(uArcNow - vArc, 0.0);
+      float ws = fbm(vec2(u * 14.0 + warp * 3.0, vArc * 0.7 + back * 0.6 - age * 1.2));
+      float ws2 = fbm(vec2(u * 5.0 - warp * 2.0 + 3.1, vArc * 0.35 + back * 0.3 + 7.0));
+      float spanW = smoothstep(0.16, 0.55, u + (ws2 - 0.5) * 0.25) * (1.0 - smoothstep(0.98, 1.1, u));
+      float tear = smoothstep(0.22 + age * 0.55, 0.5 + age * 0.45, ws * 0.65 + ws2 * 0.5);
+      float aW = s.x * spanW * tear * smoothstep(0.0, 0.04, age) * (1.0 - smoothstep(0.08, 0.8, age)) * (0.35 + 0.65 * u) * 0.5 * I;
+      vec3 cW = mix(vec3(0.2, 0.19, 0.17), vec3(0.66, 0.64, 0.6), smoothstep(0.3, 1.0, u)) * (0.75 + 0.45 * stri) * (0.85 + 0.3 * ws);
+      aB = max(aB, aW * 0.85); cB = mix(cB, cW, aW / max(aB, 1e-3));
       gl_FragColor = vec4(cB * aB * (1.0 - aE) + cE * I, clamp(aB + aE * 0.7, 0.0, 0.85));            // premultiplied
       return;
     }

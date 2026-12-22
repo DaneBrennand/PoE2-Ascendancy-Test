@@ -8,7 +8,7 @@ export default async function (T) {
   const tp = (x, z, yaw, side = 0.6, dist = 4.5, pitch = 0.22) => { const y = G.world.groundAt(x, z, 50).y; const p = new THREE.Vector3(x, y, z); const dp = new THREE.Vector3().subVectors(p, P.pos); rig.pivot.add(dp); rig.anchor.add(dp); if (rig.lockAim) rig.lockAim.add(dp);
     P.pos.copy(p); P.visualY = y; P.vel.set(0, 0, 0); P.yaw = yaw; P.action = null; P.lock = null; P.group.position.copy(p); G.skirt.inited = false; rig.yaw = yaw + Math.PI - side; rig.pitch = pitch; rig.dist = dist; rig.recenterT = 0; };
   const step = () => new Promise((r) => { window.__fixedDt = 1 / 60; window.__afterRender = () => { window.__fixedDt = 0; window.__afterRender = null; r(); }; });
-  const film = async (tag, opts, frames = 48, every = 8) => {
+  const film = async (tag, opts, frames = 36, every = 12) => {
     tp(d0.x - 14, d0.z + 6, Math.PI / 2, 1.35, 7.5, 0.12); for (let i = 0; i < 30; i++) await frame();
     window.__fixedDt = 0; await frame();
     const fwd = new THREE.Vector3(Math.sin(P.yaw), 0, Math.cos(P.yaw));
@@ -19,7 +19,7 @@ export default async function (T) {
   if (G.char.setHuman) G.char.setHuman(false); P.human = false; await sleep(1.0);
   G.bz.meter = 1; G.bz.ready = true; await sleep(1.0);
   await log('bone, ready', G.bz.ready, 'uReady', G.THEME ? G.THEME.uReady.value : '?');
-  await film('bone_fly', {}); await film('bone_ground', { groundRun: true });
+  if (!new URLSearchParams(location.search).has('skipbone')) { await film('bone_fly', {}); await film('bone_ground', { groundRun: true }); }
   key('KeyV'); await sleep(0.12); key('KeyV', false); for (let i = 0; i < 60 && !G.bz.active; i++) await sleep(0.1);
   await log('berserk', G.bz.active); await sleep(2.5);
   G.bz.timer = G.bz.DURATION;

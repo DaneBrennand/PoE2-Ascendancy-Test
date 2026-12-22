@@ -6,6 +6,7 @@
 //  - Berserk unlocked: red embers (kind 14, never re-themed) mix into the eye wisps and off the blades
 // Everything fades out as the Berserk transformation takes over (bone = 1 - bz.k).
 import * as THREE from 'three';
+import { HeadAnchor } from './headanchor.js';
 import { ghostArr, ghostHex } from './theme.js';
 import { GF } from './ghostflame.js';
 const GHOST_LIGHT = ghostHex(0x3cf2ff), EYE_O = ghostArr(0.22, 2.05, 2.2), EYE_I = ghostArr(0.25, 1.5, 2.3);   // socket glow on the GHOST palette
@@ -24,6 +25,8 @@ export class Spirit {
     const helm = char.root.getObjectByName('Helmet');
     const hm = helm && (helm.isSkinnedMesh ? helm : helm.children.find((c) => c.isSkinnedMesh));
     this.head = char.bones[char.meta.joints.indexOf('head_jntBnd')];
+    // (00:34) locked to the skull's actual skinned socket surface (headanchor.js), the head-bone offset only as a fallback
+    this.eyeAnchor = [-1, 1].map((s) => (hm ? new HeadAnchor(hm, new THREE.Vector3(0.034 * s, 1.778, 0.095).applyMatrix4(hm.bindMatrix), this.head, 14, 0.028) : null));
     this.eyeLocal = [-1, 1].map((s) => {
       const p = new THREE.Vector3(0.034 * s, 1.778, 0.095);   // socket centres (verified on a front + 3/4 render: sits inside each socket, visible past the rim)
       if (hm) { const hi = hm.skeleton.bones.indexOf(this.head); if (hi >= 0) return p.applyMatrix4(hm.bindMatrix).applyMatrix4(hm.skeleton.boneInverses[hi]); }
@@ -49,7 +52,7 @@ export class Spirit {
     this.t += dt;
     const bz = this.bz, gp = this.fx.gp;
     const bone = Math.max(0, 1 - bz.k * 1.6) * (this.formK ?? 1);   // formK: 0 in the human base form (transform.js), rises with the ascension
-    this.head.updateWorldMatrix(true, false);
+    this.head.updateWorldMatrix(true, true);   // (the head's children too: the anchors skin the skull with them)
     bz.formK = this.formK ?? 1;
     const ready = (bz.eyeK || 0) * bone;   // eyes: cyan -> red while Berserk is ready
     // cyan and red are complements: a straight blend passes through white, so each fades on its own square
@@ -57,7 +60,7 @@ export class Spirit {
     // ---- eyes
     const flick = 0.85 + 0.15 * Math.sin(this.t * 13.0) * Math.sin(this.t * 7.3 + 1.0);
     this.eyes.forEach((e, i) => {
-      e.p.copy(this.eyeLocal[i]).applyMatrix4(this.head.matrixWorld);
+      const an = this.eyeAnchor[i]; if (!(an && an.get(e.p))) e.p.copy(this.eyeLocal[i]).applyMatrix4(this.head.matrixWorld);
       bz.boneEyes[i].copy(e.p);
       for (const m of [e.outer, e.inner]) { m.position.copy(e.p); m.visible = bone > 0.01; }
       e.outer.material.uniforms.uI.value = 2.6 * bone * flick * (1 - 0.3 * b);

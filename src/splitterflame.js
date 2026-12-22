@@ -15,7 +15,7 @@
 //  5. GHOST ARMS (ghostarms.js) clawing up out of the wall along its first ~24 m, then burning away.
 // Colours: the locked ghostflame palette (theme.js GHOST). Everything is allocated + compiled at load (0 runtime programs).
 import * as THREE from 'three';
-import { GHOST, BZ_PAL } from './theme.js';
+import { GHOST, BZ_PAL, THEME } from './theme.js';
 import { GhostArms } from './ghostarms.js';
 import { DISTORT_SCENE, DIST_DEPTH } from './fx.js';
 import { GF } from './ghostflame.js';   // the approved ghostflame stream pieces (20:27): coherent tongue strands + embers
@@ -233,6 +233,13 @@ export class SplitterFlame {
     // wisps peeling off the tongue tops: single fine points released high in the flame (never clumped bursts)
     if (Math.random() < dt * 60 * env * lod * clump) { const p = q.p.clone().addScaledVector(q.dir, rnd(0.3)).addScaledVector(q.side, rnd(0.15)); p.y += (0.8 + Math.random() * 1.0) * (0.6 + 0.6 * clump);
       gp.emit(p, new THREE.Vector3(rnd(0.3) + 0.2, 0.9 + Math.random() * 0.9, rnd(0.3)), 0.6 + Math.random() * 0.5, 20.45, 0.018 + Math.random() * 0.01); }
+    // (00:40) bone wall while Berserk is READY: the deep-red fine-point blood streams (23.4, as on the other bone skills)
+    // threaded through the ghostflame - laid at random spots along / across the stretch, rising and rolled by the curl flow
+    const R = q.red ? 0 : THEME.uReady.value;
+    if (R > 0.01) for (let i = 0, m = Math.min(900, Math.floor(R * dt * 5200 * env * (0.4 + clump) * lod + Math.random())); i < m; i++) {
+      const s2 = (Math.random() + Math.random() - 1) * 0.3, p = _v.copy(q.p).addScaledVector(q.side, s2).addScaledVector(q.dir, rnd(0.2)); p.y += Math.random() * Math.random() * 1.4 * (0.5 + clump);
+      gp.emit(p, _w.set(rnd(0.12), 0.35 + Math.random() * 0.7, rnd(0.12)).addScaledVector(q.side, -s2 * 0.5), 0.6 + Math.random() * 0.6, 23.4, 0.0011 + Math.random() * 0.0008);
+    }
     if (Math.random() < dt * 14 * env * lod) GF.ember(gp, q.p.clone().add(_w.set(rnd(0.25), 0.2 + Math.random() * 1.0, rnd(0.25))), new THREE.Vector3(rnd(0.5), 1.0 + Math.random() * 1.8, rnd(0.5)), 0.9);
     return n;
   }

@@ -9,7 +9,7 @@
 // licking off the silhouette, a dissolve front that burns from the fingertips downward with a hot burn edge; additive,
 // no depth write (no z-fight, order independent). Everything is pooled and compiled at load: 0 runtime programs.
 import * as THREE from 'three';
-import { GHOST, BZ_PAL } from './theme.js';
+import { GHOST, BZ_PAL, THEME } from './theme.js';
 import { DISTORT_SCENE, DIST_DEPTH } from './fx.js';
 import { GF } from './ghostflame.js';
 
@@ -424,6 +424,9 @@ export class GhostArms {
         if (q < (burnT > 0 ? 0.07 : 0.04)) gp.emit(_v.clone(), _w.copy(av).add(new THREE.Vector3(rnd(0.08), 0.2 + Math.random() * 0.3, rnd(0.08))).clone(), 0.22 + Math.random() * 0.2, 12.25, (0.004 + Math.random() * 0.003) * kz);
         else if (q < 0.9) GF.tongue(gp, _v.clone(), _w.copy(av).add(new THREE.Vector3(rnd(0.2), 0.7 + Math.random() * 1.4, rnd(0.2))).clone(), { n: 5, len: 0.05, life: 0.3 + Math.random() * 0.4 });
         else GF.ember(gp, _v.clone(), _w.copy(av).add(new THREE.Vector3(rnd(0.6), 0.6 + Math.random() * 1.6, rnd(0.6))).clone(), 0.9);
+        // (00:40) Berserk ready (bone arms): red fine-point streams threaded off the arm with the ghostflame
+        const Rr = a.red ? 0 : THEME.uReady.value;
+        if (Rr > 0.01) for (let r = 0, m = Math.floor(Rr * 4 + Math.random()); r < m; r++) gp.emit(_w.copy(_v).add(new THREE.Vector3(rnd(0.04), rnd(0.04), rnd(0.04))).clone(), new THREE.Vector3(rnd(0.15), 0.3 + Math.random() * 0.6, rnd(0.15)).add(av), 0.5 + Math.random() * 0.6, 23.4, 0.0011 + Math.random() * 0.0008);
       }
       gp.forceRed = null;
     }
