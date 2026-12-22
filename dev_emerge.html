@@ -1,0 +1,19 @@
+<!doctype html><html><body style="margin:0;background:#000">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/jsm/"}}</script>
+<script type="module">
+// one arm growing out of the floor at time ?t= (s since spawn)
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { GhostArms } from './src/ghostarms.js';
+const q = new URLSearchParams(location.search);
+const R = new THREE.WebGLRenderer({ antialias: true }); R.setSize(innerWidth, innerHeight); document.body.appendChild(R.domElement); R.toneMapping = THREE.ACESFilmicToneMapping;
+const S = new THREE.Scene(); S.background = new THREE.Color(0x050807);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), new THREE.MeshBasicMaterial({ color: 0x2a3432 })); floor.rotation.x = -Math.PI / 2; S.add(floor); const gr = new THREE.GridHelper(20, 40, 0x557070, 0x405050); gr.position.y = 0.002; S.add(gr);
+const gltf = await new GLTFLoader().loadAsync('assets/beastshell.glb');
+const A = new GhostArms(S, null); A.build(gltf.scene);
+const a = A.spawn(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, 1), { scale: 2 }); a.tiltX = a.tiltZ = 0; a.rise = 1.0; a.ph0 = 0.05; a.speed = 1; a.nz.fill(0); a.nz[0] = 0.5;
+const t = +(q.get('t') || 0.5); A.time = 0; a.t0 = 0;
+for (let k = 0; k <= Math.round(t / 0.05); k++) A.update(k ? 0.05 : 0, null);
+const cam = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.05, 50); cam.position.set(0.3, 0.6, 3.2); cam.lookAt(0, 0.8, 0);
+R.render(S, cam); window.DONE = { t, y: a.g.position.y.toFixed(2), form: a.body.material.uniforms.uForm.value.toFixed(2), jw: [0, 1, 2, 9].map((i) => a.jw[i].toArray().map((x) => +x.toFixed(2))) };
+</script></body></html>

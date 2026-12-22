@@ -14,10 +14,13 @@ import { DISTORT_SCENE, DIST_DEPTH } from './fx.js';
 import { GF } from './ghostflame.js';
 
 const v3 = (c, k = 1) => `vec3(${c.map((x) => (x * k).toFixed(4)).join(', ')})`;
-const NB = 18;   // rig joints
+const NB = 18;   // animated (core) joints: shoulder, elbow, wrist, 5 digits x 3
+const MAXB = 28;  // the arm's real joints (26 on the BeastShell) - uniform array size
 const POOL = 72;
 // the shared clip: [time, lean, swipe, twist, elbow, wrist, roll, grip] (cyclic, CLIP_LEN s)
 const CLIP_LEN = 10;
+const THUMB_IN = -1;   // (sign checked on the dev hand strip: folds the thumb in toward the palm)
+const EMERGE = [0.0, 0.0, 0.0, 1.05, 0.55, 0.0, 1.05];   // the folded pose it grows out of the crack in
 const NAMP = [0.22, 0.38, 0.3, 0.4, 0.34, 0.42];   // per-arm noise amplitudes: lean, swipe, twist, elbow, wrist, roll
 const CLIP = [
   [0.0, 0.05, 0.0, 0.0, 0.3, -0.1, 0.0, 0.15],    // reaching up
@@ -45,12 +48,13 @@ const NOISE = /* glsl */`
 `;
 
 const VS = /* glsl */`
-  uniform mat4 uB[${NB}]; uniform float uShell, uTime, uScale;
-  attribute vec2 aSk; attribute float aSw, aChain; attribute vec3 aSmooth;
+  uniform mat4 uB[${MAXB}]; uniform float uShell, uTime, uScale;
+  attribute vec4 aSk, aSw; attribute float aChain; attribute vec3 aSmooth;
   varying vec3 vW, vN, vL; varying float vChain;
   ${NOISE}
   void main(){
-    mat4 M = uB[int(aSk.x + 0.5)] * aSw + uB[int(aSk.y + 0.5)] * (1.0 - aSw);
+    // the authored 4-influence skin, on the arm's real joints
+    mat4 M = uB[int(aSk.x + 0.5)] * aSw.x + uB[int(aSk.y + 0.5)] * aSw.y + uB[int(aSk.z + 0.5)] * aSw.z + uB[int(aSk.w + 0.5)] * aSw.w;
     vec3 p = (M * vec4(position, 1.0)).xyz; vec3 n = normalize(mat3(M) * aSmooth);   // welded normals: the plating's hard facets read as one smooth ghost-flesh surface
     vL = position * 7.0; vChain = aChain;
     if (uShell > 0.5) {   // the flame shell: pushed out along the normal, tongues stretched upward by moving noise
@@ -63,7 +67,7 @@ const VS = /* glsl */`
   }`;
 
 const FS = /* glsl */`
-  uniform float uShell, uTime, uBurn, uFade, uGround, uSeed, uInt;
+  uniform float uShell, uTime, uBurn, uFade, uGround, uSeed, uInt, uForm;
   varying vec3 vW, vN, vL; varying float vChain;
   ${NOISE}
   void main(){
@@ -80,6 +84,13 @@ const FS = /* glsl */`
     float d = vChain + (fl - 0.5) * 0.28 + (ch - 0.5) * 0.12 - front;
     if (d > 0.0) discard;
     float edge = (1.0 - smoothstep(0.0, 0.05, -d)) * smoothstep(0.0, 0.04, uBurn);
+    // materialise (22:02): the arm forms out of ghostflame from the fingertips down - a noise-broken reveal front with a
+    // glowing edge (the reverse of the burn-away)
+    // (a noise dissolve-in over the whole surface, fingertips first, so whatever has risen above the floor is always forming -
+    // never a floating hand)
+    float fr = ga_fbm(vL * 1.3 + vec3(uSeed)) + (vChain - 0.5) * 0.3 - (0.95 - uForm * 1.5);
+    if (fr < 0.0) discard;
+    edge = max(edge, (1.0 - smoothstep(0.0, 0.08, fr)) * (1.0 - smoothstep(0.85, 1.0, uForm)));
     // fades out toward the floor over ~0.35 m (noise-broken): never a visible intersection line; rising = this line sliding up
     float gnd = smoothstep(0.0, 0.38, vW.y - uGround + (ga_n(vec3(vW.xz * 6.0, uTime * 0.8 + uSeed)) - 0.5) * 0.14);
     if (gnd <= 0.0) discard;
@@ -108,12 +119,13 @@ const FS = /* glsl */`
 
 // heat shimmer around each arm (distortion pass height field: rg = signed offset, b = mask), same skinning + shell inflation
 const DFS = '#include <packing>\n' + /* glsl */`
-  uniform float uTime, uBurn, uFade, uGround, uSeed; uniform sampler2D tDepth; uniform vec2 uScreen; uniform float uNear, uFar;
+  uniform float uTime, uBurn, uFade, uGround, uSeed, uForm; uniform sampler2D tDepth; uniform vec2 uScreen; uniform float uNear, uFar;
   varying vec3 vW, vN, vL; varying float vChain;
   ${NOISE}
   void main(){
     if (vW.y < uGround) discard;
     float front = 1.05 - uBurn * 1.25; if (vChain - front > 0.12) discard;
+    if (uForm < 0.02) discard;
     float sd = texture2D(tDepth, gl_FragCoord.xy / uScreen).r;
     float vis = clamp((perspectiveDepthToViewZ(gl_FragCoord.z, uNear, uFar) - perspectiveDepthToViewZ(sd, uNear, uFar)) / 0.08 + 1.0, 0.0, 1.0);
     vec3 V = normalize(cameraPosition - vW); float F = 1.0 - abs(dot(normalize(vN), V));
@@ -122,50 +134,50 @@ const DFS = '#include <packing>\n' + /* glsl */`
     float m = (0.35 + 0.65 * F) * uFade * vis * 0.9 * smoothstep(0.0, 0.4, vW.y - uGround);
     gl_FragColor = vec4(rip * 2.6 * m, m, 1.0);
   }`;
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _w = new THREE.Vector3();
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _w = new THREE.Vector3(), _sv = new THREE.Vector3();
 const rnd = (a = 1) => (Math.random() * 2 - 1) * a;
 const ease = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
+const ease2 = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 2);
 const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const nz = (x, s) => Math.sin(x * 1.7 + s) * 0.5 + Math.sin(x * 2.9 + s * 1.3 + 1.1) * 0.3 + Math.sin(x * 5.3 + s * 0.7 + 2.3) * 0.2;
 
-// ---- extract the left arm from the character (bind space) and build its rig
+// ---- extract the left arm from the character, on its OWN authored rig (user 22:02): the BeastShell's real arm joint chain
+// (shoulder, upper-arm / shoulder attachments + twist, elbow + its 3 twist joints + attachment, wrist, every finger and thumb
+// joint) with their authored bind matrices, and the sectioned triangles with their authored 4-influence skin weights (indices
+// remapped onto the kept joints; weight on any excluded bone - clavicle / chest - goes to its nearest kept ancestor, i.e. the
+// shoulder). The procedural animation rotates the REAL joints (fingers bend at the real knuckles about each joint's own
+// authored axis), so the skinning is exactly the character's.
 export function extractArm(root) {
   const meshes = [];
-  for (const n of ['BodyOpaque', 'Gloves']) {
-    const o = root.getObjectByName(n); if (!o) continue;
-    o.traverse((c) => { if (c.isSkinnedMesh) meshes.push(c); });
-  }
+  for (const n of ['BodyOpaque', 'Gloves']) { const o = root.getObjectByName(n); if (!o) continue; o.traverse((c) => { if (c.isSkinnedMesh) meshes.push(c); }); }
   if (!meshes.length) return null;
-  const sk = meshes[0].skeleton, names = sk.bones.map((b) => b.name);
-  const digits = ['thumb_1', 'finger_1', 'finger_2', 'finger_3', 'finger_4'];
-  const J = ['L_shoulder_jntBnd', 'L_elbow_jntBnd', 'L_wrist_jntBnd'];
-  for (const d of digits) for (let k = 1; k <= 3; k++) J.push(`L_${d}_jntBnd_${k}`);
-  const par = [-1, 0, 1]; for (let d = 0; d < 5; d++) par.push(2, 3 + d * 3, 4 + d * 3);
-  // every skeleton bone that should drive a rig joint
-  const map = (n) => {
-    if (!n.startsWith('L_')) return -1;
-    if (/clavicle|shoulder|upperArm/.test(n)) return 0;
-    if (/elbow/.test(n)) return 1;
-    if (/wrist/.test(n)) return 2;
-    const i = J.indexOf(n); return i;
-  };
-  const armW = (n) => n.startsWith('L_') && /shoulder|upperArm|elbow|wrist|thumb|finger/.test(n);
-  const bindW = (i) => sk.boneInverses[i].clone().invert();
-  const Bw = J.map((n) => bindW(names.indexOf(n)));
-  const jp = Bw.map((m) => new THREE.Vector3().setFromMatrixPosition(m));
-  // geometry: triangles whose three vertices are mostly arm-weighted
-  const P = [], Nn = [], SK = [], SW = [];
+  const sk = meshes[0].skeleton, bones = sk.bones, names = bones.map((b) => b.name);
+  const isArm = (n) => n.startsWith('L_') && /shoulder|upperArm|elbow|wrist|thumb|finger/.test(n);
+  const depth = (b) => { let d = 0; while (b.parent) { d++; b = b.parent; } return d; };
+  const K = bones.map((b, i) => i).filter((i) => isArm(names[i])).sort((a, b) => depth(bones[a]) - depth(bones[b]));   // parents first
+  const kIdx = new Map(K.map((bi, k) => [bi, k]));
+  const ROOT = kIdx.get(names.indexOf('L_shoulder_jntBnd'));
+  const keptOf = (bi) => { let b = bones[bi]; while (b) { const j = names.indexOf(b.name); if (kIdx.has(j)) return kIdx.get(j); b = b.parent; } return ROOT; };
+  const NK = K.length;
+  const par = K.map((bi, k) => { if (k === ROOT) return -1; let b = bones[bi].parent; while (b) { const j = names.indexOf(b.name); if (kIdx.has(j)) return kIdx.get(j); b = b.parent; } return ROOT; });
+  const Bw = K.map((bi) => sk.boneInverses[bi].clone().invert());
+  const P0 = Bw.map((m) => new THREE.Vector3().setFromMatrixPosition(m));
+  const kn = (n) => kIdx.get(names.indexOf(n));
+  const CORE = [kn('L_shoulder_jntBnd'), kn('L_elbow_jntBnd'), kn('L_wrist_jntBnd')];   // the 18 animated joints (by role)
+  for (const d of ['thumb_1', 'finger_1', 'finger_2', 'finger_3', 'finger_4']) for (let k = 1; k <= 3; k++) CORE.push(kn(`L_${d}_jntBnd_${k}`));
+  const jp = CORE.map((k) => P0[k]);
+  const P = [], Nn = [], SKI = [], SKW = [];
   const tmpP = new THREE.Vector3(), tmpN = new THREE.Vector3();
   for (const mesh of meshes) {
     const g = mesh.geometry, pos = g.attributes.position, nor = g.attributes.normal, si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
     const bm = mesh.bindMatrix, bn = new THREE.Matrix3().getNormalMatrix(bm);
-    const msk = mesh.skeleton.bones.map((b) => b.name);
-    const nV = pos.count, keep = new Uint8Array(nV), rig = new Array(nV);
+    const mb = mesh.skeleton.bones.map((b) => names.indexOf(b.name));
+    const nV = pos.count, keep = new Uint8Array(nV), inf = new Array(nV);
     for (let v = 0; v < nV; v++) {
-      let a = 0; const acc = new Float32Array(NB);
-      for (let k = 0; k < 4; k++) { const w = sw.getComponent(v, k); if (w <= 0) continue; const n = msk[si.getComponent(v, k)]; if (armW(n)) a += w; const j = map(n); acc[j >= 0 ? j : 0] += w; }
-      if (a > 0.5) { keep[v] = 1; let i0 = 0; for (let j = 1; j < NB; j++) if (acc[j] > acc[i0]) i0 = j; let i1 = i0 === 0 ? 1 : 0; for (let j = 0; j < NB; j++) if (j !== i0 && acc[j] > acc[i1]) i1 = j;
-        const s = acc[i0] + acc[i1]; rig[v] = [i0, i1, s > 0 ? acc[i0] / s : 1]; }
+      let a = 0; const m = new Map();
+      for (let k = 0; k < 4; k++) { const w = sw.getComponent(v, k); if (w <= 0) continue; const bi = mb[si.getComponent(v, k)]; if (isArm(names[bi])) a += w; const kk = keptOf(bi); m.set(kk, (m.get(kk) || 0) + w); }
+      if (a > 0.5) { keep[v] = 1; const e = [...m.entries()].sort((x, y) => y[1] - x[1]).slice(0, 4); const t = e.reduce((x, y) => x + y[1], 0) || 1;
+        while (e.length < 4) e.push([ROOT, 0]); inf[v] = e.map(([k, w]) => [k, w / t]); }
     }
     const idx = g.index ? g.index.array : null, nT = idx ? idx.length / 3 : nV / 3;
     for (let t = 0; t < nT; t++) {
@@ -173,75 +185,70 @@ export function extractArm(root) {
       if (!keep[a] || !keep[b] || !keep[c]) continue;
       for (const v of [a, b, c]) {
         tmpP.fromBufferAttribute(pos, v).applyMatrix4(bm); tmpN.fromBufferAttribute(nor, v).applyMatrix3(bn).normalize();
-        P.push(tmpP.x, tmpP.y, tmpP.z); Nn.push(tmpN.x, tmpN.y, tmpN.z); SK.push(rig[v][0], rig[v][1]); SW.push(rig[v][2]);
+        P.push(tmpP.x, tmpP.y, tmpP.z); Nn.push(tmpN.x, tmpN.y, tmpN.z);
+        for (let k = 0; k < 4; k++) { SKI.push(inf[v][k][0]); SKW.push(inf[v][k][1]); }
       }
     }
   }
-  // rig frame: shoulder at the origin, arm axis (shoulder -> middle fingertip) up, palm toward +Z
   const sh = jp[0], tipM = jp[3 + 2 * 3 + 2].clone().add(jp[3 + 2 * 3 + 2].clone().sub(jp[3 + 2 * 3 + 1]));
   const up = tipM.clone().sub(sh); const len = up.length(); up.normalize();
   const hand = jp[3 + 2 * 3].clone().sub(jp[2]).normalize(), across = jp[3 + 4 * 3].clone().sub(jp[3 + 1 * 3]).normalize();
   let palm = new THREE.Vector3().crossVectors(hand, across).normalize();
-  const thumbTip = jp[3 + 2].clone().sub(jp[2]); if (thumbTip.dot(palm) < 0) palm.negate();   // the thumb sits on the palm side
+  const thumbTip = jp[3 + 2].clone().sub(jp[2]); if (thumbTip.dot(palm) < 0) palm.negate();
   const z = palm.clone().addScaledVector(up, -palm.dot(up)).normalize(), x = new THREE.Vector3().crossVectors(up, z);
-  const A = new THREE.Matrix4().makeBasis(x, up, z).transpose().multiply(new THREE.Matrix4().makeTranslation(-sh.x, -sh.y, -sh.z));   // bind world -> rig
-  // chain parameter (0 shoulder .. 1 fingertips) along the arm axis, in bind space
+  const A = new THREE.Matrix4().makeBasis(x, up, z).transpose().multiply(new THREE.Matrix4().makeTranslation(-sh.x, -sh.y, -sh.z));
   const ch = new Float32Array(P.length / 3);
   for (let i = 0; i < ch.length; i++) ch[i] = Math.min(1, Math.max(0, (_v.set(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]).sub(sh)).dot(up) / len));
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(Nn, 3));
-  geo.setAttribute('aSk', new THREE.Float32BufferAttribute(SK, 2)); geo.setAttribute('aSw', new THREE.Float32BufferAttribute(SW, 1)); geo.setAttribute('aChain', new THREE.Float32BufferAttribute(ch, 1));
-  { // welded (smooth) normals: the flame shell is pushed along these, so hard edges never tear it into shards
-    const key = (i) => `${Math.round(P[i * 3] * 2000)},${Math.round(P[i * 3 + 1] * 2000)},${Math.round(P[i * 3 + 2] * 2000)}`;
+  geo.setAttribute('aSk', new THREE.Float32BufferAttribute(SKI, 4)); geo.setAttribute('aSw', new THREE.Float32BufferAttribute(SKW, 4)); geo.setAttribute('aChain', new THREE.Float32BufferAttribute(ch, 1));
+  { const key = (i) => `${Math.round(P[i * 3] * 2000)},${Math.round(P[i * 3 + 1] * 2000)},${Math.round(P[i * 3 + 2] * 2000)}`;
     const acc = new Map(), nV = P.length / 3, S = new Float32Array(nV * 3);
     for (let i = 0; i < nV; i++) { const k = key(i); let a = acc.get(k); if (!a) acc.set(k, a = [0, 0, 0]); a[0] += Nn[i * 3]; a[1] += Nn[i * 3 + 1]; a[2] += Nn[i * 3 + 2]; }
     for (let i = 0; i < nV; i++) { const a = acc.get(key(i)), l = Math.hypot(a[0], a[1], a[2]) || 1; S[i * 3] = a[0] / l; S[i * 3 + 1] = a[1] / l; S[i * 3 + 2] = a[2] / l; }
     geo.setAttribute('aSmooth', new THREE.BufferAttribute(S, 3)); }
   geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 100);
-  // rest locals + joint axes (given in bind world, stored in each joint's local frame)
-  const L = Bw.map((m, i) => (par[i] < 0 ? m.clone() : Bw[par[i]].clone().invert().multiply(m)));
-  const inv = Bw.map((m) => m.clone().invert());
-  const loc = (i, a) => a.clone().applyQuaternion(new THREE.Quaternion().setFromRotationMatrix(Bw[i]).invert()).normalize();
+  // axes in each joint's local frame; finger curl snapped to the joint's nearest AUTHORED local axis (its real hinge)
+  const loc = (k, a) => a.clone().applyQuaternion(new THREE.Quaternion().setFromRotationMatrix(Bw[k]).invert()).normalize();
+  const snap = (v) => { const ax = [Math.abs(v.x), Math.abs(v.y), Math.abs(v.z)]; const i = ax.indexOf(Math.max(...ax)); const o = new THREE.Vector3(); o.setComponent(i, Math.sign(v.getComponent(i)) || 1); return o; };
   const uA = jp[1].clone().sub(jp[0]).normalize(), fA = jp[2].clone().sub(jp[1]).normalize();
   const elbowAx = new THREE.Vector3().crossVectors(uA, fA).normalize();
-  const curlW = new THREE.Vector3().crossVectors(palm, hand).normalize();   // fallback curl axis (toward the palm)
   const curl = [], spread = [];
-  for (let i = 0; i < NB; i++) {
-    if (i < 3) { curl.push(null); spread.push(null); continue; }
-    const d = (i - 3) / 3 | 0;
-    const dir = ((i - 3) % 3) < 2 ? jp[i + 1].clone().sub(jp[i]).normalize() : jp[i].clone().sub(jp[i - 1]).normalize();
-    // curl axis: perpendicular to the bone and the palm normal (thumb: about the hand axis-ish)
-    let ax = new THREE.Vector3().crossVectors(palm, dir).normalize(); if (ax.lengthSq() < 0.5) ax.copy(curlW);
+  for (let c = 0; c < 18; c++) {
+    if (c < 3) { curl.push(null); spread.push(null); continue; }
+    const d = (c - 3) / 3 | 0, kk = (c - 3) % 3;
+    const dir = kk < 2 ? jp[c + 1].clone().sub(jp[c]).normalize() : jp[c].clone().sub(jp[c - 1]).normalize();
+    let ax = new THREE.Vector3().crossVectors(palm, dir).normalize();
     if (d === 0) ax = new THREE.Vector3().crossVectors(palm, hand).normalize().lerp(hand, 0.5).normalize();
-    curl.push(loc(i, ax.negate())); spread.push(loc(i, palm));
+    const la = loc(CORE[c], ax.negate());
+    curl.push(snap(la)); spread.push(snap(loc(CORE[c], palm)));
   }
-  // ghost proportions (lead 19:40): forearm and fingers elongated, limbs thinned. Each joint gets a stretch matrix in its
-  // own frame (k along the bone toward its child, kp across it); children are re-seated at the stretched lengths.
-  const KS = [[1.15, 0.72], [1.55, 0.68], [1.2, 0.85]]; for (let d = 0; d < 5; d++) for (let k = 0; k < 3; k++) KS.push([d === 0 ? 1.3 : 1.6, 0.8]);
-  const kid = (i) => (i < 2 ? i + 1 : i === 2 ? 3 + 2 * 3 : ((i - 3) % 3) < 2 ? i + 1 : -1);
-  const S = [], Lsr = [];
-  for (let i = 0; i < NB; i++) {
-    const c = kid(i); let ax;
-    if (c >= 0) ax = jp[c].clone().sub(jp[i]); else ax = jp[i].clone().sub(jp[R_par(i)]);
-    ax.normalize(); const al = loc(i, ax); const [k, kp] = KS[i];
-    const m = new THREE.Matrix4(); const e = m.elements;   // kp*I + (k - kp) a a^T
-    const A2 = [al.x, al.y, al.z];
-    for (let r = 0; r < 3; r++) for (let q = 0; q < 3; q++) e[q * 4 + r] = (r === q ? kp : 0) + (k - kp) * A2[r] * A2[q];
-    S.push(m);
+  // ghost proportions: segment stretch in bind world (k along the segment, kp across), children re-seated hierarchically
+  const segOf = (k) => { const n = names[K[k]];
+    if (/thumb|finger/.test(n)) { const c = CORE.indexOf(k); const kk = (c - 3) % 3, d = (c - 3) / 3 | 0; const ax = kk < 2 ? jp[c + 1].clone().sub(jp[c]) : jp[c].clone().sub(jp[c - 1]); return [ax.normalize(), d === 0 ? 1.1 : 1.6, 0.8]; }
+    if (/wrist/.test(n)) return [hand.clone(), 1.2, 0.85];
+    if (/elbow/.test(n)) return [fA.clone(), 1.55, 0.68];
+    return [uA.clone(), 1.15, 0.72]; };
+  const Sw = [], Pp = [];
+  for (let k = 0; k < NK; k++) {
+    const [a, kl, kp] = segOf(k); const m = new THREE.Matrix4(), e = m.elements, A2 = [a.x, a.y, a.z];
+    for (let r = 0; r < 3; r++) for (let q = 0; q < 3; q++) e[q * 4 + r] = (r === q ? kp : 0) + (kl - kp) * A2[r] * A2[q];
+    Sw.push(m);
+    Pp.push(par[k] < 0 ? P0[k].clone() : P0[k].clone().sub(P0[par[k]]).applyMatrix4(Sw[par[k]]).add(Pp[par[k]]));
   }
-  function R_par(i) { return par[i]; }
-  // rest locals with the translation scaled by the parent's stretch (rotation untouched)
-  for (let i = 0; i < NB; i++) {
-    const L0 = L[i].clone(); if (par[i] >= 0) { const t = new THREE.Vector3().setFromMatrixPosition(L0).applyMatrix4(S[par[i]]); L0.setPosition(t); }
-    Lsr.push(L0);
-  }
+  const Bs = Bw.map((m, k) => m.clone().setPosition(Pp[k]));   // stretched bind frames (rotation as authored)
+  const L = Bs.map((m, k) => (par[k] < 0 ? m.clone() : Bs[par[k]].clone().invert().multiply(m)));
+  const pre = Bs.map((m, k) => m.clone().invert().multiply(new THREE.Matrix4().makeTranslation(Pp[k].x, Pp[k].y, Pp[k].z)).multiply(Sw[k]).multiply(new THREE.Matrix4().makeTranslation(-P0[k].x, -P0[k].y, -P0[k].z)));
+  const twist = K.map((bi) => { const m = /elbow_Twist_jntBnd_(\d)/.exec(names[bi]); return m ? +m[1] / 4 : 0; });
+  const twistAx = K.map((bi, k) => loc(k, fA));
   const chainJ = jp.map((p) => Math.min(1, Math.max(0, p.clone().sub(sh).dot(up) / len)));
-  // ~900 surface samples (bind position, 2 bones + weight, chain): skinned on the CPU while an arm disintegrates, so its
-  // particles leave from the arm's actual surface at the burn front
-  const NS = 900, SP = new Float32Array(NS * 3), SB = new Uint8Array(NS * 2), SWt = new Float32Array(NS), SC = new Float32Array(NS);
-  for (let k = 0; k < NS; k++) { const v = Math.random() * (P.length / 3) | 0; SP[k * 3] = P[v * 3]; SP[k * 3 + 1] = P[v * 3 + 1]; SP[k * 3 + 2] = P[v * 3 + 2]; SB[k * 2] = SK[v * 2]; SB[k * 2 + 1] = SK[v * 2 + 1]; SWt[k] = SW[v]; SC[k] = ch[v]; }
-  const surf = { n: NS, p: SP, b: SB, w: SWt, c: SC };
-  return { surf, geo, A, L: Lsr, S, inv, par, kid: Array.from({ length: NB }, (_, i) => kid(i)), len: len * 1.4, elbow: loc(1, elbowAx), wristAx: loc(2, new THREE.Vector3().crossVectors(hand, palm).normalize()), wristTw: loc(2, hand), upperTw: loc(0, uA), curl, spread, chainJ, tris: P.length / 9 };
+  const coreOf = K.map((bi, k) => { let j = k; while (j >= 0 && !CORE.includes(j)) j = par[j]; return Math.max(0, CORE.indexOf(j)); });
+  const NS = 900, SP = new Float32Array(NS * 3), SB = new Uint8Array(NS * 4), SWt = new Float32Array(NS * 4), SC = new Float32Array(NS);
+  for (let k = 0; k < NS; k++) { const v = Math.random() * (P.length / 3) | 0; for (let j = 0; j < 3; j++) SP[k * 3 + j] = P[v * 3 + j]; for (let j = 0; j < 4; j++) { SB[k * 4 + j] = SKI[v * 4 + j]; SWt[k * 4 + j] = SKW[v * 4 + j]; } SC[k] = ch[v]; }
+  const kid = (i) => (i < 2 ? i + 1 : i === 2 ? 3 + 2 * 3 : ((i - 3) % 3) < 2 ? i + 1 : -1);
+  return { NK, CORE, coreOf, coreIdx: K.map((bi, k) => CORE.indexOf(k)), surf: { n: NS, p: SP, b: SB, w: SWt, c: SC }, geo, A, L, pre, par, twist, twistAx, kid: Array.from({ length: 18 }, (_, i) => kid(i)),
+    len: len * 1.4, elbow: loc(CORE[1], elbowAx), wristAx: loc(CORE[2], new THREE.Vector3().crossVectors(hand, palm).normalize()), wristTw: loc(CORE[2], hand), upperTw: loc(CORE[0], uA),
+    curl, spread, chainJ, tris: P.length / 9 };
 }
 
 export class GhostArms {
@@ -252,19 +259,22 @@ export class GhostArms {
     const R = this.rig = extractArm(root); if (!R) { console.warn('ghostarms: no arm geometry'); return; }
     const mk = (shell) => new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, transparent: true, depthWrite: false, depthTest: true,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendEquation: THREE.AddEquation, side: shell ? THREE.DoubleSide : THREE.FrontSide,
-      uniforms: { uB: { value: Array.from({ length: NB }, () => new THREE.Matrix4()) }, uShell: { value: shell ? 1 : 0 }, uTime: { value: 0 }, uScale: { value: 1 }, uBurn: { value: 0 }, uFade: { value: 0 }, uGround: { value: -1e4 }, uSeed: { value: 0 }, uInt: { value: 1 } } });
+      uniforms: { uB: { value: Array.from({ length: MAXB }, () => new THREE.Matrix4()) }, uShell: { value: shell ? 1 : 0 }, uTime: { value: 0 }, uScale: { value: 1 }, uBurn: { value: 0 }, uFade: { value: 0 }, uGround: { value: -1e4 }, uSeed: { value: 0 }, uInt: { value: 1 }, uForm: { value: 0 } } });
+    { // how deep the folded emerging arm starts: its highest fingertip just at the floor
+      const A0 = { tn: 0, nz: new Array(18).fill(0), fr: new Array(20).fill(0) }; const P = this.clipPose(0, A0, 1);
+      let top = -1e9; for (let i = 3; i < NB; i++) top = Math.max(top, P.jw[i * 3 + 1]); this.tipEm = -top - 0.02; }
     this.distGeo = R.geo.clone(); this.distGeo.setDrawRange(0, 0);   // (DISTORT_SCENE: a non-zero draw range switches the pass on)
     for (let i = 0; i < POOL; i++) {
       const g = new THREE.Group(); g.visible = false;
       const body = new THREE.Mesh(R.geo, mk(false)), shell = new THREE.Mesh(R.geo, mk(true));
-      shell.material.uniforms.uB = body.material.uniforms.uB;   // one pose for both
+      shell.material.uniforms.uB = body.material.uniforms.uB; shell.material.uniforms.uForm = body.material.uniforms.uForm;   // one pose for both
       for (const m of [body, shell]) { m.frustumCulled = false; m.castShadow = m.receiveShadow = false; m.userData.noVelocity = true; g.add(m); }
       body.renderOrder = 5; shell.renderOrder = 6;
       const dist = new THREE.Mesh(this.distGeo, new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: DFS, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
-        uniforms: Object.assign({ uB: body.material.uniforms.uB, uShell: { value: 1 }, uTime: body.material.uniforms.uTime, uScale: body.material.uniforms.uScale, uBurn: body.material.uniforms.uBurn, uFade: body.material.uniforms.uFade, uGround: body.material.uniforms.uGround, uSeed: body.material.uniforms.uSeed }, DIST_DEPTH) }));
+        uniforms: Object.assign({ uB: body.material.uniforms.uB, uShell: { value: 1 }, uTime: body.material.uniforms.uTime, uScale: body.material.uniforms.uScale, uBurn: body.material.uniforms.uBurn, uFade: body.material.uniforms.uFade, uForm: body.material.uniforms.uForm, uGround: body.material.uniforms.uGround, uSeed: body.material.uniforms.uSeed }, DIST_DEPTH) }));
       dist.frustumCulled = false; dist.visible = false; dist.userData.noVelocity = true; DISTORT_SCENE.add(dist); g.userData.dist = dist;
       this.scene.add(g);
-      this.pool.push({ g, body, shell, live: false, W: Array.from({ length: NB }, () => new THREE.Matrix4()), jw: Array.from({ length: NB }, () => new THREE.Vector3()) });
+      this.pool.push({ g, body, shell, live: false, jw: Array.from({ length: NB }, () => new THREE.Vector3()) });
     }
   }
   // pos: ground point the arm erupts from; face: horizontal direction it claws toward
@@ -272,7 +282,7 @@ export class GhostArms {
     if (!this.rig) return null;
     const a = this.pool.find((s) => !s.live) || this.pool.reduce((x, y) => (x.t0 < y.t0 ? x : y));
     Object.assign(a, { live: true, t0: this.time + delay, pos: pos.clone(), yaw: Math.atan2(face.x, face.z), scale, mirror, life,
-      seed: Math.random() * 100, rise: 0.4, claw: 6 + Math.random() * 3, speed: 0.8 + Math.random() * 0.4, ph0: Math.random(),
+      seed: Math.random() * 100, rise: 0.8 + Math.random() * 0.4, claw: 6 + Math.random() * 3, speed: 0.8 + Math.random() * 0.4, ph0: Math.random(),
       nz: Array.from({ length: 18 }, (_, i) => (i % 3 === 0 ? 0.35 + Math.random() * 0.9 : Math.random() * 6.283)),
       fr: Array.from({ length: 20 }, (_, i) => (i % 2 === 0 ? 2.2 + Math.random() * 5.5 : Math.random() * 6.283)), emitAcc: 0, wInit: false,
       tiltX: rnd(0.18), tiltZ: rnd(0.18) });
@@ -283,7 +293,7 @@ export class GhostArms {
         let md = 1e9; for (const x of taus) { const d = Math.abs(x + delay - tc); md = Math.min(md, Math.min(d % CLIP_LEN, CLIP_LEN - (d % CLIP_LEN))); }
         if (md > bd) { bd = md; best = ph; } }
       a.ph0 = best; }
-    a.burnDur = 1.2 + Math.random() * 0.6; a.life = a.rise + a.claw + a.burnDur;   // rise 0.4 s -> loop 6-9 s -> disintegrate 1.2-1.8 s
+    a.burnDur = 1.2 + Math.random() * 0.6; a.life = a.rise + a.claw + a.burnDur;   // emerge 0.8-1.2 s -> loop 6-9 s -> disintegrate 1.2-1.8 s
     a.g.visible = false;
     for (const m of [a.body, a.shell]) { const u = m.material.uniforms; u.uSeed.value = a.seed; u.uScale.value = scale; u.uGround.value = pos.y; }
     return a;
@@ -314,43 +324,52 @@ export class GhostArms {
     out[3] += tA * 0.35 - tB * 0.2; out[4] += tA * 0.3 + tC * 0.25; out[1] += tB * 0.18;
     return out;   // lean, swipe, twist, elbow, wrist, roll, grip
   }
-  clipPose(tau, A) {
-    const R = this.rig, W = this._W || (this._W = Array.from({ length: NB }, () => new THREE.Matrix4()));
+  clipPose(tau, A, em = 0) {
+    const R = this.rig, NK = R.NK, W = this._W || (this._W = Array.from({ length: MAXB }, () => new THREE.Matrix4()));
     const c = (x, a, b) => Math.min(b, Math.max(a, x));
     const P = this.clipParams(tau, A); A.tn -= 0.14; const Pw = this.clipParams(tau - 0.14, A); A.tn -= 0.1; const Pf = this.clipParams(tau - 0.24, A); A.tn += 0.24;   // wrist / fingers lag
+    if (em > 0) for (const Q of [P, Pw, Pf]) for (let j = 0; j < 7; j++) Q[j] += (EMERGE[j] - Q[j]) * em;   // growing out of the crack: folded, fist closed, unfurling as it rises
+    if (this.dbg) { P.fill(0); Pw.fill(0); Pf.fill(0); P[3] = Pw[3] = Pf[3] = 0.3; Pf[6] = this.dbg.grip; }   // (dev: hand open/close strip)
     const lean = c(P[0], -0.2, 0.75), swipe = c(P[1], -0.7, 0.7), twist = c(P[2], -0.5, 0.5);
-    const q = _q.setFromEuler(new THREE.Euler(lean, twist, swipe, 'YXZ'));
-    W[0].makeRotationFromQuaternion(q).multiply(R.A).multiply(R.L[0]);
     const rot = (i, ax, ang) => W[i].multiply(_m.makeRotationAxis(ax, ang));
-    rot(0, R.upperTw, c(P[2] * 0.8 + P[5] * 0.3, -0.6, 0.6));                        // shoulder roll
-    W[1].multiplyMatrices(W[0], R.L[1]); rot(1, R.elbow, c(P[3], 0.0, 1.25));        // + the bind's ~32 deg: ~32-105 deg
-    W[2].multiplyMatrices(W[1], R.L[2]); rot(2, R.wristAx, c(Pw[4], -0.45, 0.95)); rot(2, R.wristTw, c(Pw[5], -0.7, 0.7));
-    const T = CLIP_LEN, w = (2 * Math.PI) / T;
+    // per-digit curl: own timing + twitch (per arm)
+    const g = [];
     for (let d = 0; d < 5; d++) {
-      // each digit flexes on its own timing (periodic noise at its own frequencies) + its own twitch
-      const fr = A.fr, ft = A.tn;   // per-arm, per-finger timing: own rates and phases (nothing shared between fingers or arms)
-      const fn = Math.sin(ft * fr[d * 4] + fr[d * 4 + 1]) * 0.22 + Math.sin(ft * fr[d * 4 + 2] + fr[d * 4 + 3]) * 0.12;
-      let d2 = (ft + fr[d * 4 + 1] * 3.1) % 4.7 - 2.35; const twc = Math.exp(-(d2 / 0.06) * (d2 / 0.06)) * 0.5;   // a twitch every ~4.7 s at its own moment
-      const g = c(Pf[6] + fn + twc, -0.15, 1.1) * (d === 0 ? 0.65 : 1);
-      for (let k = 0; k < 3; k++) {
-        const i = 3 + d * 3 + k, p = R.par[i];
-        W[i].multiplyMatrices(W[p], R.L[i]);
-        rot(i, R.curl[i], (k === 0 ? 0.9 : 1.15) * g + 0.12);
-        if (k === 0 && d > 0) rot(i, R.spread[i], (d - 2.5) * 0.13 * c(1 - g, 0, 1));
-      }
+      const fr = A.fr, ft = A.tn;
+      const fn = this.dbg ? 0 : (Math.sin(ft * fr[d * 4] + fr[d * 4 + 1]) * 0.22 + Math.sin(ft * fr[d * 4 + 2] + fr[d * 4 + 3]) * 0.12) * (1 - em);
+      let d2 = (ft + fr[d * 4 + 1] * 3.1) % 4.7 - 2.35; const twc = this.dbg ? 0 : Math.exp(-(d2 / 0.06) * (d2 / 0.06)) * 0.5 * (1 - em);
+      g.push(c(Pf[6] + fn + twc, -0.15, 1.1) * (d === 0 ? 0.65 : 1));
     }
-    const out = new Float32Array(NB * 16), jw = new Float32Array(NB * 3);
-    for (let i = 0; i < NB; i++) { _m.multiplyMatrices(W[i], R.S[i]).multiply(R.inv[i]).toArray(out, i * 16); _v.setFromMatrixPosition(W[i]).toArray(jw, i * 3); }
+    const roll = c(Pw[5], -0.7, 0.7);
+    for (let k = 0; k < NK; k++) {
+      const p = R.par[k];
+      if (p < 0) { W[k].makeRotationFromQuaternion(_q.setFromEuler(new THREE.Euler(lean, twist, swipe, 'YXZ'))).multiply(R.A).multiply(R.L[k]); }
+      else W[k].multiplyMatrices(W[p], R.L[k]);
+      const ci = R.coreIdx[k];
+      if (ci === 0) rot(k, R.upperTw, c(P[2] * 0.8 + P[5] * 0.3, -0.6, 0.6));                    // shoulder roll
+      else if (ci === 1) rot(k, R.elbow, c(P[3], 0.0, 1.25));                                  // + the bind's ~32 deg: ~32-105 deg
+      else if (ci === 2) { rot(k, R.wristAx, c(Pw[4], -0.45, 0.95)); rot(k, R.wristTw, roll); }
+      else if (ci >= 3) { const d = (ci - 3) / 3 | 0, kk = (ci - 3) % 3;
+        rot(k, R.curl[ci], (kk === 0 ? 0.9 : 1.15) * g[d] + 0.12);                              // at the real knuckle, about its authored hinge axis
+        if (kk === 0 && d > 0) rot(k, R.spread[ci], (d - 2.5) * 0.13 * c(1 - g[d], 0, 1));
+        if (kk === 0 && d === 0) rot(k, R.spread[ci], THUMB_IN * (0.2 + 0.55 * g[0])); }   // the thumb folds in across the palm as the hand closes
+      if (R.twist[k] > 0) rot(k, R.twistAx[k], roll * R.twist[k]);                              // forearm twist joints share the wrist roll (no candy-wrap)
+    }
+    const out = new Float32Array(MAXB * 16), jw = new Float32Array(NB * 3);
+    for (let k = 0; k < NK; k++) _m.multiplyMatrices(W[k], R.pre[k]).toArray(out, k * 16);
+    for (let i = 0; i < NB; i++) _v.setFromMatrixPosition(W[R.CORE[i]]).toArray(jw, i * 3);
     return { out, jw };
   }
   pose(a, t) {
-    const rise = ease(t / a.rise), cl = t - a.rise, burnT = Math.max(0, cl - a.claw) / a.burnDur;
+    const rise = ease2(t / a.rise), cl = t - a.rise, burnT = Math.max(0, cl - a.claw) / a.burnDur;
     const tw = Math.sin(t * (0.3 + a.nz[0] * 0.6) + a.nz[1]) * 1.6 + Math.sin(t * (0.9 + a.nz[3]) + a.nz[4]) * 0.5;   // its own time warp through the clip (pace varies ~+-60%)
     const tau = (((t * a.speed + a.ph0 * CLIP_LEN + tw) % CLIP_LEN) + CLIP_LEN) % CLIP_LEN;
     a.tn = t + a.seed;   // (20:31: evaluated per arm - no shared pose buckets, so no two arms can ever match)
-    const P = this.clipPose(tau, a);
+    const em = 1 - ease2(t / a.rise);
+    const P = this.clipPose(tau, a, em);
     const U = a.body.material.uniforms.uB.value;
-    for (let i = 0; i < NB; i++) { U[i].fromArray(P.out, i * 16); a.jw[i].fromArray(P.jw, i * 3); }
+    for (let k = 0; k < this.rig.NK; k++) U[k].fromArray(P.out, k * 16);
+    for (let i = 0; i < NB; i++) a.jw[i].fromArray(P.jw, i * 3);
     return { rise, burnT };
   }
   update(dt, cam) {
@@ -363,7 +382,7 @@ export class GhostArms {
       const { rise, burnT } = this.pose(a, t);
       const sc = a.scale;
       // the root climbs out of the ground (shoulder stays buried), with a little heave
-      a.g.position.copy(a.pos); a.g.position.y += (-1.0 + 0.92 * rise) * this.rig.len * sc;   // shoulder ends just under the floor, on the crack's centre line
+      a.g.position.copy(a.pos); a.g.position.y += (this.tipEm + (-0.08 * this.rig.len - this.tipEm) * rise) * sc;   // eased rise (ease-out): the fingertips break the surface first; the shoulder ends just under the floor on the crack's centre line
       a.g.rotation.set(a.tiltX, a.yaw, a.tiltZ, 'YXZ'); a.g.scale.set(a.mirror ? -sc : sc, sc, sc); a.g.visible = true;
       a.g.updateMatrixWorld(true);
       { const D = a.g.userData.dist; D.matrixAutoUpdate = false; D.matrix.copy(a.g.matrixWorld); }
@@ -371,10 +390,12 @@ export class GhostArms {
       if (!a.ww) { a.ww = Array.from({ length: NB }, () => new THREE.Vector3()); a.wv = Array.from({ length: NB }, () => new THREE.Vector3()); a.wInit = false; }
       for (let i = 0; i < NB; i++) { _v.copy(a.jw[i]).applyMatrix4(a.g.matrixWorld); if (a.wInit && dt > 1e-4) a.wv[i].subVectors(_v, a.ww[i]).divideScalar(dt).clampLength(0, 8); else a.wv[i].set(0, 0, 0); a.ww[i].copy(_v); }
       a.wInit = true;
-      const fade = sm(0, 0.15, t) * (1 - sm(0.85, 1.0, burnT));
+      const fade = 1 - sm(0.85, 1.0, burnT), fx = Math.min(1, t / (a.rise * 0.75)), form = 1 - (1 - fx) * (1 - fx);   // no pop: it materialises (reveal front) instead of fading in
       for (const m of [a.body, a.shell]) { const u = m.material.uniforms; u.uTime.value = T; u.uBurn.value = burnT; u.uFade.value = fade; }
+      a.body.material.uniforms.uForm.value = form;
       if (!gp) continue;
       if (burnT > 0 && burnT < 1) this.crumble(a, burnT, dt, cam);
+      if (form < 1) this.gather(a, form, dt, cam);
       // flame streaming UP off the whole arm (it is made of ghostflame): fine points at random spots along its bones, a
       // few flipbook licks, embers; while it burns away the emission gathers at the burn front
       gp.forceRed = false;
@@ -414,16 +435,37 @@ export class GhostArms {
       const k = Math.random() * S.n | 0; const c = S.c[k] + (Math.random() - 0.5) * 0.12;
       if (Math.abs(c - front) > 0.05) continue;   // (patchy: the jitter breaks the front up)
       budget--;
-      const b0 = S.b[k * 2], b1 = S.b[k * 2 + 1], w = S.w[k];
-      p.set(S.p[k * 3], S.p[k * 3 + 1], S.p[k * 3 + 2]); q.copy(p).applyMatrix4(U[b1]).multiplyScalar(1 - w); p.applyMatrix4(U[b0]).multiplyScalar(w).add(q).applyMatrix4(M);
+      this.skinSample(k, U, M, p); const b0 = S.b[k * 4];
       if (p.y < a.pos.y + 0.1) continue;
-      const vb = a.wv ? a.wv[b0] : null;
+      const vb = a.wv ? a.wv[this.rig.coreOf[b0]] : null;
       const v = new THREE.Vector3(rnd(0.35), 0.35 + Math.random() * 1.1, rnd(0.35)); if (vb) v.addScaledVector(vb, 0.7);
       const r = Math.random();
       if (r < 0.62) GF.tongue(gp, p.clone(), v, { n: 3, len: 0.03, life: 0.5 + Math.random() * 0.6 });          // fine ghostflame ash strands
       else if (r < 0.94) GF.ember(gp, p.clone(), v.multiplyScalar(1.3), 1.0);   // glowing embers
       else gp.emit(p.clone(), v.multiplyScalar(0.3), 0.2 + Math.random() * 0.2, 12.25, 0.004 + Math.random() * 0.003);   // a small lick clinging at the front
     }
+  }
+  // one surface sample, skinned on the CPU with the arm's current pose (its authored 4 influences) -> world
+  skinSample(k, U, M, out) {
+    const S = this.rig.surf; out.set(0, 0, 0);
+    for (let j = 0; j < 4; j++) { const w = S.w[k * 4 + j]; if (w <= 0) continue; _sv.set(S.p[k * 3], S.p[k * 3 + 1], S.p[k * 3 + 2]).applyMatrix4(U[S.b[k * 4 + j]]); out.addScaledVector(_sv, w); }
+    return out.applyMatrix4(M);
+  }
+  // ---- materialise: fine ghostflame points gather INWARD onto the arm's surface at the reveal front (reverse burn-away)
+  gather(a, form, dt, cam) {
+    const S = this.rig.surf, U = a.body.material.uniforms.uB.value, M = a.g.matrixWorld, gp = this.gp;
+    const front = 1.05 - form * 1.35, dc = cam ? a.pos.distanceTo(cam.position) : 10, lod = 1 - sm(8, 28, dc);
+    let budget = Math.round(1400 * dt * lod * (a.scale / 2) * (1 - form)); if (budget <= 0) return;
+    gp.forceRed = false;
+    for (let tries = 0; tries < budget * 3 && budget > 0; tries++) {
+      const k = Math.random() * S.n | 0; if (S.c[k] < front - 0.6 * Math.random()) continue;   // (fingertips first, then the whole arm)
+      budget--;
+      const p = this.skinSample(k, U, M, _v); if (p.y < a.pos.y + 0.05) continue;
+      const life = 0.22 + Math.random() * 0.18, off = (0.12 + Math.random() * 0.25) * (a.scale / 2);
+      _w.set(rnd(1), rnd(1), rnd(1)).normalize().multiplyScalar(off);
+      gp.emit(p.clone().add(_w), _w.clone().multiplyScalar(-1 / life), life, Math.random() < 0.7 ? 20.45 : 20.75, Math.random() < 0.7 ? 0.016 : 0.0016);
+    }
+    gp.forceRed = null;
   }
   get active() { return this.pool.some((a) => a.live); }
 }
