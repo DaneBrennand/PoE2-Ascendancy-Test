@@ -227,8 +227,8 @@ export class Corruption {
     }
     this.waves = [];
     // GHOSTFLAME ribbons (the approved swing method, 20:27): 7 per wave slot streaming off the crescent's edge, 32 per nova ring
-    this.gfWave = new GhostRibbons(scene, { n: 6 * 7, cols: 36, life: 0.7, width: 0.15, rise: 0.5, billow: 0.9, intensity: 0.6, distortScene: DISTORT_SCENE });
-    this.gfNova = new GhostRibbons(scene, { n: 176, cols: 8, life: 1.0, width: 0.2, rise: 0.35, billow: 0.85, intensity: 1.8, distortScene: DISTORT_SCENE, soft: 0.1 });
+    this.gfWave = new GhostRibbons(scene, { n: 6 * 7, cols: 36, life: 0.7, width: 0.24, rise: 0.55, billow: 1.0, intensity: 1.5, distortScene: DISTORT_SCENE });
+    this.gfNova = new GhostRibbons(scene, { n: 176, cols: 8, life: 1.0, width: 0.3, rise: 0.4, billow: 1.5, intensity: 1.6, distortScene: DISTORT_SCENE, soft: 0.1 });
     // slash marks at hit points (thin crescents that flash and fade)
     this.marks = [];
     for (let i = 0; i < 6; i++) { const m = new THREE.Mesh(this.waveGeo, wm.clone()); m.visible = false; m.frustumCulled = false; m.userData.noVelocity = true; scene.add(m); this.marks.push({ m, t: 1, dur: 1 }); }
@@ -655,12 +655,12 @@ export class Corruption {
       const NT = n.mini ? 72 : 104, base = n.mini ? 0 : 72, kk = Math.min(1, n.R / n.Rmax), W = Math.pow(Math.max(0, 1 - kk), 0.4) * Math.min(1, n.t / 0.06);
       const H0 = (n.mini ? 1.0 : 1.5) * (0.6 + 0.4 * (1 - kk));
       for (let j = 0; j < NT; j++) {
-        const row = j & 1, aa = (j + 0.5 * row + 0.35 * Math.sin(j * 2.7)) / NT * Math.PI * 2 + 0.05 * Math.sin(n.t * 1.3 + j);
+        const row = j & 1, hj = Math.abs(Math.sin(j * 12.9898) * 43758.5453) % 1, aa = (j + 0.5 * row + 1.6 * (hj - 0.5)) / NT * Math.PI * 2 + 0.06 * Math.sin(n.t * 1.3 + j);   // irregular spacing
         const al = n.alive[Math.floor(((aa / (Math.PI * 2)) % 1 + 1) % 1 * 48)]; if (al <= 0) { this.gfNova.cut(base + j); continue; }
-        const rr = n.R - (row ? 0.35 : 0.08) * (n.mini ? 0.7 : 1), hgt = H0 * (0.6 + 0.5 * (0.5 + 0.5 * Math.sin(j * 1.9 + n.t * 2.3))) * (row ? 0.75 : 1);
+        const rr = n.R - (0.05 + 0.4 * Math.abs(hj)) * (n.mini ? 0.7 : 1), hgt = H0 * (0.35 + 0.9 * Math.pow(0.5 + 0.5 * Math.sin(j * 1.9 + n.t * 2.3 + hj * 6.0), 1.5)) * (row ? 0.7 : 1);   // strongly varied heights
         const pts = [], ages = [], arcs = [];
         for (let q = 0; q < 8; q++) { const u = q / 7;
-          pts.push(new THREE.Vector3(n.c.x + Math.sin(aa) * (rr + u * 0.12 * hgt), n.g + 0.02 + u * hgt, n.c.z + Math.cos(aa) * (rr + u * 0.12 * hgt))); ages.push(0.04 + 0.5 * u); arcs.push(j * 3.1 + u * hgt * 2.0 - n.t * 2.0); }
+          pts.push(new THREE.Vector3(n.c.x + Math.sin(aa) * (rr + u * 0.12 * hgt), n.g + 0.02 + u * hgt, n.c.z + Math.cos(aa) * (rr + u * 0.12 * hgt))); ages.push(0.04 + 0.62 * u); arcs.push(j * 3.1 + u * hgt * 2.0 - n.t * 2.0); }
         this.gfNova.setStrip(base + j, pts, ages, arcs, W);
       }
     }
@@ -892,8 +892,8 @@ export class Corruption {
           const p = _v.set(Math.cos(a) * r0, Math.sin(a), 0).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position);
           this.gfWave.push(si * 7 + j, p, fade * Math.pow(Math.max(0, Math.cos(a * 1.2)), 0.5)); }
         const gp = this.fx.gp, lod = 1 - THREE.MathUtils.smoothstep(this.camera.position.distanceTo(m.position), 6, 22);
-        if (gp && lod > 0.01) for (let i = 0, n = Math.min(1800, Math.floor(dt * 45000 * lod * fade + Math.random())); i < n; i++) {
-          const a = rnd(1.1), r0 = 0.45 + Math.random() * 0.4; const p = _v.set(Math.cos(a) * r0, Math.sin(a), rnd(0.04)).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position).addScaledVector(w.vel, -dt * Math.random());
+        if (gp && lod > 0.01) for (let i = 0, n = Math.min(2600, Math.floor(dt * 85000 * lod * fade + Math.random())); i < n; i++) {
+          const a = rnd(1.1), r0 = 0.4 + Math.random() * 0.4; const p = _v.set(Math.cos(a) * r0, Math.sin(a), rnd(0.04)).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position).addScaledVector(w.vel, -dt * Math.random());
           gp.emit(p, _w.copy(w.vel).multiplyScalar(0.03).add(_u.set(rnd(0.05), 0.2, rnd(0.05))), 0.6 + Math.random() * 0.6, 20.85, 0.0011 + Math.random() * 0.0008);
         }
       }
