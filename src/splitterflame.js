@@ -47,7 +47,7 @@ const FS = /* glsl */`
     float y = vQ.x, t = uTime, s = vS;
     float win = 0.5 - 0.5 * cos(6.28318 * (vX + 0.5));   // sheets overlap: Hann windows sum smoothly along the line
     // edge-on sheets fade (never a hard line)
-    vec3 V = normalize(cameraPosition - vW); float ndv = abs(dot(V, vN)); float eo = smoothstep(0.03, 0.3, ndv) * min(1.0, ndv * 1.5);   // (x ndv: a sheet seen obliquely covers less screen, so the wall seen down its length doesn't pile up to white)
+    vec3 V = normalize(cameraPosition - vW); float ndv = abs(dot(V, vN)); float eo = smoothstep(0.03, 0.3, ndv) * pow(min(1.0, ndv * 1.3), 1.5);   // (x ndv: a sheet seen obliquely covers less screen, so the wall seen down its length doesn't pile up to white)
     // the wall's crest: tongue heights wander along the line and over time, guttering unevenly as it dies
     float hN = fbm(vec3(s * 0.42, t * 0.33, vSeed * 0.1));
     float gut = smoothstep(0.0, 0.5, vEnv * 1.35 - 0.35 * gn(vec3(s * 1.3, t * 0.9, 3.0)));
@@ -55,7 +55,7 @@ const FS = /* glsl */`
     float hc = smoothstep(0.28, 0.72, hN);
     float Hl = vH * (0.12 + 0.95 * hc * (0.5 + 0.8 * hN2)) * gut;   // clustered tongues with low gaps between them
     // domain-warped flame field, rising
-    vec3 q = vec3(s * 1.7, y * 1.15 - t * 2.1, vSeed * 0.37 + t * 0.15);
+    vec3 q = vec3(s * 2.3, y * 1.45 - t * 2.4, vSeed * 0.37 + t * 0.15);
     vec3 w = vec3(fbm(q * 0.55 + vec3(0.0, -t * 0.4, 1.7)), fbm(q * 0.55 + vec3(4.1, -t * 0.5, 8.3)), 0.0) - 0.5;
     q.xy += w.xy * (1.2 + 1.6 * clamp(y / max(vH, 0.1), 0.0, 1.0));   // more curl and lick higher up
     float n = fbm(q);
@@ -63,11 +63,11 @@ const FS = /* glsl */`
     float yn = y / max(Hl, 0.06);
     float shape = n * 1.05 + rg * rg * 0.32 - yn * 0.95 + 0.08;
     if (shape <= 0.0) discard;
-    float dens = smoothstep(0.0, 0.22, shape), body = smoothstep(0.18, 0.55, shape), heart = smoothstep(0.5, 0.95, shape);
+    float dens = smoothstep(0.0, 0.09, shape), body = smoothstep(0.1, 0.42, shape), heart = smoothstep(0.45, 0.95, shape);
     vec3 deep = ${v3(GHOST.deep)}, mid = ${v3(GHOST.mid)}, hot = ${v3(GHOST.hot)}, core = ${v3(GHOST.core)};
-    vec3 c = deep * dens * 0.9 + mid * body * 0.75 + hot * heart * 0.55 + core * rg * rg * rg * body * 0.45;
-    c += hot * (1.0 - smoothstep(0.0, 0.12, y)) * dens * 0.35;   // hot roots on the crack
-    c *= win * 0.62 * eo * vEnv * uInt;
+    vec3 c = deep * dens * 1.1 + mid * body * 0.42 + hot * heart * 0.22 + core * rg * rg * rg * heart * 0.25;
+    c *= smoothstep(0.0, 0.1, y + 0.02);   // (the crack's own glow is the root line: no bright band where the sheets meet the floor)
+    c *= win * 0.36 * eo * vEnv * uInt;
     gl_FragColor = vec4(c, 1.0);
   }`;
 

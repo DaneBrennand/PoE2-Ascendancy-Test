@@ -67,12 +67,12 @@ const FS = /* glsl */`
     if (uShell > 0.5) {
       // flame licking off the silhouette: only at grazing angles, broken into rising tongues
       float t = smoothstep(0.35, 0.95, fl + F * 0.55 - 0.25) * pow(F, 1.3);
-      c = mix(deep * 1.4, mid, t) * t * 1.1 + mid * edge * 0.5;
+      c = mix(deep * 1.4, mid, t) * t * 0.8 + mid * edge * 0.5;
       a = t;
     } else {
       // translucent ghost body: dim emerald interior with drifting flame flow, bright mint rim
-      float body = 0.10 + 0.32 * ch * ch + 0.38 * smoothstep(0.45, 0.85, fl);
-      c = deep * body * 1.6 + mid * (pow(F, 2.2) * 1.15 + smoothstep(0.62, 0.9, fl) * 0.25) + core * pow(F, 6.0) * 0.6;
+      float body = 0.16 + 0.4 * ch * ch + 0.5 * smoothstep(0.45, 0.85, fl);
+      c = deep * body * 2.0 + mid * (pow(F, 2.0) * 0.75 + smoothstep(0.55, 0.9, fl) * 0.35 * (0.4 + F)) + hot * pow(F, 7.0) * 0.3;
       a = body + F;
       c += mix(mid, hot, edge) * edge * 0.9;   // the burning edge
     }
