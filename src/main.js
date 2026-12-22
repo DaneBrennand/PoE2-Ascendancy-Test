@@ -19,7 +19,7 @@ import { Combat } from './combat.js';
 import { Arena, ARENA_C, ARENA_R } from './arena.js';
 import { BossModel } from './boss.js';
 import { Arbiter } from './bossai.js';
-import { THEME, GHOST_GLSL } from './theme.js';
+import { THEME, GHOST_GLSL, gv } from './theme.js';
 import { Spirit } from './spirit.js';
 import { SSSPass } from './sss.js';
 import { ContactShadowPass, applyContactShadows, SSCS } from './sscs.js';
@@ -316,7 +316,7 @@ const gradePass = new ShaderPass({ uniforms: { ...filmUniforms, uThemeRed: { val
       if (vis <= 0.001) return vec3(0.0);
       vec2 d = (vUv - e.xy) * vec2(uAspect, 1.0); float r = length(d) * e.z / 3.0; float I = e.w * vis;
       float a = (1.0 - uEyeReady) * (1.0 - uEyeReady), b = uEyeReady * uEyeReady;   // cyan -> red without passing through white
-      return (vec3(0.2, 1.9, 2.05) * a + vec3(1.5, 0.025, 0.012) * b) * (exp(-r * r / 0.0000022) * 1.3 + exp(-r / 0.0042) * 0.65 + exp(-r / 0.015) * 0.12) * I; }
+      return (${gv(0.2, 1.9, 2.05)} * a + vec3(1.5, 0.025, 0.012) * b) * (exp(-r * r / 0.0000022) * 1.3 + exp(-r / 0.0042) * 0.65 + exp(-r / 0.015) * 0.12) * I; }
     // glowing-eye flare (Berserk visor / bone-form 'ready'): a red-hot core (Berserk only: uEyeCore = Berserk k; in bone
     // form the cyan socket glow is the core and the red sits AROUND it, so the two never add up to white), a soft red halo
     // and a short, soft horizontal glare. The long thin anamorphic line and the white-gold heat exist only on the
@@ -347,7 +347,7 @@ const gradePass = new ShaderPass({ uniforms: { ...filmUniforms, uThemeRed: { val
       vec2 off = vec2(1.0, -0.55) * clamp(s * 0.07, 0.0055, 0.01);
       float fr = readyLine(d - off, L * 0.8, t) * 0.6 + readyLine(d + off * vec2(1.6, 0.8), L * 0.45, t) * 0.22;
       fr *= 1.0 - smoothstep(0.04, 0.4, red);
-      return (vec3(0.78, 0.006, 0.018) * red + vec3(0.0, 0.62, 0.95) * fr) * e.w * vis; }   // (17:10: deeper crimson, as the tracers)
+      return (vec3(0.78, 0.006, 0.018) * red + ${gv(0.0, 0.62, 0.95)} * fr) * e.w * vis; }   // (17:10: deeper crimson, as the tracers)
     vec3 eyeLens(vec4 e){ float vis = eyeVis(e); return uEyeReady > 0.001 ? mix(eyeFlare(e, vis), eyeReady(e, vis), uEyeReady) : eyeFlare(e, vis); }
     // the moment Berserk becomes ready: a big anamorphic streak from the eyes (3-5x the glint), then gone. It is laid
     // OVER the frame (not added), so it can never sum with the cyan into white. Occlusion: a visible eye throws the whole

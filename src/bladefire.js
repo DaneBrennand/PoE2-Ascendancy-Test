@@ -18,6 +18,7 @@
 //      element 'flame' | 'fire' | 'red' | 'berserk' (red) or 'frost' | 'ghost' | 'ghostfire' | 'bone' | 'cyan' (cyan);
 //      intensity 0..1 (sources are combined; the form's own ambient fire is source 'form').
 import * as THREE from 'three';
+import { gv } from './theme.js';
 
 const TAPS = 8, MAXLAG = 0.022, NB = 8192, NL = 4096;
 const RED_EL = new Set(['flame', 'fire', 'red', 'berserk', 'hellfire']);
@@ -91,10 +92,10 @@ const BODY_FS = /* glsl */`#include <packing>
       cov = 0.05 + 0.2 * smoothstep(0.3, 0.9, vAge);
       if (vSmoke > 0.5) { col = mix(vec3(0.42, 0.005, 0.012), vec3(0.03, 0.0, 0.005), smoothstep(0.0, 0.6, vAge)); cov = 0.18; }
     } else {
-      col = mix(vec3(0.0, 0.03, 0.035), vec3(0.04, 0.45, 0.52), smoothstep(0.05, 0.45, heat));      // fading -> cyan
-      col = mix(col, vec3(0.55, 1.2, 1.28), smoothstep(0.6, 0.97, heat));                            // -> white-cyan core
+      col = mix(${gv(0.0, 0.03, 0.035)}, ${gv(0.04, 0.45, 0.52)}, smoothstep(0.05, 0.45, heat));      // fading -> cyan
+      col = mix(col, ${gv(0.55, 1.2, 1.28)}, smoothstep(0.6, 0.97, heat));                            // -> white-cyan core
       cov = 0.02;
-      if (vSmoke > 0.5) { col = mix(vec3(0.05, 0.4, 0.46), vec3(0.0, 0.05, 0.06), smoothstep(0.0, 0.6, vAge)); cov = 0.04; }
+      if (vSmoke > 0.5) { col = mix(${gv(0.05, 0.4, 0.46)}, ${gv(0.0, 0.05, 0.06)}, smoothstep(0.0, 0.6, vAge)); cov = 0.04; }
     }
     float k = g * a * soft;
     gl_FragColor = vec4(col * k * uI, k * cov);
@@ -152,9 +153,9 @@ const LICK_FS = /* glsl */`#include <packing>
       col = mix(col, vec3(1.9, 0.38, 0.48), smoothstep(0.78, 1.0, heat));                          // pinkish heart (never yellow)
       cov = t.g * edge * 0.35 * smoothstep(0.2, 0.8, vAge);
     } else {
-      col = mix(vec3(0.0, 0.03, 0.04), vec3(0.05, 0.5, 0.58), smoothstep(0.03, 0.3, heat));
-      col = mix(col, vec3(0.2, 1.05, 1.15), smoothstep(0.35, 0.72, heat));
-      col = mix(col, vec3(0.8, 1.6, 1.7), smoothstep(0.78, 1.0, heat));
+      col = mix(${gv(0.0, 0.03, 0.04)}, ${gv(0.05, 0.5, 0.58)}, smoothstep(0.03, 0.3, heat));
+      col = mix(col, ${gv(0.2, 1.05, 1.15)}, smoothstep(0.35, 0.72, heat));
+      col = mix(col, ${gv(0.8, 1.6, 1.7)}, smoothstep(0.78, 1.0, heat));
       cov = 0.0;
     }
     float e = smoothstep(0.0, 0.12, T);

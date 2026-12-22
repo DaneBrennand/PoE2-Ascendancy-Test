@@ -2,13 +2,14 @@
 // the world and dummies, explode on impact), explosions (shock shell, fireball, smoke, arcs, embers), hit bursts.
 // Every material is created once up-front and every light is pooled: nothing here triggers shader recompiles.
 import * as THREE from 'three';
-import { themeShader, themeColor, THEME, elementRed, ELEMENT } from './theme.js';
+import { themeShader, themeColor, THEME, elementRed, ELEMENT, ghostArr, ghostHex } from './theme.js';
 const THEME_RED = () => elementRed();
 
 // AgX desaturates very bright reds toward pink/white, so corruption colours stay deep and saturated; bloom carries the glow
 const C_HOT = new THREE.Color(1.9, 0.14, 0.14), C_CORE = new THREE.Color(1.5, 0.0, 0.11), C_DEEP = new THREE.Color(0.45, 0.0, 0.04);
 const rnd = (a = 1) => (Math.random() * 2 - 1) * a;
-const SHOCK_RED = new THREE.Vector3(0.9, 0.08, 0.04), SHOCK_FROST = new THREE.Vector3(0.12, 0.55, 0.62);   // an impact's instant flash: the element's colour, moderate (the default was a 3.0 / 1.6 / 1.2 white-hot core)
+const GHOST_LIGHT = ghostHex(0x3cf2ff);
+const SHOCK_RED = new THREE.Vector3(0.9, 0.08, 0.04), SHOCK_FROST = new THREE.Vector3(...ghostArr(0.12, 0.55, 0.62));   // an impact's instant flash: the element's colour, moderate (the default was a 3.0 / 1.6 / 1.2 white-hot core)
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _u = new THREE.Vector3();
 
 // ------------------------------------------------------------------ lightning: camera-facing jagged ribbons
@@ -413,7 +414,7 @@ export class Corruption {
       if (used.some((u) => u.distanceTo(q.p) < 4.5)) continue;
       const L = this.wallLights[li++]; used.push(q.p);
       const fl = 0.75 + 0.25 * Math.sin(T * 23 + q.seed) * Math.sin(T * 9.3 + q.seed * 2.0);
-      if (q.red) L.color.set(0xff220a); else L.color.set(0x3cf2ff); L.position.copy(q.p).y += 0.7; L.intensity = 26 * q.env * fl; L.distance = 8;
+      if (q.red) L.color.set(0xff220a); else L.color.set(GHOST_LIGHT); L.position.copy(q.p).y += 0.7; L.intensity = 26 * q.env * fl; L.distance = 8;
     }
   }
   // (puffballs retired) -> streaming filament mass
@@ -755,8 +756,8 @@ export class Corruption {
       if (big) for (let i = 0; i < Math.round(8 * P); i++) gp.emit(pos.clone().add(_w.set(rnd(0.15), rnd(0.15), rnd(0.15))), _u.set(rnd(), Math.random() * 0.6 + 0.3, rnd()).normalize().multiplyScalar(0.4 + Math.random() * 0.8).addScaledVector(n, 0.4), 0.4 + Math.random() * 0.4, 11.25, 0.004 + Math.random() * 0.003);   // a few slow embers
     } else {
       gp.flowBurst(pos, Math.round(2800 * P * k), 1.6 * P, 0.45, { radius: 0.12, size: 0.0026, kind: 19.25, per: 14, tail: 1.6 });                              // frost filaments curling out
-      gp.flowBurst(pos.clone().addScaledVector(n, 0.08), Math.round(700 * P * k), 1.0, 0.4, { dir: n, spread: 0.6, radius: 0.12, size: 0.0026, kind: 19.25, per: 12, tail: 1.4 });   // off the struck face
-      gp.flowBurst(pos.clone().addScaledVector(n, 0.1), Math.round(340 * P * k), 0.7, 1.2, { dir: n, spread: 0.9, radius: 0.22, size: 0.032, kind: 20.4, per: 10, tail: 1.3, delay: 0.02 });   // freezing vapour haze
+      gp.flowBurst(pos.clone().addScaledVector(n, 0.08), Math.round(700 * P * k), 1.0, 0.4, { dir: n, spread: 0.6, radius: 0.12, size: 0.0026, kind: 19.25, per: 12, tail: 1.4 });   // ghostflame filaments off the struck face
+      gp.flowBurst(pos.clone().addScaledVector(n, 0.1), Math.round(1400 * P * k), 0.7, 1.2, { dir: n, spread: 0.9, radius: 0.22, size: 0.032, kind: 20.4, per: 10, tail: 1.3, delay: 0.02 });   // ghostflame tongues licking up (fine points, 18:27)
       if (big) for (let i = 0; i < Math.round(10 * P); i++) gp.emit(pos.clone().add(_w.set(rnd(0.15), rnd(0.15), rnd(0.15))), _u.set(rnd(), Math.random() * 0.5, rnd()).normalize().multiplyScalar(0.3 + Math.random() * 0.6).addScaledVector(n, 0.3), 0.5 + Math.random() * 0.5, 21, 0.003 + Math.random() * 0.002);   // a few rime glints
     }
   }

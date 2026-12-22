@@ -16,7 +16,7 @@
 // a red-hot core with dark crimson edges, dark-magic bands twisting along it (uBz), red flow filaments + dark abyssal
 // tendrils spiralling around the axis, embers and crackle shed off it; its detonation burns (red) instead of freezing.
 import * as THREE from 'three';
-import { THEME } from './theme.js';
+import { THEME, ghostArr, ghostHex } from './theme.js';
 
 const FIRE = 0.62, PEAK = 0.7, HOLD = 0.78, OUT = 0.9, CHARGE = 0.27, LAUNCH = 0.07;   // CHARGE (move time, ~0.2 s): the energy gathering along the blades; LAUNCH (s): the lance shooting out from the tip   // move time (s): ignite just before the stab lands, hold through it
 const REACH = 160, RADIUS = 0.42, DMG = 85;   // thick: both blades drive one lance; reach is effectively unlimited (stops only on a foe or solid geometry)
@@ -118,7 +118,7 @@ const LANCE_FS = /* glsl */`
     gl_FragColor = vec4(col * uI * ends * nearC, 0.0);   // purely additive in the field's premultiplied blend
   }`;
 
-const PAL = { core: [1.35, 2.2, 2.35], body: [0.16, 1.2, 1.35], haze: [0.04, 0.48, 0.56], fil: [1.0, 2.1, 2.3], light: 0x5ff4ff, vol: [0.32, 0.95, 1.0], bz: 0 };
+const PAL = { core: ghostArr(1.35, 2.2, 2.35), body: ghostArr(0.16, 1.2, 1.35), haze: ghostArr(0.04, 0.48, 0.56), fil: ghostArr(1.0, 2.1, 2.3), light: ghostHex(0x5ff4ff), vol: ghostArr(0.32, 0.95, 1.0), bz: 0 };
 // Berserk: a red-hot core (green / blue kept low: never orange / yellow, never white), blood-red body, dark crimson haze
 const PAL_BZ = { core: [1.75, 0.07, 0.045], body: [1.15, 0.03, 0.025], haze: [0.3, 0.004, 0.012], fil: [1.6, 0.06, 0.045], light: 0xff2614, vol: [1.0, 0.05, 0.03], bz: 1 };
 
@@ -158,7 +158,7 @@ export class FrostLance {
 }
 
 const R = (s = 1) => (Math.random() * 2 - 1) * s;
-const FROST_FLASH = new THREE.Vector3(0.12, 0.55, 0.62);   // the impact's instant flash: frost cyan, moderate (was a near-white 0.35 / 1.25 / 1.4)
+const FROST_FLASH = new THREE.Vector3(...ghostArr(0.12, 0.55, 0.62));   // the impact's instant flash: frost cyan, moderate (was a near-white 0.35 / 1.25 / 1.4)
 const BZ_FLASH = new THREE.Vector3(0.6, 0.02, 0.015);       // Berserk: blood red, moderate
 // the beam fires on Lunging Strike in bone form (either stance) and, in Berserk, on the twin blades' Lunging Strike
 // (17:42) Berserk greatsword: its running heavy attack (gs/sprint_heavy, the same forward thrust on the 'engage' clip) fires the
@@ -233,7 +233,7 @@ export class LungeBeam {
     if (fx.blast && fx.blast.shockOnly) fx.blast.shockOnly(p, bz ? BZ_FLASH : FROST_FLASH);   // refraction shock ring (no fire), its instant flash in the beam's colour
     if (fx.lights && fx.lights.length) {   // a local, moderate frost-cyan flash (set directly: the lance is always frost, whatever element is being stamped)
       let Lf = fx.lights[0]; for (const l of fx.lights) if (l.light.intensity < Lf.light.intensity) Lf = l;
-      Lf.light.color.setHex(bz ? 0xff1e10 : 0x52e6f2); Lf.light.distance = 6; Lf.light.position.copy(p).addScaledVector(back, 0.5); Lf.t = 0; Lf.dur = 0.25; Lf.i0 = 8; Lf.light.intensity = 8;
+      Lf.light.color.setHex(bz ? 0xff1e10 : ghostHex(0x52e6f2)); Lf.light.distance = 6; Lf.light.position.copy(p).addScaledVector(back, 0.5); Lf.t = 0; Lf.dur = 0.25; Lf.i0 = 8; Lf.light.intensity = 8;
     }
     fx.addShake(0.22); fx.post.flash = Math.max(fx.post.flash || 0, 0.03); player.input.rumble(0.9, 1, 220);
     if (!gp) return;
@@ -242,8 +242,8 @@ export class LungeBeam {
     gp.flowBurst(p, 3200, 3.4, 0.75, { radius: 0.12, size: 0.0026, kind: 19.25, per: 14, tail: 2.2 });                              // frost filaments flung out in curling strands
     gp.flowBurst(p, 450, 1.6, 0.3, { radius: 0.08, size: 0.0026, kind: 19.25, per: 8 });                                             // a brief white-cyan heart
     gp.flowBurst(p.clone().addScaledVector(n, 0.15), 1400, 2.2, 0.8, { dir: n, spread: 0.55, radius: 0.15, size: 0.0026, kind: 19.25, per: 12, tail: 1.8 });   // thrown back out of the struck face
-    gp.flowBurst(p.clone().addScaledVector(n, 0.1), 260, 1.3, 1.6, { dir: n, spread: 0.85, radius: 0.25, size: 0.028, kind: 20.4, per: 10, tail: 1.5, delay: 0.03 });   // freezing vapour rolling off
-    for (let i = 0; i < 220; i++) {   // rime glitter thrown out, settling and twinkling
+    gp.flowBurst(p.clone().addScaledVector(n, 0.1), 1000, 1.3, 1.6, { dir: n, spread: 0.85, radius: 0.25, size: 0.028, kind: 20.4, per: 10, tail: 1.5, delay: 0.03 });   // freezing vapour rolling off
+    for (let i = 0; i < 220; i++) {   // ghost embers thrown out, flickering and drifting up (18:27: was settling rime glitter)
       const v = this._j.set(R(), R() * 0.8 + 0.35, R()).normalize().multiplyScalar(1.2 + Math.random() * 3.2).addScaledVector(n, 1.2);
       gp.emit(p.clone().add(this._u.set(R(0.2), R(0.2), R(0.2))), v.clone(), 0.9 + Math.random() * 1.1, 21, 0.003 + Math.random() * 0.003);
     }
@@ -330,7 +330,7 @@ export class LungeBeam {
       const s = Math.pow(Math.random(), 1.6) * Lv; const j = this._j.set(R(), R(), R()).multiplyScalar(0.13);
       gp.emit(this._p.copy(from).addScaledVector(d, s).add(j), this._u.copy(d).multiplyScalar(22 + Math.random() * 16).addScaledVector(j, 3), 0.18 + Math.random() * 0.3, 19.25, 0.0024 + Math.random() * 0.0022);
     }
-    for (let k = 0, n = Math.floor(dt * 420 * I * Math.min(2, Math.max(0.6, Lv / 15)) + Math.random()); k < n; k++) {   // rime crystals shed off the lance, hanging in the air after it
+    for (let k = 0, n = Math.floor(dt * 420 * I * Math.min(2, Math.max(0.6, Lv / 15)) + Math.random()); k < n; k++) {   // ghost embers shed off the lance, drifting up after it (18:27: were rime crystals)
       const s = Math.random() * Lv; const j = this._j.set(R(), R(), R()).multiplyScalar(0.3);
       gp.emit(this._p.copy(from).addScaledVector(d, s).add(j), this._u.set(R(0.6), R(0.4) + 0.1, R(0.6)).addScaledVector(d, 1.2), 0.9 + Math.random() * 1.0, 21, 0.003 + Math.random() * 0.003);
     }

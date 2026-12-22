@@ -1,4 +1,4 @@
-// Bone form ambience: frost & chill, spirit and ghostfire.
+// Bone form ambience: ghostflame (cold fire), spirit and ectoplasm.
 //  - cyan ghostfire eyes burning inside the skull's sockets: soft volumetric glow spheres (depth-tested, the skull
 //    occludes them), a faint cyan light on the face, no lens flares
 //  - spirit wisps (ectoplasm, particle kind 13) streaming from the eyes and trailing behind the head as it moves
@@ -6,6 +6,8 @@
 //  - Berserk unlocked: red embers (kind 14, never re-themed) mix into the eye wisps and off the blades
 // Everything fades out as the Berserk transformation takes over (bone = 1 - bz.k).
 import * as THREE from 'three';
+import { ghostArr, ghostHex } from './theme.js';
+const GHOST_LIGHT = ghostHex(0x3cf2ff), EYE_O = ghostArr(0.22, 2.05, 2.2), EYE_I = ghostArr(0.25, 1.5, 2.3);   // socket glow on the GHOST palette
 
 const GLOW_VS = 'varying vec3 vN; varying vec3 vV; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vN = normalize(mat3(modelMatrix) * normal); vV = cameraPosition - w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }';
 // a ball of light seen through itself: brightness ~ optical depth through a sphere (thickest at the centre, zero at
@@ -27,7 +29,7 @@ export class Spirit {
       return p.applyMatrix4(new THREE.Matrix4().copy(this.head.matrixWorld).invert());
     });
     const mk = (pow) => new THREE.ShaderMaterial({ vertexShader: GLOW_VS, fragmentShader: GLOW_FS, transparent: true, depthWrite: false, depthTest: true,
-      blending: THREE.AdditiveBlending, uniforms: { uCol: { value: new THREE.Color(0.22, 2.05, 2.2) }, uI: { value: 0 }, uPow: { value: pow } } });
+      blending: THREE.AdditiveBlending, uniforms: { uCol: { value: new THREE.Color(...ghostArr(0.22, 2.05, 2.2)) }, uI: { value: 0 }, uPow: { value: pow } } });
     const geo = new THREE.SphereGeometry(1, 20, 14);
     this.eyes = [0, 1].map(() => {
       const outer = new THREE.Mesh(geo, mk(1.6)), inner = new THREE.Mesh(geo, mk(3.0));
@@ -35,8 +37,8 @@ export class Spirit {
       outer.scale.setScalar(0.013); inner.scale.setScalar(0.0062);
       return { outer, inner, p: new THREE.Vector3(), prev: null };
     });
-    this.eyeLight = new THREE.PointLight(0x3cf2ff, 0, 1.0, 2); scene.add(this.eyeLight);
-    this.bladeLight = new THREE.PointLight(0x3cf2ff, 0, 1.6, 2); scene.add(this.bladeLight);
+    this.eyeLight = new THREE.PointLight(GHOST_LIGHT, 0, 1.0, 2); scene.add(this.eyeLight);
+    this.bladeLight = new THREE.PointLight(GHOST_LIGHT, 0, 1.6, 2); scene.add(this.bladeLight);
     bz.boneEyes = [new THREE.Vector3(), new THREE.Vector3()];
   }
   // fractional-rate emission without per-frame jitter in the count
@@ -58,10 +60,10 @@ export class Spirit {
       bz.boneEyes[i].copy(e.p);
       for (const m of [e.outer, e.inner]) { m.position.copy(e.p); m.visible = bone > 0.01; }
       e.outer.material.uniforms.uI.value = 2.6 * bone * flick * (1 - 0.3 * b);
-      e.outer.material.uniforms.uCol.value.setRGB(0.22 * a + 1.5 * b, 2.05 * a + 0.012 * b, 2.2 * a + 0.006 * b);
+      e.outer.material.uniforms.uCol.value.setRGB(EYE_O[0] * a + 1.5 * b, EYE_O[1] * a + 0.012 * b, EYE_O[2] * a + 0.006 * b);
       e.inner.material.uniforms.uI.value = 5.5 * bone * flick * (1 - 0.45 * b);   // HDR: blooms like a real light source, but stays cyan (9.0 clipped to a white-hot point, visible past the skull from behind)
       // (the glint itself comes from the lens pass, Berserk.eyeData)
-      e.inner.material.uniforms.uCol.value.setRGB(0.25 * a + 1.7 * b, 1.5 * a + 0.025 * b, 2.3 * a + 0.012 * b);
+      e.inner.material.uniforms.uCol.value.setRGB(EYE_I[0] * a + 1.7 * b, EYE_I[1] * a + 0.025 * b, EYE_I[2] * a + 0.012 * b);
       // head velocity (for the trailing lag), clamped: a pose snap or a tiny hitstop dt must never fling wisps/embers
       // into long streaks across the screen
       const v = e.prev && dt > 1e-4 ? e.p.clone().sub(e.prev).divideScalar(dt) : new THREE.Vector3(); e.prev = e.p.clone();
@@ -90,7 +92,7 @@ export class Spirit {
     const mid = this.eyes[0].p.clone().add(this.eyes[1].p).multiplyScalar(0.5);
     const fwd = player.facingVec(new THREE.Vector3());
     this.eyeLight.position.copy(mid).addScaledVector(fwd, 0.08);
-    this.eyeLight.color.setHex(0x3cf2ff).multiplyScalar(a); this.eyeLight.color.r += 0.45 * b; this.eyeLight.color.g += 0.01 * b;   // (red light held low: the frost on the bones stays)
+    this.eyeLight.color.setHex(GHOST_LIGHT).multiplyScalar(a); this.eyeLight.color.r += 0.45 * b; this.eyeLight.color.g += 0.01 * b;   // (red light held low: the frost on the bones stays)
     this.eyeLight.intensity = 0.55 * bone * flick;   // a faint socket light only (it was blowing out the brow)   // lights the socket rims, cheekbones and brow
     this.glowData = this.eyes.map((e) => ({ p: e.p, I: bone * flick }));   // soft screen glow (main.js grade pass, depth-occluded)
     // ---- blades: ghostfire licking off the edges, a cold light on the steel, shadow mist sinking off them
