@@ -628,8 +628,10 @@ export class FX {
           vv.set(-pv.x * (0.1 + Math.random() * 0.12) + (Math.random() - 0.5) * 0.4, 0.5 + Math.random() * 0.9, -pv.z * (0.1 + Math.random() * 0.12) + (Math.random() - 0.5) * 0.4);
           GF.tongue(this.gp, q, vv, { n: 10, len: 0.07, life: 0.3 + Math.random() * 0.3, size: 0.0014 + Math.random() * 0.0008, jitter: 0.1 });
         }
-        if (this.gp && lod > 0.01) for (let i = 0, n = Math.min(2400, Math.floor(dt * 60000 * w * lod + Math.random())); i < n; i++) {   // dense caustic stream points off the body
-          const sm = this.surf[(Math.random() * this.surf.length) | 0]; if (!sm.mesh.visible) continue; sm.mesh.getVertexPosition(sm.i, q); sm.mesh.localToWorld(q);
+        const pc = this._bpc || (this._bpc = Array.from({ length: 48 }, () => new THREE.Vector3())); let npc = 0;   // 48 skinned surface points per frame (CPU skinning is the cost), the stream points scatter around them
+        for (let i = 0; i < 48; i++) { const sm = this.surf[(Math.random() * this.surf.length) | 0]; if (!sm.mesh.visible) continue; sm.mesh.getVertexPosition(sm.i, pc[npc]); sm.mesh.localToWorld(pc[npc]); npc++; }
+        if (this.gp && lod > 0.01 && npc) for (let i = 0, n = Math.min(2400, Math.floor(dt * 60000 * w * lod + Math.random())); i < n; i++) {   // dense caustic stream points off the body
+          q.copy(pc[(Math.random() * npc) | 0]); q.x += (Math.random() - 0.5) * 0.04; q.y += (Math.random() - 0.5) * 0.04; q.z += (Math.random() - 0.5) * 0.04;
           q.x += (Math.random() - 0.5) * 0.03; q.y += (Math.random() - 0.5) * 0.03; q.z += (Math.random() - 0.5) * 0.03;
           this.gp.emit(q, vv.set(-pv.x * 0.06, 0.25 + 0.3 * bk, -pv.z * 0.06), 0.5 + Math.random() * 0.5, 20.85, 0.0011 + Math.random() * 0.0008);
         }
