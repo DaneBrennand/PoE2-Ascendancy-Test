@@ -16,7 +16,7 @@ export default async function (T) {
   const st = B.strike.bind(B); B.strike = (dmg, o) => { const r = st(dmg, o); ev.push(['strike', +(B.act ? B.act.t : -1).toFixed(3), r, JSON.stringify(o)]); return r; };
   const dt0 = B.detonate.bind(B); B.detonate = (c, R, dmg, big) => { const P2 = P.pos; ev.push(['detonate', +(B.act ? B.act.t : -1).toFixed(3), +c.x.toFixed(2), +c.z.toFixed(2), R, 'pd', +Math.hypot(P2.x - c.x, P2.z - c.z).toFixed(2)]); return dt0(c, R, dmg, big); };
   const think0 = B.think.bind(B);
-  for (const k of ['lane']) { const f = g[k].bind(g); g[k] = (a, b, hw, dur, I) => { ev.push([k, +(B.act ? B.act.t : -1).toFixed(3), +a.x.toFixed(2), +a.z.toFixed(2), +b.x.toFixed(2), +b.z.toFixed(2), hw, +dur.toFixed(3)]); return f(a, b, hw, dur, I); }; } let allowThink = false; B.think = (dt) => { if (allowThink) think0(dt); else { B.state = 'neutral'; } };
+  for (const k of ['lane']) { if (!g[k]) continue; const f = g[k].bind(g); g[k] = (a, b, hw, dur, I) => { ev.push([k, +(B.act ? B.act.t : -1).toFixed(3), +a.x.toFixed(2), +a.z.toFixed(2), +b.x.toFixed(2), +b.z.toFixed(2), hw, +dur.toFixed(3)]); return f(a, b, hw, dur, I); }; } let allowThink = false; B.think = (dt) => { if (allowThink) think0(dt); else { B.state = 'neutral'; } };
   if (ph === 2) { B.force('thrust'); B.act = null; B.phase = 2; B.finishPhase(); B.wrath = 1; G.arena.U.uCorrupt.value = 1; }
   const seg = (p0, p1, q0, q1) => { // closest distance between segments
     const d1 = p1.clone().sub(p0), d2 = q1.clone().sub(q0), r = p0.clone().sub(q0); const a = d1.dot(d1), e = d2.dot(d2), f = d2.dot(r); let s, t;

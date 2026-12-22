@@ -14,7 +14,7 @@ import { SwipeTrail } from './fx.js';
 const BOSS_DMG = 0.5;
 const PLAYER_R = 0.3;   // the player's body radius: an area attack hits when you overlap its telegraphed edge   // global boss damage scale (halved by request: his hits now take ~8-10 to kill you)
 const V = () => new THREE.Vector3();
-const _a = V(), _b = V(), _c = V(), _d = V(), _e = V();
+const _a = V(), _b = V(), _c = V(), _d = V(), _e = V(), _tq = V(), _tv = V();
 const angDiff = (a, b) => { let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };
 // closest distance between segment p0-p1 and segment q0-q1
 function segSeg(p0, p1, q0, q1) {
@@ -351,10 +351,10 @@ export class Arbiter {
   }
   // a tongue of holy fire as a stream of fine burning points (no flame sprites on the floor - standing order 23:34):
   // a cluster of hot embers + motes sharing one upward velocity, which the curl flow threads into a licking ribbon
-  fireTongue(p, up, life, n = 9, spread = 0.07) {
-    const v = new THREE.Vector3((Math.random() - 0.5) * 0.5, up, (Math.random() - 0.5) * 0.5);
-    for (let i = 0; i < n; i++) this.gp.emit(new THREE.Vector3(p.x + (Math.random() - 0.5) * spread, p.y + Math.random() * 0.06, p.z + (Math.random() - 0.5) * spread),
-      v.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.25, (Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.25)), life * (0.6 + Math.random() * 0.6), Math.random() < 0.6 ? 22 : 17, 0.0018 + Math.random() * 0.0022);
+  fireTongue(p, up, life, n = 9, spread = 0.07) {   // (gp.emit copies the vectors: two scratch vectors, no garbage)
+    const vx = (Math.random() - 0.5) * 0.5, vz = (Math.random() - 0.5) * 0.5, q = _tq, v = _tv;
+    for (let i = 0; i < n; i++) this.gp.emit(q.set(p.x + (Math.random() - 0.5) * spread, p.y + Math.random() * 0.06, p.z + (Math.random() - 0.5) * spread),
+      v.set(vx + (Math.random() - 0.5) * 0.25, up + (Math.random() - 0.5) * 0.4, vz + (Math.random() - 0.5) * 0.25), life * (0.6 + Math.random() * 0.6), Math.random() < 0.6 ? 22 : 17, 0.0018 + Math.random() * 0.0022);
   }
   // dark smoke puffs rolling out along the floor (soft dark field particles)
   smoke(c, n, r0, speed, life = 1.6) {
@@ -366,8 +366,8 @@ export class Arbiter {
       const a = Math.random() * 6.28, st = 0.5 + 0.5 * Math.sin(a * 7 + ns + Math.sin(a * 3 + ns) * 1.5); if (Math.random() > 0.25 + 0.75 * st) continue;
       const r = r0 * (0.4 + Math.random() * 0.8), sp = speed * (0.6 + Math.random() * 0.9), l = life * (0.45 + Math.random() * 0.35);
       const cx = c.x + Math.cos(a) * r, cz = c.z + Math.sin(a) * r, cy = c.y + 0.03 + Math.pow(Math.random(), 2) * 0.3;
-      const v = new THREE.Vector3(Math.cos(a) * sp, 0.12 + Math.random() * 0.35, Math.sin(a) * sp);
-      for (let m = 0; m < 12; m++) this.gp.emit(new THREE.Vector3(cx + (Math.random() - 0.5) * 0.16, cy + (Math.random() - 0.5) * 0.08, cz + (Math.random() - 0.5) * 0.16), v.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 0.24, (Math.random() - 0.5) * 0.6)), l * (0.8 + Math.random() * 0.4), 4.03, 0.008 + Math.random() * 0.007);
+      const vx = Math.cos(a) * sp, vy = 0.12 + Math.random() * 0.35, vz = Math.sin(a) * sp;
+      for (let m = 0; m < 12; m++) this.gp.emit(_tq.set(cx + (Math.random() - 0.5) * 0.16, cy + (Math.random() - 0.5) * 0.08, cz + (Math.random() - 0.5) * 0.16), _tv.set(vx + (Math.random() - 0.5) * 0.6, vy + (Math.random() - 0.5) * 0.24, vz + (Math.random() - 0.5) * 0.6), l * (0.8 + Math.random() * 0.4), 4.03, 0.008 + Math.random() * 0.007);
     }
     this.gp.forceRed = fr;
   }
@@ -523,8 +523,9 @@ export class Arbiter {
       if (Math.random() < 0.5) this.bolts.strike(back, pos, { life: 0.07, width: 0.06, forks: 1, restrikes: 0, jitter: 0.05, gold: 0.6, depth: 5 });
       const seg = pos.clone().sub(prev), dir = seg.clone().normalize();
       for (let i = 0, n = Math.floor(dt * 900 + Math.random()); i < n; i++) {
-        const q = prev.clone().addScaledVector(seg, Math.random()).add(new THREE.Vector3((Math.random() - 0.5) * 0.08, (Math.random() - 0.5) * 0.08, (Math.random() - 0.5) * 0.08));
-        this.gp.emit(q, dir.clone().multiplyScalar(-1.5 - Math.random() * 2).add(new THREE.Vector3((Math.random() - 0.5) * 0.8, Math.random() * 0.6, (Math.random() - 0.5) * 0.8)), 0.15 + Math.random() * 0.3, Math.random() < 0.6 ? 19 : 17, 0.002 + Math.random() * 0.002);
+        const u = Math.random(), b = -1.5 - Math.random() * 2;
+        this.gp.emit(_tq.set(prev.x + seg.x * u + (Math.random() - 0.5) * 0.08, prev.y + seg.y * u + (Math.random() - 0.5) * 0.08, prev.z + seg.z * u + (Math.random() - 0.5) * 0.08),
+          _tv.set(dir.x * b + (Math.random() - 0.5) * 0.8, dir.y * b + Math.random() * 0.6, dir.z * b + (Math.random() - 0.5) * 0.8), 0.15 + Math.random() * 0.3, Math.random() < 0.6 ? 19 : 17, 0.002 + Math.random() * 0.002);
       }
       if (k >= 1 && !p.done) {
         p.done = true; const c = p.to.clone();

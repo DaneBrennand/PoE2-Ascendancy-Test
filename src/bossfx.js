@@ -408,7 +408,7 @@ export class HolyGround {
           x = A.x + ca * u - sa * v; z = A.y + sa * u + ca * v;
         }
         const up = 0.6 + Math.random() * 1.4 + kk * 1.2;
-        this.gp.emit(new THREE.Vector3(x, gy, z), new THREE.Vector3((Math.random() - 0.5) * 0.15, up, (Math.random() - 0.5) * 0.15), 0.5 + Math.random() * 0.7, Math.random() < 0.7 ? 17 : 19, 0.0022 + Math.random() * 0.0022);
+        this.gp.emit(_v.set(x, gy, z), _w.set((Math.random() - 0.5) * 0.15, up, (Math.random() - 0.5) * 0.15), 0.5 + Math.random() * 0.7, Math.random() < 0.7 ? 17 : 19, 0.0022 + Math.random() * 0.0022);
       }
     }
     for (let k = 0; k < NS; k++) { const A = HOLYG.uHgA.value[k], B = HOLYG.uHgB.value[k]; if (A.w < 0.5) continue; const age = this.time - B.x; if (((A.w < 1.5 || A.w > 5.5) && age > B.y + 0.2) || (A.w > 1.5 && A.w < 5.5 && age > B.y)) { A.w = 0; if (k === this.fire) this.fire = -1; } }
