@@ -39,7 +39,7 @@ export const SFX = {
   // player hurt / death
   hurt: { gain: 0.9, max: 3 }, hurt_heavy: { gain: 1.0, max: 2 }, burn_tick: { gain: 0.5, max: 3 }, player_death: { gain: 1.0, max: 1, bus: 'big' },
   // Berserk / bone form
-  bz_gather: { gain: 0.85, max: 1, rv: 0 }, bz_enter: { gain: 0.75, max: 1, bus: 'big', rev: 0.2, rv: 0 }, bz_hell: { gain: 0.75, max: 1, bus: 'big', rev: 0.2, rv: 0, gv: 0 }, bz_choir: { gain: 0.85, max: 1, bus: 'big', rev: 0.3, rv: 0, gv: 0 }, bz_exit: { gain: 0.85, max: 1, bus: 'big', rev: 0.35, rv: 0 },
+  bz_gather: { gain: 0.85, max: 1, rv: 0 }, bz_enter: { gain: 0.85, max: 1, bus: 'big', rev: 0.2, rv: 0 }, bz_hell: { gain: 0.85, max: 1, bus: 'big', rev: 0.2, rv: 0, gv: 0 }, bz_choir: { gain: 0.85, max: 1, bus: 'big', rev: 0.3, rv: 0, gv: 0 }, bz_exit: { gain: 0.85, max: 1, bus: 'big', rev: 0.35, rv: 0 },
   bz_heart: { gain: 0.55, max: 1, pos: false, rev: 0, rv: 0, gv: 0 }, bz_burn: { gain: 0.32, max: 1, rv: 0, gv: 0, rev: 0.1 }, bz_ready: { gain: 0.7, max: 1, rv: 0 },
   ghost_loop: { gain: 0.16, max: 1, rv: 0, gv: 0, rev: 0.15 }, flame_wall: { gain: 0.6, max: 1, rv: 0, gv: 0, ref: 8 },
   // the Arbiter
