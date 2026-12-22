@@ -20,7 +20,13 @@ import { solveTwoBone, rotateBoneWorld, setBoneWorldQuat, worldPos, damp, dampAn
 const UP = new THREE.Vector3(0, 1, 0);
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 // outSoft: decelerates but keeps ~35% of its speed at the end, so a roll flows into running instead of stopping dead
-const EASE = { out: (t) => 1 - (1 - t) * (1 - t), inout: (t) => t * t * (3 - 2 * t), lin: (t) => t, outSoft: (t) => 0.65 * (1 - (1 - t) * (1 - t)) + 0.35 * t };
+// (20:29) the front flip's landing (clip 'jump' f29-46) is authored with the body still carrying forward over the planted
+// foot, but the clip is in place - so its planted foot slid ~0.66 m BACK under the root and the planter re-stepped the feet
+// back, then forward again. This is that drift (the planted right foot's clip position, PC trace bzfix_jump_1, clip time
+// 0.967-1.53 s normalised): jump_land travels the root along it, so the clip foot stays on its touchdown spot.
+const LAND_FLIP = [[0, 0], [0.039, 0.018], [0.08, 0.035], [0.139, 0.116], [0.18, 0.187], [0.219, 0.256], [0.298, 0.381], [0.378, 0.498], [0.479, 0.63], [0.559, 0.728], [0.637, 0.817], [0.739, 0.906], [0.819, 0.948], [0.918, 0.988], [1, 1]];
+const tabEase = (T, t) => { if (t <= 0) return 0; if (t >= 1) return 1; let i = 1; while (T[i][0] < t) i++; const a = T[i - 1], b = T[i]; return a[1] + (b[1] - a[1]) * (t - a[0]) / (b[0] - a[0]); };
+const EASE = { out: (t) => 1 - (1 - t) * (1 - t), inout: (t) => t * t * (3 - 2 * t), lin: (t) => t, outSoft: (t) => 0.65 * (1 - (1 - t) * (1 - t)) + 0.35 * t, landFlip: (t) => tabEase(LAND_FLIP, t) };
 
 // gait design speeds (m/s) and the clip used at each anchor
 const FREE_GAITS = [[0, 'idle'], [1.6, 'walk_f'], [3.1, 'jog_f'], [4.5, 'run'], [6.6, 'sprint']];
@@ -440,8 +446,12 @@ export class Player {
         const gy = this.world.groundAt(A.x, A.z, A.y + 0.3).y;
         F.lock = true; F.w = 1; F.step = null; F.rstep = null; F.phase = null; F.armed = false; F.relToe = false;
         F.pos.set(A.x, gy + 0.085, A.z); this.b[side].ankle.getWorldQuaternion(F.quat); F.gy = gy;
-        F.drop = A.y - gy > 0.13 ? { t: 0, y0: A.y, y1: gy + 0.085 } : null;   // the trailing foot is still up: it comes straight down a few frames later
-        if (F.drop) F.pos.y = A.y;
+        F.drop = null;
+        // (20:29) the trailing foot still in the air: NOT locked at its touchdown xy (it was dropped straight down there while the
+        // clip set it down ~0.35 m further on, then re-stepped to it) - it follows the clip down and plants where the clip puts it
+        F.landAir = !moving && A.y - gy > 0.13; F.landPlant = !moving;
+        if (F.landAir) { F.lock = false; F.w = 0; }
+        else if (A.y - gy > 0.13) { F.drop = { t: 0, y0: A.y, y1: gy + 0.085 }; F.pos.y = A.y; }   // (running landing: as before - the gait's heel-strike takes it)
       }
       this.landLockT = this.time;
     }
@@ -1534,6 +1544,7 @@ export class Player {
       }
     }
     if (F.clipMove) { F.lock = false; F.step = null; F.phase = null; F.w = Math.max(0, F.w - dt * 25); F.pos.lerp(desired, 1 - Math.exp(-dt * 30)); F.quat.slerp(ankleQ, 1 - Math.exp(-dt * 30)); return; }
+    { const l0 = this.action; if (F.step && l0 && l0.mv.landing && !l0.mv.legs && l0.t >= (l0.mv.holdTo ?? 0) && (F.animH ?? 0) > 0.12 && (F.toeH ?? 0) > 0.03) { F.step = null; F.lock = false; F.landAir = true; } }   // (planted landing: the clip's own recovery step takes over a planter step - see below)
     if (F.step) {
       F.step.t += dt / F.step.dur;
       // a real lifted step: the foot leaves the ground before it travels and arrives above its spot before it sets down
@@ -1658,6 +1669,24 @@ export class Player {
       return;
     }
     F.release = false; F.phase = null; F.rstep = null;
+    // (20:29) planted landing (jump_land): the feet are the clip's whenever the clip has them in the air, and plant once the clip
+    // sets them down and they stop (the clip's root carry is travelled - moves.js - so a foot the clip holds down stays down):
+    //  - the trailing foot still in the air at touchdown (jumpLand: F.landAir) follows the clip down and plants where it lands
+    //  - after the touchdown hold, a recovery step the clip lifts (ankle > 13 cm, ball up) lets go smoothly and follows the clip
+    // so each foot takes exactly the clip's steps, forward, with one plant each - no planter re-steps back and forth.
+    const la1 = this.action, pl = !!(la1 && la1.mv.landing && !la1.mv.legs);
+    if (!pl) F.landAir = false;
+    else {
+      if (!F.landAir && (F.lock || F.step) && la1.t >= (la1.mv.holdTo ?? 0) && (F.animH ?? 0) > 0.12 && (F.toeH ?? 0) > 0.03) { F.landAir = true; F.lock = false; F.step = null; }
+      if (F.landAir) {
+        if ((F.animH ?? 1) < 0.11 && (F.vA ?? 0) < 0.8) {   // set down and settled: plants right there (from the foot as shown)
+          F.landAir = false; F.lock = true; F.pos.lerpVectors(desired, F.pos, F.w); F.quat.slerpQuaternions(ankleQ, F.quat, F.w); F.w = 1; F.step = null; F.landPlant = true;
+          this.fx.footstep && this.fx.footstep(F.pos, 0.3); return;
+        }
+        F.lock = false; F.step = null; F.w = Math.max(0, F.w - dt * 10); F.pos.lerp(desired, 1 - Math.exp(-dt * 25)); F.quat.slerp(ankleQ, 1 - Math.exp(-dt * 25)); return;
+      }
+    }
+    if (!F.lock || F.step) F.landPlant = false;   // (a plant made by the landing - see the idle settle threshold below)
     if (F.drop && F.lock) { F.drop.t = Math.min(1, F.drop.t + dt / 0.1); const e = F.drop.t * F.drop.t; F.pos.y = F.drop.y0 + (F.drop.y1 - F.drop.y0) * e; if (F.drop.t >= 1) { F.drop = null; this.fx.footstep && this.fx.footstep(F.pos, 0.3); } }
     const la = this.action, landHold = !!(la && la.mv.landing && !la.mv.legs && la.t < (la.mv.holdTo ?? 72 / 30) && this.landLockT !== undefined && this.time - this.landLockT < 0.6);   // planted landing: the touchdown plant holds through the crouch
     // ...and the planted foot keeps the ANIMATED foot orientation (flat on the floor in the crouch / landing pose): a foot
@@ -1685,17 +1714,17 @@ export class Player {
     // walks away from its touchdown spot (the flip's recovery steps it ~0.6 m into the stance) re-steps to it - before, it was
     // held 58 cm off and slid across when the plant let go (an attack chained from the landing)
     const landStep = landHold && this.time - this.landLockT > 0.1 && !other.step;
-    if (F.lock && (!landHold || landStep) && !jc && !F.step) {   // (also with no root travel: clips whose in-place lunge slides the 'planted' foot away)
+    if (F.lock && (!pl || landStep) && !jc && !F.step) {   // (also with no root travel: clips whose in-place lunge slides the 'planted' foot away)
       const lagH = Math.hypot(F.pos.x - desired.x, F.pos.z - desired.z);
       if (lagH > (landStep ? 0.15 : spd > 0.8 ? 0.15 : 0.2)) { F.step = { from: F.pos.clone(), to: desired.clone(), t: 0, dur: Math.min(0.16, 0.09 + lagH * 0.1), h: Math.min(0.1, 0.04 + lagH * 0.15), q0: F.quat.clone(), chase: true }; F.w = 1; return; }
     }
     if (landHold || (contact > 0.5 && ((F.animH ?? 0) < 0.13 || (F.toeH ?? 1) < 0.045))) {   // only plant a foot that is actually down (heel, or the ball on the ground) - never freeze one mid-air
-      if (!F.lock) { F.lock = true; F.pos.lerpVectors(desired, F.pos, F.w); F.quat.slerpQuaternions(ankleQ, F.quat, F.w); }   // from wherever the foot is shown now (no jump)
+      if (!F.lock) { F.lock = true; F.pos.lerpVectors(desired, F.pos, F.w); F.quat.slerpQuaternions(ankleQ, F.quat, F.w); F.landPlant = pl || (!la && /jump_land$/.test(this.lastActionKey || '') && this.time - this.lastActionEnd < 0.6); }   // from wherever the foot is shown now (no jump)
       F.w = (la && la.mv.jump && !la.air) ? 1 : Math.min(1, F.w + dt * 12);   // jump crouch / push-off: planted at once
       const err = F.pos.distanceTo(desired);
       const yawErr = 2 * Math.acos(Math.min(1, Math.abs(F.quat.dot(ankleQ))));
       const trav = this.action && this.action.travelling, jumpCrouch = this.action && this.action.mv.jump && !this.action.air;
-      if (!jumpCrouch && !landHold && (err > (trav ? 0.16 : ((this.idleNarrowW ?? 0) > 0.5 ? 0.035 : 0.2)) || yawErr > 0.75 || Math.abs(F.pos.y - desired.y) > 0.12) && !other.step) {
+      if (!jumpCrouch && !landHold && !pl && (err > (trav ? 0.16 : ((this.idleNarrowW ?? 0) > 0.5 ? (F.landPlant ? 0.09 : 0.035) : 0.2)) || yawErr > 0.75 || Math.abs(F.pos.y - desired.y) > 0.12) && !other.step) {
         F.step = { from: F.pos.clone(), to: desired.clone(), t: 0, dur: trav ? Math.min(0.2, 0.12 + err * 0.15) : Math.min(0.28, 0.16 + err * 0.25), h: Math.min(0.12, 0.04 + err * 0.2), q0: F.quat.clone() };
       }
     } else {
