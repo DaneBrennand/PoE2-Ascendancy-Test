@@ -60,6 +60,45 @@ export const TL = { glow: 0.2, ignite: [B0 - 1.3, B0 + 0.55], hair: [B0 - 1.1, B
 const GLOW_VS = 'varying vec3 vN; varying vec3 vV; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vN = normalize(mat3(modelMatrix) * normal); vV = cameraPosition - w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }';
 const GLOW_FS = 'uniform vec3 uCol; uniform float uI, uPow; varying vec3 vN; varying vec3 vV; void main(){ float mu = max(dot(normalize(vN), normalize(vV)), 0.0); gl_FragColor = vec4(uCol * pow(mu, uPow) * uI, 0.0); }';
 
+// Revert: the blood streams as real geometry - tapered tubes of wet dark blood (two twisting strands per stream)
+// following each stream's trail, so they read as continuous fluid ribbons rather than particles. One mesh, always
+// drawn (unused tubes collapse to zero-area triangles), so its program is compiled with the rest at load.
+const BS_MAX = 40, BS_TP = 22, BS_SIDES = 6;
+class BloodRibbons {
+  constructor(scene) {
+    const nv = BS_MAX * BS_TP * BS_SIDES, g = new THREE.BufferGeometry();
+    this.pos = new Float32Array(nv * 3); this.nrm = new Float32Array(nv * 3);
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('normal', new THREE.BufferAttribute(this.nrm, 3).setUsage(THREE.DynamicDrawUsage));
+    const idx = []; for (let t = 0; t < BS_MAX; t++) for (let i = 0; i < BS_TP - 1; i++) for (let k = 0; k < BS_SIDES; k++) {
+      const a = (t * BS_TP + i) * BS_SIDES + k, b = (t * BS_TP + i) * BS_SIDES + (k + 1) % BS_SIDES, c = a + BS_SIDES, d = b + BS_SIDES; idx.push(a, c, b, b, c, d); }
+    g.setIndex(idx);
+    this.mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x560307, roughness: 0.18, metalness: 0, emissive: 0x0c0000 }));
+    this.mesh.frustumCulled = false; this.mesh.castShadow = false; this.mesh.receiveShadow = false; this.mesh.userData.noVelocity = true; this.mesh.renderOrder = 2;
+    scene.add(this.mesh); this.dirty = true;
+  }
+  // tubes: [{ pts: Vector3[] (tail..head), r0, r1, ph, spin, off }]
+  update(tubes) {
+    const P = this.pos, N = this.nrm, up = new THREE.Vector3(0, 1, 0), tg = new THREE.Vector3(), n1 = new THREE.Vector3(), n2 = new THREE.Vector3(), c = new THREE.Vector3(), d = new THREE.Vector3();
+    if (!tubes.length && !this.dirty) return;
+    P.fill(0); N.fill(0);
+    for (let t = 0; t < Math.min(BS_MAX, tubes.length); t++) {
+      const T = tubes[t], pts = T.pts, n = pts.length; if (n < 2) continue;
+      for (let i = 0; i < BS_TP; i++) {
+        const j = Math.min(n - 1, Math.round(i * (n - 1) / (BS_TP - 1))), f = j / (n - 1);
+        tg.copy(pts[Math.min(n - 1, j + 1)]).sub(pts[Math.max(0, j - 1)]); if (tg.lengthSq() < 1e-10) tg.set(0, 1, 0); tg.normalize();
+        n1.crossVectors(tg, up); if (n1.lengthSq() < 1e-6) n1.set(1, 0, 0); n1.normalize(); n2.crossVectors(tg, n1);
+        const r = T.r0 + (T.r1 - T.r0) * Math.pow(f, 0.7) * (1 - Math.pow(f, 8) * 0.5);   // thin tail, swelling toward the head
+        const an = T.ph + f * T.spin, ox = Math.cos(an) * T.off, oy = Math.sin(an) * T.off;   // the strand twists about the stream's path
+        c.copy(pts[j]).addScaledVector(n1, ox).addScaledVector(n2, oy);
+        for (let k = 0; k < BS_SIDES; k++) { const a = k / BS_SIDES * 6.2832; d.copy(n1).multiplyScalar(Math.cos(a)).addScaledVector(n2, Math.sin(a));
+          const o = ((t * BS_TP + i) * BS_SIDES + k) * 3; P[o] = c.x + d.x * r; P[o + 1] = c.y + d.y * r; P[o + 2] = c.z + d.z * r; N[o] = d.x; N[o + 1] = d.y; N[o + 2] = d.z; }
+      }
+    }
+    const g = this.mesh.geometry; g.attributes.position.needsUpdate = true; g.attributes.normal.needsUpdate = true; this.dirty = tubes.length > 0;
+  }
+}
+
 export class Ascension {
   constructor({ scene, char, player, fx, blood, bz, spirit, world, input, rig, params }) {
     Object.assign(this, { scene, char, player, fx, blood, bz, spirit, world, input, rig });
@@ -123,7 +162,7 @@ export class Ascension {
     const mk = (pow) => new THREE.ShaderMaterial({ vertexShader: GLOW_VS, fragmentShader: GLOW_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uCol: { value: new THREE.Color(0.22, 2.05, 2.2) }, uI: { value: 0 }, uPow: { value: pow } } });
     const sg = new THREE.SphereGeometry(1, 16, 12);
     this.eyes = [0, 1].map(() => { const a = new THREE.Mesh(sg, mk(1.6)), b = new THREE.Mesh(sg, mk(3.0)); for (const m of [a, b]) { m.frustumCulled = false; m.userData.noVelocity = true; m.renderOrder = 6; scene.add(m); } a.scale.setScalar(0.012); b.scale.setScalar(0.0055); return { a, b, p: new THREE.Vector3() }; });
-    this.acc = {};
+    this.acc = {}; this.ribbons = new BloodRibbons(scene);
     // ---- starting form
     if (this.real) { if (player.human === undefined) player.human = true; char.setHuman(!!player.human); }
     else if (this.proxy) { player.human = true; this.setProxyHuman(true); }
@@ -349,38 +388,42 @@ export class Ascension {
     const end = t >= RV.END && TR.uTrRig.value <= -0.07 && (!ws || !ws.revealing());
     if (end || !a || !/\/revert$/.test(a.key)) this.finishRevert();
   }
-  // blood streams: CPU heads on curling spiral paths, each laying a ribbon of soft blood mist (3 twisting sub-strands)
-  // behind it, accelerating in and soaking into the bone where the skin knits next (a sample near the skin front)
+  // blood streams: CPU heads on curling spiral paths drawn as wet tubes (BloodRibbons), accelerating in and soaking into
+  // the bone where the skin knits next (a sample near the skin front); arrived, the rest of the stream pours in after
   updateStreams(dt, t, skinTh) {
     const S = this.streams || (this.streams = []), gp = this.fx.gp, P = this.player, up = new THREE.Vector3(0, 1, 0);
-    if (t >= RV.streams[0] && t < RV.streams[1]) for (let n = this.rate('strm', 24, dt); n > 0; n--) {
+    if (t >= RV.streams[0] && t < RV.streams[1] && S.length < BS_MAX / 2) for (let n = this.rate('strm', 16, dt); n > 0; n--) {
       const sk = this.samples[2]; if (!sk.length) break;
       const near = sk.filter((s) => s.f >= skinTh - 0.12 && s.f < skinTh + 0.25), pick = near.length ? near : sk, tgt = pick[(Math.random() * pick.length) | 0];
       const c = P.pos, floor = Math.random() < 0.4, ang = Math.random() * 6.283;
-      const p = floor ? new THREE.Vector3(c.x + Math.cos(ang) * (0.35 + Math.random() * 0.9), c.y + 0.02, c.z + Math.sin(ang) * (0.35 + Math.random() * 0.9))
-        : new THREE.Vector3(c.x + Math.cos(ang) * (1.4 + Math.random() * 1.6), c.y + 0.3 + Math.random() * 2.0, c.z + Math.sin(ang) * (1.4 + Math.random() * 1.6));
-      const tan = new THREE.Vector3(-Math.sin(ang), floor ? 1.2 : (Math.random() - 0.5) * 0.6, Math.cos(ang)).multiplyScalar((Math.random() < 0.5 ? -1 : 1) * (1.0 + Math.random()));
-      S.push({ p, v: tan, s: tgt, age: 0, ph: Math.random() * 6.283, w: 0.02 + Math.random() * 0.025, spin: (Math.random() < 0.5 ? -1 : 1) * (9 + Math.random() * 6) });
+      const p = floor ? new THREE.Vector3(c.x + Math.cos(ang) * (0.35 + Math.random() * 0.9), c.y + 0.01, c.z + Math.sin(ang) * (0.35 + Math.random() * 0.9))
+        : new THREE.Vector3(c.x + Math.cos(ang) * (1.3 + Math.random() * 1.4), c.y + 0.3 + Math.random() * 1.9, c.z + Math.sin(ang) * (1.3 + Math.random() * 1.4));
+      const sg = Math.random() < 0.5 ? -1 : 1, tan = new THREE.Vector3(-Math.sin(ang) * sg, floor ? 1.4 : (Math.random() - 0.5) * 0.6, Math.cos(ang) * sg).multiplyScalar(0.8 + Math.random() * 0.8);
+      S.push({ p, v: tan, s: tgt, age: 0, ph: Math.random() * 6.283, sg, pts: [p.clone()], drain: false, r: 0.006 + Math.random() * 0.006 });
     }
-    const tg = new THREE.Vector3(), d = new THREE.Vector3(), sw = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), q = new THREE.Vector3();
+    const tg = new THREE.Vector3(), d = new THREE.Vector3(), sw = new THREE.Vector3(), a = new THREE.Vector3(), tubes = [];
     for (let i = S.length - 1; i >= 0; i--) {
       const st = S[i]; st.age += dt; this.worldOf(st.s, tg);
-      d.copy(tg).sub(st.p); const dist = d.length(); d.divideScalar(Math.max(dist, 1e-4));
-      if (dist < 0.035 || st.age > 2.2) {   // soaked in: a small wet bloom on the bone
-        for (let k = 0; k < 5; k++) gp.emit(tg, new THREE.Vector3((Math.random() - 0.5) * 0.12, (Math.random() - 0.3) * 0.1, (Math.random() - 0.5) * 0.12), 0.25 + Math.random() * 0.2, 23, 0.012 + Math.random() * 0.01);
-        S.splice(i, 1); continue; }
-      const speed = 0.9 + 7.0 * st.age * st.age;   // drawn in ever faster
-      sw.crossVectors(up, d).normalize().multiplyScalar(Math.min(1.6, dist * 1.2) * Math.sign(st.spin));   // the spiral about the body
-      const wob = 0.5 * Math.min(1, dist); sw.x += Math.sin(st.age * 5.3 + st.ph) * wob; sw.y += Math.sin(st.age * 4.1 + st.ph * 1.7) * wob; sw.z += Math.cos(st.age * 4.7 + st.ph) * wob;
-      a.copy(d).multiplyScalar(speed).add(sw); st.v.lerp(a, Math.min(1, dt * (2.5 + st.age * 6)));
-      const step = st.v.length() * dt, p0 = st.p.clone(); st.p.addScaledVector(st.v, dt);
-      // ribbon: points every ~8 mm along the move, three strands twisting about the path, thinning as they arrive
-      const nP = Math.min(14, Math.max(1, Math.ceil(step / 0.008))), wid = st.w * Math.min(1, dist / 0.5 + 0.25);
-      b.crossVectors(st.v, up); if (b.lengthSq() < 1e-6) b.set(1, 0, 0); b.normalize(); q.crossVectors(b, st.v).normalize();
-      for (let k = 1; k <= nP; k++) { const f = k / nP, pt = p0.clone().lerp(st.p, f), ph = st.ph + (st.age - dt * (1 - f)) * st.spin;
-        for (let j = 0; j < 3; j++) { const an = ph + j * 2.094; const off = b.clone().multiplyScalar(Math.cos(an) * wid).addScaledVector(q, Math.sin(an) * wid);
-          gp.emit(pt.add(off), st.v.clone().multiplyScalar(0.12), 0.22 + Math.random() * 0.16, 23, 0.011 + Math.random() * 0.007); pt.sub(off); } }
+      if (st.drain) {   // poured in: the trail drains into the soak point from its tail
+        st.pts[st.pts.length - 1].copy(tg); for (let k = Math.ceil(st.pts.length * dt * 7) + 1; k > 0 && st.pts.length > 1; k--) st.pts.shift();
+        if (st.pts.length < 2) { S.splice(i, 1); continue; }
+      } else {
+        d.copy(tg).sub(st.p); const dist = d.length(); d.divideScalar(Math.max(dist, 1e-4));
+        if (dist < 0.03 || st.age > 2.4) { st.drain = true; st.p.copy(tg); st.pts.push(tg.clone());
+          for (let k = 0; k < 3; k++) gp.emit(tg, new THREE.Vector3((Math.random() - 0.5) * 0.08, (Math.random() - 0.3) * 0.06, (Math.random() - 0.5) * 0.08), 0.2 + Math.random() * 0.15, 23, 0.006 + Math.random() * 0.004);   // a little wet bloom as it soaks in
+        } else {
+          const speed = 0.8 + 6.5 * st.age * st.age;   // drawn in ever faster
+          sw.crossVectors(up, d).normalize().multiplyScalar(Math.min(1.5, dist * 1.1) * st.sg);   // the spiral about the body
+          const wob = 0.45 * Math.min(1, dist); sw.x += Math.sin(st.age * 5.3 + st.ph) * wob; sw.y += Math.sin(st.age * 4.1 + st.ph * 1.7) * wob; sw.z += Math.cos(st.age * 4.7 + st.ph) * wob;
+          a.copy(d).multiplyScalar(speed).add(sw); st.v.lerp(a, Math.min(1, dt * (2.5 + st.age * 6))); st.p.addScaledVector(st.v, dt);
+          const last = st.pts[st.pts.length - 1]; if (last.distanceToSquared(st.p) > 0.0004) { st.pts.push(st.p.clone()); if (st.pts.length > 40) st.pts.shift(); } else last.copy(st.p);
+        }
+      }
+      // two twisting strands per stream (the tail end thin, the leading end fuller)
+      const r1 = st.r * (st.drain ? Math.max(0.3, st.pts.length / 40) : 1);
+      tubes.push({ pts: st.pts, r0: 0.0015, r1, ph: st.ph, spin: 9 * st.sg, off: r1 * 0.9 }, { pts: st.pts, r0: 0.001, r1: r1 * 0.7, ph: st.ph + 3.14, spin: 9 * st.sg, off: r1 * 0.9 });
     }
+    this.ribbons.update(tubes);
   }
   finishRevert() {
     if (!this.reverting) return;
@@ -388,7 +431,7 @@ export class Ascension {
     const ws = this.char.weaponSys; if (ws) { ws.boneShow = false; ws.endDematerialise(); }
     this.char.setHuman(true); this.player.human = true;   // the bone set hides only now: its mask is already fully receded
     TR.uTrFront.value.set(-1, -1, -1, 9); TR.uTrBrief.value = 9; TR.uTrRig.value = -1; TR.uTrHeat.value = 0; TR.uTrCrack.value = 0; TR.uTrWet.value = 0;
-    this.formK = 0; if (this.spirit) this.spirit.formK = 0; if (this.streams) this.streams.length = 0;
+    this.formK = 0; if (this.spirit) this.spirit.formK = 0; if (this.streams) this.streams.length = 0; this.ribbons.update([]);
   }
   doBurst() {
     this.burst = true; this.lastF[2] = -9;
