@@ -22,6 +22,49 @@ const HG_GLSL = /* glsl */`
   float hgLine(float d, float wdt, float px){ return 1.0 - smoothstep(wdt, wdt + px * 1.5, abs(d)); }   // crisp anti-aliased line
   float hgGlow(float d, float r){ return exp(-abs(d) / r); }
   float hgF(vec2 p){ return hgN(p) * 0.5 + hgN(p * 2.1 + 3.0) * 0.3 + hgN(p * 4.3 + 7.0) * 0.2; }
+  // ---- telegraph sigil helpers (all distances in metres; px = world size of a pixel, so every line is box-filtered
+  // over its pixel footprint: thin lines far away resolve to their true coverage instead of crawling)
+  float sgBox(float d, float w, float px){ float fw = px * 1.25; return (clamp(d + fw * 0.5, -w, w) - clamp(d - fw * 0.5, -w, w)) / fw; }
+  float sgSeg(vec2 p, vec2 a, vec2 b){ vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); return length(pa - ba * h); }
+  // a rune on a 3x4 lattice: a stem plus branch strokes picked by the glyph's bits (a futhark-like alphabet, never two the
+  // same in a row); p in the cell's metres (x across the band, y along the radius), s = half height. Returns distance.
+  float sgRune(vec2 p, float id, float s){
+    uint b = uint(hgH(vec2(id * 0.173, id * 0.311 + 5.0)) * 4095.0);
+    float hx = s * 0.56, m1 = s * 0.34, m2 = -s * 0.34;
+    bool twin = (b & 3u) == 0u;                                                              // ~1/4: two stems (H / M / N shapes)
+    float dd = twin ? min(sgSeg(p, vec2(-hx, s), vec2(-hx, -s)), sgSeg(p, vec2(hx, s), vec2(hx, -s))) : sgSeg(p, vec2(0.0, s), vec2(0.0, -s));
+    if (twin) {
+      if ((b & 4u) != 0u) dd = min(dd, sgSeg(p, vec2(-hx, s), vec2(hx, m2)));
+      if ((b & 8u) != 0u) dd = min(dd, sgSeg(p, vec2(hx, s), vec2(-hx, m2)));
+      if ((b & 12u) == 0u) dd = min(dd, sgSeg(p, vec2(-hx, m1 * 0.3), vec2(hx, -m1 * 0.3)));
+    } else {
+      if ((b & 4u) != 0u) dd = min(dd, sgSeg(p, vec2(0.0, m1), vec2(hx, s)));
+      if ((b & 8u) != 0u) dd = min(dd, sgSeg(p, vec2(0.0, m1), vec2(-hx, s)));
+      if ((b & 16u) != 0u) dd = min(dd, sgSeg(p, vec2(0.0, s), vec2(hx, m1 * 0.5)));
+      if ((b & 32u) != 0u) dd = min(dd, sgSeg(p, vec2(0.0, m2), vec2(hx, -s)));
+      if ((b & 64u) != 0u) dd = min(dd, sgSeg(p, vec2(0.0, m2), vec2(-hx, -s)));
+      if ((b & 128u) != 0u) dd = min(dd, sgSeg(p, vec2(hx, m1), vec2(0.0, 0.0)) );
+      if ((b & 256u) != 0u) dd = min(dd, sgSeg(p, vec2(-hx, m2 * 0.2), vec2(0.0, m2)));
+      if ((b & 252u) == 0u) { dd = min(dd, sgSeg(p, vec2(0.0, m1), vec2(hx, 0.0))); dd = min(dd, sgSeg(p, vec2(hx, 0.0), vec2(0.0, m2))); }   // (never a bare stem)
+    }
+    return dd;
+  }
+  // a {n/k} star polygon inscribed in radius Rv, rotated by rot: its chords, each drawn from one end to the other as
+  // rev goes 0 -> 1 (with a hot pen-head at the drawing point). Returns (line, head).
+  vec2 sgStar(vec2 q, float ang, float n, float k, float Rv, float rot, float w, float px, float rev){
+    float sec = 6.28318 / n, c = Rv * cos(3.14159 * k / n), hl = Rv * sin(3.14159 * k / n);
+    float base = rot + 3.14159 * k / n; float i0 = floor((ang - base) / sec + 0.5);
+    vec2 acc = vec2(0.0);
+    for (int o = -2; o <= 2; o++) {
+      float phi = base + (i0 + float(o)) * sec; vec2 nn = vec2(cos(phi), sin(phi));
+      float sd = dot(q, nn) - c, al = dot(q, vec2(-nn.y, nn.x)) / hl * 0.5 + 0.5;          // al: 0..1 along the chord
+      float on = 1.0 - smoothstep(1.0, 1.0 + (w + px) / hl, abs(al * 2.0 - 1.0));
+      float drawn = clamp((rev * 1.15 - al) / 0.04, 0.0, 1.0);
+      float L = sgBox(sd, w, px) * on;
+      acc = max(acc, vec2(L * drawn, L * exp(-abs(rev * 1.15 - al) * 30.0) * step(rev, 0.99)));
+    }
+    return acc;
+  }
   // molten heat colour: dark -> blood red -> red-orange -> gold -> white-gold
   vec3 hgHot(float T){
     vec3 c = mix(vec3(0.0), vec3(0.45, 0.03, 0.008), smoothstep(0.03, 0.2, T));
@@ -35,31 +78,63 @@ const HG_GLSL = /* glsl */`
     float px = max(length(fwidth(w.xz)), 1e-4);   // world size of a pixel (derivatives must stay outside the runtime-length loop)
     for (int i = 0; i < uHgN; i++) {   // uniform bound (not unrolled)
       vec4 A = uHgA[i], B = uHgB[i]; if (A.w < 0.5) continue;
-      vec2 q = w.xz - A.xy; float d = length(q); float R = A.z; if (d > R * 1.6) continue;
+      vec2 q = w.xz - A.xy; float d = length(q); float R = A.z; if (d > R * 1.6 && A.w < 5.5) continue;
       float age = uHgTime - B.x; float ang = atan(q.y, q.x);
-      if (A.w < 1.5) {          // TELEGRAPH: a holy sigil that inscribes itself (crisp gold-white lines + soft glow) as it charges
-        float k = clamp(age / max(B.y, 0.01), 0.0, 1.0); if (age < 0.0 || age > B.y + 0.15) continue;
-        float rot = uHgTime * 0.35 + B.w;
-        float a2 = ang + rot * 0.3;
-        float lw = 0.012 + 0.004 * k;
-        float lines = hgLine(d - R, lw * 1.6, px) + hgLine(d - R * 0.93, lw * 0.8, px);
-        float draw = step(fract((ang + 3.14159) / 6.28318 - B.w * 0.1), k);                     // the inner ring draws itself around
-        lines += hgLine(d - R * 0.62, lw, px) * draw;
-        // rune band: short glyph strokes between the rings, chosen per cell
-        float cells = 40.0, cu = (a2 + 3.14159) / 6.28318 * cells; float ci = floor(cu), cf = fract(cu);
-        float gsel = hgH(vec2(ci, B.w * 7.0));
-        float inBand = step(R * 0.7, d) * step(d, R * 0.86);
-        float stroke = gsel > 0.35 ? hgLine(cf - 0.5, 0.06, px * cells / max(d * 6.28318, 0.1)) * step(abs((d - R * 0.78) / (R * 0.08)), 1.0) : 0.0;
-        float bar = gsel > 0.7 ? hgLine(d - R * (0.74 + 0.08 * gsel), lw * 0.7, px) * step(abs(cf - 0.5), 0.32) : 0.0;
-        lines += (stroke + bar) * inBand * smoothstep(0.15, 0.5, k);
-        // hexagram: two rotating triangles inscribed in the inner ring
-        float hex = 0.0;
-        for (int t = 0; t < 6; t++) { float th = float(t) * 1.0472 + rot * (t < 3 ? 0.25 : -0.25); vec2 nn = vec2(cos(th), sin(th)); hex += hgLine(dot(q, nn) - R * 0.31, lw * 0.7, px); }
-        lines += hex * step(d, R * 0.62) * smoothstep(0.3, 0.7, k);
-        lines += hgLine(d - R * 0.12, lw, px) * smoothstep(0.5, 0.9, k);
-        float glow = (hgGlow(d - R, 0.09) + hgGlow(d - R * 0.62, 0.06) * draw) * 0.35 + exp(-d * d / (R * R * 0.6)) * 0.06 * k;
-        float flick = 0.88 + 0.12 * sin(uHgTime * 31.0 + B.w);
-        E += (vec3(1.25, 0.98, 0.58) * clamp(lines, 0.0, 1.0) + vec3(0.7, 0.42, 0.14) * glow) * flick * B.z * (0.35 + 0.65 * k);
+      if (A.w < 1.5) {          // TELEGRAPH: a holy sigil engraved in light. Its bold outer line IS the damage edge.
+        // Layers (outside in): the boundary + graduation ticks (turning), a band of runes (turning the other way),
+        // an {8/3} star with jewelled nodes, a hexagram in the core ring, a crown of rays. The rings snap in at once
+        // (the area reads instantly), the inner layers inscribe themselves with a hot pen-head, and a charge front
+        // sweeps out from the centre to reach the edge exactly at the strike; light pulses stream along the lines.
+        float dur = max(B.y, 0.01), k = clamp(age / dur, 0.0, 1.0), post = age - dur;
+        if (age < 0.0 || post > 0.2) continue;
+        float seed = B.w, t = uHgTime, rn = d / R;
+        float lw = clamp(R * 0.0045, 0.0075, 0.016);                                           // hairline half width
+        float wear = 0.55 + 0.45 * smoothstep(0.25, 0.7, hgF(w.xz * 2.7 + seed));               // unevenly worn engraving
+        vec2 qn = q / max(d, 1e-3);
+        float cs = cos(t * 1.7), sn = sin(t * 1.7); vec2 qr = vec2(qn.x * cs - qn.y * sn, qn.x * sn + qn.y * cs);
+        float flow = 0.55 + 0.75 * smoothstep(0.5, 0.92, hgN(qr * (R * 2.2) + vec2(rn * 4.0, seed)));   // pulses running round (seamless)
+        float ap = smoothstep(0.0, 0.07, age), Rb = R * (1.0 + 0.04 * (1.0 - ap));
+        // boundary + companion hairlines + graduation ticks
+        float bnd = sgBox(d - Rb, lw * 1.9, px) * ap;
+        float rings = (sgBox(d - R * 0.972, lw * 0.6, px) + sgBox(d - R * 0.928, lw * 0.6, px)) * ap;
+        float tickN = floor(6.28318 * R * 0.95 / 0.075), ta = (ang - t * 0.12 - seed) / 6.28318 * tickN, tc = floor(ta);
+        float tl = (mod(tc, 4.0) < 0.5 ? 0.019 : 0.008) * R;
+        float tick = sgBox((fract(ta) - 0.5) * 6.28318 * d / tickN, lw * 0.5, px) * (1.0 - smoothstep(tl - px, tl, abs(d - R * 0.95)));
+        float swT = fract((ang - seed) / 6.28318), revT = smoothstep(0.0, 0.35, k) * 1.02;
+        tick *= step(swT, revT); float headT = sgBox(d - R * 0.95, R * 0.01, px) * exp(-abs(swT - revT) * 160.0) * step(revT, 1.0) * 0.6;
+        // the rune band
+        float rb = R * 0.852, rs = R * 0.04;
+        float rNc = floor(6.28318 * rb / (rs * 2.15)), ra = (ang + t * 0.08 + seed) / 6.28318 * rNc, rc = floor(ra);
+        vec2 rp = vec2((fract(ra) - 0.5) * 6.28318 * d / rNc, d - rb);
+        float rd = mod(rc + floor(seed * 3.0), 9.0) < 0.5 ? abs(abs(rp.x) + abs(rp.y) - rs * 0.32) : sgRune(rp, rc + floor(seed * 17.0), rs);
+        float rune = sgBox(rd, lw * 0.55, px) * step(abs(rp.y), rs * 1.5);
+        float swR = fract((-ang + seed * 2.0) / 6.28318), revR = smoothstep(0.08, 0.6, k) * 1.02;
+        float headR = step(abs(rp.y), rs * 1.2) * exp(-abs(swR - revR) * 70.0) * step(revR, 1.0) * (0.05 + rune);
+        rune *= step(swR, revR);
+        float bandL = (sgBox(d - R * 0.905, lw * 0.7, px) + sgBox(d - R * 0.795, lw * 0.9, px)) * smoothstep(0.0, 0.12, k);
+        // inner geometry
+        float revI = smoothstep(0.12, 0.65, k), rI = R * 0.765, rot1 = seed - t * 0.1;
+        vec2 st1 = sgStar(q, ang, 8.0, 3.0, rI, rot1, lw * 0.5, px, revI);
+        st1 *= smoothstep(R * 0.405, R * 0.405 + lw * 2.0 + px, d);                            // (the star stops at the core medallion)
+        vec2 st2 = sgStar(q, ang, 6.0, 2.0, R * 0.4, seed * 2.0 + t * 0.16, lw * 0.55, px, smoothstep(0.3, 0.8, k));
+        float sec8 = 0.785398, av = (fract((ang - rot1) / sec8 + 0.5) - 0.5) * sec8;
+        float node = sgBox(length(vec2(d * cos(av) - rI, d * sin(av))) - R * 0.028, lw * 0.5, px) * smoothstep(0.15, 0.4, k);
+        float inner = (sgBox(d - rI, lw * 0.6, px) + sgBox(d - R * 0.4, lw * 0.6, px) + sgBox(d - R * 0.375, lw * 0.4, px)) * smoothstep(0.05, 0.3, k);
+        float rayN = 24.0, rx = (fract((ang + t * 0.2 + seed) / 6.28318 * rayN) - 0.5) * 6.28318 * d / rayN;
+        float rlen = mod(floor((ang + t * 0.2 + seed) / 6.28318 * rayN), 2.0) < 0.5 ? 0.33 : 0.25;
+        float core = (sgBox(d - R * 0.13, lw * 0.7, px) + sgBox(rx, lw * 0.4, px) * step(R * 0.16, d) * (1.0 - smoothstep(R * (rlen - 0.04), R * rlen, d))) * smoothstep(0.45, 0.85, k);
+        // the charge front: sweeps out from the centre, meeting the boundary exactly at the strike
+        float fr = R * k;
+        float front = sgBox(d - fr, lw * 1.3, px) * smoothstep(0.0, 0.04, k);
+        float behind = step(d, fr) * exp(-(fr - d) / (R * 0.07));
+        float fill = step(d, fr) * (0.02 + 0.045 * k) * (0.5 + 0.5 * hgF(q * (3.0 / R) + seed - t * 0.4)) * (0.4 + 0.6 * rn);
+        float glow = hgGlow(d - Rb, R * 0.022) * 0.45 * ap + hgGlow(d - fr, R * 0.03) * 0.5 * smoothstep(0.0, 0.04, k) + hgGlow(d - R * 0.795, R * 0.02) * 0.15 * revR;
+        float lines = bnd * 1.3 + rings * 0.75 + (tick * 0.8 + rune + bandL * 0.8 + st1.x * 0.85 + st2.x * 0.85 + node + inner * 0.8 + core * 0.8) * wear + front * 1.1;
+        float head = headT + headR * 0.8 + (st1.y + st2.y) * 1.5;
+        float hot = 0.6 + 0.4 * k + 0.4 * smoothstep(0.82, 1.0, k);                              // brightens toward the strike
+        float pk = post > 0.0 ? exp(-post / 0.05) * (1.0 + 0.6 * exp(-post / 0.025)) : 1.0;     // a last blaze, gone in ~0.15 s (never a white-out)
+        vec3 cLine = mix(vec3(1.3, 0.98, 0.56), vec3(1.85, 1.68, 1.36), smoothstep(0.55, 1.0, k) * 0.8 + 0.2 * rn);
+        E += (cLine * lines * flow + vec3(2.2, 1.9, 1.5) * head + vec3(0.95, 0.52, 0.16) * (glow + fill + behind * 0.16)) * hot * pk * B.z;
       } else if (A.w < 2.5) {   // IMPACT BURN: a textured blast scar - fractured, charred ground (char_mask / char_normal):
                                 //  char darkest at the strike with an edge that breaks along the plates, fracture lines that
                                 //  glow white-gold at the instant of the strike and cool to dark red, then just char
@@ -75,6 +150,46 @@ const HG_GLSL = /* glsl */`
         vec3 hot = mix(mix(vec3(0.45, 0.02, 0.01), vec3(1.5, 0.45, 0.08), smoothstep(0.1, 0.5, t)), vec3(2.0, 1.65, 1.15), smoothstep(0.65, 1.0, t));
         E += hot * crack * 1.4 * t * fade * B.z;
         E += vec3(1.0, 0.85, 0.6) * (1.0 - smoothstep(0.0, 0.3, rw)) * exp(-age / 0.15) * B.z;
+      } else if (A.w > 5.5) {   // LANE TELEGRAPH (the Swooping Dash): a capsule sigil along the dive. Its bold edge IS the
+                                // damage edge. Rune bands run along both sides, chevrons point the way, and the charge front
+                                // races along it in step with the dive (it reaches the far end as he lands).
+        float dur = max(B.y, 0.01), k = clamp(age / dur, 0.0, 1.0), post = age - dur;
+        if (age < 0.0 || post > 0.2) continue;
+        float pk = floor((B.w + 4.0) / 8.0), hw = pk / 100.0, an = B.w - pk * 8.0;
+        vec2 dr = vec2(cos(an), sin(an)); float u = dot(q, dr), v = dot(q, vec2(-dr.y, dr.x)), av = abs(v), L = R;
+        float sd = length(vec2(max(abs(u) - L, 0.0), v)) - hw; if (sd > hw * 0.6) continue;
+        float t = uHgTime, seed = A.x * 0.37 + A.y * 0.71;
+        float lw = clamp(hw * 0.0075, 0.0075, 0.016);
+        float wear = 0.55 + 0.45 * smoothstep(0.25, 0.7, hgF(w.xz * 2.7 + seed));
+        float ap = smoothstep(0.0, 0.06, age);
+        float straight = 1.0 - smoothstep(L, L + px, abs(u));
+        float bnd = sgBox(sd + hw * 0.04 * (1.0 - ap), lw * 1.9, px) * ap;
+        float rings = sgBox(sd + hw * 0.05, lw * 0.6, px) * ap + sgBox(sd + hw * 0.31, lw * 0.6, px) * straight * smoothstep(0.0, 0.15, k);
+        // rune bands along both edges, flowing toward the far end
+        float vb = hw * 0.82, rs = hw * 0.07, cw = rs * 2.15;
+        float ru = (u + t * 0.6) / cw, rc = floor(ru) + (v > 0.0 ? 57.0 : 0.0);
+        vec2 rp = vec2((fract(ru) - 0.5) * cw, (av - vb) * sign(v + 1e-4));
+        float rd = mod(rc, 7.0) < 0.5 ? abs(abs(rp.x) + abs(rp.y) - rs * 0.32) : sgRune(rp, rc + floor(seed * 9.0), rs);
+        float rune = sgBox(rd, lw * 0.55, px) * step(abs(av - vb), rs * 1.5) * (1.0 - smoothstep(L - cw, L, abs(u)));
+        float revR = smoothstep(0.0, 0.5, k) * 2.0 * L;
+        rune *= step(u + L, revR);
+        // chevrons down the middle, pointing along the dive, scrolling forward
+        float cx = (u + av * 0.75 - t * 2.5) / (hw * 0.55);
+        float chev = sgBox((fract(cx) - 0.5) * hw * 0.55, lw * 0.6, px) * (1.0 - smoothstep(hw * 0.42, hw * 0.42 + px, av)) * (1.0 - smoothstep(L - hw * 0.3, L, abs(u))) * smoothstep(0.1, 0.4, k);
+        // the charge front, in step with the dive (lead ~18 % of the time: he is still gathering speed)
+        float f = smoothstep(0.0, 1.0, clamp((k - 0.18) / 0.82, 0.0, 1.0));
+        float uf = -L - hw + (2.0 * (L + hw)) * f;
+        float inside = 1.0 - smoothstep(-px, px, sd);
+        float front = sgBox(u - uf, lw * 1.3, px) * inside * step(0.001, f);
+        float behind = step(u, uf) * exp(-(uf - u) / (hw * 0.5)) * inside;
+        float fill = step(u, uf) * inside * (0.03 + 0.07 * k) * (0.5 + 0.5 * hgF(w.xz * 0.9 + seed - dr * t * 1.5));
+        float glow = hgGlow(sd, hw * 0.025) * 0.45 * ap + hgGlow(u - uf, hw * 0.05) * inside * 0.5 * step(0.001, f);
+        float flow = 0.55 + 0.75 * smoothstep(0.5, 0.92, hgN(vec2(u * 1.3 - t * 6.0, av * 2.0 + seed)));
+        float lines = bnd * 1.3 + rings * 0.75 + (rune + chev * 0.8) * wear + front * 1.1;
+        float hot = 0.6 + 0.4 * k + 0.4 * smoothstep(0.82, 1.0, k);
+        float pkf = post > 0.0 ? exp(-post / 0.05) * (1.0 + 0.6 * exp(-post / 0.025)) : 1.0;
+        vec3 cLine = mix(vec3(1.3, 0.98, 0.56), vec3(1.85, 1.68, 1.36), smoothstep(0.55, 1.0, k) * 0.8);
+        E += (cLine * lines * flow + vec3(0.95, 0.52, 0.16) * (glow + fill + behind * 0.22)) * hot * pkf * B.z;
       } else if (A.w > 3.5) {   // SCORCHED CRATER (the grand slam) and SLASH MARKS (the blade cutting the floor)
         if (age < 0.0) continue;
         float fade = 1.0 - smoothstep(B.y * 0.7, B.y, age);
@@ -111,7 +226,13 @@ const HG_GLSL = /* glsl */`
           float fisT = exp(-age / 0.9) * (0.75 + 0.25 * sin(uHgTime * 37.0 + d * 3.0));
           // burning rim: streaky gold fire band, then lingering gold slash segments scored into the rim
           float rimN = hgN(vec2(ang * 18.0 + seed, d * 1.5 - uHgTime * 2.0));
-          float rimF = exp(-pow((rw - 0.95) / 0.04, 2.0)) * (0.15 + 1.1 * rimN) * smoothstep(0.55, 0.8, hgN(vec2(ang * 5.0 + seed * 2.0, 4.0)) * 0.75 + hgN(vec2(ang * 17.0 + seed, 9.0)) * 0.25 + rimN * 0.15);   // irregular burning patches with dark gaps
+          // the burning edge is built from thin bright filaments (ridged, domain-warped world-space noise drifting
+          // outward), not a soft gaussian smudge (PC captures: the patches read as orange blobs)
+          vec2 fq = q * 4.2 - (q / max(d, 1e-3)) * uHgTime * 1.6 + seed;
+          float fA = hgN(fq + vec2(hgN(fq * 0.47 + 3.1), hgN(fq * 0.53 + 8.7)) * 1.6);
+          float fB = hgN(fq * 2.3 + vec2(hgN(fq * 1.1 + 1.3), 0.0) * 1.2 + 5.0);
+          float fil = pow(1.0 - abs(fA * 2.0 - 1.0), 6.0) + 0.6 * pow(1.0 - abs(fB * 2.0 - 1.0), 8.0);
+          float rimF = exp(-pow((rw - 0.95) / 0.055, 2.0)) * (0.08 + 1.5 * fil * (0.5 + rimN)) * smoothstep(0.55, 0.8, hgN(vec2(ang * 5.0 + seed * 2.0, 4.0)) * 0.75 + hgN(vec2(ang * 17.0 + seed, 9.0)) * 0.25 + rimN * 0.15);   // irregular burning patches with dark gaps
           float sl = (1.0 - smoothstep(0.004, 0.016, abs(rw - 0.9 - (hgN(vec2(ang * 5.0, seed)) - 0.5) * 0.08))) * smoothstep(0.68, 0.85, hgN(vec2(ang * 7.0 + seed * 3.0, 1.0)));   // sparse short gold slash lines, never a ring
           // the flash: a blinding core and spiky rays shooting out along the floor (two angular octaves, sharpened), racing
           // outward and gone in ~0.25 s
@@ -238,7 +359,8 @@ export class HolyGround {
     for (let k = 0; k < NS; k++) { const k2 = (this.i + k) % NS; if (HOLYG.uHgA.value[k2].w < 0.5 && k2 !== this.fire) { this.i = k2 + 1; return k2; } }
     // all busy: replace the oldest mark that is not the fire disc or a crater (those are the big, long-lived reads)
     let best = -1, bt = 1e9;
-    for (let k = 0; k < NS; k++) { const A = HOLYG.uHgA.value[k], B = HOLYG.uHgB.value[k]; if (k === this.fire || (A.w > 3.5 && A.w < 4.5)) continue; if (B.x < bt) { bt = B.x; best = k; } }
+    // (a charging telegraph is never evicted: it is the warning the player is reading)
+    for (let k = 0; k < NS; k++) { const A = HOLYG.uHgA.value[k], B = HOLYG.uHgB.value[k]; if (k === this.fire || (A.w > 3.5 && A.w < 4.5) || A.w < 1.5 || A.w > 5.5) continue; if (B.x < bt) { bt = B.x; best = k; } }
     if (best >= 0) return best;
     const k = this.i++ % NS; return k === this.fire ? (this.i++ % NS) : k;
   }
@@ -248,13 +370,21 @@ export class HolyGround {
   slashMark(p, L, ang, life = 6, I = 1) { const k = this.slot(); HOLYG.uHgA.value[k].set(p.x, p.z, L, 5); HOLYG.uHgB.value[k].set(this.time, life, I, ang); return k; }
   telegraph(p, R, charge, I = 1) {
     const k = this.slot(); HOLYG.uHgA.value[k].set(p.x, p.z, R, 1); HOLYG.uHgB.value[k].set(this.time, charge, I, Math.random() * 10);
-    if (this.shafts) {   // light streams up from the sigil as it charges: a ring of shafts, then the centre column
-      const n = Math.max(3, Math.round(R * 1.2)), a0 = Math.random() * 6.28;
-      for (let i = 0; i < n; i++) { const a = a0 + (i / n) * 6.28; this.shafts.add(new THREE.Vector3(p.x + Math.cos(a) * R * 0.93, p.y + 0.02, p.z + Math.sin(a) * R * 0.93), 2.2 + R * 0.5, 0.12 + R * 0.03, 0.16 * I, charge + 0.25, (i / n) * charge * 0.35); }
-      this.shafts.add(new THREE.Vector3(p.x, p.y + 0.02, p.z), 5 + R, 0.25 + R * 0.08, 0.3 * I, 0.45, Math.max(0, charge - 0.15));
-    }
+    // light pours down onto the centre as the charge completes (the ring of thin shafts that stood round the edge is
+    // gone: its sticks read as cheap; the edge now sheds fine streams of motes instead - see update)
+    if (this.shafts) this.shafts.add(new THREE.Vector3(p.x, p.y + 0.02, p.z), 5 + R, 0.25 + R * 0.08, 0.3 * I, 0.45, Math.max(0, charge - 0.15));
     return k;
   }
+  // the Swooping Dash's lane: a capsule sigil from a to b, half width hw, charging for `charge` s (its front races along it)
+  lane(a, b, hw, charge, I = 1) {
+    const k = this.slot(), dx = b.x - a.x, dz = b.z - a.z, L = Math.max(0.05, Math.hypot(dx, dz) / 2);
+    HOLYG.uHgA.value[k].set((a.x + b.x) / 2, (a.z + b.z) / 2, L, 6); HOLYG.uHgB.value[k].set(this.time, charge, I, Math.atan2(dz, dx) + 8 * Math.round(hw * 100));
+    return k;
+  }
+  // an attack that is interrupted (knocked down, phase change, death) takes its unfinished warnings with it
+  cancel(k) { if (k === undefined || k < 0) return; const A = HOLYG.uHgA.value[k]; if (A.w < 1.5 || A.w > 5.5) A.w = 0; }
+  // a charging sigil can follow its target until it locks (the Spear of Heaven marks you as he takes aim)
+  move(k, p) { if (k < 0) return; const A = HOLYG.uHgA.value[k]; if (A.w > 0.5) { A.x = p.x; A.y = p.z; } }
   scar(p, R, life = 14, I = 1) { const k = this.slot(); HOLYG.uHgA.value[k].set(p.x, p.z, R, 2); HOLYG.uHgB.value[k].set(this.time, life, I, Math.random() * 10); return k; }
   fireDisc(p, R, dur, I = 1) { if (this.fire < 0) this.fire = this.slot(); const k = this.fire; HOLYG.uHgA.value[k].set(p.x, p.z, R, 3); HOLYG.uHgB.value[k].set(this.time, dur, I, 1.7); return k; }
   moveFire(p) { if (this.fire >= 0) { const A = HOLYG.uHgA.value[this.fire]; A.x = p.x; A.y = p.z; } }
@@ -262,15 +392,26 @@ export class HolyGround {
   update(dt) {
     this.time += dt; HOLYG.uHgTime.value = this.time;
     if (this.shafts) this.shafts.update(dt);
-    if (this.gp) for (let k = 0; k < NS; k++) {   // motes of light lifting off every charging sigil's ring
-      const A = HOLYG.uHgA.value[k], B = HOLYG.uHgB.value[k]; if (A.w < 0.5 || A.w > 1.5) continue;
+    if (this.gp && dt > 0) for (let k = 0; k < NS; k++) {   // fine motes streaming up off every charging sigil's edge and its charge front
+      const A = HOLYG.uHgA.value[k], B = HOLYG.uHgB.value[k]; if (!(A.w > 0.5 && A.w < 1.5) && !(A.w > 5.5)) continue;
       const age = this.time - B.x; if (age < 0 || age > B.y) continue;
-      for (let i = 0, n = Math.floor(dt * (30 + A.z * 18) + Math.random()); i < n; i++) {
-        const a = Math.random() * 6.28, r = A.z * (0.6 + Math.random() * 0.4);
-        this.gp.emit(new THREE.Vector3(A.x + Math.cos(a) * r, (this.groundY ?? 0) + 0.05, A.y + Math.sin(a) * r), new THREE.Vector3((Math.random() - 0.5) * 0.2, 0.8 + Math.random() * 1.6, (Math.random() - 0.5) * 0.2), 0.8 + Math.random() * 0.8, 17, 0.003 + Math.random() * 0.003);
+      const kk = age / Math.max(B.y, 0.01), gy = (this.groundY ?? 0) + 0.03;
+      const lane = A.w > 5.5, pk = Math.floor((B.w + 4) / 8), hw = pk / 100, an = B.w - pk * 8, L = A.z;
+      const per = lane ? 4 * L + 6.28 * hw : 6.28 * A.z;   // perimeter (metres)
+      for (let i = 0, n = Math.floor(dt * per * (14 + 30 * kk) + Math.random()); i < n; i++) {
+        let x, z; const front = Math.random() < 0.35;
+        if (!lane) { const a = Math.random() * 6.28, r = A.z * (front ? kk : 1) * (1 - Math.random() * 0.02); x = A.x + Math.cos(a) * r; z = A.y + Math.sin(a) * r; }
+        else {   // along the capsule edge, or across the lane at its charge front
+          const ca = Math.cos(an), sa = Math.sin(an); let u, v;
+          if (front) { const f = THREE.MathUtils.smoothstep(Math.min(1, Math.max(0, (kk - 0.18) / 0.82)), 0, 1); u = -L - hw + 2 * (L + hw) * f; v = (Math.random() * 2 - 1) * hw; if (Math.abs(u) > L) v *= Math.sqrt(Math.max(0, 1 - ((Math.abs(u) - L) / hw) ** 2)); }
+          else { const s = Math.random() * per; if (s < 4 * L) { u = (s % (2 * L)) - L; v = s < 2 * L ? hw : -hw; } else { const a = (s - 4 * L) / hw; u = (Math.cos(a) > 0 ? L : -L) + Math.cos(a) * hw; v = Math.sin(a) * hw; } }
+          x = A.x + ca * u - sa * v; z = A.y + sa * u + ca * v;
+        }
+        const up = 0.6 + Math.random() * 1.4 + kk * 1.2;
+        this.gp.emit(_v.set(x, gy, z), _w.set((Math.random() - 0.5) * 0.15, up, (Math.random() - 0.5) * 0.15), 0.5 + Math.random() * 0.7, Math.random() < 0.7 ? 17 : 19, 0.0022 + Math.random() * 0.0022);
       }
     }
-    for (let k = 0; k < NS; k++) { const A = HOLYG.uHgA.value[k], B = HOLYG.uHgB.value[k]; if (A.w < 0.5) continue; const age = this.time - B.x; if ((A.w < 1.5 && age > B.y + 0.2) || (A.w > 1.5 && age > B.y)) { A.w = 0; if (k === this.fire) this.fire = -1; } }
+    for (let k = 0; k < NS; k++) { const A = HOLYG.uHgA.value[k], B = HOLYG.uHgB.value[k]; if (A.w < 0.5) continue; const age = this.time - B.x; if (((A.w < 1.5 || A.w > 5.5) && age > B.y + 0.2) || (A.w > 1.5 && A.w < 5.5 && age > B.y)) { A.w = 0; if (k === this.fire) this.fire = -1; } }
   }
 }
 
