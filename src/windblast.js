@@ -65,14 +65,14 @@ const CRES_SHAPE = /* glsl */`
     // lines are smooth flow noise (simplex, fine across the arc, long along the travel, flowing backwards) - no squiggles
     float k = uT / uLife;
     float behind = max(-dd, 0.0);
-    float lines = snoise(vec2(s * 22.0 + uSeed, behind * 0.55 + uT * 3.0)) * 0.5 + 0.5;
-    lines = smoothstep(0.45, 0.9, lines) * (snoise(vec2(s * 5.0 - uSeed, behind * 0.25 - uT * 1.5)) * 0.35 + 0.65);
+    float lines = snoise(vec2(s * 9.0 + uSeed, behind * 0.3 + uT * 2.0)) * 0.5 + 0.5;
+    lines = smoothstep(0.2, 1.0, lines) * (snoise(vec2(s * 5.0 - uSeed, behind * 0.25 - uT * 1.5)) * 0.35 + 0.65);
     float trail = exp(-behind / (0.6 + 1.2 * uK)) * step(dd, 0.0);           // the streaming wake, falling off behind the edge
     float hi = exp(-pow(dd / (w * 0.09), 2.0));                                 // the compressed-air edge
     float fade = smoothstep(0.0, 0.03, uT) * (1.0 - smoothstep(0.45, 1.0, k));
     streakOut = 0.55 + 0.45 * hi;
-    float vis = hi * 0.42 + lines * trail * 0.16 + prof * 0.035;
-    float bend = hi * 1.0 + prof * 0.7 + trail * (0.35 + 0.5 * lines);         // refraction: strongest at the edge, the wake shimmering behind
+    float vis = hi * 0.42 + lines * trail * 0.06 + prof * 0.03;
+    float bend = hi * 1.0 + prof * 0.7 + trail * (0.4 + 0.2 * lines);         // refraction: strongest at the edge, the wake shimmering behind
     return vec2(vis, bend) * inArc * fade; }`;
 
 const VIS_FS = (shape) => /* glsl */`${SNOISE}
