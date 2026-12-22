@@ -446,13 +446,13 @@ export class Player {
       this.landLockT = this.time;
     }
   }
-  // ------------------------------------------------------------------ blade coat (X / R key): see bladebuff.js
+  // ------------------------------------------------------------------ X skill (pad X / key R): see xskill.js (the old blade coat, bladebuff.js, is no longer cast)
   tryBuff() { const k = this.stance + '/buff'; return this.startAction(k, { blendIn: MOVES[k] ? MOVES[k].blendIn : 0.15 }); }
   // main.js calls these on the 'jump' (pad A / key X) and 'buff' (pad X / key R) presses. Same gating as the other
   // actions: allowed from free movement or once the current move's dodge (jump) / attack (buff) cancel window is open.
   canCancelNow(what) { const a = this.action; return !a || (a.mv.cancel && a.t >= (a.mv.cancel[what] ?? 1e9) && !a.charge && !a.mv.loop); }
   jump() { if (!this.canCancelNow('dodge') || this.jumpAir || (this.action && this.action.mv.jump)) return false; return this.tryJump(this._cam ? this.moveWorld(this._cam) : new THREE.Vector3(), this._cam ? this.input.move.mag : 0); }
-  buff() { if (this.human || !this.canCancelNow('attack') || this.jumpAir) return false; return this.tryBuff(); }   // human base form: no magic (vanilla attacks)
+  buff() { if (!this.canCancelNow('attack') || this.jumpAir || (this.xSkill && !this.xSkill.ready())) return false; return this.tryBuff(); }   // human: War Cry; bone / Berserk: the small nova (cooldown in xskill.js)
   get buffActive() { return !!(this.bladeBuff && this.bladeBuff.active); }
   get buffT() { return this.bladeBuff ? this.bladeBuff.t : 0; }
   get buffMax() { return BUFF_DURATION; }
@@ -705,7 +705,7 @@ export class Player {
       a.t += dt; return;
     }
     if (mv.jump) { this.updateJump(a, dt, rate); return; }
-    if (mv.buffAt !== undefined && !a.buffDone && a.t >= mv.buffAt) { a.buffDone = true; if (this.bladeBuff) this.bladeBuff.start(this); }
+    if (mv.buffAt !== undefined && !a.buffDone && a.t >= mv.buffAt) { a.buffDone = true; if (this.xSkill) this.xSkill.cast(this); }   // X: the nova / War Cry leaves as the arms fling open
     a.t += dt * rate * (this.clipDrag ?? 1);   // clipDrag (contact.js): the swing drags for a moment where the blade bit into stone
     // ---- press-per-swing segments
     if (mv.segments) {

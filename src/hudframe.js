@@ -232,7 +232,7 @@ const KBM = { lb: 'Q', lt: 'E', du: 'V', dr: '~', dd: 'C', dl: 'B', a: 'X', b: '
 const COMBAT = new Set(['lb', 'lt', 'a', 'x', 'b', 'y', 'rb', 'rt']);
 const ICON_SETS = { h: ['parry', 'twohandparry', 'swordstormrain', 'jump', 'buff_frost', 'dash', 'coatedinsand', 'slicingwinds', 'swordcyclone',
   'dashreadied', 'plungingblade', 'engage', 'readiedattackwave', 'shieldthrowcharge', 'bigswordworldcutterbase'] };
-ICON_SETS.b = ICON_SETS.h;
+ICON_SETS.b = ICON_SETS.h; ICON_SETS.h = [...ICON_SETS.h, 'bloodrage'];   // bloodrage_h: the human War Cry (X) - the roaring figure, human grade (tools/icon_grade.py g_human)
 ICON_SETS.z = ['parry', 'twohandparry', 'swordstormrain', 'engage', 'jump_bz', 'buff_flame', 'bloodychannelleddash', 'coatedinblood', 'bloodlossslash',
   'bloodlossslashreadied', 'perforate', 'readiedattackwaveblood', 'bigswordworldcutterblood', 'shieldthrowchargemorphed'];
 function iconFor(id, st) {
@@ -249,7 +249,7 @@ function iconBase(id, st) {
     case 'dd': return 'camera';                                          // camera: third-person / isometric
     case 'dl': return st.inArena ? 'warp_hub' : 'warp_sanctum';          // warp: shows where it takes you (Sanctum portal / recall to the test area)
     case 'a': return bz ? 'jump_bz' : 'jump';                            // Jump
-    case 'x': return bz ? 'buff_flame' : 'buff_frost';                   // Blade Buff: frost in bone form, flame in Berserk
+    case 'x': return st.human ? 'bloodrage' : bz ? 'buff_flame' : 'buff_frost';   // X: human War Cry (roaring figure) / bone-form frost nova / Berserk red nova (icons kept from the old Blade Buff)
     case 'b': return bz ? 'bloodychannelleddash' : 'dash';               // Roll / Backstep (Berserk: dash attack)
     case 'y': return bz ? 'coatedinblood' : 'coatedinsand';              // Weapon Swap
     case 'rb':
@@ -347,8 +347,8 @@ export class PlayerHUD {
     S.dr.u.uLit.value = ease(S.dr.u.uLit, st.debugOn ? 0.8 : 0, 12);   // debug panel open
     S.dd.u.uLit.value = ease(S.dd.u.uLit, st.iso ? 0.5 : 0, 12);        // isometric camera active
     S.a.u.uLit.value = ease(S.a.u.uLit, st.jumping ? 1 : 0, 18); S.x.u.uLit.value = ease(S.x.u.uLit, st.buffed ? 0.8 : 0, 12);
-    // [moves] Blade Buff timer: the X slot drains with the coat's remaining time (frost cyan / Berserk red level line)
-    S.x.u.uFill.value = st.buffFrac > 0 ? st.buffFrac : -1; S.x.u.uFillCol.value.setRGB(...(st.bz ? [1.0, 0.18, 0.08] : [0.45, 0.95, 1.0]));
+    // X slot level line: the War Cry's remaining stamina boost (human, warm parchment) / the nova's cooldown (frost cyan / Berserk red)
+    S.x.u.uFill.value = st.buffFrac > 0 ? st.buffFrac : -1; S.x.u.uFillCol.value.setRGB(...(st.bz ? [1.0, 0.18, 0.08] : st.human ? [0.95, 0.82, 0.55] : [0.45, 0.95, 1.0]));
     // Berserk: the slot fills with the meter (ashen above the level), lights up red when ready (a breathing pulse and
     // the whole frame's gold trim glowing red), burns strongly while active (the level drains with the timer)
     const B = S.du.u;
@@ -371,6 +371,12 @@ export class PlayerHUD {
     hp.fill.value = st.hp; hp.ghost.value = Math.max(st.hp, st.hpGhost); hp.time.value = this.t; hp.low.value += ((st.low ? 1 : 0) - hp.low.value) * Math.min(1, dt * 4);
     if (st.stam < this.stGhost) { this.stGhostT += dt; if (this.stGhostT > 0.5) this.stGhost = Math.max(st.stam, this.stGhost - dt * 0.9); } else { this.stGhost = st.stam; this.stGhostT = 0; }
     sb.fill.value = st.stam; sb.ghost.value = this.stGhost; sb.time.value = this.t;
+    {   // War Cry (human X): the stamina bar's sheen brightens and warms while the regen boost runs (a pulse at the cry)
+      const wk = this.wcK = (this.wcK || 0) + ((st.warcry > 0 ? 1 : 0) - (this.wcK || 0)) * Math.min(1, dt * 5);
+      if (st.warcry > 0 && !this.wcWas) this.wcPulse = 1; this.wcWas = st.warcry > 0; this.wcPulse = Math.max(0, (this.wcPulse || 0) - dt * 1.6);
+      const b = 1 + wk * (0.35 + 0.15 * Math.sin(this.t * 5.0)) + this.wcPulse * 0.9;
+      sb.hiCol.value.setRGB(0.62 * b, 0.9 * b, 0.36 * b + wk * 0.05); sb.glowCol.value.setRGB(0.45 * b + wk * 0.2, 0.8 * b, 0.2 * b);
+    }
     if (F.dirty) { F.dirty = false; this.drawPrompts(); }
     F.render();
   }

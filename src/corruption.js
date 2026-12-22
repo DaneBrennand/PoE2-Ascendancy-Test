@@ -474,6 +474,7 @@ export class Corruption {
   // compile at the first Berserk transform)
   mkNova() {
     if (this.novaMesh) return this.novaMesh;
+    const build = () => {
       const seg = 192, rows = 6, pos = [], au = [], idx = [];
       for (let i = 0; i <= seg; i++) for (let j = 0; j <= rows; j++) { pos.push(0, 0, 0); au.push(i / seg, j / rows); }
       for (let i = 0; i < seg; i++) for (let j = 0; j < rows; j++) { const a = i * (rows + 1) + j, b = a + rows + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
@@ -510,41 +511,54 @@ export class Corruption {
             float cov = clamp((body * 0.8 + edge) * tear * uFade * m, 0.0, 1.0);
             gl_FragColor = vec4(c * tear * uFade * m, cov * 0.55);
           }` });
-      this.novaMesh = new THREE.Mesh(g, themeShader(mat)); this.novaMesh.frustumCulled = false; this.novaMesh.userData.noVelocity = true; this.novaMesh.visible = false;
-      this.novaEl = { value: 1 }; this.novaMesh.material.uniforms.uThemeRed = this.novaEl;   // its own element (set at launch)
-      this.scene.add(this.novaMesh);
+      const m = new THREE.Mesh(g, themeShader(mat)); m.frustumCulled = false; m.userData.noVelocity = true; m.visible = false;
+      m.userData.el = { value: 1 }; m.material.uniforms.uThemeRed = m.userData.el;   // its own element (set at launch)
+      this.scene.add(m); return m;
+    };
+    this.novaMesh = build(); this.novaEl = this.novaMesh.userData.el;
+    // X skill (bone / Berserk): the SMALL nova - the same blade ring on a second mesh (identical shader source: the same
+    // program, built here at load with the big one); its own uReady so a bone-form cast stays pure cyan
+    this.miniMesh = build(); this.miniMesh.material.uniforms.uReady = { value: 0 };
     return this.novaMesh;
   }
   // the nova: ONE continuous blade of energy - the same energy-blade look as the wave slashes (churning body, hot leading
   // edge, ragged torn trailing edge, consumed per section where it strikes), closed into a ring lying at chest height and
   // expanding outward - with streak particles riding and trailing it (updateNova)
-  novaRing(center, player, groundY) {
+  novaRing(center, player, groundY, mini = null) {
     this.mkNova();
-    const alive = this.novaMesh.material.uniforms.uAlive.value; alive.fill(1);
-    this.novaEl.value = THEME.uThemeRed.value > 0.5 ? 1 : 0;
-    this.novaS = { c: center.clone(), g: groundY, R: 0.6, speed: 17, Rmax: 22, t: 0, player, alive, hit: new Set(), lastBurst: -9, red: this.novaEl.value > 0.5 };
-    this.novaMesh.position.copy(center); this.novaMesh.visible = true;
+    const mesh = mini ? this.miniMesh : this.novaMesh, el = mesh.userData.el;
+    const alive = mesh.material.uniforms.uAlive.value; alive.fill(1);
+    el.value = (mini && mini.red != null ? mini.red : THEME.uThemeRed.value > 0.5) ? 1 : 0;
+    const S = { c: center.clone(), g: groundY, R: 0.6, speed: 17, Rmax: 22, t: 0, player, alive, hit: new Set(), lastBurst: -9, red: el.value > 0.5,
+      mesh, mini: !!mini, thick: 1, dens: 1, dmg: 165, push: 8, xp: 1, ...(mini || {}) };
+    S.red = el.value > 0.5;
+    if (mini) this.miniS = S; else this.novaS = S;
+    mesh.position.copy(center); mesh.visible = true;
+    return S;
   }
   updateNova(dt, world) {
-    const n = this.novaS; if (!n) return;   // (novaS: 'nova' is the method name)
+    if (this.novaS) this.ringStep(this.novaS, dt, world);
+    if (this.miniS) this.ringStep(this.miniS, dt, world);
+  }
+  ringStep(n, dt, world) {
     n.t += dt; const R0 = n.R; n.R += n.speed * dt * (1 - 0.35 * n.R / n.Rmax);   // decelerates slightly as it spreads
     const k = n.R / n.Rmax, fade = Math.pow(Math.max(0, 1 - k), 1.3);
     const gp = this.fx.gp;
-    { const U = this.novaMesh.material.uniforms; U.uR.value = n.R; U.uThick.value = 0.35 + 0.65 * (1 - k); U.uFade.value = fade; U.uTime.value = this.time; }
+    { const U = n.mesh.material.uniforms; U.uR.value = n.R; U.uThick.value = (0.35 + 0.65 * (1 - k)) * n.thick; U.uFade.value = fade; U.uTime.value = this.time; }
     if (gp) gp.forceRed = n.red;
-    const per = Math.max(1, Math.round((7 * fade + 2) * (n.red ? 1 : 0.55)));   // (ghost streaks re-light ~3.5x brighter than red: fewer, so the band reads the same)   // streaks riding and trailing the blade   // a dense band of bright streaks: thick at launch, thinning as it spreads
+    const per = Math.max(1, Math.round((7 * fade + 2) * (n.red ? 1 : 0.55) * n.dens));   // (ghost streaks re-light ~3.5x brighter than red: fewer, so the band reads the same)   // streaks riding and trailing the blade   // a dense band of bright streaks: thick at launch, thinning as it spreads
     for (let i = 0; i < 48; i++) {
       if (n.alive[i] <= 0) continue;
       const a = (i + 0.5) / 48 * Math.PI * 2; const p = new THREE.Vector3(n.c.x + Math.sin(a) * n.R, n.c.y, n.c.z + Math.cos(a) * n.R);
       if (world && world.hitSolid(p)) {   // this part of the ring strikes a wall: it detonates there and is consumed
         n.alive[i] = 0;
-        if (this.time - n.lastBurst > 0.06) { n.lastBurst = this.time; this.sectionBurst({ power: 1.0 * fade + 0.3, lastBlast: -9 }, p); }
+        if (this.time - n.lastBurst > 0.06) { n.lastBurst = this.time; this.sectionBurst({ power: (1.0 * fade + 0.3) * n.xp, lastBlast: -9 }, p); }
         continue;
       }
       if (!gp) continue;
       for (let j = 0; j < per; j++) {
         // spread through this sector and through the band the front swept this frame (continuous, no gaps or rings of dots)
-        const aj = a + ((Math.random() - 0.5) / 48) * Math.PI * 2, rj = n.R - Math.random() * (0.3 + 0.8 * (1 - k));   // spread through the blade's body
+        const aj = a + ((Math.random() - 0.5) / 48) * Math.PI * 2, rj = n.R - Math.random() * (0.3 + 0.8 * (1 - k)) * n.thick;   // spread through the blade's body
         const dir = new THREE.Vector3(Math.sin(aj), 0, Math.cos(aj));
         const h = (Math.random() - 0.5) * 0.45;
         const q = new THREE.Vector3(n.c.x + dir.x * rj, n.c.y + h, n.c.z + dir.z * rj);
@@ -554,16 +568,16 @@ export class Corruption {
         gp.emit(q, v, 0.12 + Math.random() * 0.12, sk, sk === 8 ? 0.002 + Math.random() * 0.0014 : 0.0018 + Math.random() * 0.001);
       }
       if (Math.random() < 0.4 * fade) gp.emit(p.clone().add(new THREE.Vector3(rnd(0.15), rnd(0.25), rnd(0.15))), new THREE.Vector3(Math.sin(a), 0.15, Math.cos(a)).multiplyScalar(n.speed * 0.7), 0.3 + Math.random() * 0.3, 7, 0.0018 + Math.random() * 0.001);
-      if (Math.random() < 0.3 * fade) gp.emit(p.clone().add(new THREE.Vector3(rnd(0.3), rnd(0.4), rnd(0.3))).addScaledVector(new THREE.Vector3(Math.sin(a), 0, Math.cos(a)), -0.6), new THREE.Vector3(Math.sin(a), 0.1, Math.cos(a)).multiplyScalar(1.2), 0.9 + Math.random() * 0.6, 10, 0.014 + Math.random() * 0.012);
+      if (!n.mini && Math.random() < 0.3 * fade) gp.emit(p.clone().add(new THREE.Vector3(rnd(0.3), rnd(0.4), rnd(0.3))).addScaledVector(new THREE.Vector3(Math.sin(a), 0, Math.cos(a)), -0.6), new THREE.Vector3(Math.sin(a), 0.1, Math.cos(a)).multiplyScalar(1.2), 0.9 + Math.random() * 0.6, 10, 0.014 + Math.random() * 0.012);
       if (!n.red) {   // ghostflame / frost nova mist (user 13:56: never puffballs): dense clusters of tiny low-alpha motes laid in noise-
         // broken streams behind the front (a drifting angular noise picks where the filaments are and leaves gaps between them);
         // the curl field (kind 20.45) then rolls each cluster outward into streaks and sheets along the floor
         const ns = n.ns || (n.ns = [Math.random() * 6.28, Math.random() * 6.28, Math.random() * 6.28]);
         const sn = (x) => 0.5 + 0.5 * Math.sin(x * 9 + ns[0] + Math.sin(x * 4 + ns[1] + n.t * 0.9) * 1.8) * (0.6 + 0.4 * Math.sin(x * 23 + ns[2] - n.t * 1.7));
-        const cl = (1.4 * fade + 0.35) * dt * 60;
+        const cl = (1.4 * fade + 0.35) * dt * 60 * n.dens;
         for (let j = cl + Math.random(); j >= 1; j--) {
           const aj = a + ((Math.random() - 0.5) / 48) * Math.PI * 2, st = sn(aj); if (Math.random() > st * st * 1.6) continue;   // filaments and gaps
-          const rj = n.R - 0.15 - Math.pow(Math.random(), 1.5) * (0.5 + 1.6 * (1 - k)), dir = new THREE.Vector3(Math.sin(aj), 0, Math.cos(aj));
+          const rj = n.R - 0.15 - Math.pow(Math.random(), 1.5) * (0.5 + 1.6 * (1 - k)) * n.thick, dir = new THREE.Vector3(Math.sin(aj), 0, Math.cos(aj));
           const cy = n.g + 0.04 + Math.pow(Math.random(), 2.2) * 0.75, cx = n.c.x + dir.x * rj, cz = n.c.z + dir.z * rj;
           const vb = dir.clone().multiplyScalar(n.speed * (0.18 + 0.28 * st)).add(new THREE.Vector3(0, 0.1 + Math.random() * 0.35, 0)), life = 0.9 + Math.random() * 0.8;
           for (let m = 0, M = 5 + ((Math.random() * 5) | 0); m < M; m++)   // one cluster: tiny motes sharing a velocity, a few cm apart
@@ -578,13 +592,14 @@ export class Corruption {
       if (Math.abs(dist - n.R) < 0.5 + (d.extra || 0)) {
         const a = Math.atan2(d.pos.x - n.c.x, d.pos.z - n.c.z); const si = ((Math.floor(((a / (Math.PI * 2)) % 1 + 1) % 1 * 48)) + 48) % 48;
         if (n.alive[si] <= 0) continue;
-        n.hit.add(d); world.hitTarget(d, 165, d.pos, 'nova'); d.flash = 1.6; d.corrupt = Math.min(1.5, (d.corrupt || 0) + 1.0);
-        const dx = (d.pos.x - n.c.x) / (dist + 0.1), dz = (d.pos.z - n.c.z) / (dist + 0.1); d.wobV.x += dx * 8 * fade; d.wobV.y += dz * 8 * fade;
-        this.explode(d.pos.clone().setY(n.c.y), 0.8 * fade + 0.3, n.player, new THREE.Vector3(-dx, 0, -dz));
+        n.hit.add(d); world.hitTarget(d, Math.round(n.dmg * (n.mini ? 0.6 + 0.4 * fade : 1)), d.pos, 'nova'); d.flash = 1.6; d.corrupt = Math.min(1.5, (d.corrupt || 0) + (n.mini ? 0.6 : 1.0));
+        const dx = (d.pos.x - n.c.x) / (dist + 0.1), dz = (d.pos.z - n.c.z) / (dist + 0.1); d.wobV.x += dx * n.push * fade; d.wobV.y += dz * n.push * fade;
+        if (n.mini && this.hitLog) this.hitLog.push({ t: +this.time.toFixed(2), d: d.name || d.id || 'dummy', dist: +dist.toFixed(2), red: n.red });
+        this.explode(d.pos.clone().setY(n.c.y), (0.8 * fade + 0.3) * n.xp, n.player, new THREE.Vector3(-dx, 0, -dz));
       }
     }
     if (gp) gp.forceRed = null;
-    if (k >= 1 || n.alive.every((x) => x <= 0)) { this.novaS = null; this.novaMesh.visible = false; }
+    if (k >= 1 || n.alive.every((x) => x <= 0)) { if (n.mini) this.miniS = null; else this.novaS = null; n.mesh.visible = false; }
   }
   // ---- leaving Berserk: the beast's power is expelled as a blood-red NOVA - one continuous ring of energy expanding
   // in every direction at chest height and fading out with distance (per-sector collision: it detonates on walls and

@@ -53,6 +53,7 @@ import { RadialBurstPass } from './radialburst.js';
 import { FilmGrade, filmUniforms, FILM_GLSL } from './filmgrade.js';
 import { AudioEngine } from './audio.js';
 import { installAudioHooks } from './audiohooks.js';
+import { XSkill } from './xskill.js';
 
 // Spotlights with no visible edge: three's falloff is a smoothstep across the penumbra, which still reads as a disc on
 // the floor. Raising it to ~2.2 gives a gaussian-like pool - flat in the middle, a long soft tail, no ring.
@@ -451,7 +452,8 @@ player.onSwing = () => { if (!player.human) bz.addSwing(); }; hud.bz = bz; hud.r
 bz.onReady = () => { player.input.rumble(0.8, 0.5, 260); };   // no banner: the eyes, embers and red tracers say it
 const ghosts = new Afterimages(char, scene);
 const scorch = new ScorchField(); fx.cx.scorchField = scorch; loadCharTextures(); scorch.gp = fx.gp; scorch.world = world; scorch.cam = camera;   // rising embers / smoke off a fresh burn
-const bladeBuff = new BladeBuff(fx, weapons); bladeBuff.scorch = scorch; player.bladeBuff = bladeBuff;   // Blade Buff (X / R)
+const bladeBuff = new BladeBuff(fx, weapons); bladeBuff.scorch = scorch; player.bladeBuff = bladeBuff;   // (old Blade Buff: kept, never started - X is xskill.js now)
+const xskill = new XSkill(fx); fx.xskill = xskill; player.xSkill = xskill;   // X (pad X / key R): human War Cry / bone + Berserk small nova
 const contact = new BladeContact({ scene, world, weapons, fx, player, audio });   // blade striking / scraping stone (contact.js)
 for (const m of world.limeMats) applyScorchToMaterial(m);   // body surface samples (used by the dash streak)
 // ---- the Sanctum of the Arbiter (boss arena), combat (health / stamina / death), the boss
@@ -575,7 +577,7 @@ const debugView = new DebugViews(renderer, scene, camera);
 player.pos.set(0, 0, 0); teleport(HUB_SPAWN, Math.PI); updateZone(0, true);   // start in the temple (facing the great staircase): test rules, temple light
 const sfx = installAudioHooks(audio, { player, fx, combat, bz, world, hud, photo, arena, MAP, getLunge: () => lunge, getZone: () => zone, getBoss: () => boss });   // sound: observes the systems, no gameplay changes
 ascend.audio = audio; ascend.ownsAudio = true;   // the ascension plays its own sound beats on its own timeline (transform.js)
-window.GAME = { radialPass, radialBurst: (strength, duration) => radialPass.burst(strength, duration), deathDrop, ascend, transform: ascend, contact, bladeFire, hud, spirit, MAP, updateZone, get zone() { return zone; }, debugView, sscsPass, SSCS, photo, combat, arena, applyZone, startWarp, sssPass, fire, blood, bz, mblur, player, skirt, world, weapons, fx, rig, lib, char, renderer, scene, camera, input, composer, gradePass, film, blast, audio, sfx, bladeBuff };
+window.GAME = { radialPass, radialBurst: (strength, duration) => radialPass.burst(strength, duration), deathDrop, ascend, transform: ascend, contact, bladeFire, hud, spirit, MAP, updateZone, get zone() { return zone; }, debugView, sscsPass, SSCS, photo, combat, arena, applyZone, startWarp, sssPass, fire, blood, bz, mblur, player, skirt, world, weapons, fx, rig, lib, char, renderer, scene, camera, input, composer, gradePass, film, blast, audio, sfx, bladeBuff, xskill };
 window.GAME.setHumanFx = (v) => { player.human = !!v; };
 char.onHuman = (on) => window.GAME.setHumanFx(on);   // one switch: char.setHuman drives the meshes, weapons and the vanilla FX gate
 if (params.has('bone')) char.setHuman(false);   // dev hook: ?bone starts in the BeastShell (Ascendancy) form; the game starts human
@@ -751,7 +753,7 @@ function frame(now) {
       u.value.set(q.x * 0.5 + 0.5, q.y * 0.5 + 0.5, q.z < 1 && dist > 0 ? dist : -1, q.z < 1 && dist > 0 ? e.I : 0); });
   }
   scorch.update(gdtF);
-  bladeBuff.update(gdtF, player);   // blade coat FX + rime/heat uniforms (after the pose: blades are where they are drawn)
+  bladeBuff.update(gdtF, player); xskill.update(gdtF, player);   // blade coat FX + rime/heat uniforms (after the pose: blades are where they are drawn)
   fx.post.dark = Math.max(0, (fx.post.dark || 0) - dt * 1.2); gradePass.uniforms.uDark.value = fx.post.dark;
   {   // impact lens flash: project and decay
     const B = fx.post.burst; const U = gradePass.uniforms.uBurst.value;

@@ -2,6 +2,7 @@
 // pause, at zero you can't act), damage taken (i-frames from the authored dodge windows, hit reactions, knockback,
 // heavy hits knock you down), Berserk earned by landed blows and broken by damage, death (ragdoll + YOU DIED, then a
 // full reset), and the values the HUD frames show (player bars bottom, boss bar top; the boss stun meter is never shown).
+import { XS } from './xskill.js';
 import * as THREE from 'three';
 import { MOVES } from './moves.js';
 import { Ragdoll } from './ragdoll.js';
@@ -140,7 +141,7 @@ export class Combat {
     // stamina regen (pauses briefly after spending; slower while blocking in stance / sprinting drains it)
     this.stDelay = Math.max(0, this.stDelay - dt);
     if (P.sprinting) { this.st = Math.max(0, this.st - dt * 11); this.stDelay = Math.max(this.stDelay, 0.3); }
-    else if (this.stDelay <= 0 && !(P.action && P.action.mv.hits && !P.action.moving)) this.st = Math.min(this.maxSt, this.st + dt * (this.bz.active ? 62 : 48));
+    else if (this.stDelay <= 0 && !(P.action && P.action.mv.hits && !P.action.moving)) this.st = Math.min(this.maxSt, this.st + dt * (this.bz.active ? 62 : 48) * (P.warcryT > 0 ? XS.WARCRY_REGEN : 1));   // War Cry (human X, xskill.js): faster recovery while it lasts
     P.exhausted = this.st <= 0;
     // health chip (the lost chunk lingers, then drains - Souls style)
     if (this.hpChip > this.hp) { this.chipT = (this.chipT || 0) + dt; if (this.chipT > 0.7) this.hpChip = Math.max(this.hp, this.hpChip - dt * this.maxHp * 0.6); } else { this.hpChip = this.hp; this.chipT = 0; }
