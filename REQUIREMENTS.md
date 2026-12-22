@@ -637,3 +637,5 @@ UI
 - 🟡 (14:17) User: "new sound is good" — rebuilt bz_hell (clean real recordings, no static) approved and re-enabled.
 - ❌ (14:18) Ascension flames: clothes burn away ORANGE, then the flames on the flesh quickly turn magical CYAN ghostflame ("so hot it's cold"): orange on the cloth burn front, rapid white-hot→cyan shift on exposed flesh. Supersedes 13:57 colour note. (branch detransform2)
 - 🟡 (14:16) Stray mid-air/high-above Ascension flames fixed (hidden Worldcutter mesh was burning; off-body guard; flames cling to cloth, only embers rise).
+- ❌ (14:33) Seen in test runs on the PC: backstep (back roll) travels FORWARDS; a run moving forwards while the body faces an angle (sliding). Probably the feetfix WIP or its test harness; check on master before shipping feetfix. (feetfix agent stopped by user; work saved at e74d8f8)
+- ❌ (14:33) Berserk: stray particles flicker out across the screen in straight lines at acute angles (user suspects afterimages). Check the afterimg WIP (3b5b808) and master before shipping. (afterimg agent stopped by user; work saved)
