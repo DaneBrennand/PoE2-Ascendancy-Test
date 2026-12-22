@@ -625,7 +625,8 @@ export class Corruption {
       }
     }
     gp.flowBurst(center.clone().setY(g + 0.95), 900, 7.5, 0.6, { ring: true, radius: 0.35, size: 0.0018, kind: 7, per: 16, tail: 2.0 });   // expanding ring of crackle
-    gp.flowBurst(center, 420, 2.6, 1.0, { radius: 0.3, size: 0.006, kind: 10, per: 12 });   // abyssal shadow shed off the body
+    if (this.novaS && !this.novaS.red) gp.flowBurst(center, 1400, 2.2, 1.1, { radius: 0.3, size: 0.0035, kind: 20.45, per: 10 });   // ghostflame: a fine frost mist shed off the body (the shadow smoke re-lit cyan read as pale puffballs, PC 15:25)
+    else gp.flowBurst(center, 420, 2.6, 1.0, { radius: 0.3, size: 0.006, kind: 10, per: 12 });   // abyssal shadow shed off the body
   }
   // ---- energy drawn onto the blades: coherent streams launched from around the weapon, each aimed so it lands on a
   // point along a blade at the end of its life (they converge and clump as they travel), plus a dense shroud of motes
@@ -664,7 +665,11 @@ export class Corruption {
       const v = new THREE.Vector3(Math.cos(ang), 0.1 + Math.random() * 0.25, Math.sin(ang)).multiplyScalar((4 + Math.random() * 3) * P);
       gp.emit(center.clone().add(new THREE.Vector3(Math.cos(ang) * 0.3, rnd(0.3), Math.sin(ang) * 0.3)), v, 1.4 + Math.random() * 0.8, 5, 0.35 + Math.random() * 0.25);
     }
-    this.fx.flashLight(center.clone().setY(center.y + 0.8), 0xff3020, 160 * P, 22 * P, 0.6);   // bright light flash
+    // bright light flash; re-lit cyan it is ~2.4x the luminance of the red one (washed the whole arena cyan at the ghostflame
+    // nova, PC 15:25), so a ghost flash is scaled back to the Berserk flash's luminance
+    const fc = themeColor(0xff3020, this._fc || (this._fc = new THREE.Color()), gp && gp.forceRed != null ? gp.forceRed : null), lum = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    const lk = Math.min(1, lum(new THREE.Color(0xff3020)) / Math.max(1e-3, lum(fc)));
+    this.fx.flashLight(center.clone().setY(center.y + 0.8), 0xff3020, Math.min(160 * P, 40) * lk, 22 * P, 0.6);   // (flashLight caps at 40: scale after the cap)
     this.fx.post.flash = Math.max(this.fx.post.flash || 0, 0.35);   // a punch, not a white-out (1.0 washed the screen ~75 % white for ~0.3 s and hid the cut opening under the blade)
     this.fx.addShake(0.4 * P); this.fx.hitstop = Math.max(this.fx.hitstop, 0.1);
     this.fx.post.ca = Math.max(this.fx.post.ca, 1.0 * P); this.fx.post.pulse = Math.max(this.fx.post.pulse, 1.0);

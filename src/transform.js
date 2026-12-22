@@ -312,13 +312,13 @@ export class Ascension {
       }
       ELEMENT.force = false;   // the bared flesh: ghostflame
       if (behind.length) {
-        const k = (L === 1 ? 0.6 : 1) * flesh, nG = this.rate('gf' + L, 300 * k, dt), nC = this.rate('ge' + L, 55 * k, dt);
+        const k = (L === 1 ? 0.6 : 1) * flesh, nG = this.rate('gf' + L, 560 * k, dt), nC = this.rate('ge' + L, 70 * k, dt);   // (PC 15:21: the flesh ghostflame read too sparse next to the orange cloth fire)
         for (let i = 0; i < nG + nC; i++) {
           const s = behind[(Math.random() * behind.length) | 0], d = tOf(s) - s.f; this.worldOf(s, w);
           if (offBody(w)) continue;
           this.outward(w, o);
           if (i < nG) { const turning = d < W1;   // the first ~0.3 s: the flame itself turns orange -> white-hot -> cyan over its life (12.35)
-            gp.emit(w.clone().addScaledVector(o, 0.006), o.clone().multiplyScalar(0.03).add(new THREE.Vector3(0, 0.08, 0)), turning ? 0.26 + Math.random() * 0.12 : 0.18 + Math.random() * 0.14, turning ? 12.35 : 12.25, (0.0038 + Math.random() * 0.004) * (1 - 0.35 * d / W)); }
+            gp.emit(w.clone().addScaledVector(o, 0.006), o.clone().multiplyScalar(0.03).add(new THREE.Vector3(0, 0.08, 0)), turning ? 0.26 + Math.random() * 0.12 : 0.18 + Math.random() * 0.14, turning ? 12.35 : 12.25, (0.0055 + Math.random() * 0.005) * (1 - 0.3 * d / W)); }
           else gp.emit(w.clone().addScaledVector(o, 0.012), o.clone().multiplyScalar(0.15 + Math.random() * 0.25).add(new THREE.Vector3((Math.random() - 0.5) * 0.2, 0.35 + Math.random() * 0.55, (Math.random() - 0.5) * 0.2)), 0.6 + Math.random() * 0.7, 22.25, 0.0025 + Math.random() * 0.0025);   // cyan ghost embers off the flesh
         }
       }
@@ -443,10 +443,10 @@ export class Ascension {
       else {
         st.u = Math.min(1, st.u + dt / st.dur);
         // a soft field of blood mist and fine droplets swirling in along the same path, just behind / around the stream
-        for (let m = 0; m < 11; m++) { const ub = Math.max(0, st.u - Math.random() * 0.3); this.spiralAt(st, ub, tg, sp0); this.spiralAt(st, Math.min(1, ub + 0.04), tg, sp1);
-          const vel = sp1.sub(sp0).multiplyScalar(1 / (0.04 * st.dur)).multiplyScalar(0.55), jit = 0.05 * (1 - ub);
+        for (let m = 0; m < 18; m++) { const ub = Math.max(0, st.u - Math.random() * 0.35);   // (PC 15:22: the field read too sparse beside the streams) this.spiralAt(st, ub, tg, sp0); this.spiralAt(st, Math.min(1, ub + 0.04), tg, sp1);
+          const vel = sp1.sub(sp0).multiplyScalar(1 / (0.04 * st.dur)).multiplyScalar(0.55), jit = 0.09 * (1 - ub);
           sp0.x += (Math.random() - 0.5) * jit * 2; sp0.y += (Math.random() - 0.5) * jit * 2; sp0.z += (Math.random() - 0.5) * jit * 2;
-          gp.emit(sp0, vel, 0.14 + Math.random() * 0.14, 23.25, m < 4 ? 0.005 + Math.random() * 0.003 : 0.0025 + Math.random() * 0.002); }   // fine motes only (dense field of droplets / mist, never puffs - 23.25 is not smoky)
+          gp.emit(sp0, vel, 0.16 + Math.random() * 0.16, 23.25, m < 5 ? 0.006 + Math.random() * 0.004 : 0.003 + Math.random() * 0.0025); }   // fine motes only (dense field of droplets / mist, never puffs - 23.25 is not smoky)
         if (st.u >= 1) { st.drain = true;
           for (let m = 0; m < 3; m++) gp.emit(tg, new THREE.Vector3((Math.random() - 0.5) * 0.06, (Math.random() - 0.3) * 0.05, (Math.random() - 0.5) * 0.06), 0.2 + Math.random() * 0.15, 23.25, 0.006 + Math.random() * 0.004); }   // a little wet bloom as it soaks in
       }
@@ -539,6 +539,9 @@ export class Ascension {
     const c = this.J.chest.getWorldPosition(this._c || (this._c = new THREE.Vector3()));
     const fl = 0.75 + 0.25 * Math.sin(TR.uTrTime.value * 23) * Math.sin(TR.uTrTime.value * 13.7 + 1);
     this.fireLight.position.copy(c); this.fireLight.intensity = 12 * fire * fl;
+    // the light follows the fire's colour: orange while the cloth burns, ghost cyan once the flames sit on the bared flesh
+    const gk = ss(TL.ignite[0] + 0.35, TL.BURST - 0.25, this.t || 0) * 0.75;
+    this.fireLight.color.setRGB(1 + (0.25 - 1) * gk, 0.48 + (0.95 - 0.48) * gk, 0.16 + (1.0 - 0.16) * gk);
     this.burstLight.position.copy(c).add(new THREE.Vector3(0, 0.25, 0)); this.burstLight.intensity = 3.5 * flash;   // local: lights the body and the floor around it, never the whole view
   }
   updateEyes(dt) {
