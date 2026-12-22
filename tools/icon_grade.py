@@ -28,6 +28,9 @@ BZ_ART = {
 BASES = ['parry', 'twohandparry', 'swordstormrain', 'jump', 'buff_frost', 'dash', 'coatedinsand', 'slicingwinds', 'swordcyclone',
          'dashreadied', 'plungingblade', 'engage', 'readiedattackwave', 'shieldthrowcharge', 'bigswordworldcutterbase']
 
+# X slot (18:45, user-supplied art): bone small nova / Berserk nova / human War Cry - one form each
+X_ART = {'xnova': 'b', 'xnova_bz': 'z', 'warcry': 'h'}
+
 LW = np.array([0.2126, 0.7152, 0.0722], np.float32)
 
 
@@ -116,13 +119,21 @@ def save(arr, name, rng):
     return im
 
 
+def grade_x():
+    G = {'b': g_bone, 'z': g_bz, 'h': g_human}
+    for n, k in X_ART.items(): save(G[k](load(n)), n + '_' + k, np.random.default_rng(99))
+    print('graded X-slot icons', len(X_ART))
+
+
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument('--sheet', default=''); ap.add_argument('--bone-only', action='store_true')
+    ap = argparse.ArgumentParser(); ap.add_argument('--sheet', default=''); ap.add_argument('--bone-only', action='store_true'); ap.add_argument('--x-only', action='store_true')
     a = ap.parse_args()
     if a.bone_only:   # only the bone-form set (+ the Ascend icon); _h / _z and the originals untouched
         rng = np.random.default_rng(4321)
         for b in BASES + ['ascend']: save(g_bone(load(b)), b + '_b', rng)
-        print('graded bone set', len(BASES) + 1); return
+        print('graded bone set', len(BASES) + 1)
+    if a.bone_only or a.x_only:
+        grade_x(); return
     rng = np.random.default_rng(1234)
     rows = []
     done_z = set()
@@ -136,6 +147,7 @@ def main():
             z = Image.open(os.path.join(ROOT, zsrc + '_z.webp')).convert('RGB')
         rows.append((b, zsrc, Image.open(os.path.join(ROOT, b + '.webp')).convert('RGB'), h, bo, z,
                      Image.open(os.path.join(ROOT, zsrc + '.webp')).convert('RGB') if zsrc != b else None))
+    grade_x()
     if a.sheet:
         S, P, TW = 128, 6, 230
         cols = ['original', 'human _h', 'bone _b', 'Berserk _z', 'Berserk source']
