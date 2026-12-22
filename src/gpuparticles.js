@@ -212,7 +212,7 @@ export class GPUParticles {
               bool airS = fract(kind) > 0.05;
               float shim = 0.85 + 0.15 * sin(seed * 61.0 + age * 5.0);   // 4.07 wind: a slow soft breathing (no glitter flicker)
               c = airS ? vec3(0.62, 0.64, 0.66) * (1.0 - 0.3 * age) * shim : vec3(0.27, 0.25, 0.225) * (1.0 - 0.3 * age);
-              a = smoothstep(0.0, airS ? 0.15 : 0.06, age) * (1.0 - smoothstep(airS ? 0.3 : 0.35, 1.0, age)) * (airS ? 0.03 * shim : 0.12);
+              a = smoothstep(0.0, airS ? 0.15 : 0.06, age) * (1.0 - smoothstep(airS ? 0.3 : 0.35, 1.0, age)) * (airS ? 0.026 * shim : 0.12);
               stretch = 0.012; size *= airS ? 0.8 + age * 1.4 : 1.0 + age * 1.8;   // soft motes, never stretched into sticks
             }
           } else if (kind < 5.5) { c = vec3(0.0); a = 0.0; stretch = 0.0;
