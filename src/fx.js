@@ -2,7 +2,7 @@
 // (shockwave ring, crack decal, debris, dust), stance-swap flashes, camera shake + hitstop.
 import * as THREE from 'three';
 import { Corruption } from './corruption.js';
-import { GF_GLSL, GF } from './ghostflame.js';
+import { GF_GLSL, GF, GhostRibbons } from './ghostflame.js';
 import { THEME, GHOST_GLSL, themeColor, ghostK } from './theme.js';
 import { Vanilla, VANILLA } from './vanilla.js';
 import { WindBlast } from './windblast.js';
@@ -430,6 +430,8 @@ export class FX {
     this.rings = []; this.decals = []; this.waves = [];
     this.post = { pulse: 0, ca: 0, slow: 0 };   // post-fx energy cues (decay in main)
     this.cx = new Corruption(scene, camera, this);
+    this.gfBody = new GhostRibbons(scene, { n: 10, cols: 30, life: 0.6, width: 0.08, rise: 0.4, billow: 0.55, intensity: 0.7 });   // GHOSTFLAME ribbons off the body: the dodge trail, the Ascension burn (transform.js sets gfBodyBurn)
+    this.gfBodyBurn = 0;
     this.gp = null;   // GPU particles (set by main once the renderer exists)
     this.van = new Vanilla(scene, this);   // human (vanilla) form: plain physical attack effects
     this.wind = new WindBlast(scene, this);   // human World Splitter: the white wind-blast shockwave
@@ -611,6 +613,30 @@ export class FX {
       } else { tr.prevTip = null; tr.prevPts = null; }
     }
     for (const [k, tr] of Object.entries(this.trails)) if (!keys.has(k)) tr.push([], false, dt);
+    // GHOSTFLAME body ribbons (bone form): the dodge leaves streaming flame ribbons off the body (+ licks, dense caustic streams
+    // with distance LOD); the Ascension burn (gfBodyBurn, transform.js) makes them rise off the burning body in place
+    if (this.surf && this.surf.length && dt > 0) {
+      const a = player.action, dodge = !!(a && !human && !player.berserk && /dodge|roll|side/.test(a.key || ''));
+      const pv = this._dpv || (this._dpv = new THREE.Vector3()); if (this._dpp) pv.subVectors(player.pos, this._dpp).divideScalar(dt); else pv.set(0, 0, 0); this._dpp = (this._dpp || new THREE.Vector3()).copy(player.pos);
+      const hv = Math.hypot(pv.x, pv.z), dk = dodge ? Math.min(1, Math.max(0, (hv - 1.2) / 3.5)) : 0, bk = this.gfBodyBurn || 0, w = Math.max(dk, bk);
+      if (w > 0.01) {
+        const q = this._dq || (this._dq = new THREE.Vector3()), dr = this._dd || (this._dd = new THREE.Vector3());
+        for (let k = 0; k < 10; k++) { const sm = this.surf[(k * 53 + 7) % this.surf.length]; if (!sm.mesh.visible) continue; sm.mesh.getVertexPosition(sm.i, q); sm.mesh.localToWorld(q);
+          dr.set(-pv.x * 0.15, 0.35 + 0.5 * bk, -pv.z * 0.15); this.gfBody.push(k, q, w, dr); }
+        const lod = 1 - THREE.MathUtils.smoothstep(this.camera.position.distanceTo(player.pos), 6, 22), vv = this._dv || (this._dv = new THREE.Vector3());
+        if (this.gp) for (let i = 0, n = Math.floor(dt * 260 * w + Math.random()); i < n; i++) {   // licks torn off the surface
+          const sm = this.surf[(Math.random() * this.surf.length) | 0]; if (!sm.mesh.visible) continue; sm.mesh.getVertexPosition(sm.i, q); sm.mesh.localToWorld(q);
+          vv.set(-pv.x * (0.1 + Math.random() * 0.12) + (Math.random() - 0.5) * 0.4, 0.5 + Math.random() * 0.9, -pv.z * (0.1 + Math.random() * 0.12) + (Math.random() - 0.5) * 0.4);
+          GF.tongue(this.gp, q, vv, { n: 10, len: 0.07, life: 0.3 + Math.random() * 0.3, size: 0.0014 + Math.random() * 0.0008, jitter: 0.1 });
+        }
+        if (this.gp && lod > 0.01) for (let i = 0, n = Math.min(2400, Math.floor(dt * 60000 * w * lod + Math.random())); i < n; i++) {   // dense caustic stream points off the body
+          const sm = this.surf[(Math.random() * this.surf.length) | 0]; if (!sm.mesh.visible) continue; sm.mesh.getVertexPosition(sm.i, q); sm.mesh.localToWorld(q);
+          q.x += (Math.random() - 0.5) * 0.03; q.y += (Math.random() - 0.5) * 0.03; q.z += (Math.random() - 0.5) * 0.03;
+          this.gp.emit(q, vv.set(-pv.x * 0.06, 0.25 + 0.3 * bk, -pv.z * 0.06), 0.5 + Math.random() * 0.5, 20.85, 0.0011 + Math.random() * 0.0008);
+        }
+      }
+    }
+    this.gfBody.update(dt);
     this.tipLight.intensity *= Math.exp(-dt * 18);
     // corruption crackle on the blades: skills crackle, charging builds a storm around the blade
     if (player.action) {

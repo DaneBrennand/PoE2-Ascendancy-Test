@@ -7,6 +7,7 @@
 // Everything fades out as the Berserk transformation takes over (bone = 1 - bz.k).
 import * as THREE from 'three';
 import { ghostArr, ghostHex } from './theme.js';
+import { GF, GhostRibbons } from './ghostflame.js';
 const GHOST_LIGHT = ghostHex(0x3cf2ff), EYE_O = ghostArr(0.22, 2.05, 2.2), EYE_I = ghostArr(0.25, 1.5, 2.3);   // socket glow on the GHOST palette
 
 const GLOW_VS = 'varying vec3 vN; varying vec3 vV; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vN = normalize(mat3(modelMatrix) * normal); vV = cameraPosition - w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }';
@@ -40,12 +41,13 @@ export class Spirit {
     this.eyeLight = new THREE.PointLight(GHOST_LIGHT, 0, 1.0, 2); scene.add(this.eyeLight);
     this.bladeLight = new THREE.PointLight(GHOST_LIGHT, 0, 1.6, 2); scene.add(this.bladeLight);
     bz.boneEyes = [new THREE.Vector3(), new THREE.Vector3()];
+    this.gfr = new GhostRibbons(scene, { n: 2, cols: 24, life: 0.5, width: 0.022, rise: 0.22, billow: 0.22, intensity: 0.55 });   // GHOSTFLAME wisps streaming back off the sockets (the approved swing method, small)
   }
   // fractional-rate emission without per-frame jitter in the count
   rate(key, perSec, dt) { const a = (this.acc[key] || 0) + perSec * dt; const n = Math.floor(a); this.acc[key] = a - n; return n; }
 
   update(dt, player) {
-    this.t += dt;
+    this.t += dt; this.gfr.update(dt);
     const bz = this.bz, gp = this.fx.gp;
     const bone = Math.max(0, 1 - bz.k * 1.6) * (this.formK ?? 1);   // formK: 0 in the human base form (transform.js), rises with the ascension
     this.head.updateWorldMatrix(true, false);
@@ -58,6 +60,7 @@ export class Spirit {
     this.eyes.forEach((e, i) => {
       e.p.copy(this.eyeLocal[i]).applyMatrix4(this.head.matrixWorld);
       bz.boneEyes[i].copy(e.p);
+      { const bk = player.facingVec(new THREE.Vector3()); this.gfr.push(i, e.p.clone().addScaledVector(bk, -0.01), Math.max(0, 1 - bz.k * 1.6) * (this.formK ?? 1) * (1 - (bz.eyeK || 0)), bk.multiplyScalar(-0.22).add(new THREE.Vector3(0, 0.28, 0))); }
       for (const m of [e.outer, e.inner]) { m.position.copy(e.p); m.visible = bone > 0.01; }
       e.outer.material.uniforms.uI.value = 2.6 * bone * flick * (1 - 0.3 * b);
       e.outer.material.uniforms.uCol.value.setRGB(EYE_O[0] * a + 1.5 * b, EYE_O[1] * a + 0.012 * b, EYE_O[2] * a + 0.006 * b);
@@ -82,6 +85,10 @@ export class Spirit {
         }
         for (let k = this.rate('ew' + i, 15 * bone * (1 - (bz.eyeK || 0)), dt); k > 0; k--) {
           const vv = wispV(0.15); gp.emit(born(vv, 0.02), vv, 0.6 + Math.random() * 0.6, 13.25, 0.0011 + Math.random() * 0.0011);
+        }
+        for (let k = this.rate('gf' + i, 70 * bone * (1 - (bz.eyeK || 0)), dt); k > 0; k--) {   // GHOSTFLAME (18:52): fine cold-fire licks streaming back off the sockets over the helm, left behind as the head moves
+          const vv = v.clone().multiplyScalar(-0.25).addScaledVector(out, -0.12 - Math.random() * 0.12).add(new THREE.Vector3((Math.random() - 0.5) * 0.1, 0.22 + Math.random() * 0.22, (Math.random() - 0.5) * 0.1));
+          GF.tongue(gp, born(vv, 0.012), vv, { n: 7, len: 0.03, life: 0.3 + Math.random() * 0.25, size: 0.0012 + Math.random() * 0.0007, jitter: 0.03 });
         }
         for (let k = this.rate('er' + i, 5 * ready, dt); k > 0; k--) {   // Berserk ready: a few smouldering red embers (14.25: deep red, never white-hot) rise from the sockets
           const vv = v.clone().multiplyScalar(-0.1).addScaledVector(out, 0.06 + Math.random() * 0.08).add(new THREE.Vector3((Math.random() - 0.5) * 0.12, 0.12 + Math.random() * 0.16, (Math.random() - 0.5) * 0.12));
