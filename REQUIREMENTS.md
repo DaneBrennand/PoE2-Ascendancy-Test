@@ -739,3 +739,4 @@ UI
 - ❌ (20:14) Arms still rigid: per-finger random flex/contract + twitches; one longer shared loop (~8–12 s) cycling grab/claw/swipe/idle/twitch phases, random start offsets per arm; relaxed organic arm with more elbow/shoulder bend and reach. (branch gsarms)
 - ❌ (20:15) Arms stay longer (~6–9 s) and disintegrate when they go: patchy burn front with fine particles emitted from the arm surface (embers/ash drifting up), glowing edge — crumbling, not just fading. (branch gsarms)
 - (20:25/20:26) User: ghostflame swing look is pretty good now; slightly too large — strand extension max ~75 cm (was up to 1.2 m). (branch ghostfx)
+- ✅ (20:27) User approved the ghostflame swing method/look. Roll out to all remaining bone ghostflame skills (cells 2,3,4,5,7,8,9,10,11,12). (branch ghostfx)
