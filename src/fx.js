@@ -70,13 +70,13 @@ const TRAIL_GF = GF_GLSL + /* glsl */`
     // varying per filament so the old end frays into wisps; concentrated on the outer half of the blade
     float back = max(uArcNow - vArc, 0.0);
     float wv = (gfF(vec2(vArc * 0.9, u * 0.7 + uTime * 0.25), 0.0) - 0.5) * 3.2;
-    vec2 b1 = gfFire(u * 4.8 + wv * (1.0 + back * 0.6) + vArc * 0.35, back / 2.6, uTime * 1.3, 0.0);
+    vec2 b1 = gfFireS(u * 4.2 + wv * (1.0 + back * 0.7) + vArc * 0.35, back / 2.4, uTime * 1.3, 0.0, 5.0);   // softer filaments: smoky fire, not electric
     float m1 = smoothstep(0.3, 0.75, u) * (1.0 - smoothstep(1.02, 1.22, u + wv * 0.05));
     // licks curling up off the cutting edge, fixed in the world along the arc
     vec2 b2 = gfFire(vArc * 3.5 + 2.0, max(tipD + 0.03, 0.0) / 0.25, uTime * 1.6 + 4.0, 0.0);
     float m2 = smoothstep(-0.05, 0.0, tipD) * (1.0 - smoothstep(0.15, 0.5, age));
     vec2 bc = max(b1 * m1, b2 * m2 * 0.75) * env * fade;
-    float halo = smoothstep(0.35, 0.8, u) * (1.0 - smoothstep(0.0, 0.3, tipD)) * env * (1.0 - smoothstep(0.25, 0.85, age)) * smoothstep(0.25, 0.75, gfF(vec2(vArc * 1.6 + u * 1.2, uTime * 0.9), 0.0));
+    float halo = smoothstep(0.3, 0.85, u) * (1.0 - smoothstep(0.0, 0.32, tipD)) * env * (1.0 - smoothstep(0.25, 0.85, age)) * smoothstep(0.25, 0.75, gfF(vec2(vArc * 1.6 + u * 1.2, uTime * 0.9), 0.0));
     return vec3(bc, halo);
   }`;
 const TRAIL_FS = TRAIL_SHAPE + 'uniform float uThemeRed, uReady, uHuman;' + GHOST_GLSL + TRAIL_GF + /* glsl */`
@@ -115,7 +115,7 @@ const TRAIL_FS = TRAIL_SHAPE + 'uniform float uThemeRed, uReady, uHuman;' + GHOS
       // (theme.js: authored in the Berserk ramp, ghostify re-lights it onto the locked GHOST palette)
       float I = uIntensity * (0.88 + 0.12 * sin(uTime * 23.0) * sin(uTime * 7.7 + 1.3));   // flicker
       vec3 tg = trailGhost(u, age);
-      vec3 gcol = gfRampRed(tg.x * 0.5 + tg.y * 0.9) * (tg.x * 0.3 + tg.y * 1.1) * I * 1.1 + vec3(0.12, 0.002, 0.006) * tg.z * I;   // fire + its soft halo
+      vec3 gcol = gfRampRed(tg.x * 0.55 + tg.y * 0.7) * (tg.x * 0.55 + tg.y * 0.75) * I * 1.05 + vec3(0.26, 0.004, 0.012) * tg.z * I;   // fire + its soft halo
       float g = s.y; float gc = g * g * g;
       gcol += (vec3(1.5, 0.3, 0.2) * gc * 0.35 + vec3(1.4, 0.05, 0.03) * g * 0.25) * I;   // the edge's hot core
       float gcov = clamp(smoothstep(0.0, 0.6, tg.x) * 0.2 + tg.z * 0.06 + g * 0.12, 0.0, 0.5);
@@ -458,7 +458,7 @@ export class FX {
             for (let i = 0, n = Math.floor(dt * 340 * (0.4 + 0.6 * sk) * nm * (b.key === 'gs' ? 1.3 : 1) + Math.random()); i < n; i++) {
               const u = 0.35 + Math.pow(Math.random(), 0.55) * 0.65, k = Math.min(N1 - 1e-3, u * N1), i0 = Math.floor(k), f = k - i0;
               q.copy(b.pts[i0]).lerp(b.pts[i0 + 1], f); if (P0) { q2.copy(P0[i0]).lerp(P0[i0 + 1], f); q.lerp(q2, Math.random()); }
-              vv.copy(v).multiplyScalar(0.05 + Math.random() * 0.05); vv.x += (Math.random() - 0.5) * 0.5; vv.y += 0.5 + Math.random() * 0.9; vv.z += (Math.random() - 0.5) * 0.5;
+              vv.copy(v).multiplyScalar(0.015 + Math.random() * 0.025); vv.x += (Math.random() - 0.5) * 0.4; vv.y += 0.35 + Math.random() * 0.7; vv.z += (Math.random() - 0.5) * 0.5;
               GF.tongue(this.gp, q, vv, { n: 12, len: 0.1, life: 0.32 + Math.random() * 0.22, size: 0.0012 + 0.0007 * u, jitter: 0.12 });
             }
             for (let i = 0, n = Math.floor(dt * 70 * sk * nm + Math.random()); i < n; i++) {   // flipbook flame licks (the baked fluid-sim fire atlas) rising off the outer arc, random t along the swept band

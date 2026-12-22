@@ -29,7 +29,7 @@ export const GF_GLSL = /* glsl */`
   // per: x period (0 = none; else an EVEN integer - the warp / height octaves run at x / 2, so closed rings have no seam).
   //  body: the translucent flame bodies (tongues of varying height, broken into wisps by a streak noise stretched along
   //        the flow, separated by dark gaps); core: thin bright licking filaments inside them + the hot root.
-  vec2 gfFire(float x, float y, float t, float per){
+  vec2 gfFireS(float x, float y, float t, float per, float uGfSharp){
     float ph = per * 0.5;
     vec2 q = vec2(x, y * 1.3 - t * 1.6);
     vec2 w = vec2(gfF(vec2(q.x * 0.5, q.y * 0.7 + t * 0.3), ph), gfF(vec2(q.x * 0.5 + 17.0 * step(per, 0.5), q.y * 0.7 + 5.2 - t * 0.2), ph)) - 0.5;
@@ -41,7 +41,7 @@ export const GF_GLSL = /* glsl */`
     float st = gfF(vec2(qw.x * 2.0, qw.y * 0.45 - t * 0.5), per * 2.0);   // wisps: streaks along the flow
     body *= 0.15 + 0.85 * smoothstep(0.35, 0.8, st);
     float r = 1.0 - abs(2.0 * gfF(vec2(qw.x * 1.5 + 3.1 * step(per, 0.5), qw.y * 0.55), per * 1.5) - 1.0);
-    float core = pow(r, 10.0) * smoothstep(-0.15, 0.4, f) + smoothstep(0.8, 1.6, f) * 0.5;
+    float core = pow(r, uGfSharp) * smoothstep(-0.15, 0.4, f) + smoothstep(0.8, 1.6, f) * 0.5;
     return vec2(body, core);
   }
   float gfHeat(float f){ return clamp(f, 0.0, 1.4); }
@@ -50,6 +50,7 @@ export const GF_GLSL = /* glsl */`
     vec3 c = mix(vec3(0.10, 0.0, 0.01), vec3(0.85, 0.02, 0.03), smoothstep(0.0, 0.3, h));
     c = mix(c, vec3(1.5, 0.35, 0.22), smoothstep(0.3, 0.75, h));
     return mix(c, vec3(1.9, 1.35, 1.25), smoothstep(0.75, 1.25, h)); }
+  vec2 gfFire(float x, float y, float t, float per){ return gfFireS(x, y, t, per, 10.0); }
   // premultiplied colour of the fire in the Berserk-authored ramp (ghostify -> GHOST palette)
   vec3 gfColor(vec2 bc){ return gfRampRed(bc.x * 0.5 + bc.y * 0.9) * (bc.x * 0.6 + bc.y); }
   // legacy scalar form (heat-like): > 0 inside
