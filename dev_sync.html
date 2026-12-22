@@ -1,0 +1,24 @@
+<!doctype html><html><body>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/jsm/"}}</script>
+<script type="module">
+// desync check: 40 arms on the shared clip; per-pair Pearson correlation of their animated joint motion over 2 s
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { GhostArms } from './src/ghostarms.js';
+const S = new THREE.Scene(); const gltf = await new GLTFLoader().loadAsync('assets/beastshell.glb');
+const A = new GhostArms(S, null); A.build(gltf.scene);
+const arms = []; for (let i = 0; i < 40; i++) { const yw = Math.random() * 6.283; const a = A.spawn(new THREE.Vector3(i * 2, 0, 0), new THREE.Vector3(Math.sin(yw), 0, Math.cos(yw)), { scale: 2, mirror: Math.random() < 0.5 }); a.claw = 30; a.life = 40; arms.push(a); }
+for (let k = 0; k < 20; k++) A.update(0.05, null);   // past the rise
+const J = [1, 2, 5, 8, 11, 14, 17], ser = arms.map(() => []);
+const NS = +(new URLSearchParams(location.search).get('n') || 40); for (let k = 0; k < NS; k++) { A.update(0.05, null); arms.forEach((a, i) => { for (const j of J) { const v = new URLSearchParams(location.search).get('rig') ? a.jw[j] : a.ww[j].clone().sub(a.g.position); ser[i].push(v.x, v.y, v.z); } }); }
+const norm = ser.map((s) => { const m = s.reduce((x, y) => x + y, 0) / s.length; const d = s.map((v) => v - m); const n = Math.hypot(...d); return d.map((v) => v / n); });
+// correlate the motion (each series minus its own per-joint-coordinate mean over time)
+const mot = ser.map((s) => { const L = J.length * 3, T = s.length / L, mean = new Array(L).fill(0); for (let t = 0; t < T; t++) for (let c = 0; c < L; c++) mean[c] += s[t * L + c] / T;
+  const d = s.map((v, i) => v - mean[i % L]); const n = Math.hypot(...d) || 1; return d.map((v) => v / n); });
+let mx = -1, sum = 0, cnt = 0, pair = null; const all = [];
+for (let i = 0; i < mot.length; i++) for (let j = i + 1; j < mot.length; j++) { let r = 0; for (let k = 0; k < mot[i].length; k++) r += mot[i][k] * mot[j][k]; sum += r; cnt++; all.push(r); if (r > mx) { mx = r; pair = [i, j, arms[i].ph0.toFixed(3), arms[j].ph0.toFixed(3)]; } }
+// rig space too (pure animation timing, ignoring each arm's heading / mirror)
+window.DBG = [0, 1].map((i) => ser[i].filter((_, k) => k % (J.length * 3) === 4).map((v) => +v.toFixed(3)));
+all.sort((x, y) => x - y);
+window.DONE = { p99: +all[Math.floor(all.length * 0.99)].toFixed(3), p90: +all[Math.floor(all.length * 0.9)].toFixed(3), over08: all.filter((r) => r > 0.8).length,  maxCorr: +mx.toFixed(3), meanCorr: +(sum / cnt).toFixed(3), pairs: cnt, worst: pair };
+</script></body></html>
