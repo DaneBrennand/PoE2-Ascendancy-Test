@@ -616,9 +616,8 @@ export class FX {
     // GHOSTFLAME body ribbons (bone form): the dodge leaves streaming flame ribbons off the body (+ licks, dense caustic streams
     // with distance LOD); the Ascension burn (gfBodyBurn, transform.js) makes them rise off the burning body in place
     if (this.surf && this.surf.length && dt > 0) {
-      const a = player.action, dodge = !!(a && !human && !player.berserk && /dodge|roll|side/.test(a.key || ''));
-      const pv = this._dpv || (this._dpv = new THREE.Vector3()); if (this._dpp) pv.subVectors(player.pos, this._dpp).divideScalar(dt); else pv.set(0, 0, 0); this._dpp = (this._dpp || new THREE.Vector3()).copy(player.pos);
-      const hv = Math.hypot(pv.x, pv.z), dk = dodge ? Math.min(1, Math.max(0, (hv - 1.2) / 3.5)) : 0, bk = this.gfBodyBurn || 0, w = Math.max(dk, bk);
+            const pv = this._dpv || (this._dpv = new THREE.Vector3()); if (this._dpp) pv.subVectors(player.pos, this._dpp).divideScalar(dt); else pv.set(0, 0, 0); this._dpp = (this._dpp || new THREE.Vector3()).copy(player.pos);
+      const dk = 0, bk = this.gfBodyBurn || 0, w = bk;   // (21:24) no body trail on the dodge / roll (user) - only the Ascension burn uses this
       if (w > 0.01) {
         const q = this._dq || (this._dq = new THREE.Vector3()), dr = this._dd || (this._dd = new THREE.Vector3());
         for (let k = 0; k < 10; k++) { const sm = this.surf[(k * 53 + 7) % this.surf.length]; if (!sm.mesh.visible) continue; sm.mesh.getVertexPosition(sm.i, q); sm.mesh.localToWorld(q);
