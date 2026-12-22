@@ -17,6 +17,9 @@ export default async function (T) {
   const mime = ['video/webm;codecs=vp8,opus', 'video/webm'].find((m) => MediaRecorder.isTypeSupported(m));
   const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 5e6, audioBitsPerSecond: 192000 }); const parts = [];
   rec.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
+  const sp2 = ctx.createScriptProcessor(4096, 2, 2); const stem = []; sp2.onaudioprocess = (e) => stem.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+  A.voiceOut.connect(sp2); sp2.connect(mute);
+  await log('GAME.audio.voiceGain', G.audio.voiceGain, 'voice bus separate', A.bus.voice !== A.bus.sfx);
   A.log = []; const M = (s) => { A.log.push([+ctx.currentTime.toFixed(3), '#' + s]); };
   rec.start(1000); const recT0 = ctx.currentTime; M('rec_start');
   const tap = async (k, hold = 0.12) => { key(k); await sleep(hold); key(k, false); };
@@ -33,11 +36,22 @@ export default async function (T) {
     await log(tag, 'all', JSON.stringify(count(from)), 'hp', Math.round(G.combat.hp));
   };
   G.char.setHuman(true); await sleep(1.0); await script('human');
+  M('transform'); G.ascend.start(); await sleep(9.0); await log('transformed, human', G.player.human);
   G.char.setHuman(false); await sleep(1.0); await script('bone');
   G.bz.meter = 1; G.bz.ready = true; M('berserk'); await tap('KeyV'); await sleep(3.5); await log('berserk', !!G.bz.active);
   G.bz.timer = 999; await script('bz'); await log('berserk still', !!G.bz.active);
   M('death'); G.combat.playerHit(99999, P.pos.clone().setZ(P.pos.z - 1)); await sleep(4.0); M('end');
   await log('death', JSON.stringify(count(A.log.length - 8)));
+  { sp2.disconnect(); const n = stem.reduce((a, b) => a + b.length, 0), w = new DataView(new ArrayBuffer(44 + n * 2));
+    const t = (o, x) => { for (let i = 0; i < x.length; i++) w.setUint8(o + i, x.charCodeAt(i)); };
+    t(0, 'RIFF'); w.setUint32(4, 36 + n * 2, true); t(8, 'WAVE'); t(12, 'fmt '); w.setUint32(16, 16, true); w.setUint16(20, 1, true); w.setUint16(22, 1, true);
+    w.setUint32(24, ctx.sampleRate, true); w.setUint32(28, ctx.sampleRate * 2, true); w.setUint16(32, 2, true); w.setUint16(34, 16, true); t(36, 'data'); w.setUint32(40, n * 2, true);
+    let o = 44, pk = 0; for (const b of stem) for (const v of b) { pk = Math.max(pk, Math.abs(v)); w.setInt16(o, Math.max(-1, Math.min(1, v)) * 32767, true); o += 2; }
+    await fetch(`/cap?run=${encodeURIComponent(T.run)}&name=voice_stem.wav`, { method: 'POST', body: w.buffer });
+    const vl = A.log.filter((e) => e[3] === 'voice'), other = A.log.filter((e) => e[1][0] !== '#' && e[3] !== 'voice' && /^vo_/.test(e[1]));
+    await log('voice stem peak', pk.toFixed(3), 'voice events', vl.length, 'vo_ off the voice bus', other.length, 'rate min/max', Math.min(...vl.map((e) => e[4])), Math.max(...vl.map((e) => e[4])));
+    await log('voice durations', JSON.stringify([...new Set(vl.map((e) => e[1] + '#' + e[2] + ':' + e[5]))]));
+  }
   // ---- stop + upload
   await new Promise((r) => { rec.onstop = r; rec.stop(); });
   sp.disconnect(); A.limiter.disconnect(); A.limiter.connect(ctx.destination);

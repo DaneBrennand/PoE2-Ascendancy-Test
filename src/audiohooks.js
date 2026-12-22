@@ -14,7 +14,7 @@ const PEAK = { sw_dual: 0.16, sw_dual_heavy: 0.22, sw_gs: 0.27, sw_gs_heavy: 0.3
 // the transformation timeline (s at duration 1 = 4.2 s; scaled to the transform action's length). The transform module
 // can call GAME.sfx.transformSequence(duration) itself, or audio.play('transform_*') per beat.
 const TF = [
-  [0.0, 'transform_scream'], [0.05, 'transform_burn'], [0.5, 'transform_burn', 0.7], [0.6, 'transform_sizzle_hit'], [1.1, 'transform_tear'], [1.35, 'transform_bone'],
+  [0.0, 'transform_scream'], [0.0, 'vo_human_scream'], [0.05, 'transform_burn'], [0.5, 'transform_burn', 0.7], [0.6, 'transform_sizzle_hit'], [1.1, 'transform_tear'], [1.35, 'transform_bone'],
   [1.6, 'transform_sizzle_hit'], [1.7, 'transform_tear'], [1.9, 'transform_bone'], [2.1, 'transform_bone', 0.8], [2.3, 'transform_tear'], [2.45, 'transform_bone'],
   [2.55, 'transform_eyes'], [2.7, 'transform_gore'], [2.75, 'transform_whoosh'], [2.9, 'transform_splash'], [3.05, 'transform_splash'], [3.2, 'transform_splash', 0.8],
   [3.3, 'transform_bone', 0.7], [3.4, 'transform_splash', 0.7], [3.6, 'transform_splash', 0.6], [3.85, 'transform_splash', 0.5],
@@ -93,14 +93,12 @@ export function installAudioHooks(audio, g) {
     if (!(this.hp < this._hp0) || this.hp <= 0) return;   // dodged / grace / death (die() has its own sound)
     if (o.tick) { if (once('burn', 0.2)) A.play('burn_tick', { follow: ppos }); return; }
     const heavy = o.heavy || dmg >= 90;
-    // the human hurt sounds carry his voice; the bone forms get the voiceless body + their own
-    if (human() || !A.has('hurt_body')) { if (vox && !vox.ended) vox.stop(0.05); A.play(heavy ? 'hurt_heavy' : 'hurt', { follow: ppos }); }
-    else { A.play(heavy ? 'hurt_heavy_body' : 'hurt_body', { follow: ppos }); voice('hurt', { cut: true }); }
+    // body foley and voice are separate events (the voice on its own bus)
+    A.play(heavy ? 'hurt_heavy_body' : 'hurt_body', { follow: ppos }); voice('hurt', { cut: true });
     for (let i = 0; i < (heavy ? 3 : 1); i++) A.play('blood', { pos: P.pos.clone(), delay: 0.3 + i * 0.15 + Math.random() * 0.1 });
   }, function () { this._hp0 = this.hp; });
   wrap(combat, 'die', () => {
-    if (H.dieForm === 'human' || !A.has('death_body')) { if (vox && !vox.ended) vox.stop(0.05); A.play('player_death', { follow: ppos }); }
-    else { A.play('death_body', { follow: ppos }); voice('death', { cut: true, form: H.dieForm }); }
+    A.play('death_body', { follow: ppos }); voice('death', { cut: true, form: H.dieForm });
     A.play('ui_died', { delay: 0.2 }); A.duckFor(0.5, 1.5, 2.0);
   }, () => { H.dieForm = vform(); });
   wrap(combat, 'felled', () => { A.play('ui_felled', { delay: 0.6 }); });

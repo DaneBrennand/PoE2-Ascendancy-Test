@@ -1032,7 +1032,6 @@ def roll():
                     (nrm(take(pick(STONE))), 0.62, -3), (nrm(take(pick(STONE))), 0.74, -5)), 0.002, 0.1)
 def jump():
     L = [(nrm(take(pick(BOOTJ))), 0, 0), (nrm(take(pick(STONE))), 0.0, -4), (nrm(take(pick(ARMOR))), 0.02, -7), (cloth(), 0.03, -8), (nrm(whoosh(pick(OSW), -4, 0.12)), 0.03, -10)]
-    if VEFF and R() < 0.5: L += [(nrm(lp(take(pick(VEFF)), 6000)), 0.0, -14)]
     return fade(mix(0.8, *L), 0.001, 0.12)
 
 
@@ -1051,9 +1050,8 @@ def rumble(dur, lo=0.0):
     return nrm(lp(y, 900))
 
 
-def tf_scream():   # the agony: a real male death scream under deep tearing and groaning earth
+def tf_scream():   # under the agony: deep tearing and groaning earth (the scream itself is vo_human_scream, on the voice bus)
     L = [(nrm(rumble(3.4)), 0, -3), (nrm(pitch(cut(take(pick(DEEPBR)), 0.6), -5)), 0.4, -6), (nrm(seg('heartbeat-sounds__heartbeat_fast_0', 0, 1.6)), 0, -8)]
-    if VSCREAM: L += [(nrm(lp(pitch(take(pick(VSCREAM)), -2), 6000)), 0.15, 0)]
     return fade(mix(3.4, *L), 0.02, 0.8)
 
 

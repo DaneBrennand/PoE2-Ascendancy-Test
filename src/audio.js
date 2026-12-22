@@ -1,5 +1,6 @@
 // Audio engine (WebAudio). Every sound is decoded during the loading screen; play() is allocation-light and never
 // decodes. Graph:  voice (buffer -> gain -> panner) -> bus (sfx / big / ui / amb) -> glue comp -> master -> limiter -> out
+//                 character voice -> 'voice' bus -> its own limiter -> voiceGain -> master (separate from the foley chain)
 //                                                \-> reverb sends (temple hall + sanctum, cross-faded by the zone blend)
 // sfx and amb pass through a duck gain that big impacts pull down for a moment. Positional sounds use an equal-power
 // PannerNode with inverse distance roll-off; the listener follows the camera. Loops fade in/out smoothly.
@@ -12,10 +13,11 @@ export const SFX = {
   // blades
   // basic swings: dry (almost no reverb send), pitch randomised a little both ways
   sw_dual: { gain: 1.0, max: 6, rv: 0.05, gv: 0.08, rev: 0.05 }, sw_dual_heavy: { gain: 1.1, max: 4, rv: 0.045, gv: 0.08, rev: 0.05 }, sw_gs: { gain: 1.1, max: 4, rv: 0.045, gv: 0.08, rev: 0.06 }, sw_gs_heavy: { gain: 1.15, max: 3, rv: 0.04, gv: 0.08, rev: 0.07 },
-  // character voices per form (audiohooks.js voice()): one line at a time
-  vo_human_atk: { gain: 0.75, max: 1, rv: 0.03, gv: 0.08, rev: 0.1 }, vo_human_heavy: { gain: 0.8, max: 1, rv: 0.03, rev: 0.12 },
-  vo_bone_atk: { gain: 0.8, max: 1, rv: 0.04, rev: 0.18 }, vo_bone_heavy: { gain: 0.85, max: 1, rv: 0.03, rev: 0.22 }, vo_bone_breath: { gain: 0.7, max: 1, rv: 0.03, rev: 0.12 }, vo_bone_hurt: { gain: 0.9, max: 1, rev: 0.18 }, vo_bone_death: { gain: 1.0, max: 1, rv: 0, rev: 0.3 },
-  vo_bz_atk: { gain: 0.85, max: 1, rv: 0.04, rev: 0.2 }, vo_bz_heavy: { gain: 0.9, max: 1, rv: 0.03, rev: 0.25 }, vo_bz_breath: { gain: 0.75, max: 1, rv: 0.03, rev: 0.14 }, vo_bz_hurt: { gain: 0.95, max: 1, rev: 0.2 }, vo_bz_death: { gain: 1.0, max: 1, rv: 0, rev: 0.35 },
+  // character voices per form (audiohooks.js voice()): their own 'voice' bus, one line at a time, natural speed (rv: under 0.2 semitone)
+  vo_human_atk: { gain: 0.75, max: 1, bus: 'voice', gv: 0.06, rv: 0.01, rev: 0.1 }, vo_human_heavy: { gain: 0.8, max: 1, bus: 'voice', gv: 0.06, rv: 0.01, rev: 0.12 },
+  vo_bone_atk: { gain: 0.8, max: 1, bus: 'voice', gv: 0.06, rv: 0.01, rev: 0.18 }, vo_bone_heavy: { gain: 0.85, max: 1, bus: 'voice', gv: 0.06, rv: 0.01, rev: 0.22 }, vo_bone_breath: { gain: 0.7, max: 1, bus: 'voice', gv: 0.06, rv: 0.01, rev: 0.12 }, vo_bone_hurt: { gain: 0.9, max: 1, bus: 'voice', gv: 0.06, rv: 0.01, rev: 0.18 }, vo_bone_death: { gain: 1.0, max: 1, bus: 'voice', gv: 0.06, rv: 0, rev: 0.3 },
+  vo_bz_atk: { gain: 0.85, max: 1, bus: 'voice', gv: 0.06, rv: 0.01, rev: 0.2 }, vo_bz_heavy: { gain: 0.9, max: 1, bus: 'voice', gv: 0.06, rv: 0.01, rev: 0.25 }, vo_bz_breath: { gain: 0.75, max: 1, bus: 'voice', gv: 0.06, rv: 0.01, rev: 0.14 }, vo_bz_hurt: { gain: 0.95, max: 1, bus: 'voice', gv: 0.06, rv: 0.01, rev: 0.2 }, vo_bz_death: { gain: 1.0, max: 1, bus: 'voice', gv: 0.06, rv: 0, rev: 0.35 },
+  vo_human_hurt: { gain: 0.9, max: 1, bus: 'voice', rv: 0.01, rev: 0.1 }, vo_human_death: { gain: 1.0, max: 1, bus: 'voice', rv: 0, rev: 0.2 }, vo_human_scream: { gain: 0.9, max: 1, bus: 'voice', rv: 0, rev: 0.35 },
   hurt_body: { gain: 1.0, max: 3, rv: 0.06, down: true }, hurt_heavy_body: { gain: 1.05, max: 2, rv: 0.05, down: true }, death_body: { gain: 1.0, max: 1 },
   // human-form weapon swap: gear shuffle, blades into / out of the leather
   weapon_swap_gear: { gain: 0.7, max: 2, rv: 0.05, rev: 0.08 }, weapon_swap_sheathe: { gain: 0.7, max: 3, rv: 0.06, rev: 0.08 }, weapon_swap_draw: { gain: 0.7, max: 3, rv: 0.06, rev: 0.08 },
@@ -103,12 +105,19 @@ export class AudioEngine {
     this.duck = ctx.createGain(); this.duck.connect(this.glue);
     this.bus = {};
     for (const [k, g, to] of [['sfx', 1, this.duck], ['amb', 0.8, this.duck], ['big', 1, this.glue], ['ui', 0.9, this.glue]]) { const b = ctx.createGain(); b.gain.value = g; b.connect(to); this.bus[k] = b; }
+    // the character's voice is its own track: own volume and limiter, straight to the master - it does not pass the foley's
+    // duck or glue compressor, so swings and impacts can't pump it (GAME.audio.voiceGain)
+    this.voiceComp = ctx.createDynamicsCompressor(); this.voiceComp.threshold.value = -9; this.voiceComp.knee.value = 3; this.voiceComp.ratio.value = 12; this.voiceComp.attack.value = 0.003; this.voiceComp.release.value = 0.15;
+    this.voiceOut = ctx.createGain(); this.voiceOut.gain.value = this._voiceGain ?? 1; this.voiceComp.connect(this.voiceOut); this.voiceOut.connect(this.master);
+    this.bus.voice = ctx.createGain(); this.bus.voice.connect(this.voiceComp);
     // reverbs: the open terrace (night air, a short slap off the columns / parapets) and the Grand Temple's walled
     // sanctum (stone enclosure, longer), blended by the zone
     this.rev = [makeIR(ctx, 1.4, 0.04, 0.45, 11), makeIR(ctx, 2.8, 0.018, 0.8, 23)].map((ir) => {
       const c = ctx.createConvolver(); c.buffer = ir; const g = ctx.createGain(); c.connect(g); g.connect(this.glue); return { c, g };
     });
     this.revIn = ctx.createGain(); this.revIn.gain.value = 0.55; for (const r of this.rev) this.revIn.connect(r.c);
+    this.vrev = this.rev.map((r) => { const c = ctx.createConvolver(); c.buffer = r.c.buffer; const g = ctx.createGain(); c.connect(g); g.connect(this.voiceComp); return { c, g }; });
+    this.voiceRevIn = ctx.createGain(); this.voiceRevIn.gain.value = 0.55; for (const r of this.vrev) this.voiceRevIn.connect(r.c);
     this.setZone(0);
     // browsers start audio suspended until a user gesture
     const resume = () => { if (ctx.state !== 'running') ctx.resume().catch(() => {}); };
@@ -149,7 +158,11 @@ export class AudioEngine {
     if (!this.ok) return; this.zoneK = k; const t = this.ctx.currentTime;
     this.rev[0].g.gain.setTargetAtTime(Math.cos(k * Math.PI / 2) * 0.55, t, 0.1);
     this.rev[1].g.gain.setTargetAtTime(Math.sin(k * Math.PI / 2) * 0.8, t, 0.1);
+    this.vrev[0].g.gain.setTargetAtTime(Math.cos(k * Math.PI / 2) * 0.55, t, 0.1);
+    this.vrev[1].g.gain.setTargetAtTime(Math.sin(k * Math.PI / 2) * 0.8, t, 0.1);
   }
+  get voiceGain() { return this._voiceGain ?? 1; }
+  set voiceGain(v) { this._voiceGain = Math.max(0, Math.min(2, v)); if (this.ok) this.voiceOut.gain.setTargetAtTime(this._voiceGain, this.ctx.currentTime, 0.03); }
   // pull sfx + ambience down for a moment under a huge impact (the impact itself rides the 'big' bus)
   duckFor(amount = 0.45, hold = 0.25, release = 0.8) {
     if (!this.ok) return; const g = this.duck.gain, t = this.ctx.currentTime;
@@ -177,7 +190,8 @@ export class AudioEngine {
     // voice limits: per sound, then global - steal the oldest
     const same = this.voices.filter((v) => v.name === name && !v.loop);
     if (!opts.loop && same.length >= S.max) same[0].stop(0.03);
-    if (this.voices.length >= MAX_VOICES) { const o = this.voices.find((v) => !v.loop); if (o) o.stop(0.03); }
+    const isVoice = S.bus === 'voice';   // the character's voice is outside the foley's voice stealing, both ways
+    if (!isVoice && this.voices.length >= MAX_VOICES) { const o = this.voices.find((v) => !v.loop && v.bus !== 'voice'); if (o) o.stop(0.03); }
     const src = ctx.createBufferSource(); src.buffer = list[vi]; src.loop = !!opts.loop;
     const rate = (opts.rate ?? 1) * (S.down ? 1 - Math.random() * (S.rv || 0) : 1 + (Math.random() * 2 - 1) * (S.rv || 0)); src.playbackRate.value = rate;   // weapons / hits only ever vary downward (heavier, never thinner)
     const g = ctx.createGain(); const gain = (opts.gain ?? 1) * S.gain * (1 + (Math.random() * 2 - 1) * (S.gv || 0));
@@ -192,9 +206,9 @@ export class AudioEngine {
     }
     out.connect(this.bus[opts.bus || S.bus]);
     const send = opts.rev ?? S.rev; let sg = null;
-    if (send > 0) { sg = ctx.createGain(); sg.gain.value = send; out.connect(sg); sg.connect(this.revIn); }
-    const v = { name, src, g, pan, sg, loop: !!opts.loop, gain, follow: opts.follow || null, ended: false, t0 };
-    if (this.log) { this.log.push([+t0.toFixed(3), name, vi]); if (this.log.length > 4000) this.log.shift(); }   // event log (tests): context time, sound, take
+    if (send > 0) { sg = ctx.createGain(); sg.gain.value = send; out.connect(sg); sg.connect(isVoice ? this.voiceRevIn : this.revIn); }
+    const v = { name, bus: opts.bus || S.bus, src, g, pan, sg, loop: !!opts.loop, gain, follow: opts.follow || null, ended: false, t0 };
+    if (this.log) { this.log.push(isVoice ? [+t0.toFixed(3), name, vi, 'voice', +rate.toFixed(4), +list[vi].duration.toFixed(3)] : [+t0.toFixed(3), name, vi]); if (this.log.length > 4000) this.log.shift(); }   // event log (tests): context time, sound, take
     v.setPos = (p) => { if (!pan || !p) return; const t = ctx.currentTime; if (pan.positionX) { pan.positionX.setTargetAtTime(p.x, t, 0.02); pan.positionY.setTargetAtTime(p.y, t, 0.02); pan.positionZ.setTargetAtTime(p.z, t, 0.02); } else pan.setPosition(p.x, p.y, p.z); };
     v.setGain = (x, tc = 0.08) => { v.gain = x * S.gain; g.gain.setTargetAtTime(v.gain, ctx.currentTime, tc); };
     v.setRate = (r, tc = 0.1) => src.playbackRate.setTargetAtTime(r, ctx.currentTime, tc);

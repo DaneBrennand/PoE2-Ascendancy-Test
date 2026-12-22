@@ -308,7 +308,7 @@ export class Ascension {
     const A = this.audio; if (!A) return;
     const P = this.player, follow = () => P.pos.clone().setY(P.pos.y + 1.0), B = TL.BURST;
     const beats = [[TL.ignite[0], 'transform_burn'], [TL.ignite[0] + 0.55, 'transform_burn', 0.7], [TL.heat[0], 'transform_sizzle_hit'], [B - 0.45, 'transform_sizzle_hit', 0.8],
-      [B - 0.3, 'transform_scream'], [B, 'transform_tear'], [B, 'transform_gore'], [B + 0.02, 'transform_whoosh'], [B + 0.05, 'transform_eyes'], [B + 0.1, 'transform_bone'],
+      [B - 0.3, 'transform_scream'], [B - 0.3, 'vo_human_scream'], [B, 'transform_tear'], [B, 'transform_gore'], [B + 0.02, 'transform_whoosh'], [B + 0.05, 'transform_eyes'], [B + 0.1, 'transform_bone'],
       [B + 0.22, 'transform_tear', 0.8], [B + 0.3, 'transform_bone', 0.8], [B + 0.45, 'transform_bone', 0.6],
       [B + 0.4, 'transform_splash'], [B + 0.55, 'transform_splash', 0.8], [B + 0.75, 'transform_splash', 0.7], [B + 1.0, 'transform_splash', 0.55], [B + 1.3, 'transform_splash', 0.4]];
     for (const [t, n, g] of beats) A.play(n, { follow, delay: t, gain: g ?? 1 });

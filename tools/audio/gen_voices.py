@@ -14,9 +14,24 @@ BEAST = [C + 'OgreEffort_OS_01.ogg', C + 'TrollEffort_OS_01.ogg', C + 'OgreHurt_
 SNORT = 'kneel_freesound_cc0/TellBrute/fs135752_Monster_Snort_Breath.ogg'
 
 
-def voice(src, semis, dur, at=0.0, a=0.008, b=0.07):
-    x = trim(load(src), 0.1); x = pitch(x, semis); i = N(at); x = x[i:i + N(dur)]
-    return nrm(fade(x, a, min(b, len(x) / SR * 0.6)))
+def shift(x, semis):
+    """pitch without changing the take's speed (rubberband; the throat's formants move with the pitch)"""
+    if abs(semis) < 0.05: return x
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-f', 'f32le', '-ar', str(SR), '-ac', '1', '-i', '-', '-af', 'rubberband=pitch=%.5f:transients=smooth' % 2 ** (semis / 12), '-f', 'f32le', '-'],
+                         input=np.pad(x, (0, N(0.15))).astype(np.float32).tobytes(), capture_output=True, check=True).stdout
+    y = np.frombuffer(raw, np.float32).astype(np.float64)
+    return np.pad(y, (0, max(0, len(x) - len(y))))[:len(x)]
+
+
+def take(src):
+    """the whole take, down to -40 dB (its own onset and decay)"""
+    return trim(load(src), 0.01)
+
+
+def voice(src, semis, dur=9.0, at=0.0, a=0.004, b=0.05):
+    """natural speed always. dur only limits the long takes; a cut one gets a longer fade"""
+    x = shift(take(src), semis); i = N(at); y = x[i:i + N(dur)]
+    return nrm(fade(y, a, min(b if len(y) < len(x) - i else 0.02, len(y) / SR * 0.5)))
 
 
 def add(*layers):
@@ -43,33 +58,32 @@ def grit(x, drive): return np.tanh(nrm(x) * drive) / np.tanh(drive)
 def formant(x, lo=380, g=0.7): return x + g * filt(x, [lo * 0.6, lo * 1.7], 'bandpass', 2)   # a bigger chest / throat
 
 
-# ---- human: clean combat efforts
-def hu_atk(v):
-    src = GRUNT[v % 4]
-    return lp(hp(voice(src, [-0.3, -1.2, -1.6, -0.8, 0.6][v], [0.22, 0.2, 0.22, 0.19, 0.17][v], b=0.09), 90, 2), 7500)
-
-
-def hu_heavy(v):
-    return lp(hp(add((voice(LONG[v], -0.8, 0.34, b=0.16), 0.0, 0), (voice(GRUNT[0], -2, 0.2), 0.0, -7)), 80, 2), 7000)
+# ---- human: his takes as recorded (no re-pitching, no trimming into the grunt)
+def clean(x): return lp(hp(x, 80, 2), 8500)
+def hu_atk(v): return clean(voice(GRUNT[[1, 2, 3, 0][v]], 0))
+def hu_heavy(v): return clean(voice(LONG[v], 0, 0.62, b=0.24))
+def hu_hurt(v): return clean(voice([V + 'Hurt_OS_01.ogg', V + 'Hurt_OS_02.ogg', V + 'Hurt_OS_03.ogg'][v], 0))
+def hu_death(v): return clean(voice(LONG[v], 0))
+def hu_scream(v): return lp(voice(O + 'VOXMale_Male02DeathScream_OS_01.ogg', 0, b=0.3), 7000)
 
 
 # ---- bone form: a low, guttural, half-human "hurh"
-def bone(src, dur, semis, beast, long=False):
-    a = voice(src, semis, dur, b=dur * 0.5)
-    low = voice(src, semis - 1.6 + R(-0.2, 0.2), dur, b=dur * 0.5)          # a second, lower throat a few ms behind
-    br = whisper(voice(src, semis + 1, dur * 1.35, b=dur * 0.7))
-    y = add((growl(a, 31, 0.45), 0.0, 0), (low, 0.019, -7), (br, 0.012, -10), (voice(BEAST[beast], -4, dur, b=dur * 0.6), 0.008, -11))
+def bone(src, dur, semis, beast):
+    a = voice(src, semis, dur, b=dur * 0.3)
+    low = voice(src, semis - 1.6 + R(-0.2, 0.2), dur, b=dur * 0.3)          # a second, lower throat a few ms behind
+    br = whisper(voice(src, semis + 1, dur * 1.2, b=dur * 0.5))
+    y = add((growl(a, 31, 0.45), 0.0, 0), (low, 0.019, -7), (br, 0.012, -10), (voice(BEAST[beast], -4, dur, b=dur * 0.4), 0.008, -11))
     return lp(hp(grit(formant(y), 2.2), 70, 2), 4200, 3)
 
 
-def bone_atk(v): return bone(GRUNT[v % 4], 0.34, [-4, -4.6, -5, -4.2, -3.4][v], v % 5)
-def bone_heavy(v): return bone(LONG[v], 0.62, -4.5 - 0.3 * v, (v + 2) % 5)
-def bone_hurt(v): return bone(GRUNT[(v + 1) % 4] if v < 3 else LONG[1], 0.42, -3.2 - 0.3 * v, (v + 2) % 5)
+def bone_atk(v): return bone(GRUNT[v % 4], 0.5, [-4, -4.6, -5, -4.2, -3.4][v], v % 5)
+def bone_heavy(v): return bone(LONG[v], 0.8, -4.5 - 0.3 * v, (v + 2) % 5)
+def bone_hurt(v): return bone(GRUNT[(v + 1) % 4] if v < 3 else LONG[1], 0.55, -3.2 - 0.3 * v, (v + 2) % 5)
 
 
 def breath(semis, dur, rising, src):
     """one rasping breath from a real voice's air: rising = the dragged-in gasp"""
-    x = trim(load(src), 0.1); x = pitch(x, semis); x = whisper(x)
+    x = shift(take(src), semis); x = whisper(x)
     x = np.resize(x, N(dur)) if len(x) < N(dur) else x[:N(dur)]
     t = np.linspace(0, 1, len(x)); env = np.sin(np.pi * t ** (1.7 if rising else 0.6)) ** 1.6
     x = x / (np.sqrt(np.convolve(x ** 2, np.ones(N(0.03)) / N(0.03), 'same')) + 0.05)
@@ -129,7 +143,7 @@ def death_body(v):
 
 # name -> (recipe, variants, loudness dB (loudest 100 ms, A-weighted), tail fade)
 SETS = {
-    'vo_human_atk': (hu_atk, 5, -18), 'vo_human_heavy': (hu_heavy, 3, -16.5),
+    'vo_human_atk': (hu_atk, 4, -18), 'vo_human_heavy': (hu_heavy, 3, -16.5), 'vo_human_hurt': (hu_hurt, 3, -16), 'vo_human_death': (hu_death, 3, -15), 'vo_human_scream': (hu_scream, 1, -14),
     'vo_bone_atk': (bone_atk, 5, -18), 'vo_bone_heavy': (bone_heavy, 3, -16.5), 'vo_bone_breath': (bone_breath, 3, -25), 'vo_bone_hurt': (bone_hurt, 4, -16), 'vo_bone_death': (bone_death, 1, -15),
     'vo_bz_atk': (bz_atk, 5, -16.5), 'vo_bz_heavy': (bz_heavy, 3, -15), 'vo_bz_breath': (bz_breath, 3, -22), 'vo_bz_hurt': (bz_hurt, 4, -15), 'vo_bz_death': (bz_death, 1, -14),
     'hurt_body': (hurt_body, 4, -14), 'hurt_heavy_body': (hurt_heavy_body, 3, -12.5), 'death_body': (death_body, 1, -12.5),

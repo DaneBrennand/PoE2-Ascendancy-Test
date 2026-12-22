@@ -127,7 +127,7 @@ Attribution (required for the CC BY 3.0 files, https://creativecommons.org/licen
 ## Character voices (`sfx_vo.ogg`, built by `tools/audio/gen_voices.py`)
 All edited (cut, re-pitched, filtered, distorted, re-phased into breath, layered).
 
-CC BY 4.0: "Oculus Audio Pack 01" by Oculus VR, LLC (https://developers.meta.com/vr/downloads/package/oculus-audio-pack-1/): VOXEfrt_Male02Effort_OS_01; VOXMale_Male02Hurt_OS_01-03; VOXMale_Male02Death_OS_01-03; CREAHmn_OgreEffort_OS_01, OgreHurt_OS_02, 03, TrollEffort_OS_01, TrollHurt_OS_02, GiantDeath_OS_02; FGHTImpt_Kick_OS_01-05; CLOTHMvmt_ClothingMovement_OS_01-04; GOREBone_BonesBreaking_OS_01-03; FEETHmn_ShoeMetalLand_OS_01.
+CC BY 4.0: "Oculus Audio Pack 01" by Oculus VR, LLC (https://developers.meta.com/vr/downloads/package/oculus-audio-pack-1/): VOXEfrt_Male02Effort_OS_01; VOXMale_Male02Hurt_OS_01-03; VOXMale_Male02Death_OS_01-03; VOXMale_Male02DeathScream_OS_01; CREAHmn_OgreEffort_OS_01, OgreHurt_OS_02, 03, TrollEffort_OS_01, TrollHurt_OS_02, GiantDeath_OS_02; FGHTImpt_Kick_OS_01-05; CLOTHMvmt_ClothingMovement_OS_01-04; GOREBone_BonesBreaking_OS_01-03; FEETHmn_ShoeMetalLand_OS_01.
 
 CC0 1.0: "Monster Snort, Breath.wav" by ecfike (https://freesound.org/people/ecfike/sounds/135752/); Kenney "RPG Audio" metalClick; "Fantasy weapons and apparel SFX library" (OpenGameArt) belt-buckle-03, 05.
 
