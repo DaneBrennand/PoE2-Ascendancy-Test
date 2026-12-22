@@ -15,7 +15,7 @@ import * as THREE from 'three';
 import { TR, TR_LAYER, applyTrMask, trFieldJS, trBriefKJS } from './trmask.js';
 import { cutoutVariant, SSS_DIFFUSE } from './character.js';
 import { BloodDrops } from './berserk.js';
-import { ELEMENT } from './theme.js';
+import { ELEMENT, THEME } from './theme.js';
 import { Clip } from './anim.js';
 import { MOVES } from './moves.js';
 
@@ -73,7 +73,7 @@ class BloodRibbons {
     const idx = []; for (let t = 0; t < BS_MAX; t++) for (let i = 0; i < BS_TP - 1; i++) for (let k = 0; k < BS_SIDES; k++) {
       const a = (t * BS_TP + i) * BS_SIDES + k, b = (t * BS_TP + i) * BS_SIDES + (k + 1) % BS_SIDES, c = a + BS_SIDES, d = b + BS_SIDES; idx.push(a, c, b, b, c, d); }
     g.setIndex(idx);
-    this.mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x7a060c, roughness: 0.16, metalness: 0, emissive: 0x160102 }));
+    this.mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x3a0306, roughness: 0.3, metalness: 0, emissive: 0x060000 }));
     this.mesh.frustumCulled = false; this.mesh.castShadow = false; this.mesh.receiveShadow = false; this.mesh.userData.noVelocity = true; this.mesh.renderOrder = 2;
     scene.add(this.mesh); this.dirty = true;
   }
@@ -397,36 +397,45 @@ export class Ascension {
   // arrives, accelerating; drawn as fat tapered wet tubes (BloodRibbons). Arrived, the stream pours in after its head.
   updateStreams(dt, t, skinTh) {
     const S = this.streams || (this.streams = []), gp = this.fx.gp, P = this.player;
-    if (t >= RV.streams[0] && t < RV.streams[1] && S.length < BS_MAX / 2) for (let n = this.rate('strm', 9, dt); n > 0; n--) {
+    if (t >= RV.streams[0] && t < RV.streams[1] && S.length < BS_MAX / 2) for (let n = this.rate('strm', 11, dt); n > 0; n--) {
       const sk = this.samples[2]; if (!sk.length) break;
       const near = sk.filter((s) => s.f >= skinTh - 0.12 && s.f < skinTh + 0.25), pick = near.length ? near : sk, tgt = pick[(Math.random() * pick.length) | 0];
       const floor = Math.random() < 0.35;
-      S.push({ s: tgt, u: 0, dur: 0.75 + Math.random() * 0.35, th0: Math.random() * 6.283, sg: Math.random() < 0.5 ? -1 : 1, turns: 1.0 + Math.random() * 0.8,
+      S.push({ s: tgt, u: 0, dur: 0.5 + Math.random() * 0.25, th0: Math.random() * 6.283, sg: Math.random() < 0.5 ? -1 : 1, turns: 1.0 + Math.random() * 0.8,
         R0: 0.8 + Math.random() * 1.0, floor, y0: floor ? null : (Math.random() - 0.3) * 1.2, ph: Math.random() * 100, pts: [], drain: false, r: 0.02 + Math.random() * 0.012, p: new THREE.Vector3() });
     }
-    const tg = new THREE.Vector3(), tubes = [], c = P.pos;
+    const tg = new THREE.Vector3(), tubes = [], c = P.pos, sp0 = new THREE.Vector3(), sp1 = new THREE.Vector3();
     for (let i = S.length - 1; i >= 0; i--) {
       const st = S[i]; this.worldOf(st.s, tg);
-      if (st.drain) {   // poured in: the trail drains into the soak point from its tail
-        st.pts[st.pts.length - 1].copy(tg); for (let k = Math.ceil(st.pts.length * dt * 6) + 1; k > 0 && st.pts.length > 1; k--) st.pts.shift();
-        if (st.pts.length < 2) { S.splice(i, 1); continue; }
-      } else {
-        st.u = Math.min(1, st.u + dt / st.dur); const u = Math.pow(st.u, 1.5);   // drawn in ever faster
-        const R = st.R0 * Math.pow(1 - u, 1.15), th = st.th0 + st.sg * st.turns * 6.2832 * u, k = 1 - u;
-        const y0 = st.floor ? (this.world ? this.world.groundAt(tg.x, tg.z, c.y + 0.5).y + 0.02 : c.y) : tg.y + st.y0;
-        const w = 0.14 * k, q = st.ph + u * 5.0;   // curl wobble, dying as it arrives
-        st.p.set(tg.x + Math.cos(th) * R + Math.sin(q * 1.3) * w, y0 + (tg.y - y0) * (1 - Math.pow(k, 1.6)) + Math.sin(q * 1.7 + 2.0) * w * 0.7, tg.z + Math.sin(th) * R + Math.cos(q * 1.1) * w);
-        const last = st.pts[st.pts.length - 1];
-        if (!last || last.distanceToSquared(st.p) > 0.0002) { st.pts.push(st.p.clone()); if (st.pts.length > 34) st.pts.shift(); } else last.copy(st.p);
-        if (st.u >= 1) { st.drain = true; st.pts.push(tg.clone());
+      if (st.y0g === undefined) st.y0g = this.world ? this.world.groundAt(tg.x, tg.z, c.y + 0.5).y + 0.02 : c.y;
+      if (st.drain) { st.uT = (st.uT ?? Math.max(0, 1 - 0.32)) + dt / (st.dur * 0.35); if (st.uT >= 1) { S.splice(i, 1); continue; } }   // poured in: the tail follows it into the soak point
+      else {
+        st.u = Math.min(1, st.u + dt / st.dur);
+        // a soft field of blood mist and fine droplets swirling in along the same path, just behind / around the stream
+        for (let m = 0; m < 4; m++) { const ub = Math.max(0, st.u - Math.random() * 0.25); this.spiralAt(st, ub, tg, sp0); this.spiralAt(st, Math.min(1, ub + 0.04), tg, sp1);
+          const vel = sp1.sub(sp0).multiplyScalar(1 / (0.04 * st.dur)).multiplyScalar(0.55), jit = 0.05 * (1 - ub);
+          sp0.x += (Math.random() - 0.5) * jit * 2; sp0.y += (Math.random() - 0.5) * jit * 2; sp0.z += (Math.random() - 0.5) * jit * 2;
+          gp.emit(sp0, vel, 0.12 + Math.random() * 0.12, 23, m < 2 ? 0.009 + Math.random() * 0.007 : 0.0035 + Math.random() * 0.0025); }
+        if (st.u >= 1) { st.drain = true;
           for (let m = 0; m < 3; m++) gp.emit(tg, new THREE.Vector3((Math.random() - 0.5) * 0.06, (Math.random() - 0.3) * 0.05, (Math.random() - 0.5) * 0.06), 0.2 + Math.random() * 0.15, 23, 0.006 + Math.random() * 0.004); }   // a little wet bloom as it soaks in
       }
+      // the stream's body: sampled straight off its own spiral (exact and smooth - no polyline, no kinks), tail .. head
+      { const uH = st.drain ? 1 : st.u, uT = st.drain ? st.uT : Math.max(0, st.u - 0.32), NP = 30; if (!st.pts.length) for (let m = 0; m < NP; m++) st.pts.push(new THREE.Vector3());
+        for (let m = 0; m < NP; m++) this.spiralAt(st, uT + (uH - uT) * m / (NP - 1), tg, st.pts[m]);
+        if (uH - uT < 0.004) continue; }
       if (st.pts.length < 2) continue;
       // one fat body and a thinner strand winding round it; width swells and pinches a little along the stream
-      const r1 = st.r * (st.drain ? Math.max(0.35, st.pts.length / 34) : 1);
+      const r1 = st.r * (st.drain ? Math.max(0.35, (1 - st.uT) / 0.32) : Math.min(1, 0.4 + st.u * 3));
       tubes.push({ pts: st.pts, r0: 0.004, r1, ph: st.ph, spin: 7 * st.sg, off: r1 * 0.25, wave: 0.22 }, { pts: st.pts, r0: 0.002, r1: r1 * 0.45, ph: st.ph + 3.14, spin: 7 * st.sg, off: r1 * 1.0, wave: 0.3 });
     }
     this.ribbons.update(tubes);
+  }
+  // a stream's position at progress u (0 out in the air .. 1 at the soak point): a converging spiral about its target,
+  // always turning, with a curl wobble that dies as it arrives; accelerating (u^1.5)
+  spiralAt(st, uu, tg, out) {
+    const u = Math.pow(uu, 1.5), R = st.R0 * Math.pow(1 - u, 1.15), th = st.th0 + st.sg * st.turns * 6.2832 * u, k = 1 - u;
+    const y0 = st.floor ? st.y0g : tg.y + st.y0, w = 0.14 * k, q = st.ph + u * 5.0;
+    return out.set(tg.x + Math.cos(th) * R + Math.sin(q * 1.3) * w, y0 + (tg.y - y0) * (1 - Math.pow(k, 1.6)) + Math.sin(q * 1.7 + 2.0) * w * 0.7, tg.z + Math.sin(th) * R + Math.cos(q * 1.1) * w);
   }
   finishRevert() {
     if (!this.reverting) return;
@@ -444,7 +453,12 @@ export class Ascension {
     for (const o of this.humanMeshes) o.visible = true;   // the burning human layers stay until their fronts finish
     if (this.char.humanSet) this.char.humanSet.visible = true;   // (human.js shows / hides the whole set as a group)
     this.eyeBurst = 1.6; this.sizzleT = 0;   // the big flare burst + the sizzle spitting from the sockets (updateEyes)
-    this.fx.addShake(0.5); this.fx.hitstop = Math.max(this.fx.hitstop || 0, 0.05); this.input.rumble(1, 0.8, 420);
+    this.fx.addShake(0.3); this.fx.hitstop = Math.max(this.fx.hitstop || 0, 0.05); this.input.rumble(1, 0.8, 420);
+    // GHOSTFLAME NOVA (user 13:20): the Berserk nova in the bone form's palette at the culminating impact - the same blade
+    // ring / spokes / shockwave / ground burst (frost-rimed instead of scorched), it strikes and pushes what it meets.
+    // Same mesh and programs as the Berserk one (compiled at load); its element is stamped ghost at launch.
+    if (this.fx.cx && this.fx.cx.nova) { const tr = THEME.uThemeRed.value, ef = ELEMENT.force; THEME.uThemeRed.value = 0; ELEMENT.force = false;
+      try { this.fx.cx.nova(this.player.pos.clone().setY(this.player.pos.y + 1.0), this.player); } finally { THEME.uThemeRed.value = tr; ELEMENT.force = ef; } }
     TR.uTrWet.value = 1;
     // blood hits the floor around the feet: a pool under the body and smears flung outward
     const c = this.player.pos, g = this.world.groundAt(c.x, c.z, c.y + 0.5).y;
