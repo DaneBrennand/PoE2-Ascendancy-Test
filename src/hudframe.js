@@ -225,7 +225,7 @@ function psGlyph(g, kind, cx, cy, s) {   // PlayStation face symbols, drawn cris
 // which glyph each slot shows, per device
 const PAD_XB = { lb: 'shoulderbuttonleft', lt: 'triggerleft', du: 'dpadup', dr: 'dpadright', dd: 'dpaddown', dl: 'dpadleft', a: 'button4', b: 'button3', x: 'button1', y: 'button2', rb: 'shoulderbuttonright', rt: 'triggerright' };
 const PS_FACE = { a: 'cross', b: 'circle', x: 'square', y: 'triangle' };
-const KBM = { lb: 'Q', lt: 'E', du: 'V', dr: 'F2', dd: 'C', dl: 'B', a: 'X', b: 'Space', x: 'R', y: 'F', rb: 'mouse:l', rt: 'mouse:r' };
+const KBM = { lb: 'Q', lt: 'E', du: 'V', dr: '~', dd: 'C', dl: 'B', a: 'X', b: 'Space', x: 'R', y: 'F', rb: 'mouse:l', rt: 'mouse:r' };
 
 // ---------------------------------------------------------------- icons per slot (both forms, both weapon stances)
 function iconFor(id, st) {
