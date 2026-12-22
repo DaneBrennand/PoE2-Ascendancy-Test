@@ -575,3 +575,5 @@ UI
 - ❌ (12:20) De-transform from bone form back to human form. (branch detransform)
 - ❌ (12:20) When Berserk is ready, the cyan eyes turn into red lens flares with a cyan offset / blue-shift fringe. (branch eyes)
 - ❌ (12:21) Transforming into Berserk needs more oomph: a demonic scream plus a sinister explosive sound; currently flat. (branch bzsound)
+- 🟡 (12:23) PLAY.bat launches the game in a 2560x1440 window (was maximised to 4K); still freely resizable.
+- ❌ (12:23) Performance pass, especially Berserk: find the most aggressive performance costs and fix them without visible quality loss. (branch perf)
