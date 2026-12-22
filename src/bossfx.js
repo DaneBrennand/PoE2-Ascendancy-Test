@@ -226,7 +226,13 @@ const HG_GLSL = /* glsl */`
           float fisT = exp(-age / 0.9) * (0.75 + 0.25 * sin(uHgTime * 37.0 + d * 3.0));
           // burning rim: streaky gold fire band, then lingering gold slash segments scored into the rim
           float rimN = hgN(vec2(ang * 18.0 + seed, d * 1.5 - uHgTime * 2.0));
-          float rimF = exp(-pow((rw - 0.95) / 0.04, 2.0)) * (0.15 + 1.1 * rimN) * smoothstep(0.55, 0.8, hgN(vec2(ang * 5.0 + seed * 2.0, 4.0)) * 0.75 + hgN(vec2(ang * 17.0 + seed, 9.0)) * 0.25 + rimN * 0.15);   // irregular burning patches with dark gaps
+          // the burning edge is built from thin bright filaments (ridged, domain-warped world-space noise drifting
+          // outward), not a soft gaussian smudge (PC captures: the patches read as orange blobs)
+          vec2 fq = q * 4.2 - (q / max(d, 1e-3)) * uHgTime * 1.6 + seed;
+          float fA = hgN(fq + vec2(hgN(fq * 0.47 + 3.1), hgN(fq * 0.53 + 8.7)) * 1.6);
+          float fB = hgN(fq * 2.3 + vec2(hgN(fq * 1.1 + 1.3), 0.0) * 1.2 + 5.0);
+          float fil = pow(1.0 - abs(fA * 2.0 - 1.0), 6.0) + 0.6 * pow(1.0 - abs(fB * 2.0 - 1.0), 8.0);
+          float rimF = exp(-pow((rw - 0.95) / 0.055, 2.0)) * (0.08 + 1.5 * fil * (0.5 + rimN)) * smoothstep(0.55, 0.8, hgN(vec2(ang * 5.0 + seed * 2.0, 4.0)) * 0.75 + hgN(vec2(ang * 17.0 + seed, 9.0)) * 0.25 + rimN * 0.15);   // irregular burning patches with dark gaps
           float sl = (1.0 - smoothstep(0.004, 0.016, abs(rw - 0.9 - (hgN(vec2(ang * 5.0, seed)) - 0.5) * 0.08))) * smoothstep(0.68, 0.85, hgN(vec2(ang * 7.0 + seed * 3.0, 1.0)));   // sparse short gold slash lines, never a ring
           // the flash: a blinding core and spiky rays shooting out along the floor (two angular octaves, sharpened), racing
           // outward and gone in ~0.25 s
