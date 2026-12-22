@@ -30,6 +30,7 @@ export function loadCharTextures() {
   return CHAR_TEX;
 }
 
+const SC_SPLIT = !(typeof location !== 'undefined' && /[?&]scold/.test(location.search));   // (perf3 A/B) ?scold: the single combined slot loop
 const GLSL = /* glsl */`
   uniform sampler2D tChar, tCharN;
   uniform int uScN; uniform float uScTime; uniform vec4 uScO[${N}]; uniform vec4 uScD[${N}]; uniform vec4 uScP[${N}]; uniform vec4 uScE[${N}]; uniform vec4 uScX[${N}];
@@ -135,7 +136,66 @@ const GLSL = /* glsl */`
     // texture lookups stay outside the slot loop (no gradient ops inside runtime-length loops on D3D)
     vec4 cm = texture2D(tChar, uv);
     vec4 cm2 = texture2D(tChar, uv * 2.7 + vec2(0.37, 0.61));
+${SC_SPLIT ? `    // (perf3) scuffs and burn / frost / physical marks in two separate slot loops (was one loop with both bodies):
+    // the same math per slot, but the D3D shader compiler handles two smaller loops far faster than one huge one
+    for (int i = 0; i < uScN; i++) {
+      vec4 O = uScO[i], D = uScD[i], P = uScP[i], E = uScE[i];
+      if (P.w < 0.5 || E.x <= 1.5) continue;
+      {
+        // ---- SCUFF: where a blade struck / scraped a surface (floor, wall, step, column). One stroke in the surface's
+        // own 2D coordinates - a plane (normal uScX.xyz) or, on a round shaft, the unrolled cylinder (E.x 3: centre O.xz,
+        // radius uScX.x, start angle uScX.y) - from O along D (length D.w), bending sideways by P.z * along^2 so a long
+        // grind stays ONE continuous curved stroke. Across it: a sunk, dark gouged core with chipped pits where it bit,
+        // raised pale lips of freshly broken stone either side, a fainter striated scraped band beyond. Physical (no
+        // glow) unless a coated blade made it (faint, quickly fading tint).
+        vec4 X = uScX[i]; float al, lt, dn;
+        if (E.x > 2.5) {
+          vec2 q = w.xz - O.xz; float ang = atan(q.y, q.x) - X.y; ang -= 6.2831853 * floor((ang + 3.1415927) / 6.2831853);
+          vec2 u2 = vec2(ang * X.x, w.y - O.y); al = dot(u2, D.xy); lt = D.x * u2.y - D.y * u2.x; dn = length(q) - X.x;
+        } else { vec3 rel = w - O.xyz; al = dot(rel, D.xyz); dn = dot(rel, X.xyz); lt = dot(rel, cross(X.xyz, D.xyz)); }
+        float L = D.w;
+        if (al < -0.2 || al > L + 0.2) continue;
+        if (abs(dn) > 0.1) continue;   // only the struck surface
+        lt -= P.z * al * al;
+        float hw = P.y;
+        if (abs(lt) > hw * 2.5 + 0.03) continue;
+        float age = uScTime - P.x; if (age < 0.0) continue;
+        float Ls = E.z, sdd = E.w, st = E.y;
+        float tap = smoothstep(-0.015, 0.04 + 0.6 * hw, al) * (1.0 - smoothstep(L - 0.03 - 0.8 * hw, L + 0.02, al));   // bites in, lifts out
+        float lc = lt - (scN1(al * 5.0 + sdd) - 0.5) * hw * 0.5;                                                       // the stroke wavers a little
+        float wv = hw * (0.6 + 0.4 * scN1(al * 8.0 + sdd * 3.0)) * (0.3 + 0.7 * tap);
+        float nE = scN3(SC_ROT * w * 41.0 + sdd);
+        float x = abs(lc) / max(wv, 1e-3);
+        float skip = mix(1.0, smoothstep(0.18, 0.5, scN1(al * 13.0 + sdd * 5.0) * 0.7 + nE * 0.3), 0.45);   // the edge skips where it hopped
+        float core = (1.0 - smoothstep(0.12, 0.36, x + (nE - 0.5) * 0.22)) * tap * mix(1.0, skip, 0.6);
+        float lip = smoothstep(0.2, 0.42, x + (nE - 0.5) * 0.15) * (1.0 - smoothstep(0.55, 0.95, x + (nE - 0.5) * 0.5)) * tap;
+        float band = 1.0 - smoothstep(0.5, 1.0, x * 0.75 + (nE - 0.5) * 0.7);
+        float aaS = 1.0 - smoothstep(0.0015, 0.004, px);   // striations fade out (to their mean) before they can alias
+        float s1 = scN1(lc * 380.0 + sdd * 7.0) * 0.6 + scN1(lc * 150.0 + al * 2.0 + sdd) * 0.4;
+        float stri = mix(0.8, 0.6 + 0.4 * smoothstep(0.3, 0.7, s1), aaS);
+        float scr = max(lip * 0.95, band * stri * 0.6) * skip;
+        // the fine gouge where the edge itself cut (widened to at least a pixel and faded to match: never shimmers)
+        float gw = (0.0025 + 0.005 * st) * (0.4 + 0.9 * scN1(al * 19.0 + sdd)) * tap, gwE = max(gw, px * 0.9);
+        float g = (1.0 - smoothstep(gwE * 0.35, gwE, abs(lc))) * (gw / gwE) * smoothstep(0.25, 0.45, scN1(al * 11.0 + sdd * 9.0) * 0.8 + nE * 0.2);
+        // chipped pits where it first struck (a hard hit chips more)
+        vec3 pw = w * 70.0 + vec3(sdd); vec3 pc = floor(pw); float ph = scH3(pc);   // (round jittered chips, never cell-shaped blocks)
+        vec3 pj = vec3(scH3(pc + 1.7), scH3(pc + 5.3), scH3(pc + 9.1)) - 0.5;
+        float pd = length(fract(pw) - 0.5 - pj * 0.4) * (0.8 + 0.5 * nE);
+        float pit = step(0.86 - 0.12 * st, ph) * (1.0 - smoothstep(0.1, 0.24, pd)) * (1.0 - smoothstep(0.0, 0.06 + 1.5 * hw, al)) * band * (1.0 - smoothstep(0.004, 0.01, px));
+        float keep = (1.0 - smoothstep(40.0 * Ls, 52.0 * Ls, age)) * (1.0 - smoothstep(0.04, 0.1, abs(dn)));
+        float sS = 0.6 + 0.4 * st;
+        sk.x = max(sk.x, scr * keep * sS);
+        sk.y = max(sk.y, max(max(core * 0.62 * sS, g), pit * 0.8) * keep);
+        float ht = (-core * 0.0055 + lip * 0.0016 - g * 0.002) * keep * sS;   // sunk core, raised lips: the moon / torch light rakes it
+        if (abs(ht) > abs(sk.z)) sk.z = ht;
+        if (X.w > 0.5) { float T = (g * 0.8 + core * 0.4 + scr * 0.1) * st * exp(-age / (2.0 * Ls)) * 0.5 * keep; emberE += X.w > 1.5 ? scCold(T) : scHot(T); }   // a coated blade's mark: a faint element tint that cools away
+      }
+    }
     for (int i = 0; i < uScN; i++) {   // uniform bound: a real loop (D3D would otherwise unroll this heavy body N times)
+      vec4 O = uScO[i], D = uScD[i], P = uScP[i], E = uScE[i];
+      if (P.w < 0.5 || E.x > 1.5) continue;
+      bool rad = E.x > 0.5;
+` : `    for (int i = 0; i < uScN; i++) {   // uniform bound: a real loop (D3D would otherwise unroll this heavy body N times)
       vec4 O = uScO[i], D = uScD[i], P = uScP[i], E = uScE[i];
       if (P.w < 0.5) continue;
       if (E.x > 1.5) {
@@ -189,7 +249,7 @@ const GLSL = /* glsl */`
         continue;
       }
       bool rad = E.x > 0.5;
-      vec3 rel3 = w - O.xyz;
+`}      vec3 rel3 = w - O.xyz;
       float along, lat = 0.0, hgt = w.y - O.y, rr = length(rel3);
       if (rad) {
         if (rr > P.y * 1.9 + 0.2) continue;   // cheap reject
