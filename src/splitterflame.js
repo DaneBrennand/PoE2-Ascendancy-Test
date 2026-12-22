@@ -8,7 +8,7 @@
 //  2. FLAME FIELD: three crossed vertical sheets per point (one along the line, two yawed +-55 deg) carrying a
 //     domain-warped fbm flame field in WORLD coordinates (one continuous field along the crack). Drawn into the particle
 //     system's half-res FIELD pass, which is blurred into the soft luminous body / bloom falloff around the tongues.
-//  3. FINE-POINT STREAMS: gpuparticles kind 20.4 points emitted continuously at random positions along the crack with a
+//  3. FINE-POINT STREAMS: ghostflame.js tongue strands (kind 20.6) emitted continuously at random positions along the crack with a
 //     noise-modulated, randomised rate (never a grid / equal sub-steps), riding the curl field up as licking streams;
 //     ghost embers (kind 21) flicked out of it.
 //  4. HEAT SHIMMER: a refraction sheet along the wall in the distortion pass (DISTORT_SCENE): the world behind wobbles.
@@ -18,6 +18,7 @@ import * as THREE from 'three';
 import { GHOST } from './theme.js';
 import { GhostArms } from './ghostarms.js';
 import { DISTORT_SCENE, DIST_DEPTH } from './fx.js';
+import { GF } from './ghostflame.js';   // the approved ghostflame stream pieces (20:27): coherent tongue strands + embers
 
 const v3 = (c, k = 1) => `vec3(${c.map((x) => (x * k).toFixed(4)).join(', ')})`;
 const MAXP = 440, LAYERS = 3, MAXI = MAXP * LAYERS, TPP = 4, MAXT = MAXP * TPP;
@@ -219,18 +220,18 @@ export class SplitterFlame {
     const gp = this.gp; if (!gp || budget <= 0) return 0;
     // distance LOD (20:04): dense streams near the camera (<= 7 m), thinning to none by 25 m where the flame cards carry it alone
     const lod = 1 - Math.min(1, Math.max(0, ((q.d ?? 10) - 7) / 18)); if (lod <= 0) return 0;
-    q.acc += dt * 620 * env * (0.25 + clump) * lod * lod * (0.4 + 1.2 * Math.random());
+    q.acc += dt * 95 * env * (0.25 + clump) * lod * lod * (0.4 + 1.2 * Math.random());
     let n = Math.floor(q.acc); q.acc -= n; n = Math.min(n, budget);
     for (let k = 0; k < n; k++) {
       const s = rnd(0.24), a = (Math.random() - 0.5) * 0.5;
       const p = _v.copy(q.p).addScaledVector(q.side, s * Math.abs(s) * 4).addScaledVector(q.dir, a); p.y += 0.02 + Math.random() * Math.random() * 0.3;
       const up = (0.9 + Math.random() * 1.9) * (0.5 + 0.7 * clump);
-      gp.emit(p.clone(), _w.set(rnd(0.25), up, rnd(0.25)).addScaledVector(q.side, -s * 0.8).clone(), (0.45 + Math.random() * 0.55) * (0.7 + 0.4 * clump), 20.4, (0.022 + Math.random() * 0.014) * big);
+      GF.tongue(gp, p, _w.set(rnd(0.25), up, rnd(0.25)).addScaledVector(q.side, -s * 0.8), { n: 7, len: 0.06 + 0.06 * clump, life: (0.45 + Math.random() * 0.5) * (0.7 + 0.4 * clump) });   // a licking strand
     }
     // wisps peeling off the tongue tops: single fine points released high in the flame (never clumped bursts)
     if (Math.random() < dt * 60 * env * lod * clump) { const p = q.p.clone().addScaledVector(q.dir, rnd(0.3)).addScaledVector(q.side, rnd(0.15)); p.y += (0.8 + Math.random() * 1.0) * (0.6 + 0.6 * clump);
       gp.emit(p, new THREE.Vector3(rnd(0.3) + 0.2, 0.9 + Math.random() * 0.9, rnd(0.3)), 0.6 + Math.random() * 0.5, 20.45, 0.018 + Math.random() * 0.01); }
-    if (Math.random() < dt * 14 * env * lod) gp.emit(q.p.clone().add(_w.set(rnd(0.25), 0.2 + Math.random() * 1.0, rnd(0.25))), new THREE.Vector3(rnd(0.5), 1.0 + Math.random() * 1.8, rnd(0.5)), 0.8 + Math.random() * 0.9, 21, 0.002 + Math.random() * 0.0025);
+    if (Math.random() < dt * 14 * env * lod) GF.ember(gp, q.p.clone().add(_w.set(rnd(0.25), 0.2 + Math.random() * 1.0, rnd(0.25))), new THREE.Vector3(rnd(0.5), 1.0 + Math.random() * 1.8, rnd(0.5)), 0.9);
     return n;
   }
   update(dt, T) {

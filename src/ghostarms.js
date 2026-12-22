@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import { GHOST } from './theme.js';
 import { DISTORT_SCENE, DIST_DEPTH } from './fx.js';
+import { GF } from './ghostflame.js';
 
 const v3 = (c, k = 1) => `vec3(${c.map((x) => (x * k).toFixed(4)).join(', ')})`;
 const NB = 18;   // rig joints
@@ -380,7 +381,7 @@ export class GhostArms {
       const front = 1.05 - burnT * 1.25, M = a.g.matrixWorld, R = this.rig;
       // emission scales with the arm's size and its distance (the far arms along the path need far fewer points)
       const dc = cam ? a.pos.distanceTo(cam.position) : 10, nearK = (1 - sm(7, 25, dc)) * (sc / 2.2);   // distance LOD: full streams <= 7 m, none by 25 m (the arm itself stays)
-      a.emitAcc += dt * (burnT > 0 ? 1300 : 950) * fade * (0.5 + Math.random()) * nearK;
+      a.emitAcc += dt * (burnT > 0 ? 380 : 260) * fade * (0.5 + Math.random()) * nearK;
       let n = Math.floor(a.emitAcc); a.emitAcc -= n; n = Math.min(n, 200);
       const kz = Math.min(1.4, sc / 3);
       for (let k = 0; k < n; k++) {
@@ -395,8 +396,8 @@ export class GhostArms {
         const q = Math.random();
         // short flipbook licks clinging to the arm surface (kind 12.25: licks in place), carried with the arm's motion
         if (q < (burnT > 0 ? 0.07 : 0.04)) gp.emit(_v.clone(), _w.copy(av).add(new THREE.Vector3(rnd(0.08), 0.2 + Math.random() * 0.3, rnd(0.08))).clone(), 0.22 + Math.random() * 0.2, 12.25, (0.004 + Math.random() * 0.003) * kz);
-        else if (q < 0.9) gp.emit(_v.clone(), _w.copy(av).add(new THREE.Vector3(rnd(0.2), 0.7 + Math.random() * 1.4, rnd(0.2))).clone(), 0.3 + Math.random() * 0.45, 20.4, 0.018 + Math.random() * 0.012);
-        else gp.emit(_v.clone(), _w.copy(av).add(new THREE.Vector3(rnd(0.6), 0.6 + Math.random() * 1.6, rnd(0.6))).clone(), 0.7 + Math.random() * 0.8, 21, 0.002 + Math.random() * 0.002);
+        else if (q < 0.9) GF.tongue(gp, _v.clone(), _w.copy(av).add(new THREE.Vector3(rnd(0.2), 0.7 + Math.random() * 1.4, rnd(0.2))).clone(), { n: 5, len: 0.05, life: 0.3 + Math.random() * 0.4 });
+        else GF.ember(gp, _v.clone(), _w.copy(av).add(new THREE.Vector3(rnd(0.6), 0.6 + Math.random() * 1.6, rnd(0.6))).clone(), 0.9);
       }
       gp.forceRed = null;
     }
@@ -407,7 +408,7 @@ export class GhostArms {
   crumble(a, burnT, dt, cam) {
     const S = this.rig.surf, U = a.body.material.uniforms.uB.value, M = a.g.matrixWorld, gp = this.gp;
     const front = 1.05 - burnT * 1.25, dc = cam ? a.pos.distanceTo(cam.position) : 10, lod = 1 - sm(10, 32, dc);
-    let budget = Math.round((2600 * dt) * (0.4 + lod) * (a.scale / 2));   // ~2.6k points/s per arm near the camera
+    let budget = Math.round((1100 * dt) * (0.4 + lod) * (a.scale / 2));   // ~2.6k points/s per arm near the camera
     const p = _v, q = _w, m1 = _m;
     for (let tries = 0; tries < budget * 3 && budget > 0; tries++) {
       const k = Math.random() * S.n | 0; const c = S.c[k] + (Math.random() - 0.5) * 0.12;
@@ -419,8 +420,8 @@ export class GhostArms {
       const vb = a.wv ? a.wv[b0] : null;
       const v = new THREE.Vector3(rnd(0.35), 0.35 + Math.random() * 1.1, rnd(0.35)); if (vb) v.addScaledVector(vb, 0.7);
       const r = Math.random();
-      if (r < 0.62) gp.emit(p.clone(), v, 0.5 + Math.random() * 0.7, 20.4, 0.014 + Math.random() * 0.01);          // fine ghostflame ash streams
-      else if (r < 0.94) gp.emit(p.clone(), v.multiplyScalar(1.3), 0.7 + Math.random() * 0.9, 21, 0.0018 + Math.random() * 0.0018);   // glowing embers
+      if (r < 0.62) GF.tongue(gp, p.clone(), v, { n: 3, len: 0.03, life: 0.5 + Math.random() * 0.6 });          // fine ghostflame ash strands
+      else if (r < 0.94) GF.ember(gp, p.clone(), v.multiplyScalar(1.3), 1.0);   // glowing embers
       else gp.emit(p.clone(), v.multiplyScalar(0.3), 0.2 + Math.random() * 0.2, 12.25, 0.004 + Math.random() * 0.003);   // a small lick clinging at the front
     }
   }
