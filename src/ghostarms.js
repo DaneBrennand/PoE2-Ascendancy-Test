@@ -100,7 +100,7 @@ const FS = /* glsl */`
       a = body + F;
       c += mix(mid, hot, edge) * edge * 0.9;   // the burning edge
     }
-    c *= uFade * uInt * gnd * gnd * (1.0 + edge * 0.5);
+    c *= uFade * uInt * gnd * gnd * (1.0 + edge * 0.5) * 1.6;   // (smaller arms: brighter so they read against the wall)
     gl_FragColor = vec4(c, 1.0);
   }`;
 

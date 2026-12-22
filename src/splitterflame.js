@@ -202,7 +202,7 @@ export class SplitterFlame {
     // its flipbook tongues: random positions around the point (points are 0.32 m apart: these overlap and scatter)
     q.tg = [];
     const nT = 3 + (Math.random() < 0.5 ? 1 : 0);   // a continuous curtain (cards overlap ~2x along the crack)
-    for (let i = 0; i < nT; i++) q.tg.push({ a: rnd(0.3), s: rnd(0.16), w: 0.55 + Math.random() * 0.5, h: 1.9 + Math.random() * 0.8, rate: 18 + Math.random() * 14, ph: Math.random() * 6.28, mir: Math.random() < 0.5 ? 1 : 0, lean: rnd(0.06), seed: Math.random(), dt: Math.random() * 0.08 });
+    for (let i = 0; i < nT; i++) q.tg.push({ a: rnd(0.3), s: rnd(0.16), w: 0.55 + Math.random() * 0.5, h: 1.5 + Math.random() * 0.7, rate: 18 + Math.random() * 14, ph: Math.random() * 6.28, mir: Math.random() < 0.5 ? 1 : 0, lean: rnd(0.06), seed: Math.random(), dt: Math.random() * 0.08 });
     // ghost arms claw up out of the wall, staggered along its first stretch
     const A = w.gsArms || (w.gsArms = { n: 0, next: 0.9 + Math.random() * 0.8, side: Math.random() < 0.5 ? 1 : -1 });
     if (u >= A.next) {   // along the whole path (20:00)
