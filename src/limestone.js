@@ -15,7 +15,8 @@ let TEX = null;
 function textures() {
   if (TEX) return TEX;
   const ld = (f, srgb) => { const t = bitmapTexture('assets/tex/' + f, { srgb, flipY: true }); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; return t; };
-  TEX = { a: ld('limestone_albedo.webp', true), n: ld('limestone_normal.webp', false), r: ld('limestone_orm.webp', false) };
+  TEX = { a: ld('limestone_albedo.webp', true), n: ld('limestone_normal.webp', false), r: ld('limestone_orm.webp', false),
+    wm: ld('weather_mask.webp', false), wn: ld('weather_normal.webp', false) };   // weathering (tools/gen_weather.py)
   return TEX;
 }
 
@@ -25,6 +26,8 @@ export const LIME_GLSL = /* glsl */`
   uniform vec4 uLimeSeam;          // x: course height (0 = no courses), y: head-joint length (0 = none), z: bed origin y, w: joint width (m)
   uniform vec4 uLimeTop;           // horizontal faces: x,y block size (0 = no joints), z: normal strength, w: macro strength
   uniform float uLimeRough;        // roughness offset
+  uniform sampler2D tWeaM, tWeaN;  // weathering: R cracks, G grime, B run-off streaks, A spalls (+ their normal)
+  uniform vec4 uLimeWea;           // x: damage amount, y: cracks / spalls, z: grime, w: run-off streaks
   // integer hash (exact on every GPU / compiled variant): the classic fract(sin(x) * 43758) hash is NOT - at world-scale
   // arguments its result depends on the driver's sin() precision, which differs between the shader variants D3D drivers
   // build for different pipeline states, so the stone's per-block texture offsets / noise lattice could switch from one
@@ -62,6 +65,20 @@ export const LIME_GLSL = /* glsl */`
     tilt = du < dv ? vec2(-su * wall, 0.0) : vec2(0.0, -sv * wall);
     return vec3(prof, d, hw);
   }
+  // weathering of one projection plane: p in metres, g* its derivatives, dmg the local damage level (clustered world
+  // noise + per-block luck), vert 1 on walls, ct position within the course (0 bottom .. 1 top). Adds the crack / spall
+  // relief to tnxy and returns (crack, grime, streak, spall) for the albedo / AO / roughness pass.
+  vec4 limeWeather(vec2 p, vec2 gx, vec2 gy, vec2 o, float dmg, float vert, float ct, inout vec2 tnxy) {
+    const float S = 1.0 / 3.4;
+    vec2 uv = p * S + o;
+    vec4 m = textureGrad(tWeaM, uv, gx * S, gy * S);
+    vec2 wn = textureGrad(tWeaN, uv, gx * S, gy * S).xy * 2.0 - 1.0;
+    float cv = smoothstep(0.12, 0.5, dmg) * uLimeWea.y, pv = smoothstep(0.32, 0.7, dmg) * uLimeWea.y;
+    float crack = m.r * cv, pit = m.a * pv;
+    tnxy += wn * max(cv, pv) * 1.2;
+    float streak = vert * m.b * mix(0.25, 1.0, ct * ct) * uLimeWea.w;
+    return vec4(crack, m.g, streak, pit);
+  }
 `;
 
 // shared per-fragment evaluation: albedo, roughness, AO, world normal
@@ -82,6 +99,15 @@ const FRAG_EVAL = /* glsl */`
     float macro = (m1 * 0.5 + m2 * 0.3 + m3 * 0.2) - 0.5;
     vec3 aS = vec3(0.0), nS = vec3(0.0); vec3 rS = vec3(0.0); float joint = 0.0, tone = 0.0, nVar = 0.0;
     const float TI = 1.0 / ${TILE_M.toFixed(2)};
+    vec4 wea = vec4(0.0);
+    // damage clusters: a slow world field (some areas battered, others nearly intact)
+    // (sampled from the weathering texture's fbm channel on rotated coordinates: thresholded value noise reads blocky)
+    vec2 qW = vec2(P.x + P.z * 0.35, P.z - P.x * 0.35 + P.y);
+    vec2 uvD = mat2(0.8, 0.6, -0.6, 0.8) * qW * (1.0 / 15.0) + 0.21, uvP = mat2(0.6, -0.8, 0.8, 0.6) * P.xz * (1.0 / 12.0) + 0.63;
+    float dmgW = textureGrad(tWeaM, uvD, dFdx(uvD), dFdy(uvD)).g;
+    float patchW = textureGrad(tWeaM, uvP, dFdx(uvP), dFdy(uvP)).g;
+    dmgW = clamp((dmgW - 0.32) * 1.5 + 0.35, 0.0, 1.0);
+    float courseT = uLimeSeam.x > 0.0 ? fract((P.y - uLimeSeam.z) / uLimeSeam.x) : fract(P.y / 2.2);
     float rowK = uLimeSeam.x < 0.0 ? ceil((P.y - uLimeSeam.z) / -uLimeSeam.x - 0.03) : -1.0;   // step mode: course < 0 = riser height
     if (bw.x > 0.01) {
       vec2 cell = vec2(0.0), tl = vec2(0.0); vec3 j = vec3(0.0);
@@ -91,6 +117,8 @@ const FRAG_EVAL = /* glsl */`
       vec3 a = textureGrad(tLimeA, uv, gXx * TI, gXy * TI).rgb; vec3 r = textureGrad(tLimeR, uv, gXx * TI, gXy * TI).rgb;
       vec3 tn = textureGrad(tLimeN, uv, gXx * TI, gXy * TI).xyz * 2.0 - 1.0; nVar += max(0.0, 0.985 - length(tn)) / max(length(tn), 0.2) * bw.x; tn.xy *= uLimeTop.z;
       tn.xy += tl * 0.9 * jfade;
+      { float dm = clamp(dmgW + (lh1(cell + 8.8) - 0.5) * 0.55, 0.0, 1.0) * uLimeWea.x;
+        vec4 we = limeWeather(pX, gXx, gXy, vec2(0.13, 0.41), dm, 1.0, courseT, tn.xy); wea += we * bw.x; }
       tn = vec3(tn.xy + nW.zy * vec2(sgn.x, 1.0), abs(tn.z) * nW.x);   // whiteout blend (sign-corrected)
       aS += a * bw.x; rS += r * bw.x; nS += vec3(tn.z, tn.y, tn.x * sgn.x) * bw.x; joint += j.x * bw.x * jfade; tone += (lh1(cell + 2.1) - 0.5) * bw.x * step(0.001, abs(uLimeSeam.x) + uLimeSeam.y);
     }
@@ -102,6 +130,8 @@ const FRAG_EVAL = /* glsl */`
       vec3 a = textureGrad(tLimeA, uv, gYx * TI, gYy * TI).rgb; vec3 r = textureGrad(tLimeR, uv, gYx * TI, gYy * TI).rgb;
       vec3 tn = textureGrad(tLimeN, uv, gYx * TI, gYy * TI).xyz * 2.0 - 1.0; nVar += max(0.0, 0.985 - length(tn)) / max(length(tn), 0.2) * bw.y; tn.xy *= uLimeTop.z;
       tn.xy += tl * 0.9 * jfade;
+      { float dm = clamp(dmgW + (lh1(cell + 9.9) - 0.5) * 0.55, 0.0, 1.0) * uLimeWea.x;
+        vec4 we = limeWeather(pY, gYx, gYy, vec2(0.71, 0.29), dm, 0.0, courseT, tn.xy); wea += we * bw.y; }
       tn = vec3(tn.xy + nW.xz * vec2(sgn.y, 1.0), abs(tn.z) * nW.y);
       aS += a * bw.y; rS += r * bw.y; nS += vec3(tn.x * sgn.y, tn.z, tn.y) * bw.y; joint += j.x * bw.y * jfade; tone += (lh1(cell + 4.1) - 0.5) * bw.y * step(0.001, uLimeTop.x + uLimeTop.y);
     }
@@ -113,16 +143,39 @@ const FRAG_EVAL = /* glsl */`
       vec3 a = textureGrad(tLimeA, uv, gZx * TI, gZy * TI).rgb; vec3 r = textureGrad(tLimeR, uv, gZx * TI, gZy * TI).rgb;
       vec3 tn = textureGrad(tLimeN, uv, gZx * TI, gZy * TI).xyz * 2.0 - 1.0; nVar += max(0.0, 0.985 - length(tn)) / max(length(tn), 0.2) * bw.z; tn.xy *= uLimeTop.z;
       tn.xy += tl * 0.9 * jfade;
+      { float dm = clamp(dmgW + (lh1(cell + 7.4) - 0.5) * 0.55, 0.0, 1.0) * uLimeWea.x;
+        vec4 we = limeWeather(pZ, gZx, gZy, vec2(0.53, 0.87), dm, 1.0, courseT, tn.xy); wea += we * bw.z; }
       tn = vec3(tn.xy + nW.xy * vec2(-sgn.z, 1.0), abs(tn.z) * nW.z);
       aS += a * bw.z; rS += r * bw.z; nS += vec3(-tn.x * sgn.z, tn.y, tn.z) * bw.z; joint += j.x * bw.z * jfade; tone += (lh1(cell + 6.1) - 0.5) * bw.z * step(0.001, abs(uLimeSeam.x) + uLimeSeam.y);
     }
     limeNW = normalize(nS);
     float mw = uLimeTop.w;
     vec3 tint = uLimeTint * (1.0 + macro * 0.5 * mw + tone * 0.18) * mix(vec3(1.0), vec3(1.03, 1.0, 0.95), clamp(m2 - 0.35, 0.0, 1.0) * mw);   // warmer / cooler patches
-    limeAlb = aS * tint * (1.0 - joint * 0.45);
+    limeAlb = aS * tint * (1.0 - joint * 0.58);
     limeAO = rS.r * (1.0 - joint * 0.5);
     limeR = clamp(rS.g + uLimeRough + macro * 0.12 * mw + joint * 0.08, 0.35, 1.0);
-    limeNVar = nVar * uLimeTop.z * uLimeTop.z;   // Toksvig: normal-map variance lost in the mips (scaled by the applied strength)
+    limeNVar = nVar * uLimeTop.z * uLimeTop.z;
+    // ---- weathering: grime, old soot, run-off, cracks and spalled chips
+    {
+      float gr = smoothstep(0.15, 0.85, wea.y) * uLimeWea.z * clamp(0.55 + macro * 1.2 + (1.0 - bw.y) * 0.25, 0.0, 1.0);
+      float soot = bw.y * smoothstep(0.55, 0.85, patchW) * smoothstep(0.2, 0.7, wea.y) * uLimeWea.z;   // old burn scars on the paving
+      float damp = bw.y * smoothstep(0.25, 0.45, patchW) * (1.0 - smoothstep(0.5, 0.62, patchW)) * smoothstep(0.4, 0.85, wea.y) * uLimeWea.z * 0.8;     // damp, darker hollows
+      limeAlb *= mix(vec3(1.0), vec3(0.66, 0.62, 0.55), gr * 0.75);
+      limeAlb *= mix(vec3(1.0), vec3(0.2, 0.17, 0.15), soot * 0.8);
+      limeAlb *= mix(vec3(1.0), vec3(0.72, 0.72, 0.7), damp);
+      limeAlb *= mix(vec3(1.0), vec3(0.42, 0.41, 0.39), clamp(wea.z * 1.15, 0.0, 1.0));                                  // run-off streaks
+      // rising damp / splash grime at the foot of walls and columns: a ragged band above the floor level they stand on
+      // (the map's walking levels: sanctum 0, sunken court -1.4, terrace -6.4, natural ground -12.4 - world.js MAP)
+      float lv = P.y > -0.05 ? 0.0 : (P.y > -1.45 ? -1.4 : (P.y > -6.45 ? -6.4 : -12.4));
+      float bandH = 0.45 + 0.9 * wea.y + 0.25 * macro;
+      float foot = (1.0 - bw.y) * (1.0 - smoothstep(bandH * 0.35, bandH, P.y - lv)) * uLimeWea.z;
+      limeAlb *= mix(vec3(1.0), vec3(0.5, 0.48, 0.44), foot * 0.85);
+      limeR = clamp(limeR - foot * 0.12, 0.3, 1.0);
+      limeAlb *= (1.0 - 0.85 * wea.x) * (1.0 - 0.3 * wea.w);
+      limeAlb = mix(limeAlb, limeAlb * vec3(1.06, 1.04, 1.0) + 0.012, wea.w * 0.6 * (1.0 - wea.x));                     // fresh chipped faces read paler
+      limeAO *= (1.0 - 0.6 * wea.x) * (1.0 - 0.35 * wea.w);
+      limeR = clamp(limeR + wea.x * 0.08 + soot * 0.06 - damp * 0.22 - wea.z * 0.04, 0.3, 1.0);
+    }   // Toksvig: normal-map variance lost in the mips (scaled by the applied strength)
   }
 
 `;
@@ -147,6 +200,8 @@ export function limestone(mat, opts = {}) {
     uLimeSeam: { value: new THREE.Vector4(s.course || 0, s.len || 0, s.y0 || 0, s.jw ?? 0.012) },
     uLimeTop: { value: new THREE.Vector4(...(opts.top || [0, 0]), (opts.normal ?? 0.55) * 0.55, opts.macro ?? 1.0) },   // normal relief softened: at full strength the grazing key light read as sponge
     uLimeRough: { value: opts.rough ?? 0 },
+    tWeaM: { value: T.wm }, tWeaN: { value: T.wn },
+    uLimeWea: { value: new THREE.Vector4(...(opts.weather || [1, 1, 1, 1])) },
   };
   const ex = opts.extra || {};
   mat.userData.lime = U;
@@ -182,7 +237,7 @@ export function limeMat(kind, extra = {}) {
     // columns / round work: drums
     column: { tint: [0.64, 0.62, 0.6], seam: { course: 1.45, len: 0, y0: -6.4, jw: 0.01 } },
     // rough natural ground beyond the terrace: no joints, heavier breakup, darker
-    ground: { tint: [0.36, 0.35, 0.335], normal: 0.8, macro: 1.6, rough: 0.05 },
+    ground: { tint: [0.36, 0.35, 0.335], normal: 0.8, macro: 1.6, rough: 0.05, weather: [0.8, 0.5, 1, 0] },
     // weathered darker stone (trims, plinths, sanctum dark work)
     dark: { tint: [0.4, 0.385, 0.37], seam: { course: 0, len: 0, jw: 0.01 }, rough: 0.03 },
   }[kind];

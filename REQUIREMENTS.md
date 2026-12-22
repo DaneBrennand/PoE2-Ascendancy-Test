@@ -781,3 +781,9 @@ UI
 - 🟡 Smaller follow-ups (in the A/B-verified build, gains not separately measured): blood mirror rendered inside the once-per-frame matrix/skinning lock (?reflold), blood mirror setup allocation-free, ghost ribbons skip rebuild + upload while empty, distortion pass gated on visible meshes (?distold).
 - ✅ A/B stills (perf2_g: human, mid-Ascension, bone, Splitter wall, Berserk, Berserk + blood): human 0.35/255 mean diff (grain), others only random particle/timing variation; no visible quality change.
 - ❌ Not done: ~150-250 ms one-off hitch late in the Ascension (CPU, not a GPU resource creation; slow-call finder run pending), distortion pass still on at idle (a visible always-infinite-range mesh, uThemeRed material), skirt cloth CPU 2.3-3.8 ms in bone/Berserk, blood mirror 2.4 ms CPU once blood exists.
+
+## 22 Dec 23:41 / 23:59 (user) - final install + environment detail pass (branch envdetail)
+- ✅ 23:41 "wrap all this up for a final clean installed version": master installed on the PC (21 src files + REQUIREMENTS), PC == master verified, muted smoke on the PC: loads, 0 errors, 8.3 ms idle/walk, 174 programs, none created in play.
+- 🟡 23:59 "more texture and detail, grime and damage, cracks ... not so boring tiled same texturing everywhere": weathering layer in the shared limestone shader (all floors, walls, steps, columns, sanctum; same single program, +2 textures, no cost measured):
+  clustered crack networks (Voronoi, warped, broken up) with groove relief, chipped/spalled pits, grime blotches, old soot/burn scars and damp patches on paving, run-off streaks hanging from wall courses, rising-damp grime at wall/column feet, heavier joint grime.
+  Damage level = slow world field + per-block luck, so some areas are battered and others nearly clean. Done in-shader (world-space, no decal quads: no z-fighting, no extra draws). tools/gen_weather.py -> assets/tex/weather_mask/normal.webp.
