@@ -1,6 +1,6 @@
 // Audio engine (WebAudio). Every sound is decoded during the loading screen; play() is allocation-light and never
-// decodes. Graph:  voice (buffer -> gain -> panner) -> bus (sfx / big / ui / amb) -> glue comp -> master -> limiter -> out
-//                 character voice -> 'voice' bus -> its own limiter -> voiceGain -> master (separate from the foley chain)
+// decodes. Graph:  voice (buffer -> gain -> panner) -> bus (sfx / big / ui / amb) -> glue comp -> mix EQ -> master -> limiter -> ceiling
+//                 character voice -> 'voice' bus -> its own limiter -> voiceGain -> gentler EQ -> master (separate from the foley chain)
 //                                                \-> reverb sends (temple hall + sanctum, cross-faded by the zone blend)
 // sfx and amb pass through a duck gain that big impacts pull down for a moment. Positional sounds use an equal-power
 // PannerNode with inverse distance roll-off; the listener follows the camera. Loops fade in/out smoothly.
@@ -74,6 +74,17 @@ const MAX_VOICES = 56;
 const fin = (x, d) => (Number.isFinite(x) ? x : d);   // a NaN handed to an AudioParam throws and takes the whole call with it
 const finPos = (p) => !!p && Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z);
 
+// the mix tone (user: more bass and low-mid, less high-mid "trebly" edge, keep the sharp top). The voice gets half as much.
+export const MIX_EQ = {
+  fx: [['lowshelf', 120, 2.0], ['peaking', 320, 2.5, 0.8], ['peaking', 3200, -4.0, 0.9], ['highshelf', 9000, 0.5]], trim: -2.0,
+  voice: [['lowshelf', 120, 1.0], ['peaking', 320, 1.2, 0.8], ['peaking', 3200, -2.0, 0.9], ['highshelf', 9000, 0]], voiceTrim: -1.0,
+};
+function ceilingCurve(knee, max) {
+  const n = 4097, c = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1, a = Math.abs(x); c[i] = Math.sign(x) * (a <= knee ? a : knee + (max - knee) * Math.tanh((a - knee) / (max - knee))); }
+  return c;
+}
+
 // synthetic room impulse response: early reflections + a decorrelated stereo tail, highs dying faster than lows
 function makeIR(ctx, dur, pre, bright, seed) {
   const sr = ctx.sampleRate, n = Math.floor(dur * sr), ir = ctx.createBuffer(2, n, sr);
@@ -100,12 +111,21 @@ export class AudioEngine {
     this.stats = { plays: 0, drops: {}, stolen: 0, recent: [] };   // diagnostics (?audiolog overlay, tests)
     if (!this.ok) return;
     const ctx = this.ctx = new AC({ latencyHint: 'interactive', sampleRate: 48000 })   // = the files' rate: no resampling on decode;
-    // master chain: glue compression, then a brick-wall-ish limiter
+    // master chain: glue compression -> mix EQ -> volume -> brick-wall-ish limiter -> ceiling
     this.limiter = ctx.createDynamicsCompressor();
     this.limiter.threshold.value = -2.5; this.limiter.knee.value = 0; this.limiter.ratio.value = 20; this.limiter.attack.value = 0.002; this.limiter.release.value = 0.12;
     this.master = ctx.createGain(); this.master.gain.value = this.volume;
+    // whatever still overshoots the limiter is rounded off: straight below 0.75, never above -1 dBFS
+    this.out = ctx.createWaveShaper(); this.out.curve = ceilingCurve(0.75, 0.89);
+    const chain = (bands, trim) => {   // [type, Hz, dB, Q] biquads made once, then a level trim for the headroom the lifts use
+      const nodes = bands.map(([type, f, g, q]) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.gain.value = g; if (q) b.Q.value = q; return b; });
+      const t = ctx.createGain(); t.gain.value = Math.pow(10, trim / 20); nodes.push(t);
+      for (let i = 1; i < nodes.length; i++) nodes[i - 1].connect(nodes[i]);
+      return { in: nodes[0], out: t };
+    };
     this.glue = ctx.createDynamicsCompressor(); this.glue.threshold.value = -16; this.glue.knee.value = 8; this.glue.ratio.value = 2.5; this.glue.attack.value = 0.008; this.glue.release.value = 0.22;
-    this.glue.connect(this.master); this.master.connect(this.limiter); this.limiter.connect(ctx.destination);
+    this.eq = chain(MIX_EQ.fx, MIX_EQ.trim); this.glue.connect(this.eq.in); this.eq.out.connect(this.master);
+    this.master.connect(this.limiter); this.limiter.connect(this.out); this.out.connect(ctx.destination);
     // buses (sfx + amb are ducked by big impacts)
     this.duck = ctx.createGain(); this.duck.connect(this.glue);
     this.bus = {};
@@ -113,7 +133,7 @@ export class AudioEngine {
     // the character's voice is its own track: own volume and limiter, straight to the master - it does not pass the foley's
     // duck or glue compressor, so swings and impacts can't pump it (GAME.audio.voiceGain)
     this.voiceComp = ctx.createDynamicsCompressor(); this.voiceComp.threshold.value = -9; this.voiceComp.knee.value = 3; this.voiceComp.ratio.value = 12; this.voiceComp.attack.value = 0.003; this.voiceComp.release.value = 0.15;
-    this.voiceOut = ctx.createGain(); this.voiceOut.gain.value = this._voiceGain ?? 1; this.voiceComp.connect(this.voiceOut); this.voiceOut.connect(this.master);
+    this.voiceOut = ctx.createGain(); this.voiceOut.gain.value = this._voiceGain ?? 1; this.voiceComp.connect(this.voiceOut); this.voiceEq = chain(MIX_EQ.voice, MIX_EQ.voiceTrim); this.voiceOut.connect(this.voiceEq.in); this.voiceEq.out.connect(this.master);
     this.bus.voice = ctx.createGain(); this.bus.voice.connect(this.voiceComp);
     // reverbs: the open terrace (night air, a short slap off the columns / parapets) and the Grand Temple's walled
     // sanctum (stone enclosure, longer), blended by the zone
