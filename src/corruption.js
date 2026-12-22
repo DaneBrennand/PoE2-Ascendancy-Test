@@ -242,7 +242,7 @@ export class Corruption {
     this.gfNova = new GhostRibbons(scene, { n: 60, cols: 24, life: 0.42, width: 0.32, rise: 0.5, billow: 1.3, intensity: 1.3, distortScene: DISTORT_SCENE, soft: 0.12 });
     // the X skill's small nova (xnova2): its own set of the same ribbons (same program) scaled to its ~6.5 m reach / ~0.65 s flight;
     // uRed (set per cast) keeps the Berserk twin in the authored red ramp instead of the ghost re-light
-    this.gfMini = new GhostRibbons(scene, { n: 40, cols: 20, life: 0.36, width: 0.24, rise: 0.4, billow: 1.15, intensity: 1.35, distortScene: DISTORT_SCENE, soft: 0.1 });
+    this.gfMini = new GhostRibbons(scene, { n: 40, cols: 20, life: 0.42, width: 0.3, rise: 0.5, billow: 1.2, intensity: 3.4, distortScene: DISTORT_SCENE, soft: 0.1 });
     // slash marks at hit points (thin crescents that flash and fade)
     this.marks = [];
     for (let i = 0; i < 6; i++) { const m = new THREE.Mesh(this.waveGeo, wm.clone()); m.visible = false; m.frustumCulled = false; m.userData.noVelocity = true; scene.add(m); this.marks.push({ m, t: 1, dur: 1 }); }
@@ -649,8 +649,9 @@ export class Corruption {
           const rj = n.R - 0.15 - Math.pow(Math.random(), 1.5) * (0.5 + 1.6 * (1 - k)) * n.thick, dir = new THREE.Vector3(Math.sin(aj), 0, Math.cos(aj));
           const cy = n.g + 0.04 + Math.pow(Math.random(), 2.2) * 0.75, cx = n.c.x + dir.x * rj, cz = n.c.z + dir.z * rj;
           const vb = dir.clone().multiplyScalar(n.speed * (0.18 + 0.28 * st)).add(new THREE.Vector3(0, 0.1 + Math.random() * 0.35, 0)), life = 0.9 + Math.random() * 0.8;
-          for (let m = 0, M = 5 + ((Math.random() * 5) | 0); m < M; m++)   // one cluster: tiny motes sharing a velocity, a few cm apart
-            gp.emit(new THREE.Vector3(cx + rnd(0.07), cy + rnd(0.035), cz + rnd(0.07)), vb.clone().add(new THREE.Vector3(rnd(0.25), rnd(0.1), rnd(0.25))), life * (0.85 + Math.random() * 0.3), n.red ? GF.TONGUE : 20.45, n.red ? 0.0022 + Math.random() * 0.0014 : 0.0035 + Math.random() * 0.003);
+          const J = n.mini ? 0.22 : 0.07;   // (xnova2) the X nova scatters its motes (its tight clusters read as stacked dotted dashes at this size)
+          for (let m = 0, M = n.mini ? 3 + ((Math.random() * 3) | 0) : 5 + ((Math.random() * 5) | 0); m < M; m++)   // one cluster: tiny motes sharing a velocity, a few cm apart
+            gp.emit(new THREE.Vector3(cx + rnd(J), cy + rnd(J * 0.5), cz + rnd(J)), vb.clone().add(new THREE.Vector3(rnd(0.25), rnd(0.1), rnd(0.25))), life * (0.85 + Math.random() * 0.3), n.red ? GF.TONGUE : 20.45, n.red ? 0.0022 + Math.random() * 0.0014 : 0.0035 + Math.random() * 0.003);
         }
         if (Math.random() < 0.5 * fade * dt * 60) gp.emit(p.clone().add(new THREE.Vector3(rnd(0.3), rnd(0.5) - 0.3, rnd(0.3))), new THREE.Vector3(Math.sin(a), 0.2, Math.cos(a)).multiplyScalar(n.speed * 0.35), 0.7 + Math.random() * 0.6, n.red ? GF.EMBER : 21, n.red ? 0.0016 : 0.004 + Math.random() * 0.003);
         if (n.mini && Math.random() < 0.06 * fade * dt * 60) GF.ember(gp, _v.set(p.x + rnd(0.25), n.g + 0.1 + Math.random() * 0.6, p.z + rnd(0.25)), _u.set(Math.sin(a) * n.speed * 0.15 + rnd(0.4), 1.2 + Math.random() * 1.6, Math.cos(a) * n.speed * 0.15 + rnd(0.4)), 0.8, 0.0016);   // (xnova2) sparse embers flicking up off the rim
@@ -673,7 +674,7 @@ export class Corruption {
       for (let j = 0; j < NT; j++) {
         const A = ang[j], aa = A[0] + A[1] * n.t;
         const al = n.alive[Math.floor(((aa / (Math.PI * 2)) % 1 + 1) % 1 * 48)]; if (al <= 0) { RB.cut(j); continue; }
-        const rr = n.R - 0.1 - 0.25 * A[2], hh = n.g + (0.12 + 0.35 * A[2]) * (n.mini ? 0.7 : 1);
+        const rr = n.R - 0.1 - 0.25 * A[2], hh = n.g + (0.12 + 0.35 * A[2]) * (n.mini ? 0.95 : 1);
         RB.push(j, _v.set(n.c.x + Math.sin(aa) * rr, hh, n.c.z + Math.cos(aa) * rr), W, _w.set(0, 0.7 + 0.5 * A[2], 0));
       }
     }

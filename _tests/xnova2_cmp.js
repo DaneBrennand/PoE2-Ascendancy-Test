@@ -12,6 +12,7 @@ export default async function (T) {
     for (const kk of KS) {
       let g = 0; while (cx[key] === seen && cx[key] && cx[key].R / cx[key].Rmax < kk && g++ < 600) { window.__fixedDt = 1 / 120; view(...cam); await frame(); }
       window.__fixedDt = 0; view(...cam); await cap(`${tag}_${i++}_k${kk}`);
+      { const RB = key === 'miniS' ? cx.gfMini : cx.gfNova; if (RB) await log(tag, kk, 'ribbons vis', RB.mesh.visible, 'live', RB.hist.filter((h) => h.length > 1).length, 'cols', RB.hist.reduce((a, h) => a + h.length, 0), 'uRed', RB.U.uRed ? RB.U.uRed.value : '-'); }
     }
     window.__fixedDt = 1 / 60; let g = 0; while (cx[key] === seen && g++ < 600) await frame();
   }
@@ -26,6 +27,7 @@ export default async function (T) {
   window.__fixedDt = undefined; while (A.active) await frame(); await sleep(1.0);
   await log('bone: human', P.human, 'berserk', !!P.berserk);
   for (const c of ['g', 'c']) { await settle(CAMS[c]); window.__fixedDt = 1 / 60; X.nova(P, false); await strip('xb_' + c, 'miniS', CAMS[c]); window.__fixedDt = undefined; await sleep(0.6); }
+  for (const [c, ms] of [['g', 180], ['c', 260]]) { await settle(CAMS[c], 10); X.nova(P, false); const t0 = performance.now(); while (performance.now() - t0 < ms) { view(...CAMS[c]); await frame(); } await cap('xb_rt_' + c); await sleep(0.6); }   // real-time (60+ fps) look
   { const fr = []; for (let r = 0; r < 3; r++) { X.nova(P, false); fr.push(await perf(0.7)); } await log('perf bone X nova', JSON.stringify(fr)); }
   await log('perf idle bone', JSON.stringify(await perf(1.0)));
   // ---- Berserk: ignition nova (gameplay cam) then red X novas
