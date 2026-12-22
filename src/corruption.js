@@ -419,7 +419,7 @@ export class Corruption {
       if (used.some((u) => u.distanceTo(q.p) < 4.5)) continue;
       const L = this.wallLights[li++]; used.push(q.p);
       const fl = 0.75 + 0.25 * Math.sin(T * 23 + q.seed) * Math.sin(T * 9.3 + q.seed * 2.0);
-      if (q.red) L.color.set(0xff220a); else L.color.set(GHOST_LIGHT); L.position.copy(q.p).y += 0.7; L.intensity = 26 * q.env * fl; L.distance = 8;
+      if (q.red) L.color.set(0xff220a); else L.color.set(GHOST_LIGHT); L.position.copy(q.p).y += 0.7; L.intensity = (q.red ? 26 : 12) * q.env * fl;   // (bone: the ghostflame wall glows less - no teal wash over the scene) L.distance = 8;
     }
   }
   // (puffballs retired) -> streaming filament mass

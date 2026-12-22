@@ -10,6 +10,7 @@
 // no depth write (no z-fight, order independent). Everything is pooled and compiled at load: 0 runtime programs.
 import * as THREE from 'three';
 import { GHOST } from './theme.js';
+import { DISTORT_SCENE, DIST_DEPTH } from './fx.js';
 
 const v3 = (c, k = 1) => `vec3(${c.map((x) => (x * k).toFixed(4)).join(', ')})`;
 const NB = 18;   // rig joints
@@ -32,11 +33,11 @@ const VS = /* glsl */`
   ${NOISE}
   void main(){
     mat4 M = uB[int(aSk.x + 0.5)] * aSw + uB[int(aSk.y + 0.5)] * (1.0 - aSw);
-    vec3 p = (M * vec4(position, 1.0)).xyz; vec3 n = normalize(mat3(M) * normal);
+    vec3 p = (M * vec4(position, 1.0)).xyz; vec3 n = normalize(mat3(M) * aSmooth);   // welded normals: the plating's hard facets read as one smooth ghost-flesh surface
     vL = position * 7.0; vChain = aChain;
     if (uShell > 0.5) {   // the flame shell: pushed out along the normal, tongues stretched upward by moving noise
       float f = ga_n(vec3(position * 9.0) + vec3(0.0, -uTime * 2.2, 0.0));
-      p += normalize(mat3(M) * aSmooth) * (0.006 + 0.012 * f);
+      p += normalize(mat3(M) * aSmooth) * (0.004 + 0.016 * f * f);
     }
     vec4 w = modelMatrix * vec4(p, 1.0); vW = w.xyz;
     vN = normalize(mat3(modelMatrix) * n);
@@ -67,12 +68,14 @@ const FS = /* glsl */`
     if (uShell > 0.5) {
       // flame licking off the silhouette: only at grazing angles, broken into rising tongues
       float t = smoothstep(0.35, 0.95, fl + F * 0.55 - 0.25) * pow(F, 1.3);
-      c = mix(deep * 1.4, mid, t) * t * 0.8 + mid * edge * 0.5;
+      c = mix(deep * 1.4, mid * 0.8, t) * t * 0.9 + mid * edge * 0.5;
       a = t;
     } else {
       // translucent ghost body: dim emerald interior with drifting flame flow, bright mint rim
-      float body = 0.16 + 0.4 * ch * ch + 0.5 * smoothstep(0.45, 0.85, fl);
-      c = deep * body * 2.6 + mid * (pow(F, 2.0) * 1.0 + smoothstep(0.55, 0.9, fl) * 0.35 * (0.4 + F)) + hot * pow(F, 7.0) * 0.3;
+      // dark teal ghost-flesh with flame flowing up inside it, a saturated aqua rim, mint only at the very edge
+      float body = 0.1 + 0.25 * ch * ch + 0.65 * smoothstep(0.5, 0.88, fl);
+      float streak = smoothstep(0.62, 0.95, fl) * (0.4 + 0.6 * F);
+      c = deep * body * 1.5 + mid * (pow(F, 2.6) * 0.75 + streak * 0.35) + hot * pow(F, 9.0) * 0.25;
       a = body + F;
       c += mix(mid, hot, edge) * edge * 0.9;   // the burning edge
     }
@@ -80,6 +83,22 @@ const FS = /* glsl */`
     gl_FragColor = vec4(c, 1.0);
   }`;
 
+// heat shimmer around each arm (distortion pass height field: rg = signed offset, b = mask), same skinning + shell inflation
+const DFS = '#include <packing>\n' + /* glsl */`
+  uniform float uTime, uBurn, uFade, uGround, uSeed; uniform sampler2D tDepth; uniform vec2 uScreen; uniform float uNear, uFar;
+  varying vec3 vW, vN, vL; varying float vChain;
+  ${NOISE}
+  void main(){
+    if (vW.y < uGround) discard;
+    float front = 1.05 - uBurn * 1.25; if (vChain - front > 0.12) discard;
+    float sd = texture2D(tDepth, gl_FragCoord.xy / uScreen).r;
+    float vis = clamp((perspectiveDepthToViewZ(gl_FragCoord.z, uNear, uFar) - perspectiveDepthToViewZ(sd, uNear, uFar)) / 0.08 + 1.0, 0.0, 1.0);
+    vec3 V = normalize(cameraPosition - vW); float F = 1.0 - abs(dot(normalize(vN), V));
+    vec3 q = vW * vec3(7.0, 4.0, 7.0) + vec3(uSeed, -uTime * 3.4, 0.0);
+    vec2 rip = vec2(ga_n(q), ga_n(q + vec3(9.1, 3.3, 5.7))) - 0.5;
+    float m = (0.35 + 0.65 * F) * uFade * vis * 0.9;
+    gl_FragColor = vec4(rip * 2.6 * m, m, 1.0);
+  }`;
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _w = new THREE.Vector3();
 const rnd = (a = 1) => (Math.random() * 2 - 1) * a;
 const ease = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
@@ -173,8 +192,28 @@ export function extractArm(root) {
     if (d === 0) ax = new THREE.Vector3().crossVectors(palm, hand).normalize().lerp(hand, 0.5).normalize();
     curl.push(loc(i, ax.negate())); spread.push(loc(i, palm));
   }
+  // ghost proportions (lead 19:40): forearm and fingers elongated, limbs thinned. Each joint gets a stretch matrix in its
+  // own frame (k along the bone toward its child, kp across it); children are re-seated at the stretched lengths.
+  const KS = [[1.15, 0.72], [1.55, 0.68], [1.2, 0.85]]; for (let d = 0; d < 5; d++) for (let k = 0; k < 3; k++) KS.push([d === 0 ? 1.3 : 1.6, 0.8]);
+  const kid = (i) => (i < 2 ? i + 1 : i === 2 ? 3 + 2 * 3 : ((i - 3) % 3) < 2 ? i + 1 : -1);
+  const S = [], Lsr = [];
+  for (let i = 0; i < NB; i++) {
+    const c = kid(i); let ax;
+    if (c >= 0) ax = jp[c].clone().sub(jp[i]); else ax = jp[i].clone().sub(jp[R_par(i)]);
+    ax.normalize(); const al = loc(i, ax); const [k, kp] = KS[i];
+    const m = new THREE.Matrix4(); const e = m.elements;   // kp*I + (k - kp) a a^T
+    const A2 = [al.x, al.y, al.z];
+    for (let r = 0; r < 3; r++) for (let q = 0; q < 3; q++) e[q * 4 + r] = (r === q ? kp : 0) + (k - kp) * A2[r] * A2[q];
+    S.push(m);
+  }
+  function R_par(i) { return par[i]; }
+  // rest locals with the translation scaled by the parent's stretch (rotation untouched)
+  for (let i = 0; i < NB; i++) {
+    const L0 = L[i].clone(); if (par[i] >= 0) { const t = new THREE.Vector3().setFromMatrixPosition(L0).applyMatrix4(S[par[i]]); L0.setPosition(t); }
+    Lsr.push(L0);
+  }
   const chainJ = jp.map((p) => Math.min(1, Math.max(0, p.clone().sub(sh).dot(up) / len)));
-  return { geo, A, L, inv, par, len, elbow: loc(1, elbowAx), wristAx: loc(2, new THREE.Vector3().crossVectors(hand, palm).normalize()), wristTw: loc(2, hand), upperTw: loc(0, uA), curl, spread, chainJ, tris: P.length / 9 };
+  return { geo, A, L: Lsr, S, inv, par, kid: Array.from({ length: NB }, (_, i) => kid(i)), len: len * 1.4, elbow: loc(1, elbowAx), wristAx: loc(2, new THREE.Vector3().crossVectors(hand, palm).normalize()), wristTw: loc(2, hand), upperTw: loc(0, uA), curl, spread, chainJ, tris: P.length / 9 };
 }
 
 export class GhostArms {
@@ -186,12 +225,16 @@ export class GhostArms {
     const mk = (shell) => new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, transparent: true, depthWrite: false, depthTest: true,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendEquation: THREE.AddEquation, side: shell ? THREE.DoubleSide : THREE.FrontSide,
       uniforms: { uB: { value: Array.from({ length: NB }, () => new THREE.Matrix4()) }, uShell: { value: shell ? 1 : 0 }, uTime: { value: 0 }, uScale: { value: 1 }, uBurn: { value: 0 }, uFade: { value: 0 }, uGround: { value: -1e4 }, uSeed: { value: 0 }, uInt: { value: 1 } } });
+    this.distGeo = R.geo.clone(); this.distGeo.setDrawRange(0, 0);   // (DISTORT_SCENE: a non-zero draw range switches the pass on)
     for (let i = 0; i < POOL; i++) {
       const g = new THREE.Group(); g.visible = false;
       const body = new THREE.Mesh(R.geo, mk(false)), shell = new THREE.Mesh(R.geo, mk(true));
       shell.material.uniforms.uB = body.material.uniforms.uB;   // one pose for both
       for (const m of [body, shell]) { m.frustumCulled = false; m.castShadow = m.receiveShadow = false; m.userData.noVelocity = true; g.add(m); }
       body.renderOrder = 5; shell.renderOrder = 6;
+      const dist = new THREE.Mesh(this.distGeo, new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: DFS, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
+        uniforms: Object.assign({ uB: body.material.uniforms.uB, uShell: { value: 1 }, uTime: body.material.uniforms.uTime, uScale: body.material.uniforms.uScale, uBurn: body.material.uniforms.uBurn, uFade: body.material.uniforms.uFade, uGround: body.material.uniforms.uGround, uSeed: body.material.uniforms.uSeed }, DIST_DEPTH) }));
+      dist.frustumCulled = false; dist.visible = false; dist.userData.noVelocity = true; DISTORT_SCENE.add(dist); g.userData.dist = dist;
       this.scene.add(g);
       this.pool.push({ g, body, shell, live: false, W: Array.from({ length: NB }, () => new THREE.Matrix4()), jw: Array.from({ length: NB }, () => new THREE.Vector3()) });
     }
@@ -202,7 +245,7 @@ export class GhostArms {
     const a = this.pool.find((s) => !s.live) || this.pool.reduce((x, y) => (x.t0 < y.t0 ? x : y));
     Object.assign(a, { live: true, t0: this.time + delay, pos: pos.clone(), yaw: Math.atan2(face.x, face.z), scale, mirror, life,
       seed: Math.random() * 100, rise: 0.3 + Math.random() * 0.2, claw: 1.2 + Math.random() * 0.8, per: 0.65 + Math.random() * 0.35,
-      lean0: Math.random() * 0.12, tiltZ: rnd(0.3), emitAcc: 0 });
+      lean0: Math.random() * 0.12, tiltZ: rnd(0.22), emitAcc: 0 });
     a.burnDur = Math.max(0.6, life - a.rise - a.claw);
     a.g.visible = false;
     for (const m of [a.body, a.shell]) { const u = m.material.uniforms; u.uSeed.value = a.seed; u.uScale.value = scale; u.uGround.value = pos.y; }
@@ -223,8 +266,8 @@ export class GhostArms {
     rot(0, R.upperTw, wr(5.3) * 0.3);
     let grip = cl > 0 ? (1 - reach) * sm(0, 0.3, cl) : 0.15 + 0.25 * (1 - rise);   // fingers clench as it pulls
     if (this.dbg) grip = this.dbg.grip;
-    W[1].multiplyMatrices(W[0], R.L[1]); rot(1, R.elbow, -0.1 + 0.25 * (1 - rise) + 0.5 * (1 - reach) * sm(0, 0.3, cl) + wr(6.2, 1.6) * 0.18);
-    W[2].multiplyMatrices(W[1], R.L[2]); rot(2, R.wristAx, 0.15 + 0.55 * grip + wr(7.7, 2.0) * 0.25); rot(2, R.wristTw, wr(8.9, 1.4) * 0.35);
+    W[1].multiplyMatrices(W[0], R.L[1]); rot(1, R.elbow, -0.1 + 0.25 * (1 - rise) + 0.35 * (1 - reach) * sm(0, 0.3, cl) + wr(6.2, 1.6) * 0.18);
+    W[2].multiplyMatrices(W[1], R.L[2]); rot(2, R.wristAx, 0.05 + 0.35 * grip + wr(7.7, 2.0) * 0.22); rot(2, R.wristTw, wr(8.9, 1.4) * 0.35);
     for (let d = 0; d < 5; d++) for (let k = 0; k < 3; k++) {
       const i = 3 + d * 3 + k, p = R.par[i];
       W[i].multiplyMatrices(W[p], R.L[i]);
@@ -234,11 +277,12 @@ export class GhostArms {
       if (k === 0 && d > 0) rot(i, R.spread[i], (d - 2.5) * 0.12 * (1 - g) * (1 + wr(11 + d) * 0.4));
     }
     const U = a.body.material.uniforms.uB.value;
-    for (let i = 0; i < NB; i++) { U[i].multiplyMatrices(W[i], R.inv[i]); a.jw[i].setFromMatrixPosition(W[i]); }
+    for (let i = 0; i < NB; i++) { U[i].multiplyMatrices(W[i], R.S[i]).multiply(R.inv[i]); a.jw[i].setFromMatrixPosition(W[i]); }
     return { rise, burnT };
   }
   update(dt, cam) {
     this.time += dt; const T = this.time, gp = this.gp;
+    if (this.distGeo) { let any = false; for (const a of this.pool) { const on = a.live && a.g.visible; a.g.userData.dist.visible = on; any = any || (a.live && T >= a.t0); } this.distGeo.setDrawRange(0, any ? Infinity : 0); }
     for (const a of this.pool) {
       if (!a.live) continue;
       const t = T - a.t0; if (t < 0) { a.g.visible = false; continue; }
@@ -249,23 +293,28 @@ export class GhostArms {
       a.g.position.copy(a.pos); a.g.position.y += (-1.02 + 0.74 * rise + 0.03 * Math.sin(t * 3 + a.seed)) * this.rig.len * sc;
       a.g.rotation.set(0, a.yaw, 0); a.g.scale.set(a.mirror ? -sc : sc, sc, sc); a.g.visible = true;
       a.g.updateMatrixWorld(true);
+      { const D = a.g.userData.dist; D.matrixAutoUpdate = false; D.matrix.copy(a.g.matrixWorld); }
       const fade = sm(0, 0.15, t) * (1 - sm(0.85, 1.0, burnT));
       for (const m of [a.body, a.shell]) { const u = m.material.uniforms; u.uTime.value = T; u.uBurn.value = burnT; u.uFade.value = fade; }
       if (!gp) continue;
-      // flame licks + embers: at the hand while it claws, along the burn front while it burns away
+      // flame streaming UP off the whole arm (it is made of ghostflame): fine points at random spots along its bones, a
+      // few flipbook licks, embers; while it burns away the emission gathers at the burn front
       gp.forceRed = false;
-      const front = 1.05 - burnT * 1.25, M = a.g.matrixWorld;
-      a.emitAcc += dt * (burnT > 0 ? 900 : 320) * fade;
-      let n = Math.floor(a.emitAcc); a.emitAcc -= n; n = Math.min(n, 120);
-      const R = this.rig;
+      const front = 1.05 - burnT * 1.25, M = a.g.matrixWorld, R = this.rig;
+      a.emitAcc += dt * (burnT > 0 ? 1100 : 650) * fade * (0.5 + Math.random());
+      let n = Math.floor(a.emitAcc); a.emitAcc -= n; n = Math.min(n, 160);
+      const kz = Math.min(1.4, sc / 3);
       for (let k = 0; k < n; k++) {
         let i;
-        if (burnT > 0) { let best = 0, bd = 9; for (let tries = 0; tries < 4; tries++) { const j = Math.random() * 18 | 0, dd = Math.abs(R.chainJ[j] - front + 0.05 * Math.random()); if (dd < bd) { bd = dd; best = j; } } i = best; }
-        else i = 2 + (Math.random() * 16 | 0);
-        _v.copy(a.jw[i]).applyMatrix4(M); if (_v.y < a.pos.y) continue;
-        _v.x += rnd(0.05 * sc); _v.y += rnd(0.05 * sc); _v.z += rnd(0.05 * sc);
-        if (burnT > 0 && Math.random() < 0.05) { gp.emit(_v.clone(), _w.set(rnd(0.2), 0.5 + Math.random() * 0.8, rnd(0.2)).clone(), 0.45 + Math.random() * 0.35, 12, (0.008 + Math.random() * 0.006) * Math.min(1.4, sc / 3)); continue; }   // flipbook flame licks off the burn edge (ghost-lit fluid-sim fire)
-        if (Math.random() < 0.82) gp.emit(_v.clone(), _w.set(rnd(0.3), 0.7 + Math.random() * 1.4, rnd(0.3)).clone(), 0.35 + Math.random() * 0.45, 20.4, 0.022 + Math.random() * 0.012);
+        if (burnT > 0 && Math.random() < 0.75) { let best = 0, bd = 9; for (let tries = 0; tries < 4; tries++) { const j = Math.random() * 18 | 0, dd = Math.abs(R.chainJ[j] - front + 0.05 * Math.random()); if (dd < bd) { bd = dd; best = j; } } i = best; }
+        else i = Math.random() < 0.35 ? (Math.random() * 3 | 0) : 3 + (Math.random() * 15 | 0);
+        if (burnT > 0 && R.chainJ[i] > front + 0.05) continue;   // (nothing left up there)
+        const c = R.kid[i]; const u = Math.random();
+        _v.copy(a.jw[i]); if (c >= 0) _v.lerp(a.jw[c], u); _v.applyMatrix4(M); if (_v.y < a.pos.y + 0.05) continue;
+        const r = (i < 2 ? 0.06 : 0.025) * sc; _v.x += rnd(r); _v.y += rnd(r); _v.z += rnd(r);
+        const q = Math.random();
+        if (q < (burnT > 0 ? 0.06 : 0.025)) gp.emit(_v.clone(), _w.set(rnd(0.2), 0.5 + Math.random() * 0.8, rnd(0.2)).clone(), 0.4 + Math.random() * 0.35, 12, (0.007 + Math.random() * 0.006) * kz);   // flipbook lick (fluid-sim fire, ghost-lit)
+        else if (q < 0.9) gp.emit(_v.clone(), _w.set(rnd(0.25), 0.8 + Math.random() * 1.6, rnd(0.25)).clone(), 0.3 + Math.random() * 0.45, 20.4, 0.018 + Math.random() * 0.012);
         else gp.emit(_v.clone(), _w.set(rnd(0.6), 0.6 + Math.random() * 1.6, rnd(0.6)).clone(), 0.7 + Math.random() * 0.8, 21, 0.002 + Math.random() * 0.002);
       }
       gp.forceRed = null;
