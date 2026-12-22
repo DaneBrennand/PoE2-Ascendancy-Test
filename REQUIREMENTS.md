@@ -659,3 +659,4 @@ UI
 - ❌ (15:34) Boss music: user-supplied "The_Arbiter_of_Divinity.mp3" plays when the boss appears (loop, fades on boss/player death). Elden Ring style fog wall rises to block the player into the boss room when the fight starts; clears on boss death. (branch bossintro)
 - 🟡 (15:35) Look defaults set to the user's picks: Kodak 2383 · Cineon, strength 65%, exposure +0.2 EV, contrast 1.10, saturation 1.00, vignette 45%, CA 4.00 px.
 - ❌ (15:38, image dash_legs_1538.png) Dash attacks: legs COMPLETELY dragged behind, as if stuck to footprints far back; regression since the human form was added. TOP PRIORITY: bisect + fix (branch feetfix)
+- 🟡 (15:45) Dash/lunge feet fix shipped (feetfix-dash 09a9a44): clip-moved feet release + re-plant, fast bursts hand feet to the clip, chase steps, leash ≤14 cm; max foot lag 104-128 cm → 4-20 cm across sprint/leap/dash/roll/Lacerate. Open: jump→light_a landing 40 cm.
