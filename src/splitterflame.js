@@ -80,7 +80,7 @@ const SHEET_FS = '#include <packing>\n' + /* glsl */`
     ${PAL}
     float dens = smoothstep(0.0, 0.12, shape), body = smoothstep(0.1, 0.45, shape);
     vec3 c = deep * dens * 1.2 + mid * body * 0.5 + hot * rg * rg * rg * body * 0.2;
-    c *= win * 0.55 * eo * uInt * softAt(0.25) * smoothstep(0.0, 0.08, y + 0.02);
+    c *= win * 0.16 * eo * uInt * softAt(0.25) * smoothstep(0.0, 0.08, y + 0.02);
     gl_FragColor = vec4(c, 0.0);
   }`;
 
@@ -88,15 +88,17 @@ const SHEET_FS = '#include <packing>\n' + /* glsl */`
 const TONGUE_VS = /* glsl */`
   attribute vec4 iA; attribute vec4 iB; attribute vec4 iC;   // iA: pos, birth; iB: life, seed, width, height; iC: frame rate, sway phase, mirror, lean
   uniform float uTime;
-  varying vec2 vUv; varying float vFrame, vEnv, vMir, vSoft, vFade, vSeed;
+  varying vec2 vUv; varying float vFrame, vEnv, vMir, vSoft, vFade, vSeed, vAlong;
   ${NOISE}
   void main(){
     float age = uTime - iA.w, t = uTime; float s = iA.x * 0.7071 + iA.z * 0.7071;
     vEnv = wallEnv(age, iB.x, s, t);
-    float H = iB.w * (0.22 + 0.95 * clumpH(s, t)) * (0.35 + 0.65 * vEnv), Wd = iB.z * (0.75 + 0.25 * vEnv);
+    float H = iB.w * (0.08 + 1.05 * clumpH(s, t)) * (0.35 + 0.65 * vEnv), Wd = iB.z * (0.75 + 0.25 * vEnv);
     vec3 view = normalize(iA.xyz - cameraPosition);
     vec3 camR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
-    float sw = sin(t * 1.7 + iC.y) * 0.08 + sin(t * 3.1 + iC.y * 2.3) * 0.05 + iC.w;
+    float sw = sin(t * 1.7 + iC.y) * 0.08 + sin(t * 3.1 + iC.y * 2.3) * 0.05;
+    // seen down the wall's length the cards pile up on screen: thin them by how foreshortened the line is
+    vec3 ld = vec3(cos(iC.w), 0.0, sin(iC.w)); vAlong = mix(0.22, 1.0, smoothstep(0.15, 0.75, length(cross(view, ld))));
     vec3 up = normalize(vec3(0.0, 1.0, 0.0) + camR * sw);
     vec3 r = cross(up, view); float rl = length(r); vec3 right = rl > 1e-3 ? r / rl : camR;
     vec3 p = iA.xyz + right * position.x * Wd + up * (position.y * H - 0.08 * H);
@@ -107,7 +109,7 @@ const TONGUE_VS = /* glsl */`
   }`;
 const TONGUE_FS = '#include <packing>\n' + /* glsl */`
   uniform sampler2D tFlame; uniform float uInt;
-  varying vec2 vUv; varying float vFrame, vEnv, vMir, vSoft, vFade, vSeed;
+  varying vec2 vUv; varying float vFrame, vEnv, vMir, vSoft, vFade, vSeed, vAlong;
   ${DEPTH_SOFT}
   vec4 frameAt(float f, vec2 uv){ vec2 cell = vec2(mod(f, 8.0), floor(f / 8.0));
     return texture2D(tFlame, vec2((cell.x + uv.x) / 8.0, 1.0 - (cell.y + 1.0 - uv.y) / 8.0)); }
@@ -121,11 +123,11 @@ const TONGUE_FS = '#include <packing>\n' + /* glsl */`
     float er = (1.0 - vEnv) * 0.35; T = clamp((T - er) / max(0.2, 1.0 - er), 0.0, 1.0);
     if (T <= 0.004) discard;
     ${PAL}
-    vec3 c = mix(deep * 0.9, mid * 0.75, smoothstep(0.05, 0.4, T));
-    c = mix(c, hot * 0.9, smoothstep(0.38, 0.7, T)); c = mix(c, core * 1.2, smoothstep(0.7, 1.0, T));
+    vec3 c = mix(deep * 0.9, mid * 0.7, smoothstep(0.05, 0.45, T));
+    c = mix(c, hot * 0.85, smoothstep(0.5, 0.82, T)); c = mix(c, core, smoothstep(0.85, 1.0, T));
     float a = smoothstep(0.0, 0.25, T);
     float fl = 0.85 + 0.15 * sin(vFrame * 1.7 + vSeed * 40.0);   // flicker
-    gl_FragColor = vec4(c * a * fl * uInt * softAt(vSoft) * vFade, 0.0);
+    gl_FragColor = vec4(c * a * fl * uInt * softAt(vSoft) * vFade * vAlong * 0.4, 0.0);
   }`;
 
 // ---- 4. heat shimmer (distortion pass height field: rg = signed offset, b = mask)
@@ -198,7 +200,7 @@ export class SplitterFlame {
     q.dir = w.fwd; this.pts.push(q);
     // its flipbook tongues: random positions around the point (points are 0.32 m apart: these overlap and scatter)
     q.tg = [];
-    const nT = 2 + (Math.random() < 0.6 ? 1 : 0);
+    const nT = 1 + (Math.random() < 0.55 ? 1 : 0);
     for (let i = 0; i < nT; i++) q.tg.push({ a: rnd(0.3), s: rnd(0.16), w: 0.45 + Math.random() * 0.5, h: 1.0 + Math.random() * 1.5, rate: 18 + Math.random() * 14, ph: Math.random() * 6.28, mir: Math.random() < 0.5 ? 1 : 0, lean: rnd(0.06), seed: Math.random(), dt: Math.random() * 0.08 });
     // ghost arms claw up out of the wall, staggered along its first stretch
     const A = w.gsArms || (w.gsArms = { n: 0, next: 0.9 + Math.random() * 0.8, side: Math.random() < 0.5 ? 1 : -1 });
@@ -248,7 +250,7 @@ export class SplitterFlame {
         if (j >= MAXT) break; const o = j * 4; j++;
         TA[o] = q.p.x + q.dir.x * g.a + q.side.x * g.s; TA[o + 1] = q.p.y; TA[o + 2] = q.p.z + q.dir.z * g.a + q.side.z * g.s; TA[o + 3] = q.t + g.dt;
         TB[o] = q.life; TB[o + 1] = g.seed; TB[o + 2] = g.w; TB[o + 3] = g.h;
-        TC[o] = g.rate; TC[o + 1] = g.ph; TC[o + 2] = g.mir; TC[o + 3] = g.lean;
+        TC[o] = g.rate; TC[o + 1] = g.ph; TC[o + 2] = g.mir; TC[o + 3] = Math.atan2(q.dir.z, q.dir.x);
       }
     }
     const up = (ats, cnt) => { for (const a of ats) { a.clearUpdateRanges(); a.addUpdateRange(0, cnt * 4); a.needsUpdate = true; } };
