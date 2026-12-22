@@ -49,7 +49,7 @@ export class Weapons {
     const swordPts = [[0, -0.12, 0, 1], [0, 0.02, 0, 1], [0, 0.2, 0], [0.05, 0.22, 0], [-0.05, 0.22, 0], [0, 0.28, 0], [0, 0.36, 0], [0, 0.52, 0], [0, 0.68, 0], [0, 0.84, 0], [0, 1.0, 0], [0.06, 0.3, 0], [-0.06, 0.3, 0]];
     for (const p of swordPts) { p[0] *= HS; p[1] *= HS; }
     this.sheathCfg = {
-      hipPos: [0.275, 0.106, 0.164], hipDir: [0.06, -0.76, -0.65], falchionRoll: Math.PI,   // (user 10:32: slid up its axis so the buckle sits at the top of the thigh, a little more diagonal; x = tightest rest pose without constant contact, PC scan)
+      hipPos: [0.25, 0.106, 0.164], hipDir: [-0.08, -0.76, -0.45], falchionRoll: Math.PI,   // (user 11:18: hung ON the belt at the side of the hip, the body lying against the thigh: fitted on the bind-pose skin + outfit surface - throat / buckle gaps 0.4 / 0.8 cm, tip leaning ~5 deg in toward the leg; ~30 deg back)
       backOff: [0, 0, -0.02], backRoll: 0.8,   // Montante mount: socket-space offset, roll about the blade axis (rad)
       hipRoll: Math.PI,   // (user 10:18: the hip scabbards read upside down) turned 180 deg about the blade axis, sword re-seated with it
       R1: { pivot: 0.13 * HS, com: 0.45 * HS, out: 0.91 * HS, freq: 1.5, zeta: 0.42, ka: 0.45, kal: 0.25, twist: 0.3, max: 0.21, lim: [0.21, 0.02, 0.17, 0.07], hardMax: 0.45, rad: 0.03, samples: swordPts },
@@ -121,9 +121,9 @@ export class Weapons {
     // body collision capsules (bone segments, radii from the human body + outfit surface around each bone)
     const B = (n) => this.char.bones[this.char.meta.joints.indexOf(n)];
     this.capsules = [
-      ['L_thigh_jntBnd', 'L_knee_jntBnd', 0.095], ['R_thigh_jntBnd', 'R_knee_jntBnd', 0.095],
-      ['L_knee_jntBnd', 'L_ankle_jntBnd', 0.095], ['R_knee_jntBnd', 'R_ankle_jntBnd', 0.095],   // (the loose trouser legs)
-      ['L_thigh_jntBnd', 'R_thigh_jntBnd', 0.135],   // pelvis / buttocks
+      ['L_thigh_jntBnd', 'L_knee_jntBnd', 0.072], ['R_thigh_jntBnd', 'R_knee_jntBnd', 0.072],   // (inside the cloth: the scabbard rests against the leg; it only pushes off when the leg swings into it)
+      ['L_knee_jntBnd', 'L_ankle_jntBnd', 0.06], ['R_knee_jntBnd', 'R_ankle_jntBnd', 0.06],   // (the loose trouser legs)
+      ['L_thigh_jntBnd', 'R_thigh_jntBnd', 0.11],   // pelvis / buttocks
       ['hip_jntBnd', 'spine_2_jntBnd', 0.15], ['spine_2_jntBnd', 'neck_jntBnd', 0.17],   // belly / back, chest / shoulder blades
       ['L_elbow_jntBnd', 'L_wrist_jntBnd', 0.05], ['R_elbow_jntBnd', 'R_wrist_jntBnd', 0.05], ['L_wrist_jntBnd', 'aux_L_Weapon_attachment_jntBnd', 0.055], ['R_wrist_jntBnd', 'aux_R_Weapon_attachment_jntBnd', 0.055],   // forearms / hands swinging past the hilts
       ['L_clavicle_jntBnd', 'L_shoulder_jntBnd', 0.085], ['R_clavicle_jntBnd', 'R_shoulder_jntBnd', 0.085], ['neck_jntBnd', 'head_jntBnd', 0.11],
@@ -185,6 +185,10 @@ export class Weapons {
       const eIo = (S.eIo || (S.eIo = new THREE.Vector3())).set(0, 1, 0).cross(bIn.normalize()).normalize(), eFa = (S.eFa || (S.eFa = new THREE.Vector3())).set(0, 1, 0).cross(eIo).normalize();
       const kl = k2 * 25, cl = cd * 2;
       S.acc = Math.min(S.acc + dt, 0.1); S.hits = 0;
+      // contact allowance: whatever the body overlaps at the REST orientation this frame (<= 2.5 cm: cloth against the
+      // hanging scabbard) is tolerated, so the scabbard rests against the hip / thigh instead of being pushed off it;
+      // anything that moves INTO it beyond that (a swinging leg, an arm, a swing toward the body) pushes it away
+      { const th0 = S.th; S.th = this._zero || (this._zero = new THREE.Vector3()); S.allow = S.allow || new Float32Array(c.samples.length * this.capsules.length); S.allow.fill(0); this._contact(k, S, c, withSword, piv, iq, v[9], S.allow, true); S.th = th0; }
       while (S.acc >= h) {
         S.acc -= h;
         const L = S.th.length(), ax = this._ax(S.th);
@@ -212,17 +216,20 @@ export class Weapons {
     }
   }
   // rotation (rest frame, rad) that would clear the sheath's sample points from the body capsules (0 if none touch)
-  _contact(k, S, c, withSword, piv, iq, out) {
+  _contact(k, S, c, withSword, piv, iq, out, allow = null, record = false) {
     const m = this._ms2 || (this._ms2 = new THREE.Matrix4()), u = this._cu || (this._cu = [0, 1, 2, 3, 4].map(() => new THREE.Vector3()));
     this._sheathMatrix(k, S, m); out.set(0, 0, 0); let n = 0;
-    for (const sp of c.samples) {
+    const nc = this.capsules.length;
+    for (let si = 0; si < c.samples.length; si++) { const sp = c.samples[si];
       if ((!withSword && sp[3]) || Math.abs(sp[1] - c.pivot) < 0.06) continue;   // (the belt ring itself is the fixed point)
       const p = u[0].set(sp[0], sp[1], sp[2]).applyMatrix4(m);
-      for (const C of this.capsules) {
+      for (let ci = 0; ci < nc; ci++) { const C = this.capsules[ci];
         const ab = u[1].subVectors(C.pb, C.pa), t = Math.max(0, Math.min(1, u[2].subVectors(p, C.pa).dot(ab) / Math.max(1e-9, ab.lengthSq())));
         const d = u[2].subVectors(p, u[3].copy(C.pa).addScaledVector(ab, t)), dl = d.length(), R = C.r + c.rad;
         if (dl >= R || dl < 1e-6) continue;
-        d.multiplyScalar((R - dl) / dl); const r = u[3].subVectors(p, piv), rl2 = Math.max(0.02, r.lengthSq());
+        if (record) { allow[si * nc + ci] = Math.min(0.025, R - dl); continue; }
+        const pen = R - dl - (S.allow ? S.allow[si * nc + ci] : 0); if (pen <= 0) continue;
+        d.multiplyScalar(pen / dl); const r = u[3].subVectors(p, piv), rl2 = Math.max(0.02, r.lengthSq());
         out.add(u[4].crossVectors(r, d).divideScalar(rl2)); n++;
       }
     }
