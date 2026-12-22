@@ -75,6 +75,9 @@ const FS = /* glsl */`
       // dark teal ghost-flesh with flame flowing up inside it, a saturated aqua rim, mint only at the very edge
       float body = 0.1 + 0.25 * ch * ch + 0.65 * smoothstep(0.5, 0.88, fl);
       float streak = smoothstep(0.62, 0.95, fl) * (0.4 + 0.6 * F);
+      // the silhouette is flame, not a clean glass edge: noise-eroded at grazing angles, licking upward
+      float rag = ga_fbm(vW * vec3(9.0, 4.0, 9.0) + vec3(uSeed, -uTime * 3.2, 0.0));
+      if (F > 0.72 && rag < 0.35 + (F - 0.72) * 1.6) discard;
       c = deep * body * 1.5 + mid * (pow(F, 2.6) * 0.75 + streak * 0.35) + hot * pow(F, 9.0) * 0.25;
       a = body + F;
       c += mix(mid, hot, edge) * edge * 0.9;   // the burning edge
@@ -294,6 +297,10 @@ export class GhostArms {
       a.g.rotation.set(0, a.yaw, 0); a.g.scale.set(a.mirror ? -sc : sc, sc, sc); a.g.visible = true;
       a.g.updateMatrixWorld(true);
       { const D = a.g.userData.dist; D.matrixAutoUpdate = false; D.matrix.copy(a.g.matrixWorld); }
+      // joint world positions + velocities (wisps leave the arm with its motion)
+      if (!a.ww) { a.ww = Array.from({ length: NB }, () => new THREE.Vector3()); a.wv = Array.from({ length: NB }, () => new THREE.Vector3()); a.wInit = false; }
+      for (let i = 0; i < NB; i++) { _v.copy(a.jw[i]).applyMatrix4(a.g.matrixWorld); if (a.wInit && dt > 1e-4) a.wv[i].subVectors(_v, a.ww[i]).divideScalar(dt).clampLength(0, 8); else a.wv[i].set(0, 0, 0); a.ww[i].copy(_v); }
+      a.wInit = true;
       const fade = sm(0, 0.15, t) * (1 - sm(0.85, 1.0, burnT));
       for (const m of [a.body, a.shell]) { const u = m.material.uniforms; u.uTime.value = T; u.uBurn.value = burnT; u.uFade.value = fade; }
       if (!gp) continue;
@@ -301,8 +308,8 @@ export class GhostArms {
       // few flipbook licks, embers; while it burns away the emission gathers at the burn front
       gp.forceRed = false;
       const front = 1.05 - burnT * 1.25, M = a.g.matrixWorld, R = this.rig;
-      a.emitAcc += dt * (burnT > 0 ? 1100 : 650) * fade * (0.5 + Math.random());
-      let n = Math.floor(a.emitAcc); a.emitAcc -= n; n = Math.min(n, 160);
+      a.emitAcc += dt * (burnT > 0 ? 1300 : 950) * fade * (0.5 + Math.random());
+      let n = Math.floor(a.emitAcc); a.emitAcc -= n; n = Math.min(n, 200);
       const kz = Math.min(1.4, sc / 3);
       for (let k = 0; k < n; k++) {
         let i;
@@ -310,12 +317,14 @@ export class GhostArms {
         else i = Math.random() < 0.35 ? (Math.random() * 3 | 0) : 3 + (Math.random() * 15 | 0);
         if (burnT > 0 && R.chainJ[i] > front + 0.05) continue;   // (nothing left up there)
         const c = R.kid[i]; const u = Math.random();
-        _v.copy(a.jw[i]); if (c >= 0) _v.lerp(a.jw[c], u); _v.applyMatrix4(M); if (_v.y < a.pos.y + 0.05) continue;
+        _v.copy(a.ww[i]); if (c >= 0) _v.lerp(a.ww[c], u); if (_v.y < a.pos.y + 0.05) continue;
+        const av = new THREE.Vector3().copy(a.wv[i]); if (c >= 0) av.lerp(a.wv[c], u); av.multiplyScalar(0.8);
         const r = (i < 2 ? 0.06 : 0.025) * sc; _v.x += rnd(r); _v.y += rnd(r); _v.z += rnd(r);
         const q = Math.random();
-        if (burnT > 0 && q < 0.05) gp.emit(_v.clone(), _w.set(rnd(0.1), 0.15 + Math.random() * 0.3, rnd(0.1)).clone(), 0.3 + Math.random() * 0.25, 12, (0.005 + Math.random() * 0.004) * kz);   // flipbook lick (fluid-sim fire, ghost-lit)
-        else if (q < 0.9) gp.emit(_v.clone(), _w.set(rnd(0.25), 0.8 + Math.random() * 1.6, rnd(0.25)).clone(), 0.3 + Math.random() * 0.45, 20.4, 0.018 + Math.random() * 0.012);
-        else gp.emit(_v.clone(), _w.set(rnd(0.6), 0.6 + Math.random() * 1.6, rnd(0.6)).clone(), 0.7 + Math.random() * 0.8, 21, 0.002 + Math.random() * 0.002);
+        // short flipbook licks clinging to the arm surface (kind 12.25: licks in place), carried with the arm's motion
+        if (q < (burnT > 0 ? 0.07 : 0.04)) gp.emit(_v.clone(), _w.copy(av).add(new THREE.Vector3(rnd(0.08), 0.2 + Math.random() * 0.3, rnd(0.08))).clone(), 0.22 + Math.random() * 0.2, 12.25, (0.004 + Math.random() * 0.003) * kz);
+        else if (q < 0.9) gp.emit(_v.clone(), _w.copy(av).add(new THREE.Vector3(rnd(0.2), 0.7 + Math.random() * 1.4, rnd(0.2))).clone(), 0.3 + Math.random() * 0.45, 20.4, 0.018 + Math.random() * 0.012);
+        else gp.emit(_v.clone(), _w.copy(av).add(new THREE.Vector3(rnd(0.6), 0.6 + Math.random() * 1.6, rnd(0.6))).clone(), 0.7 + Math.random() * 0.8, 21, 0.002 + Math.random() * 0.002);
       }
       gp.forceRed = null;
     }

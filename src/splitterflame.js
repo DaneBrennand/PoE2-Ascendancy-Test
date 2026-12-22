@@ -20,7 +20,7 @@ import { GhostArms } from './ghostarms.js';
 import { DISTORT_SCENE, DIST_DEPTH } from './fx.js';
 
 const v3 = (c, k = 1) => `vec3(${c.map((x) => (x * k).toFixed(4)).join(', ')})`;
-const MAXP = 440, LAYERS = 3, MAXI = MAXP * LAYERS, TPP = 3, MAXT = MAXP * TPP;
+const MAXP = 440, LAYERS = 3, MAXI = MAXP * LAYERS, TPP = 4, MAXT = MAXP * TPP;
 const LAYER = [[0, 1.0, 1.0, 0.0], [0.96, 0.75, 0.8, 0.6], [-0.96, 0.75, 0.72, 0.6]];   // yaw (rad), width (m), height scale, seed offset
 const PAL = `vec3 deep = ${v3(GHOST.deep)}, mid = ${v3(GHOST.mid)}, hot = ${v3(GHOST.hot)}, core = ${v3(GHOST.core)};`;
 const NOISE = /* glsl */`
@@ -80,7 +80,7 @@ const SHEET_FS = '#include <packing>\n' + /* glsl */`
     ${PAL}
     float dens = smoothstep(0.0, 0.12, shape), body = smoothstep(0.1, 0.45, shape);
     vec3 c = deep * dens * 1.2 + mid * body * 0.5 + hot * rg * rg * rg * body * 0.2;
-    c *= win * 0.06 * eo * uInt * softAt(0.25) * smoothstep(0.0, 0.08, y + 0.02);
+    c *= win * 0.14 * eo * uInt * softAt(0.25) * smoothstep(0.0, 0.08, y + 0.02) * (1.0 - smoothstep(0.15, 0.55, y));   // a soft glow at the base only (dark gaps stay dark up high)
     gl_FragColor = vec4(c, 0.0);
   }`;
 
@@ -93,10 +93,10 @@ const TONGUE_VS = /* glsl */`
   void main(){
     float age = uTime - iA.w, t = uTime; float s = iA.x * 0.7071 + iA.z * 0.7071;
     vEnv = wallEnv(age, iB.x, s, t);
-    float cl = clumpH(s, t); float H = iB.w * smoothstep(0.02, 0.16, cl) * (0.4 + 0.9 * cl) * (0.35 + 0.65 * vEnv), Wd = iB.z * (0.75 + 0.25 * vEnv);
+    float cl = clumpH(s, t); float H = iB.w * smoothstep(0.0, 0.12, cl) * (0.6 + 0.55 * cl) * (0.35 + 0.65 * vEnv), Wd = iB.z * (0.75 + 0.25 * vEnv);
     vec3 view = normalize(iA.xyz - cameraPosition);
     vec3 camR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
-    float sw = sin(t * 1.7 + iC.y) * 0.08 + sin(t * 3.1 + iC.y * 2.3) * 0.05;
+    float sw = sin(t * 1.7 + iC.y) * 0.08 + sin(t * 3.1 + iC.y * 2.3) * 0.05 + 0.13 * sin(t * 0.45 + s * 0.23) + 0.06 * sin(t * 0.9 - s * 0.5);   // + a slow wind leaning whole stretches
     // seen down the wall's length the cards pile up on screen: thin them by how foreshortened the line is
     vec3 ld = vec3(cos(iC.w), 0.0, sin(iC.w)); vAlong = mix(0.22, 1.0, smoothstep(0.15, 0.75, length(cross(view, ld))));
     vec3 up = normalize(vec3(0.0, 1.0, 0.0) + camR * sw);
@@ -201,8 +201,8 @@ export class SplitterFlame {
     q.dir = w.fwd; this.pts.push(q);
     // its flipbook tongues: random positions around the point (points are 0.32 m apart: these overlap and scatter)
     q.tg = [];
-    const nT = 2 + (Math.random() < 0.4 ? 1 : 0);
-    for (let i = 0; i < nT; i++) q.tg.push({ a: rnd(0.3), s: rnd(0.16), w: 0.45 + Math.random() * 0.45, h: 1.3 + Math.random() * 0.9, rate: 18 + Math.random() * 14, ph: Math.random() * 6.28, mir: Math.random() < 0.5 ? 1 : 0, lean: rnd(0.06), seed: Math.random(), dt: Math.random() * 0.08 });
+    const nT = 3 + (Math.random() < 0.5 ? 1 : 0);   // a continuous curtain (cards overlap ~2x along the crack)
+    for (let i = 0; i < nT; i++) q.tg.push({ a: rnd(0.3), s: rnd(0.16), w: 0.45 + Math.random() * 0.45, h: 1.7 + Math.random() * 0.8, rate: 18 + Math.random() * 14, ph: Math.random() * 6.28, mir: Math.random() < 0.5 ? 1 : 0, lean: rnd(0.06), seed: Math.random(), dt: Math.random() * 0.08 });
     // ghost arms claw up out of the wall, staggered along its first stretch
     const A = w.gsArms || (w.gsArms = { n: 0, next: 0.9 + Math.random() * 0.8, side: Math.random() < 0.5 ? 1 : -1 });
     if (u >= A.next && u < 20 && A.n < 10) {
@@ -225,6 +225,10 @@ export class SplitterFlame {
       const p = _v.copy(q.p).addScaledVector(q.side, s * Math.abs(s) * 4).addScaledVector(q.dir, a); p.y += 0.02 + Math.random() * Math.random() * 0.3;
       const up = (0.9 + Math.random() * 1.9) * (0.5 + 0.7 * clump);
       gp.emit(p.clone(), _w.set(rnd(0.25), up, rnd(0.25)).addScaledVector(q.side, -s * 0.8).clone(), (0.45 + Math.random() * 0.55) * (0.7 + 0.4 * clump), 20.4, (0.022 + Math.random() * 0.014) * big);
+    }
+    if (Math.random() < dt * 40 * env * near * clump) {   // wisps peeling off the tongue tops, carried up and away by the curl field
+      const p = q.p.clone().addScaledVector(q.dir, rnd(0.3)).addScaledVector(q.side, rnd(0.15)); p.y += (0.9 + Math.random() * 0.9) * (0.6 + 0.6 * clump);
+      for (let k = 0, m = 6 + (Math.random() * 10 | 0); k < m; k++) gp.emit(p.clone().add(_w.set(rnd(0.05), rnd(0.08), rnd(0.05))), new THREE.Vector3(rnd(0.3) + 0.25, 1.0 + Math.random() * 0.8, rnd(0.3)), 0.6 + Math.random() * 0.5, 20.45, 0.02 + Math.random() * 0.01);
     }
     if (Math.random() < dt * 14 * env * near) gp.emit(q.p.clone().add(_w.set(rnd(0.25), 0.2 + Math.random() * 1.0, rnd(0.25))), new THREE.Vector3(rnd(0.5), 1.0 + Math.random() * 1.8, rnd(0.5)), 0.8 + Math.random() * 0.9, 21, 0.002 + Math.random() * 0.0025);
     return n;
