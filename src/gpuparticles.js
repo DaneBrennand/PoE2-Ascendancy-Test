@@ -221,7 +221,7 @@ export class GPUParticles {
             c = mix(vec3(0.09, 0.003, 0.005), vec3(0.025, 0.002, 0.003), smoothstep(0.0, 0.35, age)); if (fract(kind) > 0.1) c *= 0.3;   // 23.25: the revert's in-swirling blood mist - darker still (self-lit: it read as glowing crimson in a dark room)
             a = smoothstep(0.0, 0.05, age) * (1.0 - smoothstep(0.25, 1.0, age)) * 1.6;   // dark arterial, never a pink glow stretch = 0.02; size *= 0.8 + age * 1.2;
             if (fract(kind) > 0.35) {   // 23.4: Berserk-ready blood smoke (bone form) trailing the frost - deep crimson to near-black red, dim, fine motes that build into a soft smoky field (never a puff, never pink)
-              c = mix(vec3(0.13, 0.0, 0.005), vec3(0.035, 0.0, 0.002), smoothstep(0.0, 0.7, age)); a = smoothstep(0.0, 0.15, age) * (1.0 - smoothstep(0.3, 1.0, age)) * 0.5; stretch = 0.01; size *= 0.9 + age * 1.4; }
+              c = mix(vec3(0.075, 0.0, 0.003), vec3(0.02, 0.0, 0.0012), smoothstep(0.0, 0.6, age)); a = smoothstep(0.0, 0.15, age) * (1.0 - smoothstep(0.3, 1.0, age)) * 0.5; stretch = 0.01; size *= 0.9 + age * 1.4; }
           } else if (kind > 20.5) { // frost mote: ice-white glint cooling to glacial blue, twinkling
             float tw = 0.55 + 0.9 * fract(sin(seed * 63.1 + floor(age * 18.0 + seed * 5.0) * 7.3) * 4375.5);
             c = mix(vec3(2.7, 3.2, 3.3), vec3(0.25, 1.45, 1.6), smoothstep(0.0, 0.5, age)) * 0.24 * tw;   // bone-form cyan
