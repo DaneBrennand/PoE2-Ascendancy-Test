@@ -208,9 +208,8 @@ export class SplitterFlame {
     if (u >= A.next) {   // along the whole path (20:00)
       A.next = u + 1.5 + Math.random() * 1.0; A.n++; if (Math.random() < 0.75) A.side = -A.side;
       const p = q.p.clone().addScaledVector(q.dir, rnd(0.3));   // rooted on the crack's centre line (jitter only along it)
-      const yw = rnd(0.7); const f = q.side.clone().multiplyScalar(A.side); const c = Math.cos(yw), s = Math.sin(yw);
-      const face = new THREE.Vector3(f.x * c - f.z * s, 0, f.x * s + f.z * c);
-      this.arms.spawn(p, face, { scale: 1.6 + Math.random() * 0.6, mirror: Math.random() < 0.5, delay: 0.05 + Math.random() * 0.4 + u * 0.03,   // staggered: they claw up in a wave behind the opening cut
+      const yw = Math.random() * Math.PI * 2; const face = new THREE.Vector3(Math.sin(yw), 0, Math.cos(yw));   // any heading along the path
+      this.arms.spawn(p, face, { scale: 1.6 + Math.random() * 0.6, mirror: Math.random() < 0.5, delay: 0.05 + Math.random() * 0.4 + u * 0.02,   // staggered: they claw up in a wave behind the opening cut
          life: 2.6 + Math.random() * 0.8 });
     }
   }

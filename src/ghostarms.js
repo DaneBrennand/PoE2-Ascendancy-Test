@@ -14,7 +14,7 @@ import { DISTORT_SCENE, DIST_DEPTH } from './fx.js';
 
 const v3 = (c, k = 1) => `vec3(${c.map((x) => (x * k).toFixed(4)).join(', ')})`;
 const NB = 18;   // rig joints
-const POOL = 40, NBUCKET = 48;   // (20:00: smaller arms along the whole fissure; the oldest is reused if they ever run out)
+const POOL = 64, NBUCKET = 48;   // (20:00: smaller arms along the whole fissure; the oldest is reused if they ever run out)
 
 const NOISE = /* glsl */`
   vec3 ga_h33(vec3 p){ p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx) * 2.0 - 1.0; }
@@ -249,8 +249,10 @@ export class GhostArms {
     if (!this.rig) return null;
     const a = this.pool.find((s) => !s.live) || this.pool.reduce((x, y) => (x.t0 < y.t0 ? x : y));
     Object.assign(a, { live: true, t0: this.time + delay, pos: pos.clone(), yaw: Math.atan2(face.x, face.z), scale, mirror, life,
-      seed: Math.random() * 100, rise: 0.35 + Math.random() * 0.15, claw: 1.4 + Math.random() * 0.6, speed: 0.85 + Math.random() * 0.3, ph0: Math.random(), emitAcc: 0, wInit: false });
-    a.burnDur = Math.max(0.6, life - a.rise - a.claw);
+      seed: Math.random() * 100, rise: 0.4, claw: 3 + Math.random() * 2, speed: 0.85 + Math.random() * 0.3, ph0: Math.random(), emitAcc: 0, wInit: false,
+      tiltX: rnd(0.18), tiltZ: rnd(0.18) });
+    a.life = a.rise + a.claw + 0.8;   // rise 0.4 s -> loop 3-5 s -> burn away 0.8 s
+    a.burnDur = 0.8;
     a.g.visible = false;
     for (const m of [a.body, a.shell]) { const u = m.material.uniforms; u.uSeed.value = a.seed; u.uScale.value = scale; u.uGround.value = pos.y; }
     return a;
@@ -264,13 +266,14 @@ export class GhostArms {
     // keys over the cycle: reach 0-0.4, grab 0.4-0.55, swipe back 0.55-0.85, release 0.85-1
     const reach = e(0.0, 0.4, ph) * (1 - e(0.55, 0.85, ph));                     // 1 = extended forward
     const grip = Math.max(e(0.4, 0.55, ph) * (1 - e(0.86, 1.0, ph)), 0);         // 1 = fingers closed
-    const sway = Math.sin(ph * Math.PI * 2) * 0.06;
-    const lean = 0.08 + 0.42 * reach - 0.1 * e(0.6, 0.85, ph) * (1 - e(0.9, 1.0, ph));
-    const q = _q.setFromEuler(new THREE.Euler(lean, sway, sway * 0.5, 'YXZ'));
+    // a seamless loop: reach out, claw, swipe across and back (the side sweep), relaxed - never locked straight
+    const swipe = Math.sin(ph * Math.PI * 2 - 1.2) * 0.32, twist = Math.sin(ph * Math.PI * 2 + 0.6) * 0.18;
+    const lean = 0.12 + 0.3 * reach - 0.08 * e(0.6, 0.85, ph) * (1 - e(0.9, 1.0, ph));
+    const q = _q.setFromEuler(new THREE.Euler(lean, twist, swipe, 'YXZ'));
     W[0].makeRotationFromQuaternion(q).multiply(R.A).multiply(R.L[0]);
     const rot = (i, ax, ang) => W[i].multiply(_m.makeRotationAxis(ax, ang));
-    W[1].multiplyMatrices(W[0], R.L[1]); rot(1, R.elbow, 0.55 - 0.45 * reach + 0.15 * grip);
-    W[2].multiplyMatrices(W[1], R.L[2]); rot(2, R.wristAx, -0.15 * reach + 0.35 * grip);
+    W[1].multiplyMatrices(W[0], R.L[1]); rot(1, R.elbow, 0.95 - 0.4 * reach + 0.12 * grip);   // the elbow always keeps a bend (~25-60 deg)
+    W[2].multiplyMatrices(W[1], R.L[2]); rot(2, R.wristAx, 0.1 - 0.15 * reach + 0.3 * grip); rot(2, R.wristTw, swipe * 0.5);
     for (let d = 0; d < 5; d++) for (let k = 0; k < 3; k++) {
       const i = 3 + d * 3 + k, p = R.par[i];
       W[i].multiplyMatrices(W[p], R.L[i]);
@@ -302,7 +305,7 @@ export class GhostArms {
       const sc = a.scale;
       // the root climbs out of the ground (shoulder stays buried), with a little heave
       a.g.position.copy(a.pos); a.g.position.y += (-1.0 + 0.92 * rise) * this.rig.len * sc;   // shoulder ends just under the floor, on the crack's centre line
-      a.g.rotation.set(0, a.yaw, 0); a.g.scale.set(a.mirror ? -sc : sc, sc, sc); a.g.visible = true;
+      a.g.rotation.set(a.tiltX, a.yaw, a.tiltZ, 'YXZ'); a.g.scale.set(a.mirror ? -sc : sc, sc, sc); a.g.visible = true;
       a.g.updateMatrixWorld(true);
       { const D = a.g.userData.dist; D.matrixAutoUpdate = false; D.matrix.copy(a.g.matrixWorld); }
       // joint world positions + velocities (wisps leave the arm with its motion)

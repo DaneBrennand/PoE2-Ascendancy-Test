@@ -26,12 +26,12 @@ export default async function (T) {
     if (pass === 'A') {   // atlas framing at several times (each shot freezes the game for a few frames)
       for (let i = 0; i < 6; i++) await frame();
       await shot('cell6_a_imp', chest(0.6).addScaledVector(fwdV(), 4.0), 1.5, 8.0, 0.3);
-      for (const t of [0.5, 0.9, 1.4, 2.0, 2.7, 3.5]) { while (el() < t) await frame(); await shot('cell6_t' + t.toFixed(1), chest(0.6).addScaledVector(fwdV(), 5.0), 1.5, 8.0, 0.28); }
+      for (const t of [0.5, 0.9, 1.4, 2.0, 2.7, 3.5, 4.5, 5.5]) { while (el() < t) await frame(); await shot('cell6_t' + t.toFixed(1), chest(0.6).addScaledVector(fwdV(), 5.0), 1.5, 8.0, 0.28); }
     } else if (pass === 'B') {   // gameplay camera strip + perf
       // frozen game time, stepped at a fixed 1/60 s: exact game times regardless of the capture cost
       window.__fixedDt = 0; await frame();
       const step = () => new Promise((r) => { window.__fixedDt = 1 / 60; window.__afterRender = () => { window.__fixedDt = 0; window.__afterRender = null; r(); }; });
-      for (let f = 1; f <= 270; f++) { await step(); if (f % 18 === 0) await cap('play_t' + (f / 60).toFixed(2)); }
+      for (let f = 1; f <= 378; f++) { await step(); if (f % 18 === 0) await cap('play_t' + (f / 60).toFixed(2)); }
       window.__fixedDt = undefined;
     } else if (pass === 'C') {   // perf over the whole effect, then close views
       await log('perf wall 0-2.5s', JSON.stringify(await perf(2.5)));
@@ -42,7 +42,7 @@ export default async function (T) {
         if (near) { G.photo.enter(); const ph = document.getElementById('photo'); if (ph) ph.style.display = 'none'; const Ph = G.photo; Ph.target.copy(near.pos).setY(near.pos.y + 0.35); Ph.dist = 2.0; Ph.pitch = 0.03; Ph.yaw = P.yaw + 1.5; Ph.updateCamera(); await frame(); await frame(); await frame(); await cap('armbase'); G.photo.exit(); await frame(); }
         else await log('no arm for the base shot'); }
     }
-    await sleep(4.5);
+    await sleep(6.5);
   };
   await log('perf idle before', JSON.stringify(await perf(1.5)));
   for (const p of ['A', 'B', 'C', 'D']) await run(p);
