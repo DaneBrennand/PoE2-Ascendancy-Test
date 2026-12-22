@@ -313,7 +313,7 @@ export class LungeBeam {
   stream(dt, L, impact) {
     const gp = this.gp; if (!gp || dt <= 0) return;
     if (this.bz) return this.streamBz(dt, L, impact);
-    const RD = THEME.uReady.value;   // (fine-point stream version: soft AA points + per-particle motion blur)
+    const RD = 0 * THEME.uReady.value;   // HELD OFF (lead 18:10: still a uniform spray, not the reference's ribbons) (fine-point stream version: soft AA points + per-particle motion blur)
     if (RD > 0.01) {   // Berserk ready: a deep-red smoky blood wake coiling along and behind the frost lance (an addition - the lance stays frost)
       const d = this.dir, Lv = Math.min(L, 45), e1 = this._e1 || (this._e1 = new THREE.Vector3()), e2 = this._e2 || (this._e2 = new THREE.Vector3());
       e1.set(-d.z, 0, d.x).normalize(); e2.crossVectors(d, e1); const sw = this.swirl = (this.swirl || 0) + dt * 6.0;

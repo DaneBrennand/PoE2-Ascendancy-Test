@@ -698,3 +698,4 @@ UI
 - 🟡 (18:02/18:04) Opening screen: S O U L S L A Y E R (regular weight, tighter spacing .32em) on its own line, then 'Secret Duelist Ascendancy - Concept Vertical Slice' with 'Secret' in red and 'Concept Vertical Slice' in italics; tab title updated.
 - 🟡 (18:04) All opening-screen text has a 0-distance blurred drop shadow (soft dark glow).
 - 🟡 (18:05) Opening subtitle 'Secret Duelist Ascendancy - Concept Vertical Slice' not bold (regular weight).
+- 🟡 (18:10) Shipped from ready3: bone slice pink streak removed (30% un-recoloured arc motes), Berserk GS running heavy fires the red beam, beams build up along the blade grip→tip then launch from the tip (bone + Berserk). Berserk-ready red fine-point streams HELD OFF in the build: still a uniform speckle spray, not the reference's flowing ribbons — iterating.

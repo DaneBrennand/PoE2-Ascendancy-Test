@@ -410,7 +410,7 @@ export class FX {
             this.gp.emit(p, v.clone().multiplyScalar(0.025).add(new THREE.Vector3((Math.random() - 0.5) * 0.3, Math.random() * 0.25, (Math.random() - 0.5) * 0.3)), 0.7 + Math.random() * 0.6, 10, 0.01 + Math.random() * 0.008); }
           {   // Berserk ready: deep-crimson blood STREAMS following the frost - very fine points (23.4, ~1-2 px) laid in a sheet
               // just behind the arc between last frame and this one; the nested curl flow then rolls the sheet into ribbons
-            const R = THEME.uReady.value, N1 = b.pts.length - 1, P0 = tr.lastPts, vd = this._vd || (this._vd = new THREE.Vector3()), a0 = this._a0 || (this._a0 = new THREE.Vector3()), a1 = this._a1 || (this._a1 = new THREE.Vector3());
+            const R = 0 * THEME.uReady.value, N1 = b.pts.length - 1, P0 = tr.lastPts, vd = this._vd || (this._vd = new THREE.Vector3()), a0 = this._a0 || (this._a0 = new THREE.Vector3()), a1 = this._a1 || (this._a1 = new THREE.Vector3());
             // random points anywhere in the band swept between last frame's blade and this one's (a thin volume): the smooth curl
             // flow then rolls the band into ribbons (density from the number of points)
             if (R > 0.01 && P0 && P0.length === b.pts.length) for (let i = 0, n = Math.min(2600, Math.floor(R * dt * 150000 + Math.random())); i < n; i++) {
