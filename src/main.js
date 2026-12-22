@@ -250,7 +250,7 @@ const particlePass = new (class extends Pass { constructor(){ super(); this.need
     r.setRenderTarget(this.renderToScreen ? null : w); cQuad.render(r);
   } })();
 composer.addPass(particlePass);
-const mblur = new MotionBlurPass(scene, camera, renderer, { strength: 0.8, cameraStrength: 0.4 });
+const mblur = new MotionBlurPass(scene, camera, renderer, { strength: 1.2, cameraStrength: 0.6 });
 mblur.enabled = !params.has('nomb');
 composer.addPass(mblur);
 // NaN / Inf kill before bloom: one bad pixel otherwise spreads through the bloom mip chain into a white square

@@ -2,8 +2,7 @@
 //  1. Velocity pass: every moving object (skinned meshes with previous-frame bones, objects whose world matrix changed)
 //     writes its true screen-space velocity (previous model + previous camera reprojection) and a "dynamic" flag.
 //  2. Camera velocity for static geometry and the sky is reconstructed from the depth buffer and the previous
-//     view-projection, then weighted by view distance: distant scenery smears on fast camera moves, while things near
-//     the camera (and the character the camera tracks) stay sharp. Camera blur is also gated so slow orbiting doesn't blur.
+//     view-projection (every distance alike; what the camera tracks moves little on screen and so stays sharp).
 //  3. Tile max (max velocity per NxN tile) -> neighbour max (3x3 tiles), so blur can spread past object silhouettes.
 //  4. Reconstruction filter (McGuire 2012 + Jimenez 2014 additions): jittered samples along the dominant
 //     neighbourhood velocity, with soft depth comparison so foreground blurs over background, never the reverse.
@@ -44,12 +43,10 @@ const VEL_VS = /* glsl */`
     vPrev = uPrevViewProj * uPrevModel * vec4( prevT, 1.0 );
     gl_Position = projectionMatrix * modelViewMatrix * vec4( transformed, 1.0 );
   }`;
-// Shutter model (object motion), in pixels per 1/60 s at a 1440p reference:
-//  - soft knee: below ~1-6 px (idle, slow motion) the image stays crisp;
-//  - the open fraction of the shutter grows with speed (SHUTTER_LO -> strength), so only the fast actions smear long;
-//  - a surface that only moves on screen because the camera does is treated as camera motion (cameraStrength);
-//  - at dash / flip speeds part of the motion through the WORLD also counts, so a body the camera is chasing streaks.
-const SHUTTER_LO = 0.45, DRAG = 0.4, MAX_BLUR = 96, TILE_MAX = 64;
+// Shutter model: plain velocity blur. Streak = velocity (normalised to 1/60 s) x shutter fraction - linear, with no speed
+// thresholds or fast-action weighting, so slow things are crisp only because they move little. Object motion and camera
+// motion have their own shutter (cameraStrength is lower). MAX_* are the streak clamps in pixels at 1440p.
+const MAX_BLUR = 128, MAX_CAM_BLUR = 80, TILE_MAX = 64;
 const VEL_FS = /* glsl */`
   uniform sampler2D uAlphaMap; uniform float uAlphaTest; uniform float uDynamic;
   varying vec4 vCur; varying vec4 vPrev; varying vec2 vUv;
@@ -73,7 +70,7 @@ function makeVelMat(skinned) {
 const QUAD_VS = 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.0,1.0); }';
 
 export class MotionBlurPass extends Pass {
-  constructor(scene, camera, renderer, { tile = 36, samples = 28, strength = 0.8, cameraStrength = 0.35 } = {}) {
+  constructor(scene, camera, renderer, { tile = 36, samples = 32, strength = 1.2, cameraStrength = 0.6 } = {}) {
     super();
     this.scene = scene; this.camera = camera; this.renderer = renderer;
     this.tile = tile; this.samples = samples; this.strength = strength; this.cameraStrength = cameraStrength;
@@ -92,8 +89,8 @@ export class MotionBlurPass extends Pass {
     // ---- combine: object velocity where dynamic, depth-weighted camera velocity elsewhere; output in pixels + view distance
     this.combQuad = new FullScreenQuad(new THREE.ShaderMaterial({ vertexShader: QUAD_VS,
       uniforms: { tVel: { value: null }, tDepth: { value: null }, uInvVP: { value: new THREE.Matrix4() }, uPrevVP: { value: new THREE.Matrix4() },
-        uCamPos: { value: new THREE.Vector3() }, uRes: { value: new THREE.Vector2() }, uScale: { value: 1 }, uCamScale: { value: 1 }, uShutter: { value: 1 }, uStrength: { value: strength }, uMaxPx: { value: 48 }, uObjMaxPx: { value: MAX_BLUR }, uRef: { value: 1 } },
-      fragmentShader: `uniform sampler2D tVel, tDepth; uniform mat4 uInvVP, uPrevVP; uniform vec3 uCamPos; uniform vec2 uRes; uniform float uScale, uCamScale, uShutter, uStrength, uMaxPx, uObjMaxPx, uRef; varying vec2 vUv;
+        uCamPos: { value: new THREE.Vector3() }, uRes: { value: new THREE.Vector2() }, uCamScale: { value: 1 }, uShutter: { value: 1 }, uStrength: { value: strength }, uMaxPx: { value: 48 }, uObjMaxPx: { value: MAX_BLUR } },
+      fragmentShader: `uniform sampler2D tVel, tDepth; uniform mat4 uInvVP, uPrevVP; uniform vec3 uCamPos; uniform vec2 uRes; uniform float uCamScale, uShutter, uStrength, uMaxPx, uObjMaxPx; varying vec2 vUv;
         void main(){
           vec4 vo = texture2D(tVel, vUv);
           float d = texture2D(tDepth, vUv).r;
@@ -102,24 +99,16 @@ export class MotionBlurPass extends Pass {
           float dist = distance(wp.xyz, uCamPos);
           vec4 pp = uPrevVP * vec4(wp.xyz, 1.0);
           vec2 vCam = pp.w > 1e-4 ? (vUv - (pp.xy / pp.w * 0.5 + 0.5)) : vec2(0.0);
-          vec2 vPix; float maxPx = uMaxPx;
+          // camera motion of this surface, pixels per 1/60 s (rotation and translation alike, at every distance)
+          vec2 cp = vCam * uRes * uShutter;
+          vec2 vPix = cp * uCamScale; float maxPx = uMaxPx;
           if (vo.z > 0.5) {
-            vec2 v = vo.xy * uRes * uScale;                              // true screen-space motion of animated objects, per 1/60 s
-            vec2 world = v - vCam * uRes * uScale;                       // the part that is the object's own motion
-            float w = length(world) / uRef;
-            v += world * ${DRAG.toFixed(2)} * smoothstep(30.0, 75.0, w);
-            float L = length(v) / uRef;
-            float shutter = mix(${SHUTTER_LO.toFixed(2)}, uStrength, smoothstep(10.0, 45.0, L)) * smoothstep(0.8, 6.0, L);
-            vPix = v * mix(uCamScale, shutter, smoothstep(1.5, 8.0, w));
+            // skinned / moved meshes: true screen-space velocity. A surface at rest in the world (planted foot, idle foe) moves only
+            // because of the camera and gets the camera's shutter like the floor under it; own motion gets the object shutter
+            vec2 v = vo.xy * uRes * uShutter;
+            float own = length(v - cp), a = own / (own + length(cp) + 1e-3);
+            vPix = v * mix(uCamScale, uStrength, a);
             maxPx = uObjMaxPx;
-          } else {
-            // camera motion in pixels per 1/60 s: the gate must judge the camera's SPEED, not this frame's step - gated on the
-            // raw per-frame displacement, every long frame (a hitch, a GC pause) opened it and that one frame smeared the whole
-            // floor sideways (the "world textures spazzing / limestone randomly flickering" report), then the next frame snapped sharp
-            vec2 cp = vCam * uRes * uShutter;
-            float w = smoothstep(4.0, 30.0, dist);                       // near = sharp, far scenery = full camera blur
-            float gate = smoothstep(2.0, 7.0, length(cp));               // ignore slow, steady camera motion
-            vPix = cp * w * gate * uCamScale;
           }
           float l = length(vPix); if (!(l < 1e4)) vPix = vec2(0.0); else if (l > maxPx) vPix *= maxPx / l;
           gl_FragColor = vec4(vPix, d >= 1.0 ? 1e4 : dist, 1.0);
@@ -170,7 +159,7 @@ export class MotionBlurPass extends Pass {
   setSize(w, h) {
     const ref = h / 1440;   // every pixel figure is quoted at 1440p
     this.tile = Math.max(16, Math.min(TILE_MAX, Math.ceil(MAX_BLUR * 0.5 * ref)));   // a tile covers half the longest streak
-    const cu = this.combQuad.material.uniforms; cu.uRef.value = ref; cu.uObjMaxPx.value = Math.min(2 * this.tile, MAX_BLUR * ref);
+    const cu = this.combQuad.material.uniforms; cu.uObjMaxPx.value = Math.min(2 * this.tile, MAX_BLUR * ref); cu.uMaxPx.value = Math.min(2 * this.tile, MAX_CAM_BLUR * ref);
     this.velRT.setSize(w, h); this.velC.setSize(w, h);
     const tw = Math.ceil(w / this.tile), th = Math.ceil(h / this.tile);
     this.tileRT.setSize(tw, th); this.nbRT.setSize(tw, th);
@@ -236,7 +225,7 @@ export class MotionBlurPass extends Pass {
     cu.tVel.value = this.velRT.texture; cu.tDepth.value = this.velRT.depthTexture;
     this.invCurVP.copy(this.curVP).invert(); cu.uInvVP.value.copy(this.invCurVP); cu.uPrevVP.value.copy(this.prevVP);
     cu.uCamPos.value.setFromMatrixPosition(this.camera.matrixWorld);
-    cu.uScale.value = this.scale; cu.uStrength.value = this.strength; cu.uShutter.value = this.scale; cu.uCamScale.value = this.cameraStrength;
+    cu.uStrength.value = this.strength; cu.uShutter.value = this.scale; cu.uCamScale.value = this.cameraStrength;
     renderer.setRenderTarget(this.velC); this.combQuad.render(renderer);
     // ---- 3. tile max + neighbour max
     this.tileQuad.material.uniforms.tVel.value = this.velC.texture; renderer.setRenderTarget(this.tileRT); this.tileQuad.render(renderer);
