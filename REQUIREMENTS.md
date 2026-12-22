@@ -701,3 +701,4 @@ UI
 - 🟡 (18:10) Shipped from ready3: bone slice pink streak removed (30% un-recoloured arc motes), Berserk GS running heavy fires the red beam, beams build up along the blade grip→tip then launch from the tip (bone + Berserk). Berserk-ready red fine-point streams HELD OFF in the build: still a uniform speckle spray, not the reference's flowing ribbons — iterating.
 - ❌ (18:08) X skill: replace the blade-coating buff with a smaller nova (bone = cyan ghostflame nova, Berserk = red nova), damaging nearby enemies. (branch xnova)
 - ❌ (18:08) Human form X (KBM R): a warcry — physical force blast that buffs stamina recovery. (branch xnova)
+- 🟡 (18:10) User liked the ready3 fine-point red fields seen in a test run — re-enabled in the build for testing.
