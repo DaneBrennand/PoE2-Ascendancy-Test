@@ -11,11 +11,11 @@ export const SFX = {
   foot_walk: { gain: 0.32, max: 4, rev: 0.12, rv: 0.06, gv: 0.2 }, foot_run: { gain: 0.4, max: 4, rev: 0.12, rv: 0.06, gv: 0.2 },
   foot_scuff: { gain: 0.35, max: 2 }, land: { gain: 0.8, max: 2 }, roll: { gain: 0.75, max: 2 }, backstep: { gain: 0.65, max: 2 }, sidestep: { gain: 0.65, max: 2 },
   // blades
-  // bone / Berserk swings: the heavy, oomphy sets
-  sw_dual: { gain: 1.0, max: 6, rv: 0.08, down: true }, sw_dual_heavy: { gain: 1.1, max: 4, rv: 0.07, down: true }, sw_gs: { gain: 1.15, max: 4, rv: 0.07, down: true }, sw_gs_heavy: { gain: 1.2, max: 3, rev: 0.3, rv: 0.06, down: true },
+  // bone / Berserk swings: the heavy, oomphy sets (no random pitch on any swing: user, no whip-like pitched-up swings)
+  sw_dual: { gain: 1.0, max: 6, rv: 0 }, sw_dual_heavy: { gain: 1.1, max: 4, rv: 0 }, sw_gs: { gain: 1.15, max: 4, rv: 0 }, sw_gs_heavy: { gain: 1.2, max: 3, rev: 0.3, rv: 0 },
   // human swings: dry, crisp steel (swh_ = slice-led; swk_ = the earlier set, kept for the user's take picks)
-  swh_dual: { gain: 1.0, max: 6, rv: 0.05, gv: 0.08, rev: 0.05 }, swh_dual_heavy: { gain: 1.1, max: 4, rv: 0.045, gv: 0.08, rev: 0.05 }, swh_gs: { gain: 1.1, max: 4, rv: 0.045, gv: 0.08, rev: 0.06 }, swh_gs_heavy: { gain: 1.15, max: 3, rv: 0.04, gv: 0.08, rev: 0.07 },
-  swk_dual: { gain: 1.0, max: 6, rv: 0.05, gv: 0.08, rev: 0.05 }, swk_dual_heavy: { gain: 1.1, max: 4, rv: 0.045, gv: 0.08, rev: 0.05 }, swk_gs: { gain: 1.1, max: 4, rv: 0.045, gv: 0.08, rev: 0.06 }, swk_gs_heavy: { gain: 1.15, max: 3, rv: 0.04, gv: 0.08, rev: 0.07 },
+  swh_dual: { gain: 1.0, max: 6, rv: 0, gv: 0.08, rev: 0.05 }, swh_dual_heavy: { gain: 1.1, max: 4, rv: 0, gv: 0.08, rev: 0.05 }, swh_gs: { gain: 1.1, max: 4, rv: 0, gv: 0.08, rev: 0.06 }, swh_gs_heavy: { gain: 1.15, max: 3, rv: 0, gv: 0.08, rev: 0.07 },
+  swk_dual: { gain: 1.0, max: 6, rv: 0, gv: 0.08, rev: 0.05 }, swk_dual_heavy: { gain: 1.1, max: 4, rv: 0, gv: 0.08, rev: 0.05 }, swk_gs: { gain: 1.1, max: 4, rv: 0, gv: 0.08, rev: 0.06 }, swk_gs_heavy: { gain: 1.15, max: 3, rv: 0, gv: 0.08, rev: 0.07 },
   // character voices per form (audiohooks.js voice()): their own 'voice' bus, one line at a time, natural speed (rv: under 0.2 semitone)
   vo_human_atk: { gain: 0.75, max: 1, bus: 'voice', gv: 0.06, rv: 0.01, rev: 0.1 }, vo_human_heavy: { gain: 0.8, max: 1, bus: 'voice', gv: 0.06, rv: 0.01, rev: 0.12 },
   vo_bone_atk: { gain: 0.8, max: 1, bus: 'voice', gv: 0.06, rv: 0.01, rev: 0.18 }, vo_bone_heavy: { gain: 0.85, max: 1, bus: 'voice', gv: 0.06, rv: 0.01, rev: 0.22 }, vo_bone_breath: { gain: 0.7, max: 1, bus: 'voice', gv: 0.06, rv: 0.01, rev: 0.12 }, vo_bone_hurt: { gain: 0.9, max: 1, bus: 'voice', gv: 0.06, rv: 0.01, rev: 0.18 }, vo_bone_death: { gain: 1.0, max: 1, bus: 'voice', gv: 0.06, rv: 0, rev: 0.3 },
@@ -24,7 +24,7 @@ export const SFX = {
   hurt_body: { gain: 1.0, max: 3, rv: 0.06, down: true }, hurt_heavy_body: { gain: 1.05, max: 2, rv: 0.05, down: true }, death_body: { gain: 1.0, max: 1 },
   // human-form weapon swap: gear shuffle, blades into / out of the leather
   weapon_swap_gear: { gain: 0.7, max: 2, rv: 0.05, rev: 0.08 }, weapon_swap_sheathe: { gain: 0.7, max: 3, rv: 0.06, rev: 0.08 }, weapon_swap_draw: { gain: 0.7, max: 3, rv: 0.06, rev: 0.08 },
-  sw_fire: { gain: 0.55, max: 4 }, bz_dash: { gain: 0.9, max: 2 }, r_dash: { gain: 0.95, max: 2 },
+  sw_fire: { gain: 0.55, max: 4, rv: 0 }, bz_dash: { gain: 0.9, max: 2 }, r_dash: { gain: 0.95, max: 2 },
   swap_rip: { gain: 0.8, max: 2 }, swap_snap: { gain: 0.8, max: 2 }, stance: { gain: 0.5, max: 2 },
   // impacts
   hit_flesh: { gain: 1.0, max: 5, rv: 0.08, down: true }, hit_armor: { gain: 1.0, max: 5, rv: 0.06, rev: 0.3, down: true }, hit_heavy: { gain: 1.1, max: 3, rev: 0.32, down: true },
