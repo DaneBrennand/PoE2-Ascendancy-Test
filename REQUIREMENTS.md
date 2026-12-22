@@ -69,6 +69,7 @@ Status: ✅ done and verified in the live build · 🟡 done, not yet verified /
 - ✅ Wave impacts only crackle / detonate; there's no black hole on impacts.
 
 ## Berserk mode (V / D-pad up)
+- ✅ (13:12, branch radial) Impact radial blur / lens distortion on the Berserk ignition only, on top of the finished frame (src/radialburst.js, after the grade pass, before SMAA): character stays crisp, smear + slight stretch rise toward the screen edges, faint shockwave ring in the first 0.22 s, 60 ms attack, eased out by ~0.65 s; 8 noise-dithered taps from a half-res copy; pass skipped at rest; compiled at load (0 new programs at the trigger). Reusable as GAME.radialBurst(strength, duration). PC: 0.18 ms per frame at 1982x1078 while active. Verified on frame-exact gameplay-cam stills with the effect on/off; motion at full speed not watched live.
 - ✅ Cast animation in; a different exit animation; effects fade out FAST on exit.
 - ✅ No load hitch when entering (pre-warmed).
 - ✅ Helmet swap; skirt materialises only in Berserk; body glow only in Berserk (sword glow always).
@@ -601,5 +602,13 @@ UI
 - 🟡 Title renamed: "Soulslayer - Duelist Ascendancy Prototype" (loading screen, window title, controls panel, PLAY.bat). Beast Shell is the name of the ascended form.
 - ❌ Berserk transformation: one-shot "hell opening" impact - big explosion, hellish hissing, a choir of horror (dissonant, not musical); powerful, not persistent. (branch bzsound2)
 - ❌ Berserk transformation impact: brief screen-edge radial blur/distortion burst (realtimevfx local screen-space radial blur), on top of everything. (branch radial)
+- 🟡 (13:12, user) Berserk ignition: explosion of horror and hissing, hell opening, choir of horror (one-shot). (branch bzsound2) Added bz_hell + bz_choir on the blast. PC capture checked for clipping and timing; not listened to.
 - 🟡 (13:15) Dust restored (user wants to judge it in play): kind-4 dust alpha/stretch had been swallowed by a comment since 081de97, so human impact/fissure/swing/dash dust, the dummy straw chaff (4.4) and blade frost vapour (4.25) were invisible. Re-enabled.
 - ❌ (13:15) Human World Splitter air blast looks like a plain gradient: needs wind force, distortion and motion-blurred air particles streaming from it. (branch hsplit2)
+- ❌ (13:14) Revert blood swirl too angular/janky: smoother, darker, faster, with soft blood particles and droplets swirling in too. (branch detransform2)
+- ❌ (13:20) "Ghostflame nova": a cyan/frost version of the Berserk nova fired at the peak impact of the human → bone transformation. (branch detransform2/ghostnova)
+- 🟡 (13:12) Berserk ignition radial blur burst shipped (radialburst.js, after grade, 8 dithered taps from half-res, 60 ms attack / ~0.65 s ease-out, 0.18 ms while active, 0 at rest). Tune: radialPass.burst(1, 0.65) in main.js.
+- ❌ (13:26) Stronger per-object/per-vertex motion blur on fast attacks and player movement (currently too tight). (branch mblur2)
+- 🟡 (13:30) Isometric camera less top-down: pitch 0.88 rad (~50°) -> 0.68 rad (~39°).
+- 🟡 (13:32) Isometric zoom: pad R3 click toggles close (12.5 m) / wide (21 m) in isometric view (R3 stays lock-on in third-person); PC: hold C (or Arrow-Down) 0.35 s in isometric toggles the zoom; a tap still switches camera modes (now on release).
+- 🟡 (13:34) Removed the swing-gust wind/dust streaks from ordinary human-form swings (they showed as silly zigzag streaks once dust was re-enabled). Wind particles only on the big blast / wind-slash attacks, redone as dense perlin-driven shimmering wind fields. (branch hsplit2)
