@@ -23,9 +23,9 @@ export default async function (T) {
   await ascendNow(); await log('ascended', vis(), 'HUD', du());
   // tap V in bone form without Berserk ready: nothing happens (no revert on a tap)
   T.key('KeyV'); await frame(); await frame(); T.key('KeyV', false); for (let i = 0; i < 10; i++) await frame(); await log('tap: reverting?', A.reverting, 'human', P.human);
-  await holdRevert('F', 0.35, 3.0, -0.06, 0.08, 0.08, true);   // front 3/4
+  await holdRevert('F', 0.35, 3.0, -0.06, 0.07, 0.06, true);   // front 3/4
   await ascendNow(); await holdRevert('B', Math.PI * 0.85, 3.0, 0.0, 0.1, 0.1);   // back
-  await ascendNow(); await holdRevert('C', 0.2, 1.6, 0.02, 0.1, 0.1);    // close
+  await ascendNow(); await holdRevert('C', 0.2, 1.7, 0.02, 0.08, 0.07);    // close
   await ascendNow(); R.dist = 4.5; R.pitch = 0.3; for (let i = 0; i < 40; i++) await frame();
   { // gameplay camera: untouched rig
     T.key('KeyV'); const t0 = performance.now(); while (!A.reverting && performance.now() - t0 < 2000) await frame(); T.key('KeyV', false);
