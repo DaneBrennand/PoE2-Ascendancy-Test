@@ -9,14 +9,14 @@ import { WindBlast } from './windblast.js';
 
 // ---------------------------------------------------------------- swipe trail
 const TRAIL_VS = /* glsl */`
-  attribute float aAge; attribute float aSpan; attribute float aTail; attribute float aW; varying float vAge; varying float vSpan; varying float vTail; varying float vW; varying vec3 vWorld;
-  void main(){ vAge=aAge; vSpan=aSpan; vTail=aTail; vW=aW; vec4 w=modelMatrix*vec4(position,1.0); vWorld=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`;
+  attribute float aAge; attribute float aSpan; attribute float aTail; attribute float aW; attribute float aArc; varying float vAge; varying float vSpan; varying float vTail; varying float vW; varying float vArc; varying vec3 vWorld;
+  void main(){ vAge=aAge; vSpan=aSpan; vTail=aTail; vW=aW; vArc=aArc; vec4 w=modelMatrix*vec4(position,1.0); vWorld=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`;
 // Slash trail, modelled on modern action-RPG sword trails (FFXV-style): a crisp, anti-aliased bright crescent
 // along the path of the blade tip, a smooth crimson gradient that fills in behind the blade and fades toward the
 // hilt, and a tail that thins and dissolves gently. Only low-frequency flow distorts it, so it never reads as
 // stripes. Every boundary is feathered: the ribbon has feather rows inside the hilt and just past the tip.
 const TRAIL_SHAPE = /* glsl */`
-  uniform vec3 uCore; uniform vec3 uEdge; uniform float uTime; uniform float uIntensity; varying float vAge; varying float vSpan; varying float vTail; varying float vW; varying vec3 vWorld;
+  uniform vec3 uCore; uniform vec3 uEdge; uniform float uTime; uniform float uIntensity; varying float vAge; varying float vSpan; varying float vTail; varying float vW; varying float vArc; varying vec3 vWorld;
   float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
   float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
   float fbm(vec2 p){ return n2(p)*0.6 + n2(p*2.03+7.1)*0.3 + n2(p*4.1+3.7)*0.1; }
@@ -69,12 +69,12 @@ const TRAIL_GF = GF_GLSL + /* glsl */`
     // back along the arc so they stream behind the blade (never stripes of constant span = no concentric ring lines);
     // a second wider layer of long wisps trails along the arc
     float y = (u - 0.25) / 1.05;
-    vec2 b1 = gfFire(age * 11.0 - u * 4.5 + 2.0, max(y, 0.0) * (0.9 + 0.5 * age), uTime * 1.4, 0.0);
+    vec2 b1 = gfFire(vArc * 3.2 - u * 1.6 + 2.0, max(y, 0.0) * (0.9 + 0.5 * age), uTime * 1.4, 0.0);
     float m1 = smoothstep(0.0, 0.25, u) * smoothstep(-0.02, 0.1, y);
-    vec2 b2 = gfFire(age * 7.0 + u * 1.5 + 9.0, abs(u - 0.8) * 1.3 + age * 0.6, uTime * 1.1 + 2.0, 0.0);
+    vec2 b2 = gfFire(vArc * 2.0 + u * 0.8 + 9.0, abs(u - 0.8) * 1.3 + age * 0.6, uTime * 1.1 + 2.0, 0.0);
     float m2 = smoothstep(0.1, 0.5, u) * (1.0 - smoothstep(0.9, 1.25, u));
     vec2 bc = max(b1 * m1, b2 * m2 * 0.7) * env * fade;
-    float halo = hilt * (1.0 - smoothstep(0.0, 0.3, tipD)) * env * (1.0 - smoothstep(0.25, 0.85, age)) * (0.6 + 0.4 * gfN(vec2(u * 3.0, age * 3.0 - uTime * 2.0), 0.0));
+    float halo = hilt * (1.0 - smoothstep(0.0, 0.3, tipD)) * env * (1.0 - smoothstep(0.25, 0.85, age)) * smoothstep(0.25, 0.75, gfF(vec2(vArc * 1.6 + u * 1.2, uTime * 0.9), 0.0));
     return vec3(bc, halo);
   }`;
 const TRAIL_FS = TRAIL_SHAPE + 'uniform float uThemeRed, uReady, uHuman;' + GHOST_GLSL + TRAIL_GF + /* glsl */`
@@ -113,7 +113,7 @@ const TRAIL_FS = TRAIL_SHAPE + 'uniform float uThemeRed, uReady, uHuman;' + GHOS
       // (theme.js: authored in the Berserk ramp, ghostify re-lights it onto the locked GHOST palette)
       float I = uIntensity * (0.88 + 0.12 * sin(uTime * 23.0) * sin(uTime * 7.7 + 1.3));   // flicker
       vec3 tg = trailGhost(u, age);
-      vec3 gcol = gfRampRed(tg.x * 0.5 + tg.y * 0.9) * (tg.x * 0.3 + tg.y * 1.1) * I * 1.1 + vec3(0.22, 0.004, 0.01) * tg.z * I;   // fire + its soft halo
+      vec3 gcol = gfRampRed(tg.x * 0.5 + tg.y * 0.9) * (tg.x * 0.3 + tg.y * 1.1) * I * 1.1 + vec3(0.12, 0.002, 0.006) * tg.z * I;   // fire + its soft halo
       float g = s.y; float gc = g * g * g;
       gcol += (vec3(1.5, 0.3, 0.2) * gc * 0.35 + vec3(1.4, 0.05, 0.03) * g * 0.25) * I;   // the edge's hot core
       float gcov = clamp(smoothstep(0.0, 0.6, tg.x) * 0.2 + tg.z * 0.06 + g * 0.12, 0.0, 0.5);
@@ -194,12 +194,13 @@ class SwipeTrail {
     this.IN = 1; this.OUT = 2; this.RO = rows + this.IN + this.OUT;   // feather rows inside the hilt and beyond the tip
     const nv = this.RO * maxCols * this.sub;
     const g = new THREE.BufferGeometry();
-    this.pos = new Float32Array(nv * 3); this.age = new Float32Array(nv); this.span = new Float32Array(nv); this.tail = new Float32Array(nv); this.wgt = new Float32Array(nv);
+    this.pos = new Float32Array(nv * 3); this.age = new Float32Array(nv); this.span = new Float32Array(nv); this.tail = new Float32Array(nv); this.wgt = new Float32Array(nv); this.arc = new Float32Array(nv); this.arcAcc = 0;
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('aAge', new THREE.BufferAttribute(this.age, 1).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('aSpan', new THREE.BufferAttribute(this.span, 1).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('aTail', new THREE.BufferAttribute(this.tail, 1).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('aW', new THREE.BufferAttribute(this.wgt, 1).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('aArc', new THREE.BufferAttribute(this.arc, 1).setUsage(THREE.DynamicDrawUsage));   // world arc length of the tip's path (m): the ghostflame sheet's along-arc coordinate, fixed in the world
     const idx = [];
     const cols = maxCols * this.sub;
     const RO = this.RO;
@@ -221,7 +222,8 @@ class SwipeTrail {
   push(pts, strength, dt) {
     this.time += dt; this.mat.uniforms.uTime.value = this.time;
     if (typeof strength === 'boolean') strength = strength ? 1 : 0;
-    if (strength > 0.005 && pts.length) this.hist.unshift({ pts: pts.map((p) => p.clone()), t: this.time, w: strength });
+    if (!this.hist.length) this.arcAcc = Math.random() * 40;   // a new stroke: fresh pattern, and the coordinate never grows large
+    if (strength > 0.005 && pts.length) { const h0 = this.hist[0]; if (h0) this.arcAcc += Math.min(2, h0.pts[h0.pts.length - 1].distanceTo(pts[pts.length - 1])); this.hist.unshift({ pts: pts.map((p) => p.clone()), t: this.time, w: strength, arc: this.arcAcc }); }
     this.hist = this.hist.filter((h) => this.time - h.t < this.life).slice(0, this.max);
     this.build();
   }
@@ -248,21 +250,21 @@ class SwipeTrail {
       for (let i = 0; i < H.length - 1; i++) {
         const h0 = H[Math.max(0, i - 1)], h1 = H[i], h2 = H[i + 1], h3 = H[Math.min(H.length - 1, i + 2)];
         for (let s = 0; s < this.sub; s++) {
-          const t = s / this.sub; const age = ((this.time - h1.t) + (h1.t - h2.t) * t) / this.life; this._cw = h1.w + (h2.w - h1.w) * t;   // h2 is OLDER: age must grow monotonically along the ribbon (the old sign made a sawtooth = radial slices)
+          const t = s / this.sub; const age = ((this.time - h1.t) + (h1.t - h2.t) * t) / this.life; this._cw = h1.w + (h2.w - h1.w) * t; this._ca = h1.arc + (h2.arc - h1.arc) * t;   // h2 is OLDER: age must grow monotonically along the ribbon (the old sign made a sawtooth = radial slices)
           for (let r = 0; r < R; r++) cr(h0.pts[r], h1.pts[r], h2.pts[r], h3.pts[r], t, row[r]);
           writeCol(age);
         }
       }
       const last = H[H.length - 1];
       for (let r = 0; r < R; r++) row[r].copy(last.pts[r]);
-      this._cw = 0; writeCol(1);
+      this._cw = 0; this._ca = last.arc; writeCol(1);
     }
     for (let c = 0; c < col; c++) { const f = col > 1 ? 1 - c / (col - 1) : 1; for (let r = 0; r < RO; r++) this.tail[c * RO + r] = f; }
     this.geo.attributes.aTail.needsUpdate = true;
     this.geo.setDrawRange(0, Math.max(0, (col - 1)) * (RO - 1) * 6);
-    this.geo.attributes.position.needsUpdate = true; this.geo.attributes.aAge.needsUpdate = true; this.geo.attributes.aSpan.needsUpdate = true; this.geo.attributes.aW.needsUpdate = true;
+    this.geo.attributes.position.needsUpdate = true; this.geo.attributes.aAge.needsUpdate = true; this.geo.attributes.aSpan.needsUpdate = true; this.geo.attributes.aW.needsUpdate = true; this.geo.attributes.aArc.needsUpdate = true;
   }
-  _w(k, p, age, span) { this.pos[k * 3] = p.x; this.pos[k * 3 + 1] = p.y; this.pos[k * 3 + 2] = p.z; this.age[k] = age; this.span[k] = span; this.wgt[k] = this._cw ?? 1; }
+  _w(k, p, age, span) { this.pos[k * 3] = p.x; this.pos[k * 3 + 1] = p.y; this.pos[k * 3 + 2] = p.z; this.age[k] = age; this.span[k] = span; this.wgt[k] = this._cw ?? 1; this.arc[k] = this._ca ?? 0; }
 }
 
 // ---------------------------------------------------------------- particles (sparks / embers / dust / debris)
