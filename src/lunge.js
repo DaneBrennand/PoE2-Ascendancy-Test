@@ -312,8 +312,8 @@ export class LungeBeam {
   // particles that make the lance a stream: frost filaments racing down it, rime shed off it, spray at the impact
   stream(dt, L, impact) {
     const gp = this.gp; if (!gp || dt <= 0) return;
-    if (this.bz) return this.streamBz(dt, L, impact);
-    const RD = THEME.uReady.value;   // (fine-point stream version: soft AA points + per-particle motion blur)
+    const RD = this.bz ? 0.5 : THEME.uReady.value;   // (18:12) Berserk beam: the same blood coils at half density   // (fine-point stream version: soft AA points + per-particle motion blur)
+    if (this.bz) this.streamBz(dt, L, impact);
     if (RD > 0.01) {   // Berserk ready: a deep-red smoky blood wake coiling along and behind the frost lance (an addition - the lance stays frost)
       const d = this.dir, Lv = Math.min(L, 45), e1 = this._e1 || (this._e1 = new THREE.Vector3()), e2 = this._e2 || (this._e2 = new THREE.Vector3());
       e1.set(-d.z, 0, d.x).normalize(); e2.crossVectors(d, e1); const sw = this.swirl = (this.swirl || 0) + dt * 6.0;
@@ -324,6 +324,7 @@ export class LungeBeam {
         this.gp.emit(p, v, 0.6 + Math.random() * 0.4, 23.4, 0.0011 + Math.random() * 0.0009);
       }
     }
+    if (this.bz) return;   // (Berserk: its own stream above + the coils)
     const I = this.I, d = this.dir, from = this.from, Lv = Math.min(L, 45);
     for (let k = 0, n = Math.floor(dt * 2600 * I * Math.min(2, Math.max(0.6, Lv / 15)) + Math.random()); k < n; k++) {   // dense, biased toward the hands
       const s = Math.pow(Math.random(), 1.6) * Lv; const j = this._j.set(R(), R(), R()).multiplyScalar(0.13);

@@ -28,11 +28,9 @@ export function themeShader(mat) {
     const i = fs.search(/void\s+main\s*\(\s*\)/);
     if (i < 0) return mat;
     fs = fs.slice(0, i) + 'uniform float uThemeRed, uReady;\n' + GHOST_GLSL + '\nvoid main_themed_inner()' + fs.slice(fs.indexOf(')', i) + 1);
-    // Berserk ready (uReady, bone form): the hottest parts of the energy turn back to their authored red, the rest stays
-    // frost. Each side fades on its square: a half-and-half mix of red and cyan reads as washed-out white.
-    fs += '\nvoid main(){ main_themed_inner(); vec3 raw = gl_FragColor.rgb; float g = 1.0 - uThemeRed;'
-      + ' float w = uReady * g * smoothstep(0.42, 0.95, raw.r);'
-      + ' gl_FragColor.rgb = ghostify(raw, g) * (1.0 - w) * (1.0 - w) + raw * vec3(1.0, 0.035, 0.035) * w * w; }\n';
+    // (18:12: the Berserk-ready red core that this used to put back into the bone-form energy read as a pink/salmon streak
+    // in the wave arcs - removed; bone energy is pure frost, the ready state is the red fine-point streams that follow it)
+    fs += '\nvoid main(){ main_themed_inner(); gl_FragColor.rgb = ghostify(gl_FragColor.rgb, 1.0 - uThemeRed); }\n';
     mat.fragmentShader = fs; mat.userData.themed = true; mat.needsUpdate = true;
   }
   mat.uniforms.uThemeRed = THEME.uThemeRed; mat.uniforms.uReady = THEME.uReady;
