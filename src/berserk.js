@@ -332,7 +332,7 @@ export class Berserk {
   takeDamage(frac) {
     if (!this.arenaRules) return;
     if (this.active) { this.hurt = (this.hurt || 0) + frac; if (this.hurt >= this.BREAK) this.broken = true; return; }
-    this.meter = Math.max(0, (this.meter || 0) - frac * 1.6); this.swings = this.meter * this.SWINGS_NEEDED;
+    this.meter = Math.max(0, (this.meter || 0) - frac * 0.5);   // (user 23 Dec: too much lost per hit; was x1.6 - a quarter-health hit now costs 1/8 of the meter) this.swings = this.meter * this.SWINGS_NEEDED;
     if (this.ready && this.meter < 1) { this.ready = false; }
   }
   // death / reset: no effects, straight back to bone form
