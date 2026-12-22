@@ -754,3 +754,4 @@ UI
 - ❌ (21:45) Novas: remove the stacked little particle tufts; the expanding rim must shed a big continuous trailing flow (wide billowing flame sheet + dense caustic streams trailing back/up from the rim), defined rim kept. (branch ghostfx)
 - 🟡 (21:56) Load screen uses the user's revised PoE2 logo (with smoke), pre-resampled 1100/880 px + full-res, pixel-snapped.
 - ❌ (22:02) World Splitter arms: reuse the BeastShell's real arm bones + authored skin weights (fingers bend at real knuckles; drop the custom rebind); emergence = eased hand growing out of the crack with a materialising ghostflame reveal, not an abrupt vertical slide. (branch gsarms)
+- ❌ (22:04) World Splitter cooldown ≈ lifetime of its wall/arms (resets when the previous one has faded), shown on the HUD. (branch gsarms)
