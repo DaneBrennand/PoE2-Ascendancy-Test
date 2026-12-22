@@ -15,7 +15,7 @@ import * as THREE from 'three';
 import { TR, TR_LAYER, applyTrMask, trFieldJS, trBriefKJS } from './trmask.js';
 import { cutoutVariant, SSS_DIFFUSE } from './character.js';
 import { BloodDrops } from './berserk.js';
-import { ELEMENT, THEME } from './theme.js';
+import { ELEMENT, THEME, ghostArr, ghostHex } from './theme.js';
 import { Clip } from './anim.js';
 import { MOVES } from './moves.js';
 
@@ -162,8 +162,8 @@ export class Ascension {
     this.chunks = new BloodDrops(scene, 24, { geo: lump, mat: new THREE.MeshStandardMaterial({ color: 0x4a0507, roughness: 0.38, metalness: 0 }) });
     // ---- lights (virtual: main.js' light pool carries them) and the eyes' glow
     this.fireLight = new THREE.PointLight(0xff7a2a, 0, 4.5, 2); scene.add(this.fireLight);
-    this.burstLight = new THREE.PointLight(0x7ff4ff, 0, 4, 2); scene.add(this.burstLight);
-    const mk = (pow) => new THREE.ShaderMaterial({ vertexShader: GLOW_VS, fragmentShader: GLOW_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uCol: { value: new THREE.Color(0.22, 2.05, 2.2) }, uI: { value: 0 }, uPow: { value: pow } } });
+    this.burstLight = new THREE.PointLight(ghostHex(0x7ff4ff), 0, 4, 2); scene.add(this.burstLight);
+    const mk = (pow) => new THREE.ShaderMaterial({ vertexShader: GLOW_VS, fragmentShader: GLOW_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uCol: { value: new THREE.Color(...ghostArr(0.22, 2.05, 2.2)) }, uI: { value: 0 }, uPow: { value: pow } } });
     const sg = new THREE.SphereGeometry(1, 16, 12);
     this.eyes = [0, 1].map(() => { const a = new THREE.Mesh(sg, mk(1.6)), b = new THREE.Mesh(sg, mk(3.0)); for (const m of [a, b]) { m.frustumCulled = false; m.userData.noVelocity = true; m.renderOrder = 6; scene.add(m); } a.scale.setScalar(0.012); b.scale.setScalar(0.0055); return { a, b, p: new THREE.Vector3() }; });
     this.acc = {}; this.ribbons = new BloodRibbons(scene);

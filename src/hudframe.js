@@ -6,6 +6,7 @@
 // Bars are animated liquid (flowing domain-warped texture, caustics, scrolling shimmer, meniscus at the fill end and a
 // trailing ghost of recent loss that catches up). Berserk readiness is shown by the HUD lighting up red, never text.
 import * as THREE from 'three';
+import { ghostArr } from './theme.js';
 
 const DIR = 'assets/ui/hud/';
 const GOLD = 'rgb(221,196,128)';
@@ -348,7 +349,7 @@ export class PlayerHUD {
     S.dd.u.uLit.value = ease(S.dd.u.uLit, st.iso ? 0.5 : 0, 12);        // isometric camera active
     S.a.u.uLit.value = ease(S.a.u.uLit, st.jumping ? 1 : 0, 18); S.x.u.uLit.value = ease(S.x.u.uLit, st.buffed ? 0.8 : 0, 12);
     // X slot level line: the War Cry's remaining stamina boost (human, warm parchment) / the nova's cooldown (frost cyan / Berserk red)
-    S.x.u.uFill.value = st.buffFrac > 0 ? st.buffFrac : -1; S.x.u.uFillCol.value.setRGB(...(st.bz ? [1.0, 0.18, 0.08] : st.human ? [0.95, 0.82, 0.55] : [0.45, 0.95, 1.0]));
+    S.x.u.uFill.value = st.buffFrac > 0 ? st.buffFrac : -1; S.x.u.uFillCol.value.setRGB(...(st.bz ? [1.0, 0.18, 0.08] : st.human ? [0.95, 0.82, 0.55] : ghostArr(0.45, 0.95, 1.0)));
     // Berserk: the slot fills with the meter (ashen above the level), lights up red when ready (a breathing pulse and
     // the whole frame's gold trim glowing red), burns strongly while active (the level drains with the timer)
     const B = S.du.u;

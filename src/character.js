@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { BUFF } from './bladebuff.js';
 import { BERSERK, BERSERK_GLSL } from './berserk.js';
-import { THEME, GHOST_GLSL } from './theme.js';
+import { THEME, GHOST_GLSL, gv } from './theme.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { bitmapTexture } from './texload.js';
 import { trCutChunks } from './trmask.js';
@@ -292,7 +292,7 @@ export function addDissolve(material, opts = {}) {
         totalEmissiveRadiance = ghostify(totalEmissiveRadiance, 1.0 - uThemeRed);   // bone form: cold cyan ghost light in the blades
         {   // blade coat light: frost glints in the rime; flame heat (red, Berserk) crawling up the steel, strongest at grazing edges
           float glint = pow(vnoise(vObjPos * 240.0 + vec3(0.0, uBuffTime * 0.35, 0.0)), 14.0);
-          totalEmissiveRadiance += vec3(0.32, 0.86, 1.0) * rimeM * (0.06 + glint * 3.0) * uBuffFrost;
+          totalEmissiveRadiance += ${gv(0.32, 0.86, 1.0)} * rimeM * (0.06 + glint * 3.0) * uBuffFrost;
           float heat = bladeK * (1.0 - uBuffFrost);
           if (heat > 0.001) {
             float fl = fbm3(vObjPos * vec3(22.0, 7.0, 22.0) - vec3(0.0, uBuffTime * 1.6, 0.0));

@@ -4,6 +4,7 @@
 //  - SpearTrail: smooth time-faded ribbon behind the spear (no hard ends)
 //  - DivineBeam: Divine Ire - a searing channelled beam with a scrolling energy core, corrupted red fringe
 import * as THREE from 'three';
+import { ghostArr, ghostHex } from './theme.js';
 import { CHAR_TEX } from './scorchfield.js';
 
 const NS = 16;
@@ -588,7 +589,7 @@ const FLARE_FS = /* glsl */`
   }`;
 export const BEAM_PALETTES = {
   holy: { core: [2.3, 2.15, 1.85], body: [1.3, 0.85, 0.26], haze: [0.7, 0.32, 0.09], fil: [2.4, 1.9, 1.25], fCore: [3.0, 2.8, 2.4], fHalo: [1.6, 1.05, 0.4], fStreak: [2.0, 1.35, 0.6], light: 0xffe2b0, vol: [1.0, 0.78, 0.42], kinds: { stream: [19, 17], spark: 18, wisp: 17 } },
-  ice: { core: [1.9, 2.5, 2.6], body: [0.18, 1.35, 1.5], haze: [0.06, 0.55, 0.62], fil: [1.2, 2.3, 2.5], fCore: [2.4, 2.9, 3.0], fHalo: [0.2, 1.25, 1.4], fStreak: [0.45, 1.9, 2.1], light: 0x5ff4ff, vol: [0.32, 0.95, 1.0], kinds: { stream: [21, 21], spark: 21, wisp: 21 } },
+  ice: { core: ghostArr(1.9, 2.5, 2.6), body: ghostArr(0.18, 1.35, 1.5), haze: ghostArr(0.06, 0.55, 0.62), fil: ghostArr(1.2, 2.3, 2.5), fCore: ghostArr(2.4, 2.9, 3.0), fHalo: ghostArr(0.2, 1.25, 1.4), fStreak: ghostArr(0.45, 1.9, 2.1), light: ghostHex(0x5ff4ff), vol: ghostArr(0.32, 0.95, 1.0), kinds: { stream: [21, 21], spark: 21, wisp: 21 } },
 };
 export class DivineBeam {
   constructor(scene, gp = null, palette = 'holy') {

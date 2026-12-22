@@ -8,6 +8,7 @@
 // bone-form marks freeze (dark frozen ground, pale rime grit, the same crack language glowing cyan and cooling to
 // dark frost). The mark is a real material change (albedo, roughness, bump), lit by the scene like the surface.
 import * as THREE from 'three';
+import { gv } from './theme.js';
 import { bitmapTexture } from './texload.js';
 
 const N = 16;   // concurrent marks (pool; the most-spent mark is recycled first; the shader loops to the highest slot used)
@@ -121,10 +122,10 @@ const GLSL = /* glsl */`
     c = mix(c, vec3(3.6, 0.2, 0.15), smoothstep(0.42, 0.75, T));
     return mix(c, vec3(5.0, 1.15, 0.95), smoothstep(0.85, 1.2, T)); }
   vec3 scCold(float T){
-    vec3 c = mix(vec3(0.0), vec3(0.0, 0.1, 0.11), smoothstep(0.03, 0.2, T));
-    c = mix(c, vec3(0.12, 0.85, 0.9), smoothstep(0.18, 0.45, T));
-    c = mix(c, vec3(0.45, 2.1, 2.2), smoothstep(0.45, 0.8, T));
-    return mix(c, vec3(2.2, 3.6, 3.6), smoothstep(0.85, 1.15, T)); }
+    vec3 c = mix(vec3(0.0), ${gv(0.0, 0.1, 0.11)}, smoothstep(0.03, 0.2, T));
+    c = mix(c, ${gv(0.12, 0.85, 0.9)}, smoothstep(0.18, 0.45, T));
+    c = mix(c, ${gv(0.45, 2.1, 2.2)}, smoothstep(0.45, 0.8, T));
+    return mix(c, ${gv(2.2, 3.6, 3.6)}, smoothstep(0.85, 1.15, T)); }
   // r: x burnt cover, y furrow depth, z max glow, w age     fr: x frozen cover
   // bx: x ash-grey / rime grit, y crack recess, z raised rim lip      emberE: glow emission (both palettes)
   // sk: blade scuffs - x pale scraped stone / lips, y dark gouged core, z relief height (m)     px: world size of one pixel here (anti-aliasing; measured
@@ -339,11 +340,11 @@ export function applyScorchToMaterial(mat) {
       vec4 scMk = texture2D(tChar, scUV);
       vec3 charC = vec3(0.022, 0.018, 0.016) * (0.55 + 0.9 * scMk.b) * (1.0 - 0.75 * scMk.r) + vec3(0.05, 0.048, 0.045) * smoothstep(0.62, 0.9, scMk.g);   // soot tone per plate, black fractures, grey ash grit
       charC = mix(charC, vec3(0.16, 0.15, 0.14) * (0.6 + 0.7 * scMk.g), scB.x);   // pale ash on the outer char
-      vec3 frzC = vec3(0.03, 0.045, 0.05) * (0.6 + 0.9 * scMk.b) * (1.0 - 0.7 * scMk.r) + vec3(0.06, 0.09, 0.1) * smoothstep(0.62, 0.9, scMk.g);   // dark frozen ground, cold-toned plates
-      frzC = mix(frzC, vec3(0.5, 0.64, 0.7) * (0.6 + 0.6 * scMk.g), scB.x);    // pale rime grit on the outer frost
+      vec3 frzC = vec3(0.022, 0.026, 0.025) * (0.55 + 0.9 * scMk.b) * (1.0 - 0.75 * scMk.r) + vec3(0.035, 0.05, 0.045) * smoothstep(0.62, 0.9, scMk.g);   // ghostflame-burnt ground (18:27, was frozen): soot plates with a faint cold teal-green cast
+      frzC = mix(frzC, vec3(0.1, 0.12, 0.115) * (0.6 + 0.7 * scMk.g), scB.x);   // cold grey ash on the outer burn (no pale rime)
       float scCr = 1.0 - 0.85 * scB.y;                                          // cracks are dark voids
       diffuseColor.rgb = mix(diffuseColor.rgb, charC * scCr, scS.x);   // charred
-      diffuseColor.rgb = mix(diffuseColor.rgb, frzC * scCr, scF.x);    // frozen
+      diffuseColor.rgb = mix(diffuseColor.rgb, frzC * scCr, scF.x);    // ghostflame-burnt
       vec3 phyC = diffuseColor.rgb * (0.6 + 0.25 * scMk.b);                                                // crushed, shadowed stone
       phyC = mix(phyC, vec3(0.3, 0.28, 0.25) * (0.7 + 0.5 * scMk.g), scB.x * 0.75);                         // pale stone dust grit
       diffuseColor.rgb = mix(diffuseColor.rgb, phyC * scCr, scF.z);    // physical (human form): dark recessed cracks, no glow
@@ -351,7 +352,7 @@ export function applyScorchToMaterial(mat) {
       diffuseColor.rgb *= 1.0 - 0.78 * scK.y;                                                                                       // the gouge / chipped pits`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
       roughnessFactor = mix(roughnessFactor, 0.97, scS.x);
-      roughnessFactor = mix(roughnessFactor, 0.32 + 0.4 * scB.x, scF.x);   // glazed frozen ground (rime grit stays matte)
+      roughnessFactor = mix(roughnessFactor, 0.95, scF.x);   // ghostflame burn: matte soot like the char (18:27: no icy glaze)
       roughnessFactor = mix(roughnessFactor, 0.95, scF.z);
       roughnessFactor = mix(roughnessFactor, 0.92, scK.x * 0.7);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
