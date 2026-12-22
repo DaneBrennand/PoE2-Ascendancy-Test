@@ -630,3 +630,4 @@ UI
 - ❌ (14:05) Human wind-blast trailing particles look like big sperms: use smaller, dense clusters of particles trailing and fielding together in streams. (branch hsplit2)
 - ❌ (14:11, image afterimage_bands_1411.png) Afterimages: the horizontal stripe bands AND the blocky square cut-out dissolve pattern read as tiled/repeated — must go; smooth organic distortion/dissolve. (branch afterimg)
 - ❌ (14:11) Berserk-ready red eye flare burst: must not show through the head from behind (occluded by the head; only the flare portions extending past the head silhouette visible), and keep a brighter hot core right at the eyes rather than solid red. (branch eyes2)
+- ❌ (14:12) Berserk transform STILL has harsh TV static after bzsound3 (layers are noise-bed textures, grainy broadband even when low-passed). Stopgap: bz_hell + bz_choir muted. Rebuild with zero noise-bed/granular texture: clean real recordings only. (branch bzsound4)
