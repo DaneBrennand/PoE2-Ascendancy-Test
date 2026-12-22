@@ -643,3 +643,4 @@ UI
 - ♾ (14:34) "Just continue doing the work and get it to a point we can call it done, then I'll tackle individual bugs." Finish all open branches to done, ship, then hand over for bug passes.
 - ✅ (14:35) User: afterimages look fine in the test window — done (afterimg 3b5b808 shipped).
 - ❌ (14:39) Bone weapon models STILL pop into existence rather than masking on (grip→tip). Check every pass (colour, prepass/depth, shadow, velocity, afterimage) and both directions/stances; per-frame proof. PRIORITY (branch detransform2)
+- ❌ (14:43) Filmic colour grading options (Cineon/DPX→print, Fuji film, etc.) for a more cinematic look, plus slight vignette and very slight chromatic aberration. (branch grade)
