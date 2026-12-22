@@ -649,3 +649,4 @@ UI
 - ❌ (14:58) Running stance width differs by form: human feet too close together, bone form too far apart. Both forms should use one width, midway between the two. (branch feetfix)
 - ❌ (mblur2 note) Post-merge captures showed a large pink-red translucent shape at the left edge in Berserk (bzlight_020) and a rougher/more cracked floor vs earlier stills — source unknown; check. Trails/particles drawn before motion blur pick up body/camera blur (Berserk sparks smear).
 - 🟡 (15:10) Bone blade pop fixed (0f33474): AO/depth, contact shadows, SSS occluder and velocity passes drew the whole blade from frame 0 and the shadow switched on whole at the end; all passes now honour the grip→tip mask, shadow grows with the blade.
+- ❌ (15:12) Colour grading / vignette / chromatic aberration controls in the Escape / photo mode window (preset selector + sliders, live, persisted, reset). (branch grade)
