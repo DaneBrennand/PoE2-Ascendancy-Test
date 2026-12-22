@@ -855,7 +855,9 @@ function frame(now) {
   if (radialPass.strength > 0) char.bones[char.meta.joints.indexOf('chest_jntBnd')].getWorldPosition(_radialFocus);
   radialPass.update(dt, camera, _radialFocus);
   // volume passes only run while there is something to draw (a full-screen ray-march is expensive)
-  distortPass.enabled = DISTORT_SCENE.children.some((m) => m.geometry.drawRange.count > 0);   // only while a trail exists
+  // only while a trail exists. (perf2) a HIDDEN distortion mesh draws nothing: the ghost arms' sheets are hidden with the default
+  // (infinite) draw range, which kept this full-res pass + its half-res scene render on every frame of play. ?distold: old test
+  distortPass.enabled = params.has('distold') ? DISTORT_SCENE.children.some((m) => m.geometry.drawRange.count > 0) : DISTORT_SCENE.children.some((m) => m.visible && m.geometry.drawRange.count > 0);
   volPass.enabled = (fire.alive && !fire.noFire) || fire.shock > 0.001;
   blastPass.enabled = (blast.alive && !blast.noFire) || blast.shock > 0.001;
   // (perf) shadow maps render ONCE per frame: three re-renders every shadow map (the 8192 moon + the key spot) inside
