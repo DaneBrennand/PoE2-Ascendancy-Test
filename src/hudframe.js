@@ -232,9 +232,9 @@ const KBM = { lb: 'Q', lt: 'E', du: 'V', dr: '~', dd: 'C', dl: 'B', a: 'X', b: '
 const COMBAT = new Set(['lb', 'lt', 'a', 'x', 'b', 'y', 'rb', 'rt']);
 const ICON_SETS = { h: ['parry', 'twohandparry', 'swordstormrain', 'jump', 'buff_frost', 'dash', 'coatedinsand', 'slicingwinds', 'swordcyclone',
   'dashreadied', 'plungingblade', 'engage', 'readiedattackwave', 'shieldthrowcharge', 'bigswordworldcutterbase'] };
-ICON_SETS.b = ICON_SETS.h; ICON_SETS.h = [...ICON_SETS.h, 'bloodrage'];   // bloodrage_h: the human War Cry (X) - the roaring figure, human grade (tools/icon_grade.py g_human)
+ICON_SETS.b = [...ICON_SETS.h, 'xnova']; ICON_SETS.h = [...ICON_SETS.h, 'bloodrage', 'warcry'];   // (18:45 X slot: xnova_b / warcry_h / xnova_bz_z, user art graded by tools/icon_grade.py)   // bloodrage_h: the human War Cry (X) - the roaring figure, human grade (tools/icon_grade.py g_human)
 ICON_SETS.z = ['parry', 'twohandparry', 'swordstormrain', 'engage', 'jump_bz', 'buff_flame', 'bloodychannelleddash', 'coatedinblood', 'bloodlossslash',
-  'bloodlossslashreadied', 'perforate', 'readiedattackwaveblood', 'bigswordworldcutterblood', 'shieldthrowchargemorphed'];
+  'bloodlossslashreadied', 'perforate', 'readiedattackwaveblood', 'bigswordworldcutterblood', 'shieldthrowchargemorphed', 'xnova_bz'];
 function iconFor(id, st) {
   const n = iconBase(id, st);
   return n && COMBAT.has(id) ? n + (st.bz ? '_z' : st.human ? '_h' : '_b') : n;
@@ -249,7 +249,7 @@ function iconBase(id, st) {
     case 'dd': return 'camera';                                          // camera: third-person / isometric
     case 'dl': return st.inArena ? 'warp_hub' : 'warp_sanctum';          // warp: shows where it takes you (Sanctum portal / recall to the test area)
     case 'a': return bz ? 'jump_bz' : 'jump';                            // Jump
-    case 'x': return st.human ? 'bloodrage' : bz ? 'buff_flame' : 'buff_frost';   // X: human War Cry (roaring figure) / bone-form frost nova / Berserk red nova (icons kept from the old Blade Buff)
+    case 'x': return st.human ? 'warcry' : bz ? 'xnova_bz' : 'xnova';   // X: human War Cry / bone-form ghostflame nova / Berserk red nova (user art, 18:45)
     case 'b': return bz ? 'bloodychannelleddash' : 'dash';               // Roll / Backstep (Berserk: dash attack)
     case 'y': return bz ? 'coatedinblood' : 'coatedinsand';              // Weapon Swap
     case 'rb':
