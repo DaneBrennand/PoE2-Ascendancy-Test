@@ -238,7 +238,7 @@ export class GPUParticles {
             if (fract(kind) > 0.8) {   // 20.85: fine ghostflame stream points - density makes the colour; hot aqua cooling to deep emerald, sparse glints
               float gl = step(0.97, fract(seed * 91.7));
               c = mix(vec3(${GHOST.hot.map(f3).join(', ')}), vec3(${GHOST.mid.map(f3).join(', ')}) * 0.8, smoothstep(0.0, 0.3, age)); c = mix(c, vec3(${GHOST.deep.map(f3).join(', ')}), smoothstep(0.45, 1.0, age));
-              c = mix(c, vec3(1.0, 0.04, 0.03), formRed) * 0.5 * (1.0 + gl * 2.0); a = smoothstep(0.0, 0.06, age) * (1.0 - smoothstep(0.45, 1.0, age)); stretch = 0.0;
+              c = mix(c, vec3(1.0, 0.04, 0.03), formRed) * 0.24 * (1.0 + gl * 2.5); a = smoothstep(0.0, 0.06, age) * (1.0 - smoothstep(0.45, 1.0, age)); stretch = 0.0;
             } else {
             bool emb = fract(kind) > 0.7; float tw = 0.75 + 0.25 * sin(age * 37.0 + seed * 53.0) * sin(age * 11.0 + seed * 19.0);
             vec3 gc = mix(vec3(${GHOST.hot.map(f3).join(', ')}), vec3(${GHOST.mid.map(f3).join(', ')}), smoothstep(0.0, 0.3, age)); gc = mix(gc, vec3(${GHOST.deep.map(f3).join(', ')}) * 1.4, smoothstep(0.4, 1.0, age));

@@ -564,12 +564,12 @@ export class FX {
               // advected by the broad nested curl flow (kind 20.85) so they bunch into moving caustic filaments over the strands
               // and spill off the tail as wisps. Distance LOD: full within 6 m, none beyond ~22 m (the strands / flipbooks stay)
               const camD = this.camera ? this.camera.position.distanceTo(b.pts[N1]) : 0, lod = 1 - THREE.MathUtils.smoothstep(camD, 6, 22);
-              if (P0 && lod > 0.01) for (let i = 0, n = Math.min(2400, Math.floor(dt * 70000 * lod * sk * nm + Math.random())); i < n; i++) {
+              if (P0 && lod > 0.01) for (let i = 0, n = Math.min(3200, Math.floor(dt * 160000 * lod * sk * nm + Math.random())); i < n; i++) {
                 const u = 0.4 + Math.pow(Math.random(), 0.8) * 1.0, k = Math.min(N1 - 1e-3, Math.min(u, 1) * N1), i0 = Math.floor(k), f = k - i0;
                 q.copy(b.pts[i0]).lerp(b.pts[i0 + 1], f); q2.copy(P0[i0]).lerp(P0[i0 + 1], f); q.lerp(q2, Math.random());
                 if (u > 1) q.addScaledVector(vv.subVectors(b.pts[N1], b.pts[0]), u - 1);   // past the tip
-                q.x += (Math.random() - 0.5) * 0.05; q.y += (Math.random() - 0.5) * 0.05; q.z += (Math.random() - 0.5) * 0.05;
-                vv.copy(v).multiplyScalar(0.03 + Math.random() * 0.03); vv.y += 0.15 + Math.random() * 0.35;
+                q.x += (Math.random() - 0.5) * 0.018; q.y += (Math.random() - 0.5) * 0.018; q.z += (Math.random() - 0.5) * 0.018;   // a thin volume: the flow, not jitter, shapes it
+                vv.copy(v).multiplyScalar(0.035); vv.y += 0.25;
                 this.gp.emit(q, vv, 0.6 + Math.random() * 0.6, 20.85, 0.0011 + Math.random() * 0.0008);
               }
             }
