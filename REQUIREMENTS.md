@@ -669,3 +669,4 @@ UI
 - ❌ (15:54) Warping back to the test area mid-boss must reset the boss and end the fog wall (fog currently stays stuck at the doorway) and stop the music; re-entering starts a fresh encounter. (branch bossintro)
 - ❌ (15:55) Boss music must fade out (never hard-cut) on defeat and on skipping/warping back to the test area. (branch bossintro)
 - 🟡 (15:56/15:58) Loading screen: lower-case technical status under the bar (same font): meshes+skinning, animation library, world/fx, boss model, compiling shaders, decoding/uploading textures, linking programs, warm-up frames, foot tables, audio, frame-time settle — with program/texture counts. No flavour text.
+- 🟡 (16:05) Leg bind fix shipped (e4f5b2d): BeastShell leg joints use the A-pose inverse binds its mesh was modelled in (geometry no longer ~10 cm outboard of the joints); bone feet now land where the human's do. PC: skirt/plates/ragdoll intact, 0 play-time programs.
