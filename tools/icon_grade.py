@@ -5,7 +5,7 @@
 
 From assets/ui/hud/icons/<name>.webp (the painted PoE2-style base art) writes, next to it:
   <name>_h.webp  human   - warm beige / parchment, desaturated, gentle contrast (the vanilla look)
-  <name>_b.webp  bone    - cold cyan magic: luminance gradient deep teal -> cyan -> icy white-cyan, soft cyan glow on bright edges
+  <name>_b.webp  bone    - ghostflame: luminance gradient deep green-teal -> emerald / aqua-green -> mint-white, soft glow on bright edges
   <name>_z.webp  Berserk - red evil: black / deep crimson -> blood red -> hot red-orange, darker vignette
 Icons with dedicated Berserk art (BZ_ART values) get only a _z (graded from that art); their base partner gets _h/_b.
 Grades are float throughout (cubic gradient interpolation, local contrast kept by an unsharp pass on luminance,
@@ -84,16 +84,17 @@ def g_human(img):
 
 
 def g_bone(img):
-    """Cold cyan magic (green ~ blue, never deep blue): teal shadows -> cyan mids -> icy white-cyan highlights + edge glow."""
+    """Ghostflame (18:41, the locked bone-form GHOST palette in src/theme.js): deep green-teal shadows -> emerald / aqua-green
+    mids -> mint-white highlights + a soft aqua-green glow on bright edges (cold fire, no icy blue-white)."""
     Ld, L = lum_detail(img, 0.45, vmix=0.25)
     T = np.clip(Ld, 0, 1) ** 0.95
-    c = gradient(T, [(0.0, (0.008, 0.028, 0.034)), (0.18, (0.020, 0.115, 0.135)), (0.42, (0.05, 0.36, 0.40)),
-                     (0.66, (0.24, 0.74, 0.78)), (0.86, (0.66, 0.94, 0.96)), (1.0, (0.94, 1.0, 1.0))])
+    c = gradient(T, [(0.0, (0.006, 0.030, 0.024)), (0.18, (0.012, 0.125, 0.095)), (0.42, (0.04, 0.40, 0.30)),
+                     (0.66, (0.22, 0.80, 0.63)), (0.86, (0.62, 0.97, 0.86)), (1.0, (0.93, 1.0, 0.96))])
     hi = np.clip((T - 0.55) / 0.45, 0, 1) ** 1.5
     glow = blur(hi, 2.6) * 0.55 + blur(hi, 6.0) * 0.35
-    c = c + glow[..., None] * np.array([0.10, 0.42, 0.46], np.float32)
-    frost = (blur(L, 0.6) - blur(L, 3.0))               # faint rime: brighten fine detail toward ice white
-    c = c + np.clip(frost, 0, 1)[..., None] * np.array([0.25, 0.35, 0.36], np.float32)
+    c = c + glow[..., None] * np.array([0.08, 0.44, 0.34], np.float32)
+    lick = (blur(L, 0.6) - blur(L, 3.0))                # fine detail lifted toward mint (was a frost-rime lift to ice white)
+    c = c + np.clip(lick, 0, 1)[..., None] * np.array([0.20, 0.36, 0.30], np.float32)
     return c * vignette(*L.shape, 0.18)[..., None]
 
 
@@ -116,8 +117,12 @@ def save(arr, name, rng):
 
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument('--sheet', default='')
+    ap = argparse.ArgumentParser(); ap.add_argument('--sheet', default=''); ap.add_argument('--bone-only', action='store_true')
     a = ap.parse_args()
+    if a.bone_only:   # only the bone-form set (+ the Ascend icon); _h / _z and the originals untouched
+        rng = np.random.default_rng(4321)
+        for b in BASES + ['ascend']: save(g_bone(load(b)), b + '_b', rng)
+        print('graded bone set', len(BASES) + 1); return
     rng = np.random.default_rng(1234)
     rows = []
     done_z = set()
