@@ -10,7 +10,7 @@ export default async function (T) {
   const raf = window.requestAnimationFrame.bind(window); let last = performance.now();
   window.requestAnimationFrame = (cb) => raf((ts) => { const t0 = performance.now(); cb(ts); if (on && cb.name === 'frame') { const n = performance.now(); if (n - last > 25) ev.push(`${phase} FRAME ${(n - last).toFixed(1)} ms (cb ${(n - t0).toFixed(1)})`); last = n; } });
   const run = async (p, s) => { phase = p; await sleep(s); };
-  try { const M = await import('../src/fx.js'); const D = M.DISTORT_SCENE; const dl = () => D ? D.children.map((m, i) => i + ':' + (m.name || m.material.type) + ':v' + (+m.visible) + ':c' + m.geometry.drawRange.count).filter((x) => !/c0$/.test(x)).join(' ') : 'n/a';
+  try { const M = await import('../src/fx.js'); const D = M.DISTORT_SCENE; const dl = () => D ? D.children.map((m, i) => i + ':' + (m.name || m.material.type) + ':v' + (+m.visible) + ':c' + m.geometry.drawRange.count).filter((x) => !/c0$/.test(x) && /v1/.test(x)).join(' ') + ' | ' + D.children.filter((m) => m.visible && m.geometry.drawRange.count > 0).map((m) => (m.parent && m.parent.type) + '/' + m.geometry.attributes.position.count + '/' + Object.keys(m.material.uniforms || {}).slice(0, 6).join(',')).join(' ; ') : 'n/a';
     await log('distort idle', G.composer.passes[7].enabled, dl()); window.__dl = dl; } catch (e) { await log('distort err', String(e)); }
   await sleep(2); on = true; last = performance.now();
   await run('human_idle', 2);
