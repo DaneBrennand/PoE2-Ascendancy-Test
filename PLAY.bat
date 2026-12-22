@@ -1,5 +1,5 @@
 @echo off
-REM Beast Shell - Duelist Ascendancy Prototype
+REM Soulslayer - Duelist Ascendancy Prototype (Beast Shell = the ascended form)
 REM Launches the game in its own app window (no browser tabs / address bar), F11 toggles fullscreen.
 REM Uses a dedicated profile folder next to the game, so its compiled-shader cache persists between launches.
 setlocal
