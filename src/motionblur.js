@@ -170,45 +170,42 @@ export class MotionBlurPass extends Pass {
     if (this.first) this.prevVP.copy(this.curVP);
     this.scale = Math.min(3, (1 / 60) / Math.max(dt, 1e-4));   // shutter normalised to 60 fps (up to 180 fps displays)
   }
-  velUniforms(rec) {
-    const o = rec.o, vm = rec.vm, mat = rec.mat;
-    const pm = this.prevModel.get(o) || o.matrixWorld;
-    vm.uniforms.uPrevModel.value.copy(pm);
-    vm.uniforms.uPrevViewProj.value.copy(this.prevVP);
-    vm.uniforms.uCurViewProj.value.copy(this.curVP);
-    vm.uniforms.uDynamic.value = (o.isSkinnedMesh || !pm.equals(o.matrixWorld)) ? 1 : 0;
-    vm.uniforms.uAlphaMap.value = mat.map || null; vm.uniforms.uAlphaTest.value = mat.alphaTest && mat.map ? mat.alphaTest : 0;
-    if (o.isSkinnedMesh) {
-      let pb = this.prevBones.get(o.skeleton);
-      if (!pb) { const t = o.skeleton.boneTexture; pb = new THREE.DataTexture(new Float32Array(t.image.data), t.image.width, t.image.height, THREE.RGBAFormat, THREE.FloatType); pb.needsUpdate = true; this.prevBones.set(o.skeleton, pb); }
-      vm.uniforms.prevBoneTexture.value = pb;
-    }
-    vm.uniformsNeedUpdate = true;
-  }
   render(renderer, writeBuffer, readBuffer) {
     const scene = this.scene;
     // ---- 1. velocity + depth (opaque / alpha-tested meshes)
-    // (perf) no per-frame closures / arrays: one cached record + onBeforeRender handler per object, a reused flat list
-    const swapped = this._sw || (this._sw = []); swapped.length = 0; const recs = this._recs || (this._recs = new WeakMap());
+    const swapped = [];
     const bg = scene.background, fog = scene.fog; scene.background = null; scene.fog = null;
     scene.traverseVisible((o) => {
-      if (o.isPoints || o.isLine || o.isSprite) { swapped.push(o, null); return; }
+      if (o.isPoints || o.isLine || o.isSprite) { swapped.push([o, null, true]); return; }
       if (!o.isMesh) return;
       const mat = o.material;
       if (!mat || Array.isArray(mat) || (mat.transparent && !mat.alphaTest) || mat.isShaderMaterial || mat.blending === THREE.AdditiveBlending || o.userData.noVelocity) {
-        swapped.push(o, null); return;
+        swapped.push([o, null, true]); return;
       }
-      let rec = recs.get(o); if (!rec) { rec = { o, mat: null, vm: null, obr: null, fn: null }; rec.fn = () => this.velUniforms(rec); recs.set(o, rec); }
-      rec.mat = mat; rec.vm = this.velMaterialFor(o); rec.obr = o.onBeforeRender;
-      swapped.push(o, rec);
-      o.material = rec.vm; o.onBeforeRender = rec.fn;
+      const vm = this.velMaterialFor(o);
+      swapped.push([o, mat, true, o.onBeforeRender]);
+      o.material = vm;
+      o.onBeforeRender = () => {
+        const pm = this.prevModel.get(o) || o.matrixWorld;
+        vm.uniforms.uPrevModel.value.copy(pm);
+        vm.uniforms.uPrevViewProj.value.copy(this.prevVP);
+        vm.uniforms.uCurViewProj.value.copy(this.curVP);
+        vm.uniforms.uDynamic.value = (o.isSkinnedMesh || !pm.equals(o.matrixWorld)) ? 1 : 0;
+        vm.uniforms.uAlphaMap.value = mat.map || null; vm.uniforms.uAlphaTest.value = mat.alphaTest && mat.map ? mat.alphaTest : 0;
+        if (o.isSkinnedMesh) {
+          let pb = this.prevBones.get(o.skeleton);
+          if (!pb) { const t = o.skeleton.boneTexture; pb = new THREE.DataTexture(new Float32Array(t.image.data), t.image.width, t.image.height, THREE.RGBAFormat, THREE.FloatType); pb.needsUpdate = true; this.prevBones.set(o.skeleton, pb); }
+          vm.uniforms.prevBoneTexture.value = pb;
+        }
+        vm.uniformsNeedUpdate = true;
+      };
     });
-    for (let i = 0; i < swapped.length; i += 2) if (!swapped[i + 1]) swapped[i].visible = false;
+    for (const s of swapped) if (!s[1]) s[0].visible = false;
     const oldClear = renderer.getClearColor(new THREE.Color()), oldAlpha = renderer.getClearAlpha();
     renderer.setRenderTarget(this.velRT); renderer.setClearColor(0x000000, 0); renderer.clear();
     renderer.render(scene, this.camera);
     renderer.setClearColor(oldClear, oldAlpha);
-    for (let i = 0; i < swapped.length; i += 2) { const o = swapped[i], rec = swapped[i + 1]; if (rec) { o.material = rec.mat; o.onBeforeRender = rec.obr; } else o.visible = true; }
+    for (const [o, mat, vis, obr] of swapped) { if (mat) { o.material = mat; o.onBeforeRender = obr || (() => {}); } else o.visible = vis; }
     scene.background = bg; scene.fog = fog;
     // ---- 2. combine with depth-weighted camera velocity
     const cu = this.combQuad.material.uniforms;
