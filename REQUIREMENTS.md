@@ -602,6 +602,7 @@ UI
 - 🟡 Title renamed: "Soulslayer - Duelist Ascendancy Prototype" (loading screen, window title, controls panel, PLAY.bat). Beast Shell is the name of the ascended form.
 - ❌ Berserk transformation: one-shot "hell opening" impact - big explosion, hellish hissing, a choir of horror (dissonant, not musical); powerful, not persistent. (branch bzsound2)
 - ❌ Berserk transformation impact: brief screen-edge radial blur/distortion burst (realtimevfx local screen-space radial blur), on top of everything. (branch radial)
+- 🟡 (13:12, user) Berserk ignition: explosion of horror and hissing, hell opening, choir of horror (one-shot). (branch bzsound2) Added bz_hell + bz_choir on the blast. PC capture checked for clipping and timing; not listened to.
 - 🟡 (13:15) Dust restored (user wants to judge it in play): kind-4 dust alpha/stretch had been swallowed by a comment since 081de97, so human impact/fissure/swing/dash dust, the dummy straw chaff (4.4) and blade frost vapour (4.25) were invisible. Re-enabled.
 - ❌ (13:15) Human World Splitter air blast looks like a plain gradient: needs wind force, distortion and motion-blurred air particles streaming from it. (branch hsplit2)
 - ❌ (13:14) Revert blood swirl too angular/janky: smoother, darker, faster, with soft blood particles and droplets swirling in too. (branch detransform2)
