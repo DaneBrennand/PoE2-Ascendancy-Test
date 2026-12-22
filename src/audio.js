@@ -13,8 +13,7 @@ export const SFX = {
   // blades
   // bone / Berserk swings: the heavy, oomphy sets (no random pitch on any swing: user, no whip-like pitched-up swings)
   sw_dual: { gain: 1.0, max: 6, rv: 0 }, sw_dual_heavy: { gain: 1.1, max: 4, rv: 0 }, sw_gs: { gain: 1.15, max: 4, rv: 0 }, sw_gs_heavy: { gain: 1.2, max: 3, rev: 0.3, rv: 0 },
-  // human swings: dry, crisp steel (swh_ = slice-led; swk_ = the earlier set, kept for the user's take picks)
-  swh_dual: { gain: 1.0, max: 6, rv: 0, gv: 0.08, rev: 0.05 }, swh_dual_heavy: { gain: 1.1, max: 4, rv: 0, gv: 0.08, rev: 0.05 }, swh_gs: { gain: 1.1, max: 4, rv: 0, gv: 0.08, rev: 0.06 }, swh_gs_heavy: { gain: 1.15, max: 3, rv: 0, gv: 0.08, rev: 0.07 },
+  // human swings: dry, crisp steel - only the takes the user picked
   swk_dual: { gain: 1.0, max: 6, rv: 0, gv: 0.08, rev: 0.05 }, swk_dual_heavy: { gain: 1.1, max: 4, rv: 0, gv: 0.08, rev: 0.05 }, swk_gs: { gain: 1.1, max: 4, rv: 0, gv: 0.08, rev: 0.06 }, swk_gs_heavy: { gain: 1.15, max: 3, rv: 0, gv: 0.08, rev: 0.07 },
   // character voices per form (audiohooks.js voice()): their own 'voice' bus, one line at a time, natural speed (rv: under 0.2 semitone)
   vo_human_atk: { gain: 0.75, max: 1, bus: 'voice', gv: 0.06, rv: 0.01, rev: 0.1 }, vo_human_heavy: { gain: 0.8, max: 1, bus: 'voice', gv: 0.06, rv: 0.01, rev: 0.12 },

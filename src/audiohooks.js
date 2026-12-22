@@ -10,10 +10,9 @@ const V = () => new THREE.Vector3();
 // the Arbiter's walk / run plant times (clip seconds), measured from the clips' ankle heights
 const LOCO_STEPS = { walk_01: [0.95, 1.97], run_01: [0.45, 0.97] };
 // whoosh peak time (s, real time) per swing sample: the swing sound is started so its peak lands mid hit-window
-// human-form swing sets: 'swk_' = takes H01-H19 minus the user's rejects; 'swh_' = the slice-led candidates N01-N14 (not yet
-// judged by ear). Bone / Berserk always use 'sw_'.
+// human-form swing sets: 'swk_' = only the takes the user picked from H01-H19 (tools/audio/swing_takes.json)
 const HUMAN_SW = 'swk_';
-const PEAK = { sw_dual: 0.16, sw_dual_heavy: 0.22, sw_gs: 0.27, sw_gs_heavy: 0.36, swh_dual: 0.16, swh_dual_heavy: 0.22, swh_gs: 0.27, swh_gs_heavy: 0.36, swk_dual: 0.16, swk_dual_heavy: 0.22, swk_gs: 0.27, swk_gs_heavy: 0.36, boss_swing: 0.3, boss_thrust: 0.25 };
+const PEAK = { sw_dual: 0.16, sw_dual_heavy: 0.22, sw_gs: 0.27, sw_gs_heavy: 0.36, swk_dual: 0.16, swk_dual_heavy: 0.22, swk_gs: 0.27, swk_gs_heavy: 0.36, boss_swing: 0.3, boss_thrust: 0.25 };
 // the transformation timeline (s at duration 1 = 4.2 s; scaled to the transform action's length). The transform module
 // can call GAME.sfx.transformSequence(duration) itself, or audio.play('transform_*') per beat.
 const TF = [

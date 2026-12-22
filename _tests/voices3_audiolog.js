@@ -5,24 +5,26 @@ export default async function (T) {
   const A = G.audio, ctx = A.ctx, I = G.input, P = G.player;
   await log('audio', ctx.state, 'loaded', A.loaded, 'takes', A.count, 'failed files', JSON.stringify(A.failed), 'overlay', A.debug);
   if (ctx.state !== 'running') { await ctx.resume().catch(() => {}); await sleep(0.3); }
+  // nothing on the speakers: the whole graph still runs, into a zero gain
+  { const z = ctx.createGain(); z.gain.value = 0; A.limiter.disconnect(); A.limiter.connect(z); z.connect(ctx.destination); }
   A.log = []; const M = (s) => { A.log.push([+ctx.currentTime.toFixed(3), '#' + s]); };
   const tap = async (k, hold = 0.12) => { key(k); await sleep(hold); key(k, false); };
   const click = async (b, hold = 0.1) => { I.mouseBtn.add(b); I.mlatch.add(b); await sleep(hold); I.mouseBtn.delete(b); };
   // watch every attack: swings due (hit windows reached) against swing sounds played
-  let cur = null, mark = 0, live = true; const misses = []; let due = 0, got = 0;
+  let cur = null, mark = 0, prev = 0, live = true; const misses = []; let due = 0, got = 0;
   const close = () => {
     if (!cur) return; const n = A.log.slice(mark).filter((e) => /^sw(k|h)?_/.test(e[1]) && e[1] !== 'sw_fire').length;
     due += cur.hits.size; got += Math.min(n, cur.hits.size); if (n < cur.hits.size) misses.push(cur.key + ' due ' + cur.hits.size + ' got ' + n + ' seg ' + cur.a.seg); cur = null;
   };
   const watch = () => {
     if (!live) return; const a = P.action;
-    if (!cur || cur.a !== a) { close(); if (a && a.mv.hits && !/\/r_dash$/.test(a.key)) { cur = { a, key: a.key, hits: new Set() }; mark = A.log.length; } }
+    if (!cur || cur.a !== a) { close(); if (a && a.mv.hits && !/\/r_dash$/.test(a.key)) { cur = { a, key: a.key, hits: new Set() }; mark = prev; } }
     if (cur) a.mv.hits.forEach((h, i) => { if (a.t >= h[0] + (h[1] - h[0]) * 0.4 && !(a.mv.segments && a.mv.segments.findIndex((e) => h[0] < e) > a.seg) && !(a.mv.chop && !(a.charge && a.charge.released))) cur.hits.add(i); });
-    requestAnimationFrame(watch);
+    prev = A.log.length; requestAnimationFrame(watch);
   };
   requestAnimationFrame(watch);
   const t0 = performance.now();
-  const status = async (tag) => { const s = A.snapshot(); await log(tag, '| t', ((performance.now() - t0) / 1000).toFixed(0), 's state', s.state, 'plays', s.plays, 'drops', JSON.stringify(s.drops), 'stolen', s.stolen, 'duck', s.gains.duck.toFixed(2), 'master', s.gains.master.toFixed(2), 'voices', JSON.stringify(s.voices), 'swings due/played', due + '/' + got); };
+  const status = async (tag) => { const s = A.snapshot(); await log(tag, '| t', ((performance.now() - t0) / 1000).toFixed(0), 's state', s.state, 'plays', s.plays, 'drops', JSON.stringify(s.drops), 'stolen', s.stolen, 'duck', s.gains.duck.toFixed(2), 'master', s.gains.master.toFixed(2), 'voices', JSON.stringify(s.voices), 'swings due/played', due + '/' + got, misses.length ? JSON.stringify(misses.slice(-6)) : ''); };
   const move = async () => { key('KeyW'); await sleep(1.2); key('ShiftLeft'); await sleep(1.2); key('ShiftLeft', false); key('KeyW', false); await sleep(0.5); key('KeyW'); await tap('Space'); key('KeyW', false); await sleep(0.8); await tap('Space'); await sleep(0.9); await tap('KeyX'); await sleep(1.5); };
   const combos = async (n) => { for (let r = 0; r < n; r++) { for (let i = 0; i < 4; i++) { await click(0); await sleep(0.5); } await sleep(0.8); await click(2); await sleep(1.8); } };
   const mash = async (n) => { for (let i = 0; i < n; i++) { await click(i % 5 === 4 ? 2 : 0, 0.05); await sleep(0.13); if (i % 9 === 8) await tap('Space', 0.05); } await sleep(1.5); };

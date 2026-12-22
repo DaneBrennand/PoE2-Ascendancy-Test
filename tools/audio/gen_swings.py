@@ -6,8 +6,8 @@ import sys, os, glob, json, subprocess
 import numpy as np
 from scipy.signal import butter, sosfilt
 
-CAT = sys.argv[1] if len(sys.argv) > 1 else '/home/claude/sfx_candidates'
-OGA = sys.argv[2] if len(sys.argv) > 2 else '/tmp/oga/w'
+CAT = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith('-') else '/home/claude/sfx_candidates'
+OGA = sys.argv[2] if len(sys.argv) > 2 and not sys.argv[1].startswith('-') else '/tmp/oga/w'
 SR = 48000
 rng = np.random.default_rng(1033); _c = {}
 
@@ -17,7 +17,18 @@ def N(t): return int(round(t * SR))
 def db(x): return 10 ** (x / 20)
 
 
+# REFUSED SOURCES. The user marked H04 and H09 TERRIBLE ("never put a sound like this in again"). Both were built on the
+# same lead pair (air layer AIR[3] + edge layer EDGE[3] of the first human set's recipe, commit 9087523): the high, thin
+# woosh and the long sword-unsheath scrape. The other takes that led with that pair (H14, H17) were rejected too.
+#   H04: woosh_high_short_01 + fs107589 unsheath (lead), woosh_medium_short_01; flick: SWSH 06 / 01 + drawKnife1; Kick 01
+#   H09: woosh_high_short_01 + fs107589 unsheath (lead), woosh_medium_short_01; flick: woosh_medium_short_01 / SWSH 05 + drawKnife2; Kick 05
+# Never use either again, and avoid anything of that character (a thin high whoosh, a drawn-out unsheathing scrape as the
+# body of a swing). The kept takes are frozen renders and are not rebuilt.
+REFUSE = ('woosh_high_short_01', 'fs107589_unsheath')
+
+
 def load(pat):
+    if any(r in pat for r in REFUSE): raise SystemExit('refused source (user rejected its sound): ' + pat)
     if pat not in _c:
         f = sorted(glob.glob(os.path.join(CAT, pat))) or sorted(glob.glob(os.path.join(OGA, pat)))
         if not f: raise SystemExit('missing source ' + pat)
@@ -56,11 +67,11 @@ def fade(x, a=0.003, b=0.03):
 
 O = 'oculus_audio_pack_ccby4/'; K = 'kenney_cc0/rpg-audio/Audio/'; MO = 'freesound_misc_cc0/moogy73_woosh_pack/*'
 FW = '*apparel-sfx-library__'; SW = '20-sword-sound-effects-attacks-and-clashes__sword.%d.wav'
-AIR = [MO + 'woosh_medium_short_01.wav', O + 'SWSH_Swoosh_OS_01.ogg', O + 'SWSH_Swoosh_OS_05.ogg', MO + 'woosh_high_short_01.wav', O + 'SWSH_Swoosh_OS_06.ogg']
+AIR = [MO + 'woosh_medium_short_01.wav', O + 'SWSH_Swoosh_OS_01.ogg', O + 'SWSH_Swoosh_OS_05.ogg', O + 'SWSH_Swoosh_OS_06.ogg']
 THUMP = [O + 'FGHTImpt_Kick_OS_%02d.ogg' % i for i in (1, 3, 5)]
 # the lead layer: a short bright steel transient (blade edge / draw), its ring cut off
 SLICE = [SW % 5, SW % 7, SW % 8, SW % 9, SW % 2, K + 'knifeSlice.ogg', K + 'knifeSlice2.ogg', K + 'drawKnife1.ogg', K + 'drawKnife2.ogg',
-         FW + 'knife-unsheathe-02.wav', FW + 'knife-unsheathe-04.wav', 'kneel_freesound_cc0/SwordDraw/fs107589_unsheath_sword_wav.ogg']
+         FW + 'knife-unsheathe-02.wav', FW + 'knife-unsheathe-04.wav']
 
 
 def st_rms(x, w=0.02): return float(np.sqrt(np.convolve(x ** 2, np.ones(N(w)) / N(w), 'same').max()) + 1e-12)
@@ -224,20 +235,21 @@ def write_atlas(fname, sounds):
 
 
 SW_LOUD = {'swh_dual': -17, 'swh_dual_heavy': -16, 'swh_gs': -16.5, 'swh_gs_heavy': -16}
-# FROZEN takes (tools/audio/swing_takes.json): the earlier swings the user rates as H01-H19 (swk_*) and the swap gear, both in
-# the committed sfx_sw.ogg, which is never re-rendered; this file only points the manifest at them
+# FROZEN takes (tools/audio/swing_takes.json): the swings the user picked from H01-H19 (swk_*) and the swap gear, both in
+# the committed sfx_sw.ogg, which is never re-rendered; a normal run only points the manifest at the ones not dropped.
 TABLE = 'tools/audio/swing_takes.json'
 
 if __name__ == '__main__':
-    out = {}
-    for name in SW_CFG:
-        keep, _ = curated(name)
-        out[name] = [level(fade(hp(x, 40, 2), 0.004, 0.04), SW_LOUD[name]) for c, x, m in keep]
-        print(name, 'keeps candidates', [c for c, x, m in keep])
-    write_atlas('sfx_swh.flac', out)
-    man = json.load(open('assets/audio/manifest.json')); T = json.load(open(TABLE)); frozen = T['frozen']
+    if '--candidates' in sys.argv:   # new takes for the user to audition, as separate wavs: never put into the game from here
+        d = sys.argv[sys.argv.index('--candidates') + 1]; os.makedirs(d, exist_ok=True)
+        for name in SW_CFG:
+            for c, x, m in curated(name)[0]:
+                y = level(fade(hp(x, 40, 2), 0.004, 0.04), SW_LOUD[name]).astype(np.float32)
+                subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '1', '-i', '-', '%s/%s_%02d.wav' % (d, name, c)], input=y.tobytes(), check=True)
+        sys.exit(0)
+    man = json.load(open('assets/audio/manifest.json')); T = json.load(open(TABLE))
     rejected = {(T['ids'][k][0], T['ids'][k][2]) for k in T.get('dropped', [])}      # takes the user threw out stay out
     if 'sfx_sw.ogg' not in man['files']: man['files'].append('sfx_sw.ogg')
     fi = man['files'].index('sfx_sw.ogg')
-    for name, ents in frozen.items(): man['sounds'][name] = [[fi, o, d] for o, d in ents if (name, o) not in rejected]
+    for name, ents in T['frozen'].items(): man['sounds'][name] = [[fi, o, d] for o, d in ents if (name, o) not in rejected]
     json.dump(man, open('assets/audio/manifest.json', 'w'), separators=(',', ':'))
