@@ -1,0 +1,15 @@
+<!doctype html><html><body>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { GhostArms } from './src/ghostarms.js';
+const S = new THREE.Scene(); const gltf = await new GLTFLoader().loadAsync('assets/beastshell.glb');
+const A = new GhostArms(S, null); A.build(gltf.scene);
+const arms = []; for (let i = 0; i < 40; i++) { const a = A.spawn(new THREE.Vector3(i * 2, 0, 0), new THREE.Vector3(0, 0, 1), { scale: 2 }); a.claw = 30; a.life = 40; a.tiltX = a.tiltZ = 0; arms.push(a); }
+const el = (a, b) => { const d = b.clone().sub(a); return Math.round(Math.asin(d.y / d.length()) * 57.3); };
+const up = [], fo = [], tip = [];
+for (let k = 0; k < 200; k++) { A.update(0.05, null); if (k > 30 && k % 10 === 0) arms.forEach((a) => { up.push(el(a.jw[0], a.jw[1])); fo.push(el(a.jw[1], a.jw[2])); }); }
+const h = (v) => { const b = {}; v.forEach((x) => { const k = Math.floor(x / 30) * 30; b[k] = (b[k] || 0) + 1; }); return b; };
+window.DONE = { upperElev: h(up), foreElev: h(fo), bindTest: [el(arms[0].jw[0], arms[0].jw[1])] };
+</script></body></html>

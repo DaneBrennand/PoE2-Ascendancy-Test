@@ -350,7 +350,7 @@ export class GhostArms {
       else W[k].multiplyMatrices(W[p], R.L[k]);
       const ci = R.coreIdx[k];
       if (ci === 0) rot(k, R.upperTw, c(P[2] * 0.8 + P[5] * 0.3, -0.6, 0.6));                    // shoulder roll
-      else if (ci === 1) rot(k, R.elbow, c(P[3], 0.0, elbowMax));                                  // + the bind's ~32 deg: ~32-105 deg
+      else if (ci === 1) rot(k, R.elbow, c(P[3] * 0.6 - 0.15, -0.3, elbowMax * 0.6));   // (with the bind's ~32 deg bend: ~15-75 deg - the forearm keeps reaching up / out)                                  // + the bind's ~32 deg: ~32-105 deg
       else if (ci === 2) { rot(k, R.wristAx, c(Pw[4], -0.45, 0.95)); rot(k, R.wristTw, roll); }
       else if (ci >= 3) { const d = (ci - 3) / 3 | 0, kk = (ci - 3) % 3;
         rot(k, R.curl[ci], (kk === 0 ? 0.9 : 1.15) * g[d] + 0.12);                              // at the real knuckle, about its authored hinge axis
