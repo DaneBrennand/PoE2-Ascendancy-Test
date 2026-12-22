@@ -765,3 +765,4 @@ UI
 - ❌ (23:26) Novas too thin: build their expanding body like the World Splitter wall (thick band of clumped flipbook flame cards + glow sheets + dense chasing particle streams + embers + shimmer, trailing/decaying behind the rim). (branch nova3)
 - ♾ (23:34, image nova_groundflames_BAD_2334.png) NEVER spawn scattered isolated flame sprites/cards on the ground (field of little ground fires) — ever.
 - (23:35) Novas: the only reference is the user's original paint-over (ghostflame_target_atlas.png cells 7 + 8). (branch nova3)
+- ✅ (23:35, image nova_GOOD_xnova2_after_2335.png) User: the xnova2 X nova (bone) look is good — approved baseline; nova3 only refines toward paint-over cells 7/8 without losing it.
