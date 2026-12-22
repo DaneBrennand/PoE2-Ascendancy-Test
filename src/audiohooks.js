@@ -5,6 +5,7 @@
 // automatically when they appear (guarded: nothing breaks while they are absent).
 import * as THREE from 'three';
 import { MOVES } from './moves.js';
+import { lanceMove } from './lunge.js';
 
 const V = () => new THREE.Vector3();
 // the Arbiter's walk / run plant times (clip seconds), measured from the clips' ankle heights
@@ -67,10 +68,11 @@ export function installAudioHooks(audio, g) {
   });
   wrap(cx, 'explode', (r, pos, power = 1) => { if (pos && once('cxe', 0.06)) { H.last.mark = performance.now() / 1000; A.play('cx_explode', { pos: pos.clone(), gain: Math.min(1, 0.55 + 0.3 * power) }); if (power > 1.2) A.duckFor(0.3, 0.1, 0.5); } });
   // damage marks (craters / frozen cracks punched into the stone) that are not already part of an explosion
-  wrap(cx, 'markBurst', (r, pos, radius = 0.5, o = {}) => { if (!pos || !once('mark', 0.08)) return; A.play('crater', { pos: pos.clone(), gain: Math.min(1.1, 0.5 + radius * 0.6) }); if (o.frost) A.play('frost', { pos: pos.clone(), gain: 0.6 }); });
+  const lanceQuiet = () => { const L = g.getLunge && g.getLunge(); return !!(L && L._detonating); };   // the lance's own marks: silent (its one sound covers the cast)
+  wrap(cx, 'markBurst', (r, pos, radius = 0.5, o = {}) => { if (!pos || lanceQuiet() || !once('mark', 0.08)) return; A.play('crater', { pos: pos.clone(), gain: Math.min(1.1, 0.5 + radius * 0.6) }); if (o.frost) A.play('frost', { pos: pos.clone(), gain: 0.6 }); });
   if (cx && cx.scorchField) {
     wrap(cx.scorchField, 'add', (r, origin, gy, dir, speed, hw, h, frost) => { if (origin && once('scorch', 0.08)) A.play(frost ? 'frost' : 'scorch', { pos: origin.clone() }); });
-    wrap(cx.scorchField, 'addBurst', (r, pos, o = {}) => { if (pos && once('mark', 0.08)) { A.play('crater', { pos: pos.clone(), gain: 0.8 }); if (!o.phys) A.play(o.frost ? 'frost' : 'scorch', { pos: pos.clone(), gain: 0.6 }); } });
+    wrap(cx.scorchField, 'addBurst', (r, pos, o = {}) => { if (pos && !lanceQuiet() && once('mark', 0.08)) { A.play('crater', { pos: pos.clone(), gain: 0.8 }); if (!o.phys) A.play(o.frost ? 'frost' : 'scorch', { pos: pos.clone(), gain: 0.6 }); } });
   }
   // Berserk: the transform (enter / leave) and the unlock
   wrap(bz, 'toggle', (on) => {
@@ -87,7 +89,7 @@ export function installAudioHooks(audio, g) {
       else { A.play(A.has('dummy_hit') ? 'dummy_hit' : 'hit_dummy', { pos: p }); if (heavy) A.play('hit_heavy', { pos: p, gain: 0.7 }); }   // straw-stuffed burlap pells on oak posts ('dummy_hit' when the audio set provides it)
       if (heavy && once('hduck', 0.2)) A.duckFor(0.2, 0.05, 0.3);
     } else if (kind === 'wave') { if (once('wh' + world.dummies.indexOf(d), 0.05)) A.play('wave_hit', { pos: p }); }
-    else if (kind === 'beam') { lungeCheck(); if (once('lxh', 0.1)) A.play('ice_impact', { pos: p, delay: 0.02 }); }   // + the lance's own detonation (below)
+    else if (kind === 'beam') { lungeCheck(); }   // (the Lunging Strike beam: its one sound covers the hit - no separate impact / detonation sounds)
     else if (kind === 'impact' || kind === 'slash' || kind === 'nova') { if (once('imp', 0.05)) A.play(d.isBoss ? 'hit_armor' : A.has('dummy_hit') ? 'dummy_hit' : 'hit_dummy', { pos: p, gain: 0.8 }); }
   });
   // the player is struck
@@ -121,9 +123,20 @@ export function installAudioHooks(audio, g) {
   }
 
   // ---------------------------------------------------------------- per frame
-  function lungeCheck() {   // Lunging Strike frost lance ignition (also checked from its hit, which can land the same frame)
+  // Lunging Strike beam (bone frost / Berserk red): ONE sound per cast - charge-in, ignition, a short roar that tails out
+  // with the beam (gen_lance.py). Started LANCE_IG s ahead of the ignition (lunge.js FIRE, move time) so its hit lands
+  // on the lance igniting; a cast entered late starts it part-way in. lungeCheck: the fallback at the ignition itself.
+  const LANCE_FIRE = 0.62, LANCE_IG = 0.24;
+  function lanceSound(a, late) {
+    if (H.lanceAct === a) return; H.lanceAct = a;
+    const rate = P.rateAt(a.mv, a.t) * (P.berserk ? 1.15 : 1);
+    const off = late ? LANCE_IG : Math.max(0, LANCE_IG - (LANCE_FIRE - a.t) / rate);
+    A.play(P.berserk ? 'lance_fire_bz' : 'lance_fire', { follow: ppos, offset: off > 0.005 ? off : undefined });
+    if (once('lduck', 0.5)) A.duckFor(0.25, 0.1, 0.45);
+  }
+  function lungeCheck() {
     const L = g.getLunge && g.getLunge();
-    if (L) { if (L.act && L.act !== H.lungeAct) { A.play('ice_lance', { follow: ppos }); A.play('wave_launch', { follow: ppos, gain: 0.5, rate: 0.9 }); } H.lungeAct = L.act; }
+    if (L && L.act && L.act !== H.lungeAct) { H.lungeAct = L.act; lanceSound(L.act, true); }
   }
   const swingName = (a) => {
     const mv = a.mv, S = P.stance, set = human() ? HUMAN_SW : 'sw_';
@@ -156,8 +169,6 @@ export function installAudioHooks(audio, g) {
     if (typeof P.tryJump !== 'function' && typeof P.jump === 'function' && !P.jump.__sfx) wrap(P, 'jump', (r) => { if (r !== false && once('jump', 0.3)) A.play('jump', { pos: P.pos.clone() }); });
     const T = g.transform || (window.GAME && window.GAME.transform);
     if (T && !g.transform) g.transform = T;
-    const L = g.getLunge && g.getLunge();   // Lunging Strike: the frost detonation where the lance first strikes (foe or surface)
-    if (L && typeof L.detonate === 'function' && !L.detonate.__sfx) wrap(L, 'detonate', (r, pl, p) => { if (p && once('lx', 0.2)) { A.play('lance_explode', { pos: p.clone() }); A.duckFor(0.2, 0.08, 0.4); } });
     if (T && typeof T.start === 'function' && !T.start.__sfx && !T.ownsAudio) wrap(T, 'start', () => { if (once('tf', 1)) transformSequence(T.duration || 4.2); });
   }
   function updatePlayer(dt) {
@@ -182,8 +193,10 @@ export function installAudioHooks(audio, g) {
         if (a.t < mid - PEAK[name] * rate) return;
         H.sw.add(i);
         if (a.t > h[1]) return;   // started past this swing (skipped wind-up): no late whoosh
-        A.play(name, { follow: ppos });
-        if (P.berserk) A.play('sw_fire', { follow: ppos });
+        if (!lanceMove(P, a)) {   // (Lunging Strike's beam: its own sound carries the thrust - a whoosh peaking after the ignition read as a stray late sound)
+          A.play(name, { follow: ppos });
+          if (P.berserk) A.play('sw_fire', { follow: ppos });
+        }
         swingVoice(name, mv);
       });
     }
@@ -228,11 +241,9 @@ export function installAudioHooks(audio, g) {
     }
     // lock-on
     if (P.lock !== H.lock) { if (P.lock && !H.lock) A.play('ui_lock'); else if (!P.lock && H.lock) A.play('ui_unlock'); H.lock = P.lock; }
-    // Lunging Strike frost lance (bone form): ignition + a sustained roar at the beam point nearest the listener
+    // Lunging Strike beam: its one sound, started just ahead of the ignition
+    if (a && lanceMove(P, a) && a.t < LANCE_FIRE + 0.05 && a.t >= LANCE_FIRE - LANCE_IG * P.rateAt(a.mv, a.t) * (P.berserk ? 1.15 : 1)) lanceSound(a, false);
     lungeCheck();
-    { const L = g.getLunge && g.getLunge(); let near = null, I0 = 0;
-      if (L && L.I > 0.01 && L.from && L.to && A.lp) { I0 = L.I; const f = L.from, d = V().subVectors(L.to, f), L2 = d.lengthSq() || 1; const q = V().set(A.lp[0], A.lp[1], A.lp[2]).sub(f); near = f.clone().addScaledVector(d, Math.max(0, Math.min(1, q.dot(d) / L2))); }
-      A.loop('lance', 'lance_loop', I0, { pos: near || undefined, attack: 0.05, release: 0.2 }); }
     // Berserk: heartbeat + the body burning; bone form: soft ghostfire (not in the human base form)
     const alive = !combat.dead;
     const on = bz.active && alive;

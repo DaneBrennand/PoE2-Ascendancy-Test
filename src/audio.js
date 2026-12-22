@@ -65,7 +65,8 @@ export const SFX = {
   hit_dummy: { gain: 1.0, max: 5, rv: 0.08, down: true }, hit_bone: { gain: 0.95, max: 3, rv: 0.06, down: true }, jump: { gain: 0.75, max: 2 }, land_heavy: { gain: 0.9, max: 2 },
   buff_frost: { gain: 0.9, max: 1, rev: 0.3 }, buff_flame: { gain: 0.9, max: 1, rev: 0.3 }, buff_frost_loop: { gain: 0.3, max: 1, rv: 0, gv: 0 }, buff_flame_loop: { gain: 0.3, max: 1, rv: 0, gv: 0 },
   rift_loop: { gain: 0.85, max: 2, ref: 9, rv: 0, gv: 0, rev: 0.3 }, rift_break: { gain: 0.9, max: 3, ref: 9, rev: 0.35 }, debris: { gain: 0.7, max: 4, ref: 9, rev: 0.3 }, crater: { gain: 0.55, max: 4, rev: 0.3 },
-  lance_loop: { gain: 0.7, max: 1, ref: 8, rv: 0, gv: 0, rev: 0.3 }, lance_explode: { gain: 1.0, max: 2, ref: 10, rev: 0.4, bus: 'big' }, body_fall: { gain: 0.8, max: 4, rv: 0.06 },
+  lance_loop: { gain: 0.7, max: 1, ref: 8, rv: 0, gv: 0, rev: 0.3 }, lance_explode: { gain: 1.0, max: 2, ref: 10, rev: 0.4, bus: 'big' },
+  lance_fire: { gain: 0.95, max: 2, ref: 8, rv: 0, gv: 0, rev: 0.32, bus: 'big' }, lance_fire_bz: { gain: 1.0, max: 2, ref: 8, rv: 0, gv: 0, rev: 0.36, bus: 'big' },   // Lunging Strike beam: one sound per cast (gen_lance.py) body_fall: { gain: 0.8, max: 4, rv: 0.06 },
   holy_flash: { gain: 0.9, max: 2, ref: 14, rev: 0.45 }, ui_warp: { bus: 'ui', pos: false, rev: 0, gain: 0.45, rv: 0, gv: 0 }, ui_tick: { bus: 'ui', pos: false, rev: 0, gain: 0.4, rv: 0.05 },
   // the transformation (human -> bone form): layers for the transform module - audio.play('transform_*', { follow }) - or
   // the whole timeline via GAME.sfx.transformSequence(); positional on the body
