@@ -65,17 +65,17 @@ const TRAIL_GF = GF_GLSL + /* glsl */`
     float hilt = smoothstep(0.1, 0.45, u);
     float env = smoothstep(0.02, 0.45, vW) * smoothstep(0.0, 0.22, vTail) * smoothstep(0.0, 0.04, age);
     float fade = 1.0 - smoothstep(0.5, 1.0, age);
-    // the streaming sheaf (paint-over cell 1): long filaments running ALONG the arc, weaving across the band as the arc goes
-    // (a slow warp in world arc length - never parallel ring lines), rooted at the blade and flowing back off it, lengths
-    // varying per filament so the old end frays into wisps; concentrated on the outer half of the blade
+    // the broad soft translucent body under the strands: smoky, eroded by 2D domain-warped noise of varying scale (no
+    // filaments, no bands), plus soft licks peeling off past the cutting edge
     float back = max(uArcNow - vArc, 0.0);
-    float wv = (gfF(vec2(vArc * 0.9, u * 0.7 + uTime * 0.25), 0.0) - 0.5) * 3.2;
-    vec2 b1 = gfFireS(u * 4.2 + wv * (1.0 + back * 0.7) + vArc * 0.9, back / 2.4, uTime * 1.3, 0.0, 5.0);   // softer filaments: smoky fire, not electric
-    float m1 = smoothstep(0.3, 0.75, u) * (1.0 - smoothstep(1.02, 1.22, u + wv * 0.05));
-    // licks curling up off the cutting edge, fixed in the world along the arc
-    vec2 b2 = gfFire(vArc * 3.5 + 2.0, max(tipD + 0.03, 0.0) / 0.25, uTime * 1.6 + 4.0, 0.0);
+    vec2 p = vec2(vArc * 1.3, u * 2.2 - uTime * 0.6 + back * 0.8);
+    vec2 w = vec2(gfF(p * 0.5 + uTime * 0.1, 0.0), gfF(p * 0.5 + vec2(5.7, 2.3), 0.0)) - 0.5;
+    float n = gfF(p * (0.8 + 0.5 * age) + w * 2.6, 0.0);
+    float span = smoothstep(0.25, 0.8, u) * (1.0 - smoothstep(0.95, 1.2, u + (n - 0.5) * 0.3));
+    float bodyS = span * smoothstep(0.3, 0.8, n + 0.15 - age * 0.3);
+    vec2 b2 = gfFireS(vArc * 3.0 + 2.0, max(tipD + 0.03, 0.0) / 0.3, uTime * 1.4 + 4.0, 0.0, 3.0);
     float m2 = smoothstep(-0.05, 0.0, tipD) * (1.0 - smoothstep(0.15, 0.5, age));
-    vec2 bc = max(b1 * m1, b2 * m2 * 0.75) * env * fade;
+    vec2 bc = max(vec2(bodyS * 0.55, 0.0), b2 * m2 * 0.55) * env * fade;
     float halo = smoothstep(0.3, 0.85, u) * (1.0 - smoothstep(0.0, 0.32, tipD)) * env * (1.0 - smoothstep(0.25, 0.85, age)) * smoothstep(0.25, 0.75, gfF(vec2(vArc * 1.6 + u * 1.2, uTime * 0.9), 0.0));
     return vec3(bc, halo);
   }`;
@@ -117,7 +117,7 @@ const TRAIL_FS = TRAIL_SHAPE + 'uniform float uThemeRed, uReady, uHuman;' + GHOS
       vec3 tg = trailGhost(u, age);
       vec3 gcol = gfRampRed(tg.x * 0.55 + tg.y * 0.7) * (tg.x * 0.55 + tg.y * 0.75) * I * 1.05 + vec3(0.26, 0.004, 0.012) * tg.z * I;   // fire + its soft halo
       float g = s.y; float gc = g * g * g;
-      gcol += (vec3(1.5, 0.3, 0.2) * gc * 0.35 + vec3(1.4, 0.05, 0.03) * g * 0.25) * I;   // the edge's hot core
+      gcol += (vec3(1.5, 0.3, 0.2) * gc * 0.12 + vec3(1.4, 0.05, 0.03) * g * 0.1) * I;   // a faint hot edge (the strands carry the fire, not a sharp blade line)
       float gcov = clamp(smoothstep(0.0, 0.6, tg.x) * 0.2 + tg.z * 0.06 + g * 0.12, 0.0, 0.5);
       gl_FragColor = vec4(ghostify(gcol, 1.0), gcov);
       return;
@@ -169,6 +169,47 @@ const TRAIL_HOLY_FS = TRAIL_SHAPE + /* glsl */`
     float cov = clamp(body * (0.4 + soot * 0.5) + g * 0.2, 0.0, 0.9);
     gl_FragColor = vec4(outc, cov);
   }`;
+// GHOSTFLAME STRANDS (bone swing, lead 19:5x review of the paint-over cell 1): the trail is a few (4) separate, long, soft
+// smoky flame ribbons. Each strand is the trail ribbon drawn again (same geometry, uStrand = which one), displaced in the
+// vertex shader so it lags, peels off and RISES with age, curling at its old end; in the fragment shader it is a soft
+// ribbon across the span whose centre wanders (2D domain-warped noise in world arc length x age, never a band along the
+// ribbon), eroded by domain-warped noise of varying scale, bright in the middle, smoky at its edges, a thin bright spine
+// only while young. One program (four materials sharing it), compiled with the trail at load.
+const STRAND_VS = /* glsl */`
+  attribute float aAge; attribute float aSpan; attribute float aTail; attribute float aW; attribute float aArc;
+  uniform float uStrand, uTime, uRise; varying float vAge; varying float vSpan; varying float vTail; varying float vW; varying float vArc; varying vec3 vWorld;
+  void main(){ vAge=aAge; vSpan=aSpan; vTail=aTail; vW=aW; vArc=aArc;
+    float a = clamp(aAge, 0.0, 1.0), k = uStrand;
+    vec4 w = modelMatrix * vec4(position, 1.0);
+    float rise = uRise * (0.55 + 0.3 * k) * pow(a, 1.35);                          // drifts up as it ages (each strand its own rate)
+    float ph = aArc * (1.1 + 0.25 * k) + k * 2.1 + uTime * 0.7;
+    w.xyz += vec3(0.0, rise, 0.0) + vec3(sin(ph), 0.35 * sin(ph * 1.7 + 1.0), cos(ph * 0.9 + k)) * (0.05 + 0.22 * a * a);   // lag + curl at the old end
+    vWorld = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
+const STRAND_FS = 'uniform float uThemeRed;' + GHOST_GLSL + GF_GLSL + /* glsl */`
+  uniform float uStrand, uTime, uArcNow, uIntensity; varying float vAge; varying float vSpan; varying float vTail; varying float vW; varying float vArc;
+  void main(){
+    float k = uStrand, age = clamp(vAge, 0.0, 1.0), u = vSpan;
+    float back = max(uArcNow - vArc, 0.0);
+    float env = smoothstep(0.02, 0.45, vW) * smoothstep(0.0, 0.2, vTail) * smoothstep(0.0, 0.05, age);
+    // the strand's centre across the span: wanders on a 2D domain-warped field, peels outward with age
+    vec2 q = vec2(vArc * 0.75 + k * 5.3, age * 1.6 - uTime * 0.25);
+    vec2 w = vec2(gfF(q * 0.6, 0.0), gfF(q * 0.6 + vec2(3.1, 7.7), 0.0)) - 0.5;
+    float c = 0.66 + 0.12 * (k - 1.5) + (gfF(q + w * 1.6, 0.0) - 0.5) * (0.3 + 0.55 * age) + age * 0.12;
+    float wd = 0.07 + 0.16 * age + 0.03 * fract(k * 0.37);
+    float x = (u - c) / wd;
+    float prof = exp(-x * x * 1.4);
+    // erosion: domain-warped 2D noise, scale varying along the strand and with age (smoke breaking up)
+    vec2 p2 = vec2(vArc * (1.6 + 0.5 * k) + k * 11.0, x * 0.9 + back * 1.1 - uTime * 0.8);
+    vec2 w2 = vec2(gfF(p2 * 0.45 + uTime * 0.12, 0.0), gfF(p2 * 0.45 + vec2(9.2, 4.1) - uTime * 0.1, 0.0)) - 0.5;
+    float n = gfF(p2 * (0.7 + 0.6 * age) + w2 * 2.4, 0.0);
+    float lifeK = 0.6 + 0.3 * fract(sin(k * 12.9898 + 4.1) * 437.585);                      // each strand ends at its own age
+    float life = 1.0 - smoothstep(lifeK - 0.4, lifeK, age + (n - 0.5) * 0.35);
+    float body = prof * smoothstep(0.2, 0.8, n + prof * 0.3 - age * 0.2) * life * env;
+    float spine = exp(-x * x * 14.0) * smoothstep(0.35, 0.8, n) * life * env * (1.0 - smoothstep(0.05, 0.55, age));
+    float I = uIntensity * (0.9 + 0.1 * sin(uTime * 19.0 + k * 2.0));
+    vec3 col = gfRampRed(body * 0.6 + spine * 0.75) * (body * 0.7 + spine * 0.8) * I;
+    gl_FragColor = vec4(ghostify(col, 1.0), body * 0.1);
+  }`;
 // distortion: the same shape written as a height field; a post pass refracts the frame through its gradient
 const TRAIL_DIST_FS = '#include <packing>\n' + TRAIL_SHAPE + TRAIL_GF + /* glsl */`
   uniform sampler2D tDepth; uniform vec2 uScreen; uniform float uNear, uFar; uniform float uThemeRed;
@@ -214,6 +255,13 @@ class SwipeTrail {
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
       uniforms: { uThemeRed: THEME.uThemeRed, uReady: THEME.uReady, uHuman: VANILLA.uHuman, uCore: { value: new THREE.Color(0.72, 0.004, 0.02) }, uEdge: { value: new THREE.Color(0.14, 0.0, 0.006) }, uTime: { value: 0 }, uIntensity: { value: 1 }, uArcNow: { value: 0 } } });
     this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; scene.add(this.mesh);
+    this.strands = [];   // bone ghostflame strands (shown only while the trail is in its ghostflame form: fx.update)
+    if (!holy) for (let k = 0; k < 4; k++) {
+      const m = new THREE.ShaderMaterial({ vertexShader: STRAND_VS, fragmentShader: STRAND_FS, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+        blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+        uniforms: { uThemeRed: THEME.uThemeRed, uStrand: { value: k }, uTime: this.mat.uniforms.uTime, uArcNow: this.mat.uniforms.uArcNow, uIntensity: this.mat.uniforms.uIntensity, uRise: { value: 0.55 } } });
+      const sm = new THREE.Mesh(g, m); sm.frustumCulled = false; sm.userData.noVelocity = true; scene.add(sm); this.strands.push(sm);
+    }
     this.distMat = new THREE.ShaderMaterial({ vertexShader: TRAIL_VS, fragmentShader: TRAIL_DIST_FS, transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending, uniforms: Object.assign({}, this.mat.uniforms, DIST_DEPTH) });
     this.distMesh = new THREE.Mesh(g, this.distMat); this.distMesh.frustumCulled = false; DISTORT_SCENE.add(this.distMesh);
@@ -417,6 +465,8 @@ export class FX {
       const spK = Math.min(1, Math.max(0, (tipSp[bi] - 2.0) / 6.0));   // strength also follows blade speed
       tr.env = tr.env ?? 0; tr.env += ((tr.on ? spK : 0) - tr.env) * Math.min(1, dt * (tr.on ? 14 : 4.5)); if (!tr.on && tr.env < 0.03) tr.env = 0;
       tr.mat.uniforms.uIntensity.value = b.key === 'gs' ? 0.8 + weapons.tier * 0.35 : 0.65;
+      const ghostT = !human && THEME.uThemeRed.value < 0.5; tr.life = ghostT ? 0.62 : 0.46;   // bone ghostflame lingers a little longer
+      for (const sm of tr.strands) sm.visible = ghostT;
       tr.push(b.pts, tr.env, dt); tr.distMesh.visible = !human;   // (no heat shimmer on a plain physical slash)
       if (tr.on && human) { tr.prevTip = b.pts[b.pts.length - 1].clone(); tr.prevPts = null; }   // vanilla: the trail alone - no element shed off the blade, no blade light
       else if (tr.on) {   // blood droplets flung off the blade, glowing red, falling
