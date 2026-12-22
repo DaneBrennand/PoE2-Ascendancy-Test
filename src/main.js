@@ -551,6 +551,10 @@ if (params.get('dg')) { const dg = params.get('dg').split(','); const cut = (fs,
     if (dg.includes('ash')) f = cut(f, 'vec3 limeAshlar(', ' cell = vec2(0.0); tilt = vec2(0.0); return vec3(0.0); ');
     if (dg.includes('sc')) f = cut(f, 'vec4 scorchAt(', ' emberE = vec3(0.0); fr = vec4(0.0); bx = vec3(0.0); sk = vec3(0.0); return vec4(0.0, 0.0, 0.0, 99.0); ');
     if (dg.includes('scf')) f = cut(f, 'vec4 scFract(', ' dmin = 9.0; return vec4(0.0); ');
+    if (dg.includes('scuff')) f = f.replace('if (E.x > 1.5) {', 'if (E.x > 1.5) { continue;');
+    if (dg.includes('heart')) f = f.replace('float heart = 0.0;\n      if (rad) {', 'float heart = 0.0;\n      if (false) {');
+    if (dg.includes('glint')) f = f.replace('float glint = step(0.72, eh)', 'float glint = 0.0 * step(0.72, eh)');
+    if (dg.includes('rad')) f = f.replace('bool rad = E.x > 0.5;', 'bool rad = false;');
     if (dg.includes('bl')) f = f.replace('float bWet = smoothstep', 'float bWet = 0.0 * smoothstep');
     sh.fragmentShader = f; }; const k0 = m.customProgramCacheKey.bind(m); m.customProgramCacheKey = () => k0() + '_dg'; m.needsUpdate = true; } }
 // ---- ONE lighting setup for the whole map (test area, temple, Sanctum): the moon, the fill, the rim, the key light,
