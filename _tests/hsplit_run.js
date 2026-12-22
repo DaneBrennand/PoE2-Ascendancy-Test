@@ -33,7 +33,7 @@ export default async function (T) {
     for (let i = 0; i < 600 && !(a.charge && a.charge.released && a.impactDone); i++) await frame();
     M(`t${tier}_impact`);
     if (doPerf) { const r = await perf(1.0); await log('perf tier', tier, JSON.stringify(r)); }
-    else for (const t of times) { for (let i = 0; i < 400; i++) { const bt = blastT(); if (bt < 0 || bt >= t) break; await frame(); } await cap(`${view}_t${tier}_${t.toFixed(2)}`); }
+    else for (const t of times) { for (let i = 0; i < 400; i++) { const bt = blastT(); if (bt < 0 || bt >= t) break; await frame(); } G.photo.enter(); const ph = document.getElementById('photo'); if (ph) ph.style.display = 'none'; await frame(); await frame(); await cap(`${view}_t${tier}_${t.toFixed(2)}`); G.photo.exit(); await frame(); }
     await sleep(2.2);
   }
   for (const tier of [0, 1, 2]) await run(tier, 'game', [0.03, 0.12, 0.25, 0.45, 0.7]);
@@ -41,7 +41,7 @@ export default async function (T) {
   await run(2, 'game', [], true);
   await log('programs after human runs', progs0, '->', G.renderer.info.programs.length);
   // particle subkind check: 4.03 / 4.07 visible (and plain 4.0 dust, for the report)
-  { const c = P.pos.clone().add(new THREE.Vector3(Math.sin(yaw0) * 3, 0.6, Math.cos(yaw0) * 3)); rig.yaw = yaw0 + Math.PI; rig.pitch = 0.3; if (rig.snap) rig.snap(P, rig.yaw, rig.pitch);
+  if (/dust/.test(T.run)) { const c = P.pos.clone().add(new THREE.Vector3(Math.sin(yaw0) * 3, 0.6, Math.cos(yaw0) * 3)); rig.yaw = yaw0 + Math.PI; rig.pitch = 0.3; if (rig.snap) rig.snap(P, rig.yaw, rig.pitch);
     await sleep(0.5); const l0 = await T.lum();
     for (const k of [4.0, 4.03, 4.07]) { for (let i = 0; i < 400; i++) G.fx.gp.emit(c.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2, Math.random() * 1.2, (Math.random() - 0.5) * 2)), new THREE.Vector3((Math.random() - 0.5) * 0.4, 0.1, (Math.random() - 0.5) * 0.4), 1.5, k, 0.08);
       await sleep(0.35); const l = await T.lum(); await cap(`dust_${k}`); await log('dust kind', k, 'lum', l0.toFixed(4), '->', l.toFixed(4)); await sleep(1.8); } }

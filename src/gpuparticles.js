@@ -208,7 +208,7 @@ export class GPUParticles {
             if (fract(kind) > 0.02 && fract(kind) < 0.1) {   // the human World Splitter's wind blast (windblast.js): 4.03 stone dust rolled out along the floor, 4.07 pale air swept down the cut - soft noise-eroded wisps, low alpha, accumulating into a field
               bool airS = fract(kind) > 0.05;
               c = airS ? vec3(0.50, 0.515, 0.53) * (1.0 - 0.35 * age) : vec3(0.27, 0.25, 0.225) * (1.0 - 0.3 * age);
-              a = smoothstep(0.0, 0.06, age) * (1.0 - smoothstep(airS ? 0.2 : 0.35, 1.0, age)) * (airS ? 0.2 : 0.34);
+              a = smoothstep(0.0, 0.06, age) * (1.0 - smoothstep(airS ? 0.2 : 0.35, 1.0, age)) * (airS ? 0.09 : 0.3);
               stretch = airS ? 0.03 : 0.012; size *= airS ? 0.9 + age * 0.9 : 1.0 + age * 1.8;
             }
           } else if (kind < 5.5) { c = vec3(0.0); a = 0.0; stretch = 0.0;

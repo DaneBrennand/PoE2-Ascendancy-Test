@@ -50,7 +50,7 @@ const GROUND_VS = VS_HEAD + /* glsl */`
     gl_Position = projectionMatrix * viewMatrix * wp; }`;
 // pressure wall: a strip (u = angle, v = height) stood on the front itself
 const WALL_VS = VS_HEAD + /* glsl */`
-  void main(){ vUv = uv; float th = (uv.x * 2.0 - 1.0) * 1.3; float r = frontR(th) * 0.985;
+  void main(){ vUv = uv; float th = (uv.x * 2.0 - 1.0) * 1.0; float r = frontR(th) * 0.985;
     float h = uH * (0.55 + 0.45 * max(cos(th), 0.0)) * (0.85 + 0.3 * snoise(vec2(th * 3.0 + uSeed, uT * 2.0)));
     vec3 p = vec3(cos(th) * r, uv.y * h, sin(th) * r); vL = p;
     vec4 wp = modelMatrix * vec4(p, 1.0);
@@ -75,19 +75,19 @@ const GROUND_SHAPE = /* glsl */`
     float st = fbm3(q) * 0.5 + 0.5; streakOut = st;
     float grain = snoise(p * 3.1 + uSeed + uT * 1.3) * 0.5 + 0.5;
     float wake = smoothstep(0.12, 0.92, d) * (1.0 - smoothstep(0.9, 1.04, d)) * (0.35 + 0.65 * d * d);
-    float dens = wake * smoothstep(0.28, 0.78, st) * (0.6 + 0.4 * grain) * ang;
+    float dens = wake * smoothstep(0.12, 0.92, st) * (0.6 + 0.4 * grain) * ang;
     float band = exp(-pow((d - 0.94) / 0.075, 2.0)) * ang * (0.45 + 0.55 * st);    // the pressure front itself
     return vec2(dens, band + wake * 0.25 * st) * lifeFade(); }`;
 const WALL_SHAPE = /* glsl */`
   vec2 shape(out float streakOut){
-    float th = (vUv.x * 2.0 - 1.0) * 1.3, v = vUv.y;
-    float ang = smoothstep(-0.2, 0.6, cos(th));
+    float th = (vUv.x * 2.0 - 1.0) * 1.0, v = vUv.y;
+    float ang = smoothstep(0.54, 0.9, cos(th));
     vec2 q = vec2(th * 7.0 + uSeed, v * 1.6 - uT * 3.5); q += vec2(snoise(q * 0.7 + 1.3), snoise(q * 0.7 - 2.9)) * 0.5;
     float st = fbm3(q) * 0.5 + 0.5; streakOut = st;
     float top = 0.35 + 0.65 * (snoise(vec2(th * 4.0 - uSeed, uT * 2.4)) * 0.5 + 0.5);   // ragged, torn top edge
     float vert = smoothstep(0.0, 0.06, v) * (1.0 - smoothstep(top * 0.35, top, v));
-    float dens = vert * smoothstep(0.35, 0.8, st) * ang;
-    return vec2(dens * 0.8, vert * ang * (0.5 + 0.5 * st)) * lifeFade(); }`;
+    float dens = vert * smoothstep(0.15, 0.95, st) * ang;
+    return vec2(dens * 0.26, vert * ang * (0.5 + 0.5 * st)) * lifeFade(); }`;
 const CRES_SHAPE = /* glsl */`
   vec2 shape(out float streakOut){
     // the blade's swept arc: about the shoulder (uReach back, 1.5 m up from the contact), flying on down the cut
@@ -96,20 +96,20 @@ const CRES_SHAPE = /* glsl */`
     float rr = length(rel), phi = atan(rel.x, rel.y);                         // 0 = straight up, increasing toward the cut
     float phiC = atan(uReach * 0.62, -1.5), s = clamp((phi - 0.35) / (phiC - 0.35), 0.0, 1.0);
     float inArc = smoothstep(0.0, 0.08, (phi - 0.35) / (phiC - 0.35)) * (1.0 - smoothstep(0.92, 1.0, (phi - 0.35) / (phiC - 0.35)));
-    float w = (0.1 + 0.32 * pow(sin(3.14159 * s), 0.8)) * (0.7 + 0.3 * uK);    // crescent: thick in the middle, tapering to points
+    float w = (0.05 + 0.17 * pow(sin(3.14159 * s), 0.8)) * (0.7 + 0.3 * uK);    // crescent: thick in the middle, tapering to points
     float dd = rr - Rc; float prof = exp(-pow(dd / (dd > 0.0 ? w * 0.45 : w), 2.0));   // crisp leading edge, soft trailing side
     vec2 q = vec2(s * 16.0 - uT * 26.0 + uSeed, dd * 5.0); q += vec2(snoise(q * 0.5 + 2.2), snoise(q * 0.5 - 5.1)) * 0.6;
     float st = fbm3(q) * 0.5 + 0.5; streakOut = st;
-    float tear = smoothstep(0.2 + 0.6 * smoothstep(0.15, 0.7, uT / uLife), 0.9, st + 0.35);   // tears apart as it flies
+    float tear = smoothstep(0.35 + 0.55 * smoothstep(0.1, 0.6, uT / uLife), 0.95, st + 0.2);   // tears apart as it flies
     float k = 1.0 - smoothstep(0.0, 1.0, uT / uLife);
-    return vec2(prof * inArc * tear * k * 0.9, prof * inArc * (0.5 + 0.5 * st) * k) * smoothstep(0.0, 0.02, uT); }`;
+    return vec2(prof * inArc * tear * k * 0.22, prof * inArc * (0.5 + 0.5 * st) * k) * smoothstep(0.0, 0.02, uT); }`;
 
 const VIS_FS = (shape) => /* glsl */`${SNOISE}
   varying vec3 vL; varying vec2 vDir; varying vec2 vUv;
   ${shape}
   void main(){ float st; vec2 s = shape(st);
-    float a = clamp(s.x * uAlpha, 0.0, 0.6); if (a < 0.002) discard;
-    vec3 col = mix(vec3(0.46, 0.47, 0.48), vec3(0.74, 0.76, 0.78), st);        // pale steel / dust-white air, no glow
+    float a = clamp(s.x * uAlpha, 0.0, 0.4); if (a < 0.002) discard;
+    vec3 col = mix(vec3(0.72, 0.74, 0.76), vec3(0.88, 0.9, 0.92), st);        // pale steel / dust-white air, no glow
     gl_FragColor = vec4(col, a); }`;
 const DIST_FS = (shape) => '#include <packing>\n' + /* glsl */`${SNOISE}
   uniform sampler2D tDepth; uniform vec2 uScreen; uniform float uNear, uFar;
@@ -166,7 +166,7 @@ export class WindBlast {
     const f = fwd.clone().setY(0).normalize(), gy = world ? world.groundAt(contact.x, contact.z, contact.y + 0.5).y : contact.y;
     B.on = true; B.t = 0; B.k = k; B.gy = gy; B.o = new THREE.Vector3(contact.x, gy, contact.z); B.f = f; B.side = new THREE.Vector3(-f.z, 0, f.x);
     B.rmax = [5.0, 7.5, 11.0][k]; B.life = [0.8, 0.95, 1.15][k]; B.reach = Math.max(1.3, reach || 1.5); B.emitT = 0;
-    u.uLife.value = B.life; u.uSeed.value = Math.random() * 50; u.uK.value = [0.7, 0.85, 1.0][k]; u.uH.value = [1.1, 1.6, 2.3][k];
+    u.uLife.value = B.life; u.uSeed.value = Math.random() * 50; u.uK.value = [0.7, 0.85, 1.0][k]; u.uH.value = [0.7, 1.0, 1.4][k];
     u.uReach.value = B.reach; u.uAlpha.value = [0.42, 0.5, 0.58][k]; u.uDist.value = [1.6, 2.2, 2.8][k];
     // orientation: local +x = the cut, +z = its right side, y up
     const yaw = Math.atan2(-f.z, f.x);
@@ -179,7 +179,7 @@ export class WindBlast {
     // the first rush of air: pale streaks swept down the cut off the blade line, grit and chips flung forward
     const gp = this.fx.gp, P = 1 + 0.6 * k;
     if (gp) {
-      for (let i = 0; i < Math.round(70 * P); i++) {
+      for (let i = 0; i < Math.round(40 * P); i++) {
         const a = Math.random() * B.reach, h = 0.1 + Math.random() * Math.random() * (1.2 + 0.5 * k);
         const p = B.o.clone().addScaledVector(f, a - B.reach * 0.3).addScaledVector(B.side, rnd(0.35 + 0.25 * k)).setY(gy + h);
         const v = f.clone().multiplyScalar((7 + Math.random() * 7) * (0.8 + 0.25 * k)).addScaledVector(B.side, rnd(2.5)).setY(rnd(0.6) + 0.3);
