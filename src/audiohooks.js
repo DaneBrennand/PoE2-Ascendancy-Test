@@ -74,7 +74,7 @@ export function installAudioHooks(audio, g) {
   }
   // Berserk: the transform (enter / leave) and the unlock
   wrap(bz, 'toggle', (on) => {
-    if (on) { A.play('bz_enter', { follow: ppos }); A.duckFor(0.55, 0.35, 1.2); for (let i = 0; i < 3; i++) A.play('blood', { pos: P.pos.clone(), delay: 0.35 + i * 0.12 }); }
+    if (on) { A.play('bz_enter', { follow: ppos }); voice('scream', { cut: true, form: 'bz', delay: 0.03 }); A.duckFor(0.65, 0.5, 0.9); for (let i = 0; i < 3; i++) A.play('blood', { pos: P.pos.clone(), delay: 0.35 + i * 0.12 }); }
     else { A.play('bz_exit', { follow: ppos }); A.duckFor(0.3, 0.2, 0.8); }
   });
   { const r0 = bz.onReady; bz.onReady = (...a) => { A.play('bz_ready', { follow: ppos }); if (r0) return r0(...a); }; }

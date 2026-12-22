@@ -574,3 +574,9 @@ UI
 - ❌ (12:18) Human-form World Splitter: add a white wind-blast shockwave on impact; replace its weird sounds with a big mega slice sound. (branch hsplit)
 - ❌ (12:20) De-transform from bone form back to human form. (branch detransform)
 - ❌ (12:20) When Berserk is ready, the cyan eyes turn into red lens flares with a cyan offset / blue-shift fringe. (branch eyes)
+- 🟡 (12:21, user) Berserk transform needs more oomph: demonic scream + sinister explosive sound. (branch bzsound) New wind-up, blast and scream (voice bus) on the eruption (0.61 s after the cast starts); PC capture peak -1.23 dBFS, no clipping. Not listened to.
+- 🟡 (12:23) PLAY.bat launches the game in a 2560x1440 window (was maximised to 4K); still freely resizable.
+- ❌ (12:23) Performance pass, especially Berserk: find the most aggressive performance costs and fix them without visible quality loss. (branch perf)
+- ❌ (12:25) The revert to human must feel like a reversal/healing: flesh and blood absorbed back onto the bone form, clothes and weapons re-forming as a reverse of the burn-off, as if blood and ashes rebuild the human. (branch detransform)
+- ❌ (12:29) While Berserk is ready, all bone-form attacks get an added red tracer/glow mixed with the cyan frost (slashes, waves, etc.) to cue readiness. (branch eyes)
+- 🟡 (12:31) Berserk lifesteal: every landed hit in Berserk heals (melee 22% of damage dealt, beam 12%, waves/arts 10%; max 45 HP per hit and 90 HP per frame, max HP 1000). combat.js heal().

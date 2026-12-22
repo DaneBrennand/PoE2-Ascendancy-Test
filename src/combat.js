@@ -37,8 +37,16 @@ export class Combat {
       if (this.dead || player.human) return;   // human form: no Berserk until ascended
       const p = kind === 'melee' ? 1 : kind === 'impact' || kind === 'slash' || kind === 'wave' ? 0.7 : 0.35;
       bz.addHit(p * (d.isBoss ? 1 : 0.8));
+      // Berserk lifesteal (user 12:31): every landed hit heals, melee most; capped per frame so wave/nova spam can't refill instantly
+      if (player.berserk && this.hp > 0) {
+        const k = kind === 'melee' ? 0.22 : kind === 'beam' ? 0.12 : 0.1;
+        const now = performance.now(); if (now - (this._healT || 0) > 16) { this._healT = now; this._healF = 0; }
+        const amt = Math.min(dmg * k, 45, 90 - (this._healF || 0));
+        if (amt > 0) { this._healF = (this._healF || 0) + amt; this.heal(amt); }
+      }
     });
   }
+  heal(amt) { if (this.dead || amt <= 0) return; this.hp = Math.min(this.maxHp, this.hp + amt); if (this.hpChip < this.hp) this.hpChip = this.hp; this.healGlow = Math.min(1, (this.healGlow || 0) + amt / 80); }
   costOf(key) {
     if (FREE.test(key)) return 0;
     const mv = MOVES[key] || {};
