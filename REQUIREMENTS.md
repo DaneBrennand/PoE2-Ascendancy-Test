@@ -690,3 +690,4 @@ UI
 - ❌ (17:39) Berserk-ready red on bone form: the 23.4 blood mist reads as cotton balls — rebuild as fine point particles in nested curl-flow fields forming deep-red streams/ribbons following the frost trails and the beam. (branch ready3)
 - ❌ (17:39) Bone-form blade slices still show a silly pink streak — remove it; slices stay cyan frost, with the fine-point deep-red streams following when Berserk is ready. (branch ready3)
 - ❌ (17:42) Berserk greatsword running attack fires the red Berserk beam instead of the wave. (branch ready3, separate commit)
+- ❌ (17:42) Berserk greatsword running (forward-thrust) attack fires the red Berserk beam instead of the wave. (branch ready3)
