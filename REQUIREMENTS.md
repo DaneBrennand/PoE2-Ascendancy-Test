@@ -617,3 +617,12 @@ UI
 - ❌ (13:38) Ice (ghostflame) nova and Berserk nova need a more defined edge: a crisp advancing shock front with distortion and particles bunched at the edge, noise-broken. (branch detransform2/ghostnova)
 - ❌ (13:38) Bone-form nova / ice nova (and the ghostflame nova) need a more defined edge to the expanding front; Berserk nova is fine. (branch detransform2/ghostnova)
 - ❌ (13:38) Ghostflame/ice nova must be the Berserk nova (same defined edge/front - the Berserk nova is fine) re-coloured cyan, plus extra frosty mist. (branch detransform2/ghostnova)
+- ❌ (13:26/13:47) Motion blur: a GENERAL increase of object/per-vertex motion blur (everything a bit more; fast actions naturally get more) - not a fast-only boost. (branch mblur2)
+- ❌ (13:54) Ascension: stray flames appear high up in the air - flames must only come from the burning clothes (on the body). (branch detransform2)
+- ❌ (13:54) Burn flames must not travel: flames stay on the burning cloth; only embers drift away. (branch detransform2)
+- ❌ (13:56) Frost nova mist is puffballs (too large, too spaced, not random). Rebuild as dense clusters of small particles grouped by perlin/curl noise into streams and fields. GENERAL RULE: never puffball particles; dense clusters of small particles forming larger fields. (branch detransform2)
+- ❌ (13:56) Ascension burn flames should be ghostflame colours (ghostly cyan), with only hints of orange fire. (branch detransform2)
+- ❌ (13:57) Ascension burn flames in ghostflame colours (ghostly cyan/pale spectral), only hints of orange fire. (branch detransform2)
+- 🟡 (13:58) Berserk transform TV-static hiss: stopgap - bz_hell (synthesised sulphur hiss layer) muted live; bzsound3 rebuilding it with no synthesised noise and checking all ignition layers.
+- 🟡 (14:00) Debug panel keyboard bind: F2 replaced by the ~ key (left of 1); HUD D-right slot and help text show "~". Arrow-Right still mirrors D-right.
+- ❌ (14:05) Berserk afterimages show a tiled horizontal-line/banded look: replace with smooth, non-repeating distortion noise. (branch afterimg)

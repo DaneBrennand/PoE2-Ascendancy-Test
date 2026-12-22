@@ -557,7 +557,7 @@ const debugInfo = () => {
     planter ${player.planterW.toFixed(2)} · hipDrop ${player.hipDrop.toFixed(3)}<br>stance ${player.stance} · tier ${weapons.tier}<br>fps ${fps.toFixed(0)}<br>
     <div class="toggles">${t('ik', player.debug.ik)}${t('planter', player.debug.planter)}${t('lean', player.debug.lean)}${t('warp', player.debug.warp)}${t('cloth', skirt.enabled)}</div>
     <div>view (F4): <select data-view>${DEBUG_VIEW_MODES.map((m) => `<option ${m === debugView.mode ? 'selected' : ''}>${m}</option>`).join('')}</select></div>
-    <div>motion blur: M · slow-mo: P / View (Create) · Ascend (human) / Berserk: V / D↑ · camera: C / D↓ · warp: B / D← · this panel: F2 / \` / D→</div>`;
+    <div>motion blur: M · slow-mo: P / View (Create) · Ascend (human) / Berserk: V / D↑ · camera: C / D↓ · warp: B / D← · this panel: ~ (the key left of 1) / D→</div>`;
 };
 document.getElementById('hud').addEventListener('change', (e) => {
   if (e.target.dataset && 'view' in e.target.dataset) { debugView.set(e.target.value); return; }
