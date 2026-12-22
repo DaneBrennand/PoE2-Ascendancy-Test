@@ -636,11 +636,6 @@ export class Corruption {
           const sx = Math.sin(aj), sz = Math.cos(aj), hy = n.g + 0.04 + Math.pow(Math.random(), 1.7) * (n.c.y - n.g + 0.35), sp = n.speed * (0.45 + 0.45 * Math.random());
           GF.tongue(gp, _w.set(n.c.x + sx * rj, hy, n.c.z + sz * rj), _u.set(sx * sp + rnd(0.6), 0.7 + Math.random() * 1.6, sz * sp + rnd(0.6)), { n: 5, len: 0.05, life: 0.32 + Math.random() * 0.3, size: 0.0022 + Math.random() * 0.0012, jitter: 0.25 });
         }
-        const fr = (5 * fade + 1.2) * n.dens * dt * flod * (n.mini ? 1 : 1.4);
-        for (let j = fr + Math.random(); j >= 1; j--) {
-          const aj = a + ((Math.random() - 0.5) / 48) * Math.PI * 2, rj = n.R - 0.1 - Math.random() * 0.45 * n.thick, sx = Math.sin(aj), sz = Math.cos(aj), sp = n.speed * (0.55 + 0.3 * Math.random());
-          GF.flame(gp, _w.set(n.c.x + sx * rj, n.g + 0.05 + Math.random() * 0.25, n.c.z + sz * rj), _u.set(sx * sp, 0.6 + Math.random() * 0.8, sz * sp), (n.mini ? 0.0065 : 0.009) * (0.6 + 0.6 * fade), 0.28 + Math.random() * 0.2);
-        }
       }
       {   // ghostflame / frost nova mist (user 13:56: never puffballs): dense clusters of tiny low-alpha motes laid in noise-
         // broken streams behind the front (a drifting angular noise picks where the filaments are and leaves gaps between them);
@@ -659,6 +654,21 @@ export class Corruption {
         }
         if (Math.random() < 0.5 * fade * dt * 60) gp.emit(p.clone().add(new THREE.Vector3(rnd(0.3), rnd(0.5) - 0.3, rnd(0.3))), new THREE.Vector3(Math.sin(a), 0.2, Math.cos(a)).multiplyScalar(n.speed * 0.35), 0.7 + Math.random() * 0.6, n.red ? GF.EMBER : 21, n.red ? 0.0016 : 0.004 + Math.random() * 0.003);
         if (n.mini && Math.random() < 0.06 * fade * dt * 60) GF.ember(gp, _v.set(p.x + rnd(0.25), n.g + 0.1 + Math.random() * 0.6, p.z + rnd(0.25)), _u.set(Math.sin(a) * n.speed * 0.15 + rnd(0.4), 1.2 + Math.random() * 1.6, Math.cos(a) * n.speed * 0.15 + rnd(0.4)), 0.8, 0.0016);   // (xnova2) sparse embers flicking up off the rim
+      }
+    }
+    { const NF = this.novaFx && this.novaFx[n.red ? 1 : 0];   // (nova3 23:26) THE FIRE BAND: burning points laid at random over the band the front swept
+      // this frame (World Splitter wall construction: tongue cards clumped by noise + flame-field sheets + shimmer); static, so the
+      // band trails behind the rim and the disc fills with dying flames. Rate ~ swept area, capped to the pool; distance LOD.
+      if (NF) {
+        const area = 2 * Math.PI * n.R * (n.R - R0) * (n.mini ? 1.6 : 0.55);
+        let m = area * (0.35 + 0.65 * fade) * (0.4 + 0.6 * flod) + Math.random();
+        for (; m >= 1 && NF.pts.length < NF.MAXP; m--) {
+          const aj = Math.random() * Math.PI * 2, al = n.alive[Math.floor(aj / (Math.PI * 2) * 48) % 48]; if (al <= 0) continue;
+          const rj = n.R - 0.1 - Math.random() * (n.R - R0 + 0.5), sx = Math.sin(aj), sz = Math.cos(aj);
+          const p = new THREE.Vector3(n.c.x + sx * rj, n.g, n.c.z + sz * rj);
+          NF.layPoint({ p, t: NF.time, life: (n.mini ? 0.75 : 1.0) + Math.random() * 0.5 * (0.4 + 0.6 * fade), seed: Math.random() * 100, side: new THREE.Vector3(sx, 0, sz), dir: new THREE.Vector3(-sz, 0, sx), acc: 0, hs: n.mini ? 0.32 : 0.45 },
+            (n.mini ? 0.55 : 0.75) * (0.55 + 0.45 * fade), n.mini ? 0.45 : 0.6, n.mini ? 0.45 : 0.6, 0.45);
+        }
       }
     }
     if (gp) {   // dense caustic fine-point streams flowing off the rim (random over the whole circumference): they inherit part of the
@@ -984,6 +994,7 @@ export class Corruption {
     }
     this.updateWall(dt);
     if (this.splitFx) this.splitFx.update(dt, this.time);
+    if (this.novaFx) for (const NF of this.novaFx) NF.update(dt, this.time);
     this.shells.update(dt); this.flares.update(dt);
     this.bolts.update(dt, this.camera);
   }

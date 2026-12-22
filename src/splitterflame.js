@@ -21,7 +21,7 @@ import { DISTORT_SCENE, DIST_DEPTH } from './fx.js';
 import { GF } from './ghostflame.js';   // the approved ghostflame stream pieces (20:27): coherent tongue strands + embers
 
 const v3 = (c, k = 1) => `vec3(${c.map((x) => (x * k).toFixed(4)).join(', ')})`;
-const MAXP = 440, LAYERS = 3, MAXI = MAXP * LAYERS, TPP = 4, MAXT = MAXP * TPP;
+const MAXP0 = 440, LAYERS = 3, TPP = 4;
 const LAYER = [[0, 1.0, 1.0, 0.0], [0.96, 0.75, 0.8, 0.6], [-0.96, 0.75, 0.72, 0.6]];   // yaw (rad), width (m), height scale, seed offset
 const PAL = `vec3 deep = ${v3(GHOST.deep)}, mid = ${v3(GHOST.mid)}, hot = ${v3(GHOST.hot)}, core = ${v3(GHOST.core)};`;
 const NOISE = /* glsl */`
@@ -33,8 +33,9 @@ const NOISE = /* glsl */`
                    mix(dot(h33(i + vec3(0,1,1)), f - vec3(0,1,1)), dot(h33(i + vec3(1,1,1)), f - vec3(1,1,1)), u.x), u.y), u.z) * 0.5 + 0.5; }
   float fbm(vec3 p){ return gn(p) * 0.5 + gn(p * 2.07 + 5.3) * 0.3 + gn(p * 4.13 - 2.1) * 0.2; }
   // the wall's life at a point: ignites fast, burns, gutters out unevenly along the crack
+  uniform float uDecay;   // (nova3) the guttering span (s): 2.4 for the World Splitter wall, shorter for the novas' fire bands
   float wallEnv(float age, float life, float s, float t){
-    float e = clamp(age / 0.12, 0.0, 1.0) * (1.0 - clamp((age - (life - 2.4)) / 2.4, 0.0, 1.0));
+    float e = clamp(age / 0.12, 0.0, 1.0) * (1.0 - clamp((age - (life - uDecay)) / uDecay, 0.0, 1.0));
     return smoothstep(0.0, 0.5, e * 1.35 - 0.35 * gn(vec3(s * 1.3, t * 0.9, 3.0)));
   }
   // licking groups: tongue heights clump along the crack and over time
@@ -62,7 +63,7 @@ const SHEET_VS = /* glsl */`
     gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
   }`;
 const SHEET_FS = '#include <packing>\n' + /* glsl */`
-  uniform float uTime, uInt;
+  uniform float uTime, uInt, uRed;
   varying vec3 vW, vN; varying float vY, vSeed, vAge, vLife, vH, vS, vX;
   ${NOISE}${DEPTH_SOFT}
   void main(){
@@ -79,6 +80,7 @@ const SHEET_FS = '#include <packing>\n' + /* glsl */`
     float shape = n * 1.05 + rg * rg * 0.32 - y / max(Hl, 0.06) * 0.95 + 0.08;
     if (shape <= 0.0) discard;
     ${PAL}
+    if (uRed > 0.5) { deep = vec3(0.25, 0.0, 0.01); mid = vec3(1.1, 0.02, 0.02); hot = vec3(2.2, 0.55, 0.3); core = vec3(3.0, 1.3, 0.8); }   // (nova3) the Berserk twin
     float dens = smoothstep(0.0, 0.12, shape), body = smoothstep(0.1, 0.45, shape);
     vec3 c = deep * dens * 1.2 + mid * body * 0.5 + hot * rg * rg * rg * body * 0.2;
     c *= win * 0.14 * eo * uInt * softAt(0.25) * smoothstep(0.0, 0.08, y + 0.02) * (1.0 - smoothstep(0.15, 0.55, y));   // a soft glow at the base only (dark gaps stay dark up high)
@@ -109,7 +111,7 @@ const TONGUE_VS = /* glsl */`
     vSoft = max(0.05, Wd * 0.35); vFade = smoothstep(0.3, 1.2, -cp.z) * step(0.0, age);
   }`;
 const TONGUE_FS = '#include <packing>\n' + /* glsl */`
-  uniform sampler2D tFlame; uniform float uInt;
+  uniform sampler2D tFlame; uniform float uInt, uRed;
   varying vec2 vUv; varying float vFrame, vEnv, vMir, vSoft, vFade, vSeed, vAlong;
   ${DEPTH_SOFT}
   vec4 frameAt(float f, vec2 uv){ vec2 cell = vec2(mod(f, 8.0), floor(f / 8.0));
@@ -124,6 +126,7 @@ const TONGUE_FS = '#include <packing>\n' + /* glsl */`
     float er = (1.0 - vEnv) * 0.35; T = clamp((T - er) / max(0.2, 1.0 - er), 0.0, 1.0);
     if (T <= 0.004) discard;
     ${PAL}
+    if (uRed > 0.5) { deep = vec3(0.25, 0.0, 0.01); mid = vec3(1.1, 0.02, 0.02); hot = vec3(2.2, 0.55, 0.3); core = vec3(3.0, 1.3, 0.8); }   // (nova3) the Berserk twin
     // saturated: a dark teal body, aqua licks, mint only in the thin hottest cores
     vec3 c = mix(deep * 0.8, mid * 0.55, smoothstep(0.2, 0.6, T));
     c = mix(c, hot * 0.75, smoothstep(0.72, 0.9, T)); c = mix(c, core, smoothstep(0.93, 1.0, T));
@@ -164,18 +167,20 @@ const ADD = { transparent: true, depthWrite: false, side: THREE.DoubleSide, blen
 
 export class SplitterFlame {
   // scene: the arms; fxScene: the particle system's scene (field + flame passes, main.js particlePass)
-  constructor(scene, fxScene, gp, camera, char) {
+  // opts (nova3): maxP - burning-point pool (default 440); arms - the ghost arms (World Splitter only); red - Berserk palette
+  constructor(scene, fxScene, gp, camera, char, opts = {}) {
+    const MAXP = opts.maxP || MAXP0, MAXI = MAXP * LAYERS, MAXT = MAXP * TPP; this.MAXP = MAXP; this.MAXT = MAXT;
     this.scene = scene; this.gp = gp; this.camera = camera; this.time = 0; this.pts = []; this.live = 0;
     const gpU = gp.mat.uniforms, flU = gp.flameMat.uniforms;   // depth + the pass's screen size (kept current by main.js per pass)
     // 2. field sheets
     const S = instGeo(4, MAXI); this.sheetAt = S.at;
     this.sheetMat = new THREE.ShaderMaterial({ vertexShader: SHEET_VS, fragmentShader: SHEET_FS, ...ADD,
-      uniforms: { uTime: { value: 0 }, uH: { value: 2.3 }, uInt: { value: 1 }, tDepth: gpU.tDepth, uScreen: gpU.uScreen, uNear: gpU.uNear, uFar: gpU.uFar } });
+      uniforms: { uTime: { value: 0 }, uH: { value: 2.3 }, uInt: { value: 1 }, uRed: { value: opts.red ? 1 : 0 }, uDecay: { value: opts.decay || 2.4 }, tDepth: gpU.tDepth, uScreen: gpU.uScreen, uNear: gpU.uNear, uFar: gpU.uFar } });
     this.sheet = new THREE.Mesh(S.g, this.sheetMat);
     // 1. flipbook tongues
     const Tg = instGeo(1, MAXT); this.tongueAt = Tg.at;
     this.tongueMat = new THREE.ShaderMaterial({ vertexShader: TONGUE_VS, fragmentShader: TONGUE_FS, ...ADD,
-      uniforms: { uTime: { value: 0 }, uInt: { value: 1 }, tFlame: flU.tFlame, tDepth: flU.tDepth, uScreen: flU.uScreen, uNear: flU.uNear, uFar: flU.uFar } });
+      uniforms: { uTime: this.sheetMat.uniforms.uTime, uInt: { value: 1 }, uRed: this.sheetMat.uniforms.uRed, uDecay: this.sheetMat.uniforms.uDecay, tFlame: flU.tFlame, tDepth: flU.tDepth, uScreen: flU.uScreen, uNear: flU.uNear, uFar: flU.uFar } });
     this.tongue = new THREE.Mesh(Tg.g, this.tongueMat);
     for (const m of [this.sheet, this.tongue]) { m.frustumCulled = false; m.userData.noVelocity = true; m.visible = false; fxScene.add(m); }
     this.sheet.renderOrder = 4; this.tongue.renderOrder = 7;
@@ -190,14 +195,19 @@ export class SplitterFlame {
     };
     // 4. shimmer
     this.distMat = new THREE.ShaderMaterial({ vertexShader: SHEET_VS, fragmentShader: DIST_FS, transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
-      uniforms: Object.assign({ uTime: this.sheetMat.uniforms.uTime, uH: { value: 2.9 } }, DIST_DEPTH) });
+      uniforms: Object.assign({ uTime: this.sheetMat.uniforms.uTime, uH: { value: 2.9 }, uDecay: this.sheetMat.uniforms.uDecay }, DIST_DEPTH) });
     const Dg = instGeo(4, MAXP); this.distAt = Dg.at;
     this.dist = new THREE.Mesh(Dg.g, this.distMat); this.dist.frustumCulled = false; this.dist.geometry.setDrawRange(0, 0); this.dist.userData.noVelocity = true;
     DISTORT_SCENE.add(this.dist);
     // 5. arms
-    this.arms = new GhostArms(scene, gp); if (char && char.root) this.arms.build(char.root);
+    this.arms = opts.arms === false ? null : new GhostArms(scene, gp); if (this.arms && char && char.root) this.arms.build(char.root);
   }
   // a burning point laid on the rift (corruption.js rendUpdate): q = { p, t, life, seed, side }, u = metres from the first touch
+  // (nova3) a burning point without the arms (the novas' fire bands): q = { p, t, life, seed, side, dir, hs }; tongue heights h0 + rand * hr (m)
+  layPoint(q, h0 = 1.5, hr = 0.7, w0 = 0.55, wr = 0.5) {
+    this.pts.push(q); q.tg = [];
+    for (let i = 0, nT = 3 + (Math.random() < 0.5 ? 1 : 0); i < nT; i++) q.tg.push({ a: rnd(0.3), s: rnd(0.16), w: w0 + Math.random() * wr, h: h0 + Math.random() * hr, rate: 18 + Math.random() * 14, ph: Math.random() * 6.28, mir: Math.random() < 0.5 ? 1 : 0, lean: rnd(0.06), seed: Math.random(), dt: Math.random() * 0.08 });
+  }
   lay(q, w, u) {
     q.dir = w.fwd; this.pts.push(q);
     // its flipbook tongues: random positions around the point (points are 0.32 m apart: these overlap and scatter)
@@ -238,7 +248,7 @@ export class SplitterFlame {
     this.time = T; this.sheetMat.uniforms.uTime.value = T; this.tongueMat.uniforms.uTime.value = T;
     const P = this.pts;
     for (let i = P.length - 1; i >= 0; i--) if (T - P[i].t > P[i].life) P.splice(i, 1);
-    const n = Math.min(P.length, MAXP);
+    const n = Math.min(P.length, this.MAXP), MAXT = this.MAXT;
     const [A, B, C] = this.sheetAt.map((a) => a.array), [TA, TB, TC] = this.tongueAt.map((a) => a.array), [DA, DB, DC] = this.distAt.map((a) => a.array);
     let k = 0, j = 0, d = 0;
     for (let i = P.length - n; i < P.length; i++) {
@@ -247,7 +257,7 @@ export class SplitterFlame {
         const L = LAYER[l], o = k * 4;
         A[o] = q.p.x; A[o + 1] = q.p.y; A[o + 2] = q.p.z; A[o + 3] = q.t;
         B[o] = q.dir.x; B[o + 1] = q.dir.z; B[o + 2] = q.life; B[o + 3] = q.seed;
-        C[o] = L[0] + (q.seed % 1 - 0.5) * 0.3; C[o + 1] = L[1]; C[o + 2] = L[2] * (0.85 + 0.3 * ((q.seed * 7.3) % 1)); C[o + 3] = l;
+        C[o] = L[0] + (q.seed % 1 - 0.5) * 0.3; C[o + 1] = L[1]; C[o + 2] = L[2] * (0.85 + 0.3 * ((q.seed * 7.3) % 1)) * (q.hs || 1); C[o + 3] = l;
       }
       { const o = d * 4; d++;   // shimmer sheet: along the line, a little wider, full height
         DA[o] = q.p.x; DA[o + 1] = q.p.y; DA[o + 2] = q.p.z; DA[o + 3] = q.t; DB[o] = q.dir.x; DB[o + 1] = q.dir.z; DB[o + 2] = q.life; DB[o + 3] = q.seed;
@@ -263,6 +273,6 @@ export class SplitterFlame {
     this.sheet.geometry.instanceCount = k; this.tongue.geometry.instanceCount = j; this.dist.geometry.instanceCount = d; this.live = k;
     this.dist.geometry.setDrawRange(0, d ? this.dist.geometry.index.count : 0);
     if (k) { up(this.sheetAt, k); up(this.tongueAt, j); up(this.distAt, d); }
-    this.arms.update(dt, this.camera);
+    if (this.arms) this.arms.update(dt, this.camera);
   }
 }
