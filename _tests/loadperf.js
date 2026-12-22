@@ -6,14 +6,6 @@ export default async function (T) {
   const gl = G.renderer.getContext(); const dbg = gl.getExtension('WEBGL_debug_renderer_info');
   await log('gpu', dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : '?');
   await log('loadT', JSON.stringify(window.__loadT || {}), 'programs', G.renderer.info.programs.length);
-  if (window.__loadInfo) { const L = window.__loadInfo; await log('stages', JSON.stringify(L.stages)); await log('late programs', (L.late || []).length, JSON.stringify((L.late || []).slice(0, 12))); }
-  { const gl = G.renderer.getContext(); const T2 = window.__progTimes; const rows = [];
-    for (const p of G.renderer.info.programs) { const fs = gl.getShaderSource(p.fragmentShader) || '', vs = gl.getShaderSource(p.vertexShader) || '';
-      rows.push([T2 && T2.has(p) ? Math.round(T2.get(p)) : -1, p.name, fs.length, vs.length, (p.cacheKey || '').slice(0, 60)]); }
-    rows.sort((a, b) => b[0] - a[0]); await log('PROGS', JSON.stringify(rows)); }
-  await log('stuck', JSON.stringify(window.__progStuck || null));
-  if (window.__loadInfo) await log('slow draws', JSON.stringify((window.__loadInfo.slow || []).sort((a, b) => b[0] - a[0]).slice(0, 40)), 'n', (window.__loadInfo.slow || []).length, 'sum', (window.__loadInfo.slow || []).reduce((s, r) => s + r[0], 0));
-  if (location.search.includes('lponly')) return;
   await sleep(1.5);
   const pf = async (tag, s = 3) => { const r = await perf(s); await log('perf', tag, JSON.stringify(r)); };
   await pf('hub idle');
