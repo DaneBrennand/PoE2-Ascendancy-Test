@@ -235,8 +235,9 @@ if __name__ == '__main__':
         out[name] = [level(fade(hp(x, 40, 2), 0.004, 0.04), SW_LOUD[name]) for c, x, m in keep]
         print(name, 'keeps candidates', [c for c, x, m in keep])
     write_atlas('sfx_swh.flac', out)
-    man = json.load(open('assets/audio/manifest.json')); frozen = json.load(open(TABLE))['frozen']
+    man = json.load(open('assets/audio/manifest.json')); T = json.load(open(TABLE)); frozen = T['frozen']
+    rejected = {(T['ids'][k][0], T['ids'][k][2]) for k in T.get('dropped', [])}      # takes the user threw out stay out
     if 'sfx_sw.ogg' not in man['files']: man['files'].append('sfx_sw.ogg')
     fi = man['files'].index('sfx_sw.ogg')
-    for name, ents in frozen.items(): man['sounds'][name] = [[fi, o, d] for o, d in ents]
+    for name, ents in frozen.items(): man['sounds'][name] = [[fi, o, d] for o, d in ents if (name, o) not in rejected]
     json.dump(man, open('assets/audio/manifest.json', 'w'), separators=(',', ':'))

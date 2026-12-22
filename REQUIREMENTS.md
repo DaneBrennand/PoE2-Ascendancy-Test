@@ -550,11 +550,11 @@ UI
 - 🟡 (11:07) Voices sound sped up (at least on attack swings) - play at natural speed. Voices must be their own audio layer/bus over the foley, not mixed into it. (branch voices2) (voices2) Takes no longer trimmed short; human at recorded pitch; playback within 0.16 semitone, never tied to attack speed; own voice bus + limiter + reverb send (GAME.audio.voiceGain); no voice baked into foley (hurt, death, jump, transform scream split out). PC run voices2_run_1 logs it; not listened to by anyone.
 
 ## 22 Dec 11:26 (user, playing the real build)
-- ❌ Human voices and sword swings sound low quality / low bitrate. (branch voices3)
-- ❌ Human voices sound hurt rather than aggressive: they need aggressive attack efforts. (branch voices3)
-- ❌ Swings are missing the sharp slice sound - currently mostly whoosh. (branch voices3)
+- 🟡 Human voices and sword swings sound low quality / low bitrate. (branch voices3) New voices and slice takes are lossless FLAC at 48 kHz, no low-pass on the human voice. The swings now in use (survivor takes) are the earlier 96 kbps Opus renders, unchanged so their numbers stay stable.
+- 🟡 Human voices sound hurt rather than aggressive: they need aggressive attack efforts. (branch voices3) Attack lines use effort takes only, pushed with saturation + presence. Only one short take per speaker exists locally; a proper shout pack needs a download the user approves.
+- ❌ Swings are missing the sharp slice sound - currently mostly whoosh. (branch voices3) Slice-led candidates N01-N14 rendered (sfx_swh.flac), not in use until the user has heard them.
 - ❌ Hip scabbards still float off the body. (branch scabbard3)
 - 🟡 (11:22) The game launched by PLAY.bat was served by an old devserver from D:\4.0\...\BeastShellDemo still holding port 8765. Killed it and started devserver.py from E:\...\Demo on 8765 (verified).
-- ❌ (11:26) Only use the good sword swing takes - drop the bad ones. (branch voices3)
-- ❌ (11:27) Bone/Berserk swings must go back to the solid, impactful, oomphy sounds they had before; the crisp "standard" swings were meant for human form only. (branch voices3)
+- 🟡 (11:26) Only use the good sword swing takes - drop the bad ones. (branch voices3) Human form plays only the survivors (H01 H05 H07 H09 H14 H17 removed; tools/audio/drop_takes.py).
+- 🟡 (11:27) Bone/Berserk swings must go back to the solid, impactful, oomphy sounds they had before; the crisp "standard" swings were meant for human form only. (branch voices3) The pre-swings heavy sets (B01-B23) restored sample-identical for bone / Berserk; Berserk fire layer kept.
 - 🟡 (11:31) User marked human swing takes H01, H05, H07, H09, H14, H17 as awful: removed from sw_dual / sw_dual_heavy / sw_gs / sw_gs_heavy (manifest).
