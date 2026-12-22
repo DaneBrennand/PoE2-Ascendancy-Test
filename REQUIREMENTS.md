@@ -753,3 +753,4 @@ UI
 - (21:37) User will wait for a 'final' build: finish novas, make wave-arc ghostflame layers visible, final atlas/Berserk/perf check, then ship everything together.
 - ❌ (21:45) Novas: remove the stacked little particle tufts; the expanding rim must shed a big continuous trailing flow (wide billowing flame sheet + dense caustic streams trailing back/up from the rim), defined rim kept. (branch ghostfx)
 - 🟡 (21:56) Load screen uses the user's revised PoE2 logo (with smoke), pre-resampled 1100/880 px + full-res, pixel-snapped.
+- ❌ (22:02) World Splitter arms: reuse the BeastShell's real arm bones + authored skin weights (fingers bend at real knuckles; drop the custom rebind); emergence = eased hand growing out of the crack with a materialising ghostflame reveal, not an abrupt vertical slide. (branch gsarms)
