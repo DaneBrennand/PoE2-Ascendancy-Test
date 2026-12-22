@@ -324,7 +324,7 @@ const outputPass = new OutputPass(); composer.addPass(outputPass);
 // have. ?outold: the separate OutputPass.
 // final grade: subtle radial chromatic aberration, smooth vignette, fine grain + dither (no visible ring / banding)
 const gradePass = new ShaderPass({ uniforms: { uThemeRed: { value: 0 }, uGlow0: { value: new THREE.Vector4() }, uGlow1: { value: new THREE.Vector4() }, tDiffuse: { value: null }, uStrength: { value: 0.3 }, uCA: { value: 0.0018 }, uTime: { value: 0 }, uPulse: { value: 0 }, uFlash: { value: 0 },
-    tDepth: { value: null }, uNear: { value: 0.05 }, uFar: { value: 600 }, uAspect: { value: 1 }, uEye0: { value: new THREE.Vector4() }, uEye1: { value: new THREE.Vector4() }, uEyeBurst: { value: 0 }, uEyeCore: { value: 1 }, uEyeLen: { value: 1 }, uEyeCyan: { value: 0 }, uEyeReady: { value: 0 }, uEyeSize: { value: 0.06 }, uDark: { value: 0 }, uBurst: { value: new THREE.Vector4() } },
+    tDepth: { value: null }, uNear: { value: 0.05 }, uFar: { value: 600 }, uAspect: { value: 1 }, uEye0: { value: new THREE.Vector4() }, uEye1: { value: new THREE.Vector4() }, uEyeBurst: { value: 0 }, uEyeCore: { value: 1 }, uEyeLen: { value: 1 }, uEyeCyan: { value: 0 }, uEyeReady: { value: 0 }, uEyeFlash: { value: 0 }, uEyeSize: { value: 0.06 }, uDark: { value: 0 }, uBurst: { value: new THREE.Vector4() } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
   fragmentShader: `#include <packing>
     #ifndef TONE_MAPPING
@@ -352,7 +352,7 @@ const gradePass = new ShaderPass({ uniforms: { uThemeRed: { value: 0 }, uGlow0: 
       #endif
       return c; }
     uniform sampler2D tDiffuse; uniform float uStrength; uniform float uCA; uniform float uTime; uniform float uPulse; uniform float uFlash; varying vec2 vUv;
-    uniform sampler2D tDepth; uniform float uNear, uFar, uAspect, uEyeBurst, uEyeCore, uEyeLen, uEyeCyan, uEyeReady, uEyeSize, uDark; uniform vec4 uBurst; uniform vec4 uEye0, uEye1;   // eye: xy = screen uv, z = view distance, w = intensity
+    uniform sampler2D tDepth; uniform float uNear, uFar, uAspect, uEyeBurst, uEyeCore, uEyeLen, uEyeCyan, uEyeReady, uEyeSize, uEyeFlash, uDark; uniform vec4 uBurst; uniform vec4 uEye0, uEye1;   // eye: xy = screen uv, z = view distance, w = intensity
     float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
     // per-eye occlusion: the eye is visible only where nothing in the depth buffer sits in front of it (soft, 13 taps)
     float eyeVis(vec4 e){
@@ -406,6 +406,24 @@ const gradePass = new ShaderPass({ uniforms: { uThemeRed: { value: 0 }, uGlow0: 
       fr *= 1.0 - smoothstep(0.04, 0.4, red);
       return (vec3(1.0, 0.035, 0.02) * red + vec3(0.0, 0.62, 0.95) * fr) * e.w * vis; }
     vec3 eyeLens(vec4 e){ float vis = eyeVis(e); return uEyeReady > 0.001 ? mix(eyeFlare(e, vis), eyeReady(e, vis), uEyeReady) : eyeFlare(e, vis); }
+    // the moment Berserk becomes ready: a big anamorphic streak from the eyes (3-5x the glint), then gone. It is laid
+    // OVER the frame (not added), so it can never sum with the cyan into white. Occlusion: a visible eye throws the whole
+    // flare; a hidden one (seen from behind) only lights the pixels the depth buffer shows to be past whatever hides it.
+    // Returns x = red coverage, y = hot core right at the eye.
+    float flashPast(vec2 uv, float z){ return smoothstep(z - 0.045, z - 0.005, -perspectiveDepthToViewZ(texture2D(tDepth, uv).r, uNear, uFar)); }
+    vec2 eyeFlashA(vec4 e){
+      if (e.w <= 0.0 || e.z <= 0.0) return vec2(0.0);
+      float ev = eyeVis(e), f = uEyeFlash, s = uEyeSize;
+      vec2 px = vec2(0.0009 / uAspect, 0.0009);   // 5 taps: a soft silhouette edge
+      float past = (flashPast(vUv, e.z) * 2.0 + flashPast(vUv + px, e.z) + flashPast(vUv - px, e.z) + flashPast(vUv + px * vec2(1.0, -1.0), e.z) + flashPast(vUv - px * vec2(1.0, -1.0), e.z)) / 6.0;
+      float m = mix(past, 1.0, smoothstep(0.05, 0.6, ev));
+      vec2 d = (vUv - e.xy) * vec2(uAspect, 1.0); float r = length(d);
+      float L = clamp(s * 1.5, 0.08, 0.3) * (1.0 + 3.0 * f), t = clamp(s * 0.012, 0.0016, 0.0032) * (1.0 + 1.4 * f);
+      float a = exp(-abs(d.y) / t) * exp(-pow(abs(d.x) / L, 0.9) * 2.6) + exp(-abs(d.y) / (t * 5.0)) * exp(-abs(d.x) / (L * 0.45)) * 0.25
+        + exp(-r / clamp(s * 0.14, 0.009, 0.024)) * 0.45;
+      float c = clamp(s * 0.035, 0.0035, 0.009);
+      float core = exp(-dot(d * vec2(0.7, 1.0), d * vec2(0.7, 1.0)) / (c * c)) + exp(-abs(d.y) / (t * 0.6)) * exp(-abs(d.x) / (c * 3.0)) * 0.45;
+      return vec2(a, core) * f * m; }
     void main(){ vec2 d = (vUv - 0.5) * vec2(1.0, 0.82); vec2 off = (vUv - 0.5) * dot(d, d) * uCA * 8.0;
       vec4 c = outp(texture2D(tDiffuse, vUv)); c.r = outp(texture2D(tDiffuse, vUv + off)).r; c.b = outp(texture2D(tDiffuse, vUv - off)).b;
       { float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722)); c.rgb = max(mix(vec3(l), c.rgb, 1.18), 0.0); }   // gentle saturation after AgX
@@ -419,6 +437,9 @@ const gradePass = new ShaderPass({ uniforms: { uThemeRed: { value: 0 }, uGlow0: 
       c.rgb = mix(c.rgb, vec3(1.0, 0.82, 0.8), uFlash * 0.75) + vec3(0.6, 0.02, 0.02) * uFlash * 0.4;   // transformation flash
       c.rgb += ghostify(eyeLens(uEye0) + eyeLens(uEye1), uEyeCyan);   // uEyeCyan: the ascension's burst (transform.js) - the same flare, ghostly cyan
       c.rgb += eyeGlow(uGlow0, eyeVis(uGlow0)) + eyeGlow(uGlow1, eyeVis(uGlow1));
+      if (uEyeFlash > 0.001) { vec2 fa = eyeFlashA(uEye0) + eyeFlashA(uEye1); float hot = clamp(fa.y, 0.0, 1.0);
+        vec3 fc = mix(vec3(0.62, 0.0, 0.004), vec3(1.0, 0.05, 0.02), clamp(fa.x * 1.2, 0.0, 1.0));   // deep red far out, bright near the eyes
+        c.rgb = mix(c.rgb, mix(fc, vec3(1.0, 0.66, 0.52), hot), clamp(fa.x + fa.y, 0.0, 0.95)); }
       if (uBurst.w > 0.001) {   // impact lens flash: blinding core, wide anamorphic streak, ghosts, exposure bloom
         float bv = eyeVis(vec4(uBurst.xyz, 1.0)); vec2 bd = (vUv - uBurst.xy) * vec2(uAspect, 1.0); float br = length(bd); float I = uBurst.w * bv;
         float core = exp(-br * br / 0.0012) * 4.0 + exp(-br / 0.05) * 0.9 + exp(-br / 0.22) * 0.25;
@@ -790,6 +811,7 @@ function frame(now) {
         u.value.set(q.x * 0.5 + 0.5, q.y * 0.5 + 0.5, q.z < 1 && dist > 0 ? dist : -1, q.z < 1 && dist > 0 ? e.I : 0); }); }
     // Berserk ready: the eye glow and flare turn red (gone as the beast takes over; never during the ascension)
     U.uEyeReady.value = asc ? 0 : (bz.eyeK || 0) * (1 - THREE.MathUtils.smoothstep(bz.k, 0, 0.3)) * bz.formK;
+    U.uEyeFlash.value = asc ? 0 : (bz.eyeFlash || 0) * (1 - THREE.MathUtils.smoothstep(bz.k, 0, 0.3)) * bz.formK;
     if (eyes[0]) U.uEyeSize.value = THREE.MathUtils.clamp(0.12 * camera.projectionMatrix.elements[5] / Math.max(0.3, camera.position.distanceTo(eyes[0].p)), 0.02, 0.35);
     const gl = spirit.glowData || [];
     [U.uGlow0, U.uGlow1].forEach((u, i) => { const e = gl[i]; if (!e || e.I <= 0.001) { u.value.set(0, 0, 0, 0); return; }
