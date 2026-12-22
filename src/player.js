@@ -1,5 +1,6 @@
 // Player: locomotion blending, procedural lean/inertia, foot IK + planting, action/combat state machine.
 import { BZ_LANCE } from './lunge.js';
+import { splitterCooldown } from './corruption.js';
 import * as THREE from 'three';
 import { Pose, PoseAccum, blendPose, applyPose } from './anim.js';
 // out = A -> B at c (c > 1 extrapolates past B: overshoot). Rotations by extrapolated slerp, translations linearly.
@@ -167,6 +168,7 @@ export class Player {
     const mv = MOVES[key];
     if (!mv) return false;
     if (mv.gsOnly && this.stance !== 'gs') return false;
+    if (mv.splitter && (this.splitCd || 0) > 0) return false;   // World Splitter cooldown (22:04): refused until the last one has faded out
     const clip = this.clip(mv.clip);
     if (!clip) return false;
     const prev = this.action;
@@ -470,6 +472,7 @@ export class Player {
   // ------------------------------------------------------------------ main update
   update(dt, cam) {
     this.time += dt; this._cam = cam;
+    if (this.splitCd > 0) this.splitCd = Math.max(0, this.splitCd - dt);
     const inp = this.input;
     const moveDir = this.moveWorld(cam); const mag = Math.min(1, moveDir.length());
     this.modifier = inp.down('skill');
@@ -831,6 +834,7 @@ export class Player {
         a.splitWave = this.fx.cx.wave(this, { scale: full ? sc * 1.25 : sc, power: 1.2 + tier * 0.6, speed: full ? 24 : 18, range: full ? 160 : 10 + tier * 5, dir: fwd, along: new THREE.Vector3(0, 1, 0),
           origin: contact.clone().setY(contact.y + (full ? sc * 1.25 : sc) * 0.9), groundRun: true, rend: full });
         }
+        this.splitCd = this.splitCdMax = splitterCooldown(this.human, !!this.berserk, tier);   // derived from its effect lifetimes (corruption.js SPLIT_FX + ghost arm timing)
         this.weapons.collapseTiers(0.05);
         this.events.push({ type: 'impact', tier }); this.input.rumble(1, 1, 220 + 120 * tier);
       }

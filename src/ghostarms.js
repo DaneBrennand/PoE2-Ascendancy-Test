@@ -14,6 +14,8 @@ import { DISTORT_SCENE, DIST_DEPTH } from './fx.js';
 import { GF } from './ghostflame.js';
 
 const v3 = (c, k = 1) => `vec3(${c.map((x) => (x * k).toFixed(4)).join(', ')})`;
+// arm timing (s): emerge, claw loop, disintegrate - the World Splitter cooldown is derived from these (corruption.js)
+export const ARM_T = { rise: [0.8, 1.2], claw: [6, 9], burn: [1.2, 1.8] };
 const NB = 18;   // animated (core) joints: shoulder, elbow, wrist, 5 digits x 3
 const MAXB = 28;  // the arm's real joints (26 on the BeastShell) - uniform array size
 const POOL = 72;
@@ -282,7 +284,7 @@ export class GhostArms {
     if (!this.rig) return null;
     const a = this.pool.find((s) => !s.live) || this.pool.reduce((x, y) => (x.t0 < y.t0 ? x : y));
     Object.assign(a, { live: true, t0: this.time + delay, pos: pos.clone(), yaw: Math.atan2(face.x, face.z), scale, mirror, life,
-      seed: Math.random() * 100, rise: 0.8 + Math.random() * 0.4, claw: 6 + Math.random() * 3, speed: 0.8 + Math.random() * 0.4, ph0: Math.random(),
+      seed: Math.random() * 100, rise: ARM_T.rise[0] + Math.random() * (ARM_T.rise[1] - ARM_T.rise[0]), claw: ARM_T.claw[0] + Math.random() * (ARM_T.claw[1] - ARM_T.claw[0]), speed: 0.8 + Math.random() * 0.4, ph0: Math.random(),
       nz: Array.from({ length: 18 }, (_, i) => (i % 3 === 0 ? 0.35 + Math.random() * 0.9 : Math.random() * 6.283)),
       fr: Array.from({ length: 20 }, (_, i) => (i % 2 === 0 ? 2.2 + Math.random() * 5.5 : Math.random() * 6.283)), emitAcc: 0, wInit: false,
       tiltX: rnd(0.18), tiltZ: rnd(0.18) });
@@ -293,7 +295,7 @@ export class GhostArms {
         let md = 1e9; for (const x of taus) { const d = Math.abs(x + delay - tc); md = Math.min(md, Math.min(d % CLIP_LEN, CLIP_LEN - (d % CLIP_LEN))); }
         if (md > bd) { bd = md; best = ph; } }
       a.ph0 = best; }
-    a.burnDur = 1.2 + Math.random() * 0.6; a.life = a.rise + a.claw + a.burnDur;   // emerge 0.8-1.2 s -> loop 6-9 s -> disintegrate 1.2-1.8 s
+    a.burnDur = ARM_T.burn[0] + Math.random() * (ARM_T.burn[1] - ARM_T.burn[0]); a.life = a.rise + a.claw + a.burnDur;   // emerge 0.8-1.2 s -> loop 6-9 s -> disintegrate 1.2-1.8 s
     a.g.visible = false;
     for (const m of [a.body, a.shell]) { const u = m.material.uniforms; u.uSeed.value = a.seed; u.uScale.value = scale; u.uGround.value = pos.y; }
     return a;
