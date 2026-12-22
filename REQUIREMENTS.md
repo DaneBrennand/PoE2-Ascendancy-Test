@@ -728,3 +728,4 @@ UI
 - ❌ (18:52) Bone World Splitter: a wall of ghostflame along the fissure + ghostly arms clawing up from the ground along it (bone-form arm mesh split into its own piece, basic rig + flailing animation), which burn away and disappear after a time. (branch gsarms)
 - ❌ (18:53) Idle blades: only subtle ghostflame; flare up with ghostflames during attacks/swings, easing back after. Berserk-ready red layer stays as is on top. (branch ghostfx)
 - (18:53) Override cell 10: idle blades only SUBTLE ghostflame; blades flare up with ghostflames during attacks/swings; at idle mostly only the glowing eyes carry effects. Berserk-ready red streams unchanged, layered on top. (branch ghostfx)
+- ♾ (19:09) Next-gen VFX construction: no plain scrolling textures; layer particle streams (randomised continuous emission, never grid/equal substeps) + baked flipbooks + noise sheets + screen distortion/shimmer + blur; match the user's reference closely.
