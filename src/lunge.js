@@ -98,7 +98,7 @@ const LANCE_FS = /* glsl */`
       float fk = float(k);
       float ph = sc * 2.4 - uT * 13.0 + fk * 3.14159 + (n(vec2(sc * 0.7 - uT * 4.0, fk * 9.0 + 60.0)) - 0.5) * 2.4;
       float rad = 0.17 + 0.09 * n(vec2(sc * 1.3 - uT * 2.0, fk * 5.0 + 70.0));
-      float wS = max(0.05, px * 1.2) * (0.7 + 0.6 * n(vec2(sc * 2.0, fk * 4.0 + 90.0)));
+      float wS = max(0.075, px * 1.5) * (0.7 + 0.6 * n(vec2(sc * 2.0, fk * 4.0 + 90.0)));
       float ln = exp(-pow((lat - rad * sin(ph)) / wS, 2.0)) * (0.35 + 0.65 * n(vec2(sc * 3.0 - uT * 20.0, fk * 3.0 + 80.0)));
       hel += ln; helF += ln * smoothstep(-0.1, 0.5, cos(ph));
     }
@@ -111,11 +111,11 @@ const LANCE_FS = /* glsl */`
     if (uSharp > 0.5) {   // full resolution: the crisp parts
       col = uCCore * core * (0.7 + 0.45 * surge) * 0.85 + uCFil * fil * (0.5 + 0.5 * surge) * 0.8 * (1.0 - 0.6 * dark) + uCBody * body * 0.12 * (0.6 + 0.6 * surge) * (1.0 - 0.8 * dark)
           + uCCore * (hitC * 0.6 * flick + srcG * 0.3) + vec3(1.8, 0.03, 0.02) * filR * (0.6 + 0.5 * surge);
-      col = col * (1.0 - 0.8 * helF) + vec3(0.42, 0.0, 0.015) * (hel - helF * 0.6) * 0.5;
+      col = col * (1.0 - 0.95 * helF) + vec3(0.7, 0.0, 0.02) * max(hel - helF, 0.0) * 0.7;   // in front: black smoke over the beam; behind: its crimson glow
     } else {              // half resolution, diffused into the field: the luminous body and haze
       col = uCBody * body * (0.3 + 0.4 * surge) * (0.8 + 0.4 * shim) * (1.0 - 0.85 * dark) + mix(uCHaze, vec3(0.55, 0.01, 0.02), rdy * smoothstep(0.35, 0.75, shim)) * haze * (0.1 + 0.08 * surge) * (1.0 + 2.2 * uBz) * (1.0 - 0.9 * dark)
           + uCBody * hitG * 0.45 * flick + uCCore * hitC * 0.15 + uCBody * srcG * 0.25;
-      col = col * (1.0 - 0.7 * helF) + vec3(0.2, 0.0, 0.01) * hel * 0.35;
+      col = col * (1.0 - 0.9 * helF) + vec3(0.25, 0.0, 0.01) * max(hel - helF, 0.0) * 0.4;
     }
     gl_FragColor = vec4(col * uI * ends * nearC, 0.0);   // purely additive in the field's premultiplied blend
   }`;
@@ -245,7 +245,8 @@ export class LungeBeam {
   // Berserk detonation: red flow filaments flung out in curling strands, dark tendrils coiling off, embers + crackle
   detonateBz(p, n) {
     const gp = this.gp;
-    gp.flowBurst(p, 3000, 3.2, 0.75, { radius: 0.12, size: 0.0026, kind: 6, per: 14, tail: 2.0 });
+    gp.flowBurst(p, 1600, 3.2, 0.75, { radius: 0.12, size: 0.0026, kind: 6, per: 14, tail: 2.0 });
+    gp.flowBurst(p, 1400, 2.6, 0.7, { radius: 0.14, size: 0.0026, kind: 7, per: 12, tail: 1.6 });
     gp.flowBurst(p.clone().addScaledVector(n, 0.15), 1300, 2.2, 0.8, { dir: n, spread: 0.55, radius: 0.15, size: 0.0026, kind: 6, per: 12, tail: 1.8 });
     gp.flowBurst(p.clone().addScaledVector(n, 0.1), 900, 0.8, 1.3, { dir: n, spread: 0.9, radius: 0.22, size: 0.004, kind: 1, per: 10, tail: 1.4, delay: 0.02 });   // dark magic coiling off the struck face
     for (let i = 0; i < 160; i++) {   // embers thrown out, drifting
@@ -278,9 +279,9 @@ export class LungeBeam {
       const s = Math.random() * Lv; const j = this._j.set(R(), R(), R()).multiplyScalar(0.3);
       gp.emit(this._p.copy(from).addScaledVector(d, s).add(j), this._u.set(R(0.6), R(0.4) + 0.2, R(0.6)).addScaledVector(d, 1.0), 0.6 + Math.random() * 0.8, 0, 0.003 + Math.random() * 0.003);
     }
-    if (impact) for (let i = 0, n = Math.floor(dt * 650 * I + Math.random()); i < n; i++) {   // red spray splashing back off the struck surface
+    if (impact) for (let i = 0, n = Math.floor(dt * 450 * I + Math.random()); i < n; i++) {   // red spray splashing back off the struck surface
       const v = this._u.set(R(), R() * 0.7 + 0.3, R()).normalize().multiplyScalar(2 + Math.random() * 5).addScaledVector(d, -3);
-      gp.emit(this._p.copy(this.to).addScaledVector(d, -0.12), v, 0.2 + Math.random() * 0.3, 6, 0.0025 + Math.random() * 0.002);
+      gp.emit(this._p.copy(this.to).addScaledVector(d, -0.12), v, 0.2 + Math.random() * 0.3, 7, 0.0025 + Math.random() * 0.002);   // (crackle: deep red - dense hot filaments here bloomed toward white)
     }
   }
   // particles that make the lance a stream: frost filaments racing down it, rime shed off it, spray at the impact

@@ -131,6 +131,7 @@ export function installAudioHooks(audio, g) {
     if (H.lanceAct === a) return; H.lanceAct = a;
     const off = late ? LANCE_IG : Math.max(0, LANCE_IG - lanceIn(a));
     A.play(P.berserk ? 'lance_fire_bz' : 'lance_fire', { follow: ppos, offset: off > 0.005 ? off : undefined });
+    if (A.log) A.log.push([+A.ctx.currentTime.toFixed(3), '#lance_offset ' + off.toFixed(3)]);   // (tests: where in the sound it started)
     if (once('lduck', 0.5)) A.duckFor(0.25, 0.1, 0.45);
   }
   function lanceIn(a) {   // real seconds until the move clock reaches the ignition (the clip warp's rate changes on the way)
@@ -247,7 +248,7 @@ export function installAudioHooks(audio, g) {
     if (P.lock !== H.lock) { if (P.lock && !H.lock) A.play('ui_lock'); else if (!P.lock && H.lock) A.play('ui_unlock'); H.lock = P.lock; }
     // Lunging Strike beam: its one sound, started just ahead of the ignition
     if (a && lanceMove(P, a) && H.lanceA === a && dt > 0 && a.t > H.lanceT) { const k = (a.t - H.lanceT) / (dt * P.rateAt(a.mv, H.lanceT)); if (k > 0.3 && k < 3) H.lanceK = H.lanceK ? H.lanceK + (k - H.lanceK) * 0.5 : k; }
-    if (a && lanceMove(P, a)) { if (H.lanceA !== a) { H.lanceA = a; H.lanceK = P.berserk ? 1.15 : 1; } H.lanceT = a.t; }
+    if (a && lanceMove(P, a)) { if (H.lanceA !== a) { H.lanceA = a; H.lanceK = 1; } H.lanceT = a.t; }
     if (a && lanceMove(P, a) && H.lanceAct !== a && a.t < LANCE_FIRE + 0.05 && lanceIn(a) <= LANCE_IG + 0.008) lanceSound(a, false);
     lungeCheck();
     // Berserk: heartbeat + the body burning; bone form: soft ghostfire (not in the human base form)
