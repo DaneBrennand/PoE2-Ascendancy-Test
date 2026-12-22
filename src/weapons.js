@@ -185,7 +185,7 @@ export class Weapons {
       const eIo = (S.eIo || (S.eIo = new THREE.Vector3())).set(0, 1, 0).cross(bIn.normalize()).normalize(), eFa = (S.eFa || (S.eFa = new THREE.Vector3())).set(0, 1, 0).cross(eIo).normalize();
       const kl = k2 * 25, cl = cd * 2;
       S.acc = Math.min(S.acc + dt, 0.1); S.hits = 0;
-      // contact allowance: whatever the body overlaps at the REST orientation this frame (<= 2.5 cm: cloth against the
+      // contact allowance: whatever the body overlaps at the REST orientation this frame (<= 4 cm: cloth against the
       // hanging scabbard) is tolerated, so the scabbard rests against the hip / thigh instead of being pushed off it;
       // anything that moves INTO it beyond that (a swinging leg, an arm, a swing toward the body) pushes it away
       { const th0 = S.th; S.th = this._zero || (this._zero = new THREE.Vector3()); S.allow = S.allow || new Float32Array(c.samples.length * this.capsules.length); S.allow.fill(0); this._contact(k, S, c, withSword, piv, iq, v[9], S.allow, true); S.th = th0; }
@@ -227,7 +227,7 @@ export class Weapons {
         const ab = u[1].subVectors(C.pb, C.pa), t = Math.max(0, Math.min(1, u[2].subVectors(p, C.pa).dot(ab) / Math.max(1e-9, ab.lengthSq())));
         const d = u[2].subVectors(p, u[3].copy(C.pa).addScaledVector(ab, t)), dl = d.length(), R = C.r + c.rad;
         if (dl >= R || dl < 1e-6) continue;
-        if (record) { allow[si * nc + ci] = Math.min(0.025, R - dl); continue; }
+        if (record) { allow[si * nc + ci] = Math.min(0.04, R - dl); continue; }
         const pen = R - dl - (S.allow ? S.allow[si * nc + ci] : 0); if (pen <= 0) continue;
         d.multiplyScalar(pen / dl); const r = u[3].subVectors(p, piv), rl2 = Math.max(0.02, r.lengthSq());
         out.add(u[4].crossVectors(r, d).divideScalar(rl2)); n++;
