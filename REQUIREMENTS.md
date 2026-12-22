@@ -651,3 +651,4 @@ UI
 - 🟡 (15:10) Bone blade pop fixed (0f33474): AO/depth, contact shadows, SSS occluder and velocity passes drew the whole blade from frame 0 and the shadow switched on whole at the end; all passes now honour the grip→tip mask, shadow grows with the blade.
 - ❌ (15:12) Colour grading / vignette / chromatic aberration controls in the Escape / photo mode window (preset selector + sliders, live, persisted, reset). (branch grade)
 - ❌ (15:15) User: NOT a model issue — all models share the exact same A-pose; the human feet animate closer together and the bone feet farther apart; the midpoint is correct. Investigate the bind/skinning (human re-pose into the BeastShell bind, bind matrices), not geometry. (branch feetfix)
+- ❌ (15:17) User: the human Maya scene may have been in a different bind pose, making feet (and arms) incorrectly posed — check the human bind/rest pose vs the BeastShell bind and correct the re-pose (legs and arms). (branch feetfix)
