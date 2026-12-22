@@ -119,7 +119,7 @@ export class CameraRig {
     const pivot = this.pivot.clone().addScaledVector(right, 0 * (1 - this.modeBlend)); pivot.y -= 0.6 * this.modeBlend;   // centred (no shoulder offset)
     // collision
     this.ray.set(pivot, dir); this.ray.far = dist + 0.3;
-    const hitD = this.castWorld(this.ray.ray, this.ray.far);
+    const hitD = this.rayOld ? ((h) => (h.length ? h[0].distance : Infinity))(this.ray.intersectObjects(this.world.meshes, false)) : this.castWorld(this.ray.ray, this.ray.far);   // (rayOld: A/B only)
     let d = dist; if (hitD < Infinity && this.modeBlend < 0.5) d = Math.max(0.6, hitD - 0.3);
     this.distCur = d < this.distCur ? d : damp(this.distCur, d, 4, dt);
     this.cam.position.copy(pivot).addScaledVector(dir, this.distCur);

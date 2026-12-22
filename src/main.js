@@ -419,7 +419,7 @@ const player = new Player({ char, lib, world, input, fx, weapons, scene, hud });
 weapons.initHumanStow(lib, char.meta);   // human weapon stow sockets (hips / back) from the swap clips' first frames
 const photo = new PhotoMode({ camera, dom: renderer.domElement, player, char, weapons, input });
 const skirt = new Skirt(char, world);
-const rig = new CameraRig(camera, world);
+const rig = new CameraRig(camera, world); rig.rayOld = params.has('rayold');
 player.human = true; char.setHuman(true);   // the game starts in the human base form; the Ascendancy (transformation) reveals the BeastShell
 player.pos.copy(MAP.spawn); player.yaw = Math.PI;   // Temple Grounds spawn, facing the temple and its great staircase
 // hide alt helmet set (Berserk) for now
@@ -746,7 +746,7 @@ function frame(now) {
   // (perf) shadow maps render ONCE per frame: three re-renders every shadow map (the 8192 moon + the key spot) inside
   // every renderer.render(scene) with autoUpdate on - the GTAO normal prepass and the motion-blur velocity pass each
   // redrew them. needsUpdate is cleared by three after the first scene render of the frame.
-  renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
+  if (!params.has('shadowall')) { renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true; }   // (?shadowall: old behaviour, A/B only)
   blood.renderReflection([fx.gp.points]);
   updateLightPool(dt);
   if (--_sscsScan <= 0) { _sscsScan = 90; scanContactShadows(); }
