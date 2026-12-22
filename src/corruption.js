@@ -453,6 +453,7 @@ export class Corruption {
       }
     }
     if (gp) gp.forceRed = null;
+    this.wallHazard(dt);
     // light (00:55: lights jumped as the camera moved - the nearest-to-camera pick changed every frame): the lights live on
     // FIXED anchor points of the wall (one every ~4.5 m along the rift), chosen near the camera with hysteresis; a light
     // that has to move fades out where it is and only then reappears on its new anchor (fades in). Never teleports.
@@ -469,6 +470,29 @@ export class Corruption {
       const q = S.q; if (!q) continue;
       const fl = 0.75 + 0.25 * Math.sin(T * 23 + q.seed) * Math.sin(T * 9.3 + q.seed * 2.0);
       if (q.red) L.color.set(0xff220a); else L.color.set(GHOST_LIGHT); L.position.copy(q.p).y += 0.7; L.intensity = (q.red ? 26 : 12) * (q.env || 0) * fl * S.k;   // (bone: the ghostflame wall glows less - no teal wash over the scene)
+    }
+  }
+  // (01:24) the World Splitter's wall and its ghost arms are HAZARDS: anything standing in / near them (training dummies, the
+  // boss) takes steady damage - a burn tick from the burning wall (scaled by how strongly that stretch burns) and a claw
+  // tick from each live arm that has risen and is clawing (not while still emerging or once it is burning away).
+  wallHazard(dt) {
+    const world = this.world || (this.fx && this.fx.world); const D = world && world.dummies; if (!D || !D.length) return;
+    const W = this.wall, A = this.splitFx && this.splitFx.arms, AT = A ? A.time : 0;
+    for (const d of D) {
+      if (d.dead) continue;
+      const ex = d.extra || 0, top = d.pos.y + 1.6 + (d.extraH || 0);
+      d._burnT = Math.max(0, (d._burnT || 0) - dt); d._clawT = Math.max(0, (d._clawT || 0) - dt);
+      if (d._burnT <= 0 && W.length) {
+        let best = 0, red = false;
+        for (const q of W) { const e = q.env || 0; if (e < 0.08) continue; const dx = q.p.x - d.pos.x, dz = q.p.z - d.pos.z, r = 1.0 + ex;
+          if (dx * dx + dz * dz < r * r && q.p.y < top && q.p.y > d.pos.y - 2.0 && e > best) { best = e; red = q.red; } }
+        if (best > 0) { d._burnT = 0.35; world.hitTarget(d, Math.round((red ? 16 : 12) * (0.4 + 0.6 * best)), d.pos.clone().setY(d.pos.y + 0.6), 'burn'); d.flash = Math.max(d.flash || 0, 0.6); d.corrupt = Math.min(1.5, (d.corrupt || 0) + 0.15); }
+      }
+      if (d._clawT <= 0 && A) {
+        for (const a of A.pool) { if (!a.live) continue; const t = AT - a.t0; if (t < a.rise * 0.6 || t > a.rise + a.claw + a.burnDur * 0.3) continue;
+          const dx = a.pos.x - d.pos.x, dz = a.pos.z - d.pos.z, r = 1.1 + ex;
+          if (dx * dx + dz * dz < r * r && a.pos.y > d.pos.y - 2.0 && a.pos.y < top) { d._clawT = 0.5; world.hitTarget(d, a.red ? 14 : 10, d.pos.clone().setY(d.pos.y + 1.0), 'claw'); d.flash = Math.max(d.flash || 0, 0.8); break; } }
+      }
     }
   }
   // (puffballs retired) -> streaming filament mass
@@ -863,6 +887,7 @@ export class Corruption {
   }
 
   update(dt, world) {
+    if (world) this.world = world;   // (the wall hazards need it: wallHazard)
     this.updateNova(dt, world);
     this.gfWave.update(dt); this.gfNova.update(dt); this.gfMini.update(dt);
     this.time += dt;
