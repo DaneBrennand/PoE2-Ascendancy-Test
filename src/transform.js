@@ -289,7 +289,7 @@ export class Ascension {
         const s = band[(Math.random() * band.length) | 0]; this.worldOf(s, w);
         // flames only from the burning outfit / hair ON the body (user 13:54: flames appeared metres up in the air): anything
         // sampled off the body (a stale / stowed rigid piece) is skipped, and the steel / scabbards only smoulder (embers, smoke)
-        if (w.y > headY + 0.35 || Math.hypot(w.x - hipP.x, w.z - hipP.z) > 1.1) { this.flRej = (this.flRej || 0) + 1; continue; }
+        if (w.y > headY + 0.12 || Math.hypot(w.x - hipP.x, w.z - hipP.z) > 0.8) { this.flRej = (this.flRej || 0) + 1; this.flRejLast = s; continue; }   // (PC audit 14:08: a stale sample set emitted flames up to 2.5 m above the head)
         this.outward(w, o);
         if (i < nF && s.rigid) continue;
         if (i < nF) gp.emit(w.clone().addScaledVector(o, 0.012), o.clone().multiplyScalar(0.03).add(new THREE.Vector3(0, 0.08, 0)), 0.16 + Math.random() * 0.14, 12.25, 0.004 + Math.random() * 0.004);     // flame licks stuck to the burning cloth (short-lived, they stay on the front as it moves; user 13:54)
