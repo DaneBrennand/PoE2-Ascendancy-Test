@@ -602,6 +602,7 @@ UI
 - 🟡 Title renamed: "Soulslayer - Duelist Ascendancy Prototype" (loading screen, window title, controls panel, PLAY.bat). Beast Shell is the name of the ascended form.
 - ❌ Berserk transformation: one-shot "hell opening" impact - big explosion, hellish hissing, a choir of horror (dissonant, not musical); powerful, not persistent. (branch bzsound2)
 - ❌ Berserk transformation impact: brief screen-edge radial blur/distortion burst (realtimevfx local screen-space radial blur), on top of everything. (branch radial)
+- 🟡 (13:12, user) Berserk ignition: explosion of horror and hissing, hell opening, choir of horror (one-shot). (branch bzsound2) Added bz_hell + bz_choir on the blast. PC capture checked for clipping and timing; not listened to.
 - 🟡 (13:15) Dust restored (user wants to judge it in play): kind-4 dust alpha/stretch had been swallowed by a comment since 081de97, so human impact/fissure/swing/dash dust, the dummy straw chaff (4.4) and blade frost vapour (4.25) were invisible. Re-enabled.
 - ❌ (13:15) Human World Splitter air blast looks like a plain gradient: needs wind force, distortion and motion-blurred air particles streaming from it. (branch hsplit2)
 - ❌ (13:14) Revert blood swirl too angular/janky: smoother, darker, faster, with soft blood particles and droplets swirling in too. (branch detransform2)
@@ -626,3 +627,11 @@ UI
   Berserk-ready attacks 17.9 -> 11.9, Berserk transform 21.9 -> 14.6, Berserk idle 21.0 -> 15.0, Berserk attack chains 23.8 -> 16.4, World Splitter 24.1 -> 15.7,
   Sanctum 18.1 -> 12.4, boss fight 22.4 -> 13.2, death + weapon drop 31.3 -> 14.5. No new shader programs (163/164 before and after).
 - ❌ Not done (next candidates): moon shadow static/dynamic caching (~0.4 ms), blood mirror reflection (~2 ms CPU in Berserk: full second scene render), merging the SSCS depth prepass with the GTAO prepass, skirt plate collision (~1-2 ms in Berserk), motion-blur velocity pass allocations (motionblur.js left to the mblur2 branch).
+- 🟡 (13:30) Isometric camera less top-down: pitch 0.88 rad (~50°) -> 0.68 rad (~39°).
+- 🟡 (13:32) Isometric zoom: pad R3 click toggles close (12.5 m) / wide (21 m) in isometric view (R3 stays lock-on in third-person); PC: hold C (or Arrow-Down) 0.35 s in isometric toggles the zoom; a tap still switches camera modes (now on release).
+- 🟡 (13:34) Removed the swing-gust wind/dust streaks from ordinary human-form swings (they showed as silly zigzag streaks once dust was re-enabled). Wind particles only on the big blast / wind-slash attacks, redone as dense perlin-driven shimmering wind fields. (branch hsplit2)
+- ❌ (13:36) Berserk transform sound has harsh treble hiss/crackle - remove the fizz, keep it dark and heavy. (branch bzsound3)
+- ❌ (13:36) Berserk-ready indicator: one-shot big red anamorphic lens-flare flash from the eyes at the moment it becomes ready, then back to the normal ready eye flare. (branch eyes2)
+- ❌ (13:38) Ice (ghostflame) nova and Berserk nova need a more defined edge: a crisp advancing shock front with distortion and particles bunched at the edge, noise-broken. (branch detransform2/ghostnova)
+- ❌ (13:38) Bone-form nova / ice nova (and the ghostflame nova) need a more defined edge to the expanding front; Berserk nova is fine. (branch detransform2/ghostnova)
+- ❌ (13:38) Ghostflame/ice nova must be the Berserk nova (same defined edge/front - the Berserk nova is fine) re-coloured cyan, plus extra frosty mist. (branch detransform2/ghostnova)

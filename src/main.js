@@ -595,7 +595,10 @@ function frame(now) {
   let dt = window.__fixedDt ?? Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;   // __fixedDt: dev hook (frame-exact captures)   // (the first rAF timestamp can predate the startup clock: never a negative step) fps = fps * 0.95 + (1 / Math.max(dt, 1e-4)) * 0.05;
   input.update(dt);
   const PH = photo.on; let gdt = 0;   // photo mode: the whole game is frozen, only the free camera moves
-  if (!PH && input.pressed('camMode')) { const m = rig.toggleMode(); hud.toast(m === 'iso' ? 'Isometric camera' : 'Third-person camera'); }
+  // camera button: TAP switches third-person / isometric; HOLD (0.35 s) in isometric toggles the close zoom (pad: R3 click also toggles it in iso)
+  if (!PH && input.holdTime('camMode') > 0.35 && !rig._camHoldUsed) { rig._camHoldUsed = true; if (rig.mode === 'iso') { rig.toggleIsoZoom(); hud.toast(rig.isoZoom ? 'Camera: close' : 'Camera: wide'); } }
+  if (!PH && input.released('camMode')) { if (!rig._camHoldUsed) { const m = rig.toggleMode(); hud.toast(m === 'iso' ? 'Isometric camera' : 'Third-person camera'); } rig._camHoldUsed = false; }
+  if (!PH && rig.mode === 'iso' && input.device === 'pad' && input.pressed('lock')) { rig.toggleIsoZoom(); hud.toast(rig.isoZoom ? 'Camera: close' : 'Camera: wide'); }
   if (!PH && input.pressed('mblur')) { mblur.enabled = !mblur.enabled; hud.toast(mblur.enabled ? 'Motion blur on' : 'Motion blur off'); }
   if (!PH && input.pressed('slow')) { slow = slow === 1 ? 0.25 : 1; hud.toast(slow < 1 ? 'Slow motion' : 'Normal speed'); }
   const canStart = () => !player.action || (player.action.mv.cancel && player.action.t >= (player.action.mv.cancel.attack ?? 9));

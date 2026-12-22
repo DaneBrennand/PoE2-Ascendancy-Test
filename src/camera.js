@@ -54,6 +54,7 @@ export class CameraRig {
         if (ray.intersectTriangle(T.a, T.b, T.c, T.cull, G.hit)) { const dd = G.hit.distanceTo(o); if (dd <= far && dd >= this.ray.near && dd < best) best = dd; } } }
     return best;
   }
+  toggleIsoZoom() { this.isoZoom = !this.isoZoom; this.isoDist = this.isoZoom ? 12.5 : 21; return this.isoZoom; }   // close / wide isometric framing (eased by the existing distance damping)
   toggleMode() { this.mode = this.mode === 'third' ? 'iso' : 'third'; return this.mode; }
   update(dt, player, input, fx) {
     const look = input.look;
@@ -80,7 +81,7 @@ export class CameraRig {
     if (iso) {
       // isometric: fixed high angle, right stick / mouse rotates around the character
       if (input.lookIsRate) this.isoYaw -= look.x * 2.0 * dt; else this.isoYaw -= look.x;
-      this.yaw = dampAngle(this.yaw, this.isoYaw, 6, dt); this.pitch = damp(this.pitch, 0.88, 6, dt);
+      this.yaw = dampAngle(this.yaw, this.isoYaw, 6, dt); this.pitch = damp(this.pitch, 0.68, 6, dt);   // iso pitch ~39 deg (was 0.88 ~50 deg: user 13:30 "a little too top down")
     }
     let dist = this.dist;
     if (player.lock && !iso) {
