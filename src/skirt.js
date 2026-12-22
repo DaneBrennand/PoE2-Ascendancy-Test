@@ -22,7 +22,7 @@ import { Layering } from './layering.js';
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3(), _e = new THREE.Vector3();
 const _la = new THREE.Vector3(), _lb = new THREE.Vector3(), _lc = new THREE.Vector3(), _ld = new THREE.Vector3();
 const _m2 = new THREE.Matrix4(), _sc = new THREE.Vector3();
-const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion(), _m = new THREE.Matrix4();
+const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion(), _m = new THREE.Matrix4(), _wbD = new THREE.Quaternion(), _wbP = new THREE.Quaternion();
 
 // ------------------------------------------------------------------------------------------- leg armour volume
 class LegVolume {
@@ -37,6 +37,11 @@ class LegVolume {
     this.M.copy(W || this.bone.matrixWorld); this.Mi.copy(this.M).invert();
     this.c.copy(this.o).addScaledVector(this.u, (this.smin + this.smax) / 2).applyMatrix4(this.M);
     this.bound = Math.hypot((this.smax - this.smin) / 2, this.rmax);
+    // (perf) flat copies for the per-point tests below (no Vector3 / Matrix4 calls per point: ~10k tests a frame)
+    if (!this.me) { this.me = new Float64Array(16); this.mi = new Float64Array(16); this.k = new Float64Array(12); }
+    this.me.set(this.M.elements); this.mi.set(this.Mi.elements);
+    const k = this.k; k[0] = this.o.x; k[1] = this.o.y; k[2] = this.o.z; k[3] = this.u.x; k[4] = this.u.y; k[5] = this.u.z;
+    k[6] = this.e1.x; k[7] = this.e1.y; k[8] = this.e1.z; k[9] = this.e2.x; k[10] = this.e2.y; k[11] = this.e2.z;
   }
   radius(s, th) {
     const ns = this.ns, nt = this.nt;
@@ -48,27 +53,32 @@ class LegVolume {
   }
   // how deep p is inside the armour + margin (<= 0: outside)
   depth(p, margin, allow = 0) {
-    if (p.distanceToSquared(this.c) > (this.bound + margin) * (this.bound + margin)) return 0;
-    const l = _la.copy(p).applyMatrix4(this.Mi).sub(this.o);
-    const s = l.dot(this.u); const over = s < this.smin ? this.smin - s : s > this.smax ? s - this.smax : 0;
+    const cx = p.x - this.c.x, cy = p.y - this.c.y, cz = p.z - this.c.z, bm = this.bound + margin;
+    if (cx * cx + cy * cy + cz * cz > bm * bm) return 0;
+    const m = this.mi, k = this.k, px = p.x, py = p.y, pz = p.z;
+    const lx = m[0] * px + m[4] * py + m[8] * pz + m[12] - k[0], ly = m[1] * px + m[5] * py + m[9] * pz + m[13] - k[1], lz = m[2] * px + m[6] * py + m[10] * pz + m[14] - k[2];
+    const s = lx * k[3] + ly * k[4] + lz * k[5]; const over = s < this.smin ? this.smin - s : s > this.smax ? s - this.smax : 0;
     if (over > margin) return 0;
-    const R = _lb.copy(l).addScaledVector(this.u, -s);
-    return this.radius(s, Math.atan2(R.dot(this.e2), R.dot(this.e1))) + margin - over * 1.5 - allow - R.length();
+    const rx = lx - k[3] * s, ry = ly - k[4] * s, rz = lz - k[5] * s;
+    return this.radius(s, Math.atan2(rx * k[9] + ry * k[10] + rz * k[11], rx * k[6] + ry * k[7] + rz * k[8])) + margin - over * 1.5 - allow - Math.sqrt(rx * rx + ry * ry + rz * rz);
   }
   // pushes p (world) out of the armour + margin; returns true if it moved. `out` (optional) receives the push.
   push(p, margin, out, allow = 0) {
-    if (p.distanceToSquared(this.c) > (this.bound + margin) * (this.bound + margin)) return false;
-    const l = _la.copy(p).applyMatrix4(this.Mi).sub(this.o);
-    const s = l.dot(this.u); const over = s < this.smin ? this.smin - s : s > this.smax ? s - this.smax : 0;
+    const cx = p.x - this.c.x, cy = p.y - this.c.y, cz = p.z - this.c.z, bm = this.bound + margin;
+    if (cx * cx + cy * cy + cz * cz > bm * bm) return false;
+    const m = this.mi, k = this.k, px = p.x, py = p.y, pz = p.z;
+    const lx = m[0] * px + m[4] * py + m[8] * pz + m[12] - k[0], ly = m[1] * px + m[5] * py + m[9] * pz + m[13] - k[1], lz = m[2] * px + m[6] * py + m[10] * pz + m[14] - k[2];
+    const s = lx * k[3] + ly * k[4] + lz * k[5]; const over = s < this.smin ? this.smin - s : s > this.smax ? s - this.smax : 0;
     if (over > margin) return false;
-    const R = _lb.copy(l).addScaledVector(this.u, -s); const r = R.length();
-    const th = Math.atan2(R.dot(this.e2), R.dot(this.e1));
+    let rx = lx - k[3] * s, ry = ly - k[4] * s, rz = lz - k[5] * s; const r = Math.sqrt(rx * rx + ry * ry + rz * rz);
+    const th = Math.atan2(rx * k[9] + ry * k[10] + rz * k[11], rx * k[6] + ry * k[7] + rz * k[8]);
     const lim = this.radius(s, th) + margin - over * 1.5 - allow;   // tapered past the ends
     if (r >= lim || lim <= 0) return false;
-    if (r < 1e-5) R.copy(this.e1); else R.divideScalar(r);
-    const np = _lc.copy(this.o).addScaledVector(this.u, s).addScaledVector(R, lim).applyMatrix4(this.M);
-    if (out) out.add(_ld.subVectors(np, p));
-    p.copy(np); return true;
+    if (r < 1e-5) { rx = k[6]; ry = k[7]; rz = k[8]; } else { rx /= r; ry /= r; rz /= r; }
+    const qx = k[0] + k[3] * s + rx * lim, qy = k[1] + k[4] * s + ry * lim, qz = k[2] + k[5] * s + rz * lim, e = this.me;
+    const nx = e[0] * qx + e[4] * qy + e[8] * qz + e[12], ny = e[1] * qx + e[5] * qy + e[9] * qz + e[13], nz = e[2] * qx + e[6] * qy + e[10] * qz + e[14];
+    if (out) { out.x += nx - px; out.y += ny - py; out.z += nz - pz; }
+    p.x = nx; p.y = ny; p.z = nz; return true;
   }
 }
 
@@ -472,24 +482,22 @@ export class Skirt {
       ch.p[k].lerp(ch.rest[k], w); ch.prev[k].lerp(ch.rest[k], w); }
   }
   writeBones() {
-    const hipQ = this.hip.getWorldQuaternion(new THREE.Quaternion());
     for (const ch of this.chains) {
       if (ch.plate) continue;   // written by its bodies
       // Q_k = D_k * Rest_k ; D_k = Swing_k * D_(k-1) ; Swing_k rotates (D_(k-1) * restDir_k) onto the simulated dir
-      let D = new THREE.Quaternion(); let parentQ = ch.bones[0].parent.getWorldQuaternion(new THREE.Quaternion());
+      const D = _wbD.identity(); const parentQ = ch.bones[0].parent.getWorldQuaternion(_wbP);   // (perf: scratch, no allocations)
       for (let k = 0; k < ch.n; k++) {
         if (k < ch.n - 1) {
           _a.subVectors(ch.rest[k + 1], ch.rest[k]).normalize().applyQuaternion(D);
           _b.subVectors(ch.p[k + 1], k === 0 ? ch.rest[0] : ch.p[k]).normalize();
-          D = new THREE.Quaternion().setFromUnitVectors(_a, _b).multiply(D);
+          D.premultiply(_q3.setFromUnitVectors(_a, _b));
         }
         const Q = _q.copy(D).multiply(ch.restQ[k]);
         ch.bones[k].quaternion.copy(_q2.copy(parentQ).invert().multiply(Q));
         if (k) ch.bones[k].position.copy(ch.restLocalP[k]); else { _a.copy(ch.rest[0]); ch.bones[0].parent.worldToLocal(_a); ch.bones[0].position.copy(_a); }
-        parentQ = Q.clone();
+        parentQ.copy(Q);
       }
       ch.bones[0].updateMatrixWorld(true);
     }
-    void hipQ;
   }
 }

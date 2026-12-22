@@ -67,7 +67,9 @@ export function installProf(T) {
     const alSum = {}; for (const f of P.frames) for (const k in f.al) alSum[k] = (alSum[k] || 0) + f.al[k]; for (const k in alSum) alSum[k] = +(alSum[k] / secs / 1048576).toFixed(2);
     const av = (k) => +(P.frames.reduce((a, f) => a + f[k], 0) / nf).toFixed(1); const gs = gtot.sort((a, b) => a - b); const cs = [...P.cpu].sort((a, b) => a - b);
     const alloc = P.frames.reduce((a, f) => a + Math.max(0, f.dm), 0) / (secs) / 1048576, gcs = P.frames.filter((f) => f.dm < -2e5).length;
-    return { frames: ts.length, avg: +(ts.reduce((a, b) => a + b, 0) / ts.length).toFixed(2), p95: +q(s, 0.95).toFixed(2), max: +s[s.length - 1].toFixed(2),
+    let wi = 0; for (let i = 1; i < ts.length; i++) if (ts[i] > ts[wi]) wi = i; const wf = P.frames[Math.min(P.frames.length - 1, Math.max(0, wi - 1))];
+    const worst = wf ? Object.entries(wf.cpu).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, v]) => k + '=' + v.toFixed(1)).join(' ') + ` (frame #${wi}/${ts.length}, ${ts[wi].toFixed(1)} ms, calls ${wf.calls})` : '';
+    return { worst, frames: ts.length, avg: +(ts.reduce((a, b) => a + b, 0) / ts.length).toFixed(2), p95: +q(s, 0.95).toFixed(2), max: +s[s.length - 1].toFixed(2),
       gpuAvg: +(gtot.reduce((a, b) => a + b, 0) / nG).toFixed(2), gpuP95: +q(gs, 0.95).toFixed(2), cpuAvg: +(cs.reduce((a, b) => a + b, 0) / (cs.length || 1)).toFixed(2), cpuP95: +(q(cs, 0.95) || 0).toFixed(2),
       calls: av('calls'), tris: av('tris'), progs: P.frames.length ? P.frames[P.frames.length - 1].progs : 0, tex: P.frames.length ? P.frames[P.frames.length - 1].tex : 0, shadowRenders: av('sh'), sceneRenders: av('sr'),
       allocMBs: +alloc.toFixed(2), gcs, gpu, cpuSys: sysSum, alSys: Object.assign(alSum, { WHOLE_FRAME: +allocFrame.toFixed(2) }) };
@@ -89,5 +91,5 @@ export async function report(T, P, tag, stats) {
   const c = Object.entries(stats.cpuSys).sort((a, b) => b[1] - a[1]).slice(0, 18).map(([k, v]) => k + '=' + v.toFixed(2)).join(' ');
   await log(`SCN ${tag} | frame avg ${stats.avg} p95 ${stats.p95} max ${stats.max} (n${stats.frames}) | GPU avg ${stats.gpuAvg} p95 ${stats.gpuP95} | CPU avg ${stats.cpuAvg} p95 ${stats.cpuP95} | calls ${stats.calls} tris ${stats.tris} progs ${stats.progs} tex ${stats.tex} shadowR ${stats.shadowRenders} sceneR ${stats.sceneRenders} alloc ${stats.allocMBs}MB/s gc ${stats.gcs}`);
   const al = Object.entries(stats.alSys || {}).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, v]) => k + '=' + v).join(' ');
-  await log(`  GPU ${tag}: ${g}`); await log(`  CPU ${tag}: ${c}`); await log(`  ALLOC MB/s ${tag}: ${al}`);
+  await log(`  WORST ${tag}: ${stats.worst}`); await log(`  GPU ${tag}: ${g}`); await log(`  CPU ${tag}: ${c}`); await log(`  ALLOC MB/s ${tag}: ${al}`);
 }

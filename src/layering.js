@@ -13,7 +13,7 @@
 import * as THREE from 'three';
 
 const _w = new THREE.Vector3(), _w0 = new THREE.Vector3(), _q = new THREE.Vector3(), _n = new THREE.Vector3(), _t = new THREE.Vector3();
-const _M = new THREE.Matrix4(), _Mq = new THREE.Matrix4(), _N3 = new THREE.Matrix3();
+const _M = new THREE.Matrix4(), _Mq = new THREE.Matrix4(), _N3 = new THREE.Matrix3(), _Mid = new THREE.Matrix4(), _acc = new Float64Array(16);
 
 export class Layering {
   constructor(skirt, char) {
@@ -51,10 +51,14 @@ export class Layering {
     W = W || 1; return out.set(X / W, Y / W, Z / W);   // (same as applyMatrix4's divide by the summed weights)
   }
   // world <- bind skin matrix of vertex v (linear blend of bone * boneInverse, times the mesh bind matrix)
-  skin(S, v, out) {
-    const e = out.elements, B = this.boneM; e.fill(0);
-    for (let k = 0; k < 4; k++) { const w = S.SW.getComponent(v, k); if (!w) continue; const o = S.SI.getComponent(v, k) * 16; for (let i = 0; i < 16; i++) e[i] += B[o + i] * w; }
-    return out.multiply(S.mesh.bindMatrix);
+  skin(S, v, out) {   // (perf: raw typed arrays, affine rows only, bind matrix skipped when identity)
+    this.fastPrep(S); const e = _acc, B = this.boneM; e.fill(0);   // (a typed accumulator: no boxed doubles)
+    for (let k = 0; k < 4; k++) { const w = S.BW[v * 4 + k]; if (!w) continue; const o = S.BI[v * 4 + k];
+      e[0] += B[o] * w; e[1] += B[o + 1] * w; e[2] += B[o + 2] * w; e[4] += B[o + 4] * w; e[5] += B[o + 5] * w; e[6] += B[o + 6] * w;
+      e[8] += B[o + 8] * w; e[9] += B[o + 9] * w; e[10] += B[o + 10] * w; e[12] += B[o + 12] * w; e[13] += B[o + 13] * w; e[14] += B[o + 14] * w; e[15] += w; }
+    out.fromArray(e);
+    if (S.bmId === undefined) S.bmId = S.mesh.bindMatrix.equals(_Mid);
+    return S.bmId ? out : out.multiply(S.mesh.bindMatrix);
   }
   pushLegs(p, S, j, margin) {
     const nl = this.legs.length; let hit = false;

@@ -442,7 +442,7 @@ export class World {
     for (const s of solids) {
       if (p.x < s.bounds[0] - r || p.x > s.bounds[1] + r || p.z < s.bounds[2] - r || p.z > s.bounds[3] + r) continue;
       if (p.y > s.top + r || p.y < s.y - r) continue;
-      const [lx, lz] = s.local(p.x, p.z);
+      const ddx = p.x - s.x, ddz = p.z - s.z, lx = ddx * s.c - ddz * s.s, lz = ddx * s.s + ddz * s.c;   // (= s.local, inlined: no array per test)
       if (!s.inside2D(lx, lz, r)) continue;
       const top = s.topAt(Math.max(-s.d / 2, Math.min(s.d / 2, lz)));
       if (p.y > top + r) continue;
@@ -450,8 +450,8 @@ export class World {
       const dTop = top + r - p.y;
       const dx = s.w / 2 + r - Math.abs(lx), dz = s.d / 2 + r - Math.abs(lz);
       if (dTop <= dx && dTop <= dz) { p.y = top + r; contact = true; }
-      else if (dx < dz) { const [wx, wz] = s.toWorldDir(Math.sign(lx) * dx, 0); p.x += wx; p.z += wz; }
-      else { const [wx, wz] = s.toWorldDir(0, Math.sign(lz) * dz); p.x += wx; p.z += wz; }
+      else if (dx < dz) { const ox = Math.sign(lx) * dx; p.x += ox * s.c; p.z += -ox * s.s; }   // (= s.toWorldDir(ox, 0))
+      else { const oz = Math.sign(lz) * dz; p.x += oz * s.s; p.z += oz * s.c; }
     }
     return contact;
   }
