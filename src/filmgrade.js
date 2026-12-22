@@ -9,9 +9,9 @@
 import * as THREE from 'three';
 
 export const LOOKS = [
-  { id: 'off', name: 'Off (AgX only)' },
-  { id: 'kodak2383', name: 'Cineon/DPX \u2192 Kodak 2383', row: 0 },
-  { id: 'fuji3513', name: 'Fuji Eterna \u2192 3513', row: 1 },
+  { id: 'off', name: 'Off (AgX)' },
+  { id: 'kodak2383', name: 'Kodak 2383 \u00b7 Cineon', row: 0 },
+  { id: 'fuji3513', name: 'Fuji Eterna \u00b7 3513', row: 1 },
   { id: 'vision500t', name: 'Kodak Vision3 500T', row: 2 },
 ];
 const ROWS = 3, N = 33;
@@ -48,7 +48,7 @@ export const FILM_GLSL = /* glsl */`
     return mix(c, mix(s0, s1, bf) + (c - clamp(c, 0.0, 1.0)), uFilmK); }`;
 
 const CSS = `
-  #gradeui{position:absolute;right:3%;bottom:112px;width:340px;padding:14px 18px 12px;font-family:var(--caps);color:var(--silver);
+  #gradeui{position:absolute;right:3%;bottom:112px;width:360px;padding:14px 18px 12px;font-family:var(--caps);color:var(--silver);
     background:linear-gradient(180deg,rgba(14,12,17,.78),rgba(8,7,10,.9));border:1px solid var(--line2);border-radius:2px;box-shadow:0 6px 24px rgba(0,0,0,.5)}
   #gradeui .hd{display:flex;justify-content:space-between;align-items:baseline;font-weight:600;font-size:15px;letter-spacing:.3em;color:var(--silver2);
     padding-bottom:8px;margin-bottom:6px;border-bottom:1px solid var(--line2)}
