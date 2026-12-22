@@ -702,3 +702,5 @@ UI
 - ❌ (18:08) X skill: replace the blade-coating buff with a smaller nova (bone = cyan ghostflame nova, Berserk = red nova), damaging nearby enemies. (branch xnova)
 - ❌ (18:08) Human form X (KBM R): a warcry — physical force blast that buffs stamina recovery. (branch xnova)
 - 🟡 (18:10) User liked the ready3 fine-point red fields seen in a test run — re-enabled in the build for testing.
+- ✅ (18:12) User: the ready3 red fine-point particles are great.
+- ❌ (18:12, image pink_wave_arcs_1812.png) Bone + Berserk ready: travelling energy blade arcs still have a pink core — remove; red fine-point streams follow the arcs too. Berserk mode attacks also get some of the same red fine-point streams. (branch ready5)
