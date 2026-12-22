@@ -193,7 +193,7 @@ const STRAND_VS = /* glsl */`
     float a = clamp(aAge, 0.0, 1.0), k = uStrand;
     vec3 p = position;   // the spine, world space
     vec3 q = p * 0.5 + vec3(0.0, -uTime * 0.45, uTime * 0.25) + k * 3.7;
-    vec3 dsp = nz3(q) * (0.12 + 1.5 * a * a) + nz3(q * 2.4 + 7.0) * (0.03 + 0.3 * a);   // large billow + finer warp, growing with age
+    vec3 dsp = nz3(q) * (0.08 + 0.85 * a * a) + nz3(q * 2.4 + 7.0) * (0.02 + 0.18 * a);   // large billow + finer warp, growing with age
     p += dsp + vec3(0.0, uRise * (0.55 + 0.1 * k) * pow(a, 1.25), 0.0);                // drifts up and away
     vec3 V = normalize(p - cameraPosition);
     vec3 T = normalize(aTan + 1e-5);
@@ -226,7 +226,7 @@ const STRAND_FS = GHOST_GLSL + GF_GLSL + /* glsl */`
     vec3 col = (gfRampRed(body * 0.42) * body * 0.5 + gfRampRed(0.9 + spine * 0.3) * spine * 0.45) * I;   // saturated teal bodies, mint only on the thin spines
     gl_FragColor = vec4(ghostify(col, 1.0), body * 0.06);
   }`;
-const STRAND_SPANS = [0.55, 0.72, 0.88, 1.02, 1.2, 1.42];   // span along the blade (1 = tip; beyond = past the sweep)
+const STRAND_SPANS = [0.5, 0.64, 0.78, 0.9, 1.02, 1.14];   // (20:25: hugs the blade sweep - at most ~0.15-0.2 m past the tip)   // span along the blade (1 = tip; beyond = past the sweep)
 // distortion: the same shape written as a height field; a post pass refracts the frame through its gradient
 const TRAIL_DIST_FS = '#include <packing>\n' + TRAIL_SHAPE + TRAIL_GF + /* glsl */`
   uniform sampler2D tDepth; uniform vec2 uScreen; uniform float uNear, uFar; uniform float uThemeRed;
@@ -282,7 +282,7 @@ class SwipeTrail {
         gg.setAttribute('aSide', new THREE.BufferAttribute(side, 1)); gg.setIndex(idx); gg.setDrawRange(0, 0);
         const m = new THREE.ShaderMaterial({ vertexShader: STRAND_VS, fragmentShader: STRAND_FS, transparent: true, depthWrite: false, side: THREE.DoubleSide,
           blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-          uniforms: { uStrand: { value: k }, uTime: this.mat.uniforms.uTime, uIntensity: this.mat.uniforms.uIntensity, uRise: { value: 0.75 }, uWidth: { value: 0.16 } } });
+          uniforms: { uStrand: { value: k }, uTime: this.mat.uniforms.uTime, uIntensity: this.mat.uniforms.uIntensity, uRise: { value: 0.42 }, uWidth: { value: 0.11 } } });
         const sm = new THREE.Mesh(gg, m); sm.frustumCulled = false; sm.userData.noVelocity = true; sm.userData.span = sp; scene.add(sm); this.strands.push(sm);
       });
     }
@@ -318,7 +318,7 @@ class SwipeTrail {
       for (let j = 0; j < IN; j++) { const k = col * RO + j, f = -0.1 * (IN - j) / IN; this._w(k, d.clone().multiplyScalar(f).add(row[0]), age, f); }
       for (let r = 0; r < R; r++) this._w(col * RO + IN + r, row[r], age, r / (R - 1));
       if (this.gsOn && col < this.gsC) { const S = this.strands, M = this.gsMeta; M[col * 3] = age; M[col * 3 + 1] = this._ca ?? 0; M[col * 3 + 2] = this._cw ?? 1;
-        const arcC = this._ca ?? 0; for (let k = 0; k < S.length; k++) { const sp = S[k].userData.span + 0.17 * Math.sin(arcC * 1.9 + k * 2.1) + 0.08 * Math.sin(arcC * 4.3 + k * 5.0), A = this.gsSpine[k];   // spans wander along the arc: strands cross / merge, never parallel rings
+        const arcC = this._ca ?? 0; for (let k = 0; k < S.length; k++) { const sp = S[k].userData.span + 0.1 * Math.sin(arcC * 1.9 + k * 2.1) + 0.05 * Math.sin(arcC * 4.3 + k * 5.0), A = this.gsSpine[k];   // spans wander along the arc: strands cross / merge, never parallel rings
           A[col * 3] = row[0].x + d.x * sp; A[col * 3 + 1] = row[0].y + d.y * sp; A[col * 3 + 2] = row[0].z + d.z * sp; } }
       const ext = 0.3;   // outer feather (bone ghostflame: room for the licks peeling off the edge; the crimson slash's crest ends at the tip)
       for (let j = 1; j <= OUT; j++) { const f = ext * j / OUT; this._w(col * RO + IN + R - 1 + j, d.clone().multiplyScalar(f).add(row[R - 1]), age, 1 + f); }
@@ -565,11 +565,11 @@ export class FX {
               // and spill off the tail as wisps. Distance LOD: full within 6 m, none beyond ~22 m (the strands / flipbooks stay)
               const camD = this.camera ? this.camera.position.distanceTo(b.pts[N1]) : 0, lod = 1 - THREE.MathUtils.smoothstep(camD, 6, 22);
               if (P0 && lod > 0.01) for (let i = 0, n = Math.min(3200, Math.floor(dt * 160000 * lod * sk * nm + Math.random())); i < n; i++) {
-                const u = 0.4 + Math.pow(Math.random(), 0.8) * 1.0, k = Math.min(N1 - 1e-3, Math.min(u, 1) * N1), i0 = Math.floor(k), f = k - i0;
+                const u = 0.4 + Math.pow(Math.random(), 0.8) * 0.75, k = Math.min(N1 - 1e-3, Math.min(u, 1) * N1), i0 = Math.floor(k), f = k - i0;
                 q.copy(b.pts[i0]).lerp(b.pts[i0 + 1], f); q2.copy(P0[i0]).lerp(P0[i0 + 1], f); q.lerp(q2, Math.random());
                 if (u > 1) q.addScaledVector(vv.subVectors(b.pts[N1], b.pts[0]), u - 1);   // past the tip
                 q.x += (Math.random() - 0.5) * 0.018; q.y += (Math.random() - 0.5) * 0.018; q.z += (Math.random() - 0.5) * 0.018;   // a thin volume: the flow, not jitter, shapes it
-                vv.copy(v).multiplyScalar(0.035); vv.y += 0.25;
+                vv.copy(v).multiplyScalar(0.025); vv.y += 0.16;
                 this.gp.emit(q, vv, 0.6 + Math.random() * 0.6, 20.85, 0.0011 + Math.random() * 0.0008);
               }
             }
