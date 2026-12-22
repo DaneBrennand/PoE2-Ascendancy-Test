@@ -548,3 +548,10 @@ UI
 - 🟡 (10:32) Hip scabbards slid up their axis (~6 cm, buckle at the top of the thigh) and made more diagonal (~40 deg back). (10:35) Commander + Falchion and their scabbards at 80 % (scaled about their grip origin in human.js, still seated); blade sample length 0.83 m (trails / hits / contact).
 - Still open (PC numeric check vs skinned clothing during run / sprint / roll / flip / attacks): brief 4-5 cm contacts remain at the hilts / throats (near the fixed belt pivot, mostly the hands / forearms and tunic flaps passing over the hilt) and the Montante blade root against the tunic shoulder piece while moving (Montante ~5.6 deg constant contact push in the dual stance idle). 0 play-time programs (163 -> 163).
 - 🟡 (11:07) Voices sound sped up (at least on attack swings) - play at natural speed. Voices must be their own audio layer/bus over the foley, not mixed into it. (branch voices2) (voices2) Takes no longer trimmed short; human at recorded pitch; playback within 0.16 semitone, never tied to attack speed; own voice bus + limiter + reverb send (GAME.audio.voiceGain); no voice baked into foley (hurt, death, jump, transform scream split out). PC run voices2_run_1 logs it; not listened to by anyone.
+
+## 22 Dec 11:26 (user, playing the real build)
+- ❌ Human voices and sword swings sound low quality / low bitrate. (branch voices3)
+- ❌ Human voices sound hurt rather than aggressive: they need aggressive attack efforts. (branch voices3)
+- ❌ Swings are missing the sharp slice sound - currently mostly whoosh. (branch voices3)
+- ❌ Hip scabbards still float off the body. (branch scabbard3)
+- 🟡 (11:22) The game launched by PLAY.bat was served by an old devserver from D:\4.0\...\BeastShellDemo still holding port 8765. Killed it and started devserver.py from E:\...\Demo on 8765 (verified).
