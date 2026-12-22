@@ -628,3 +628,5 @@ UI
 - 🟡 (14:00) Debug panel keyboard bind: F2 replaced by the ~ key (left of 1); HUD D-right slot and help text show "~". Arrow-Right still mirrors D-right.
 - ❌ (14:05) Berserk afterimages show a tiled horizontal-line/banded look: replace with smooth, non-repeating distortion noise. (branch afterimg)
 - ❌ (14:05) Human wind-blast trailing particles look like big sperms: use smaller, dense clusters of particles trailing and fielding together in streams. (branch hsplit2)
+- ❌ (14:11, image afterimage_bands_1411.png) Afterimages: the horizontal stripe bands AND the blocky square cut-out dissolve pattern read as tiled/repeated — must go; smooth organic distortion/dissolve. (branch afterimg)
+- ❌ (14:11) Berserk-ready red eye flare burst: must not show through the head from behind (occluded by the head; only the flare portions extending past the head silhouette visible), and keep a brighter hot core right at the eyes rather than solid red. (branch eyes2)
