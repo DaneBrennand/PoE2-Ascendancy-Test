@@ -564,3 +564,4 @@ UI
 - 🟡 (11:46) User re-audition of human swings (individual files): removed H03, H07, H12, H14, H17 (bad) and H04, H09 (TERRIBLE - never use a sound like these again; sources blacklisted in the generator). Kept: H01, H02, H05, H06 (twin light), H08, H10 (twin heavy), H11, H13, H15 (greatsword), H16, H18, H19 (greatsword heavy).
 - ✅ (12:00) User: back (two-handed) scabbard not a concern; some clipping is acceptable - only avoid really bad clipping on the hip scabbards.
 - ❌ (12:02) Global mix EQ on all sounds: more low-mid, less high-mid (less trebly/silly), keeping sharp treble, bass and low-mid. (branch voices3)
+- ❌ (12:03) Clarified: a global mix adjustment - sounds are generally too high-mid/treble; apply a gentle mid scoop on the master for punch (bass up, low-mid body kept, mids/high-mids cut, crisp top kept). (branch voices3)
