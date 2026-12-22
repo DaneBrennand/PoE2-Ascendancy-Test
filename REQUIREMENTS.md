@@ -558,3 +558,5 @@ UI
 - ❌ (11:26) Only use the good sword swing takes - drop the bad ones. (branch voices3)
 - ❌ (11:27) Bone/Berserk swings must go back to the solid, impactful, oomphy sounds they had before; the crisp "standard" swings were meant for human form only. (branch voices3)
 - 🟡 (11:31) User marked human swing takes H01, H05, H07, H09, H14, H17 as awful: removed from sw_dual / sw_dual_heavy / sw_gs / sw_gs_heavy (manifest).
+- ❌ (11:35) User still hears the rejected swing takes (live manifest verified correct on disk - investigating other paths). (branch voices3)
+- ❌ (11:38) Sometimes sounds don't play at all - intermittent audio dropouts. (branch voices3)
