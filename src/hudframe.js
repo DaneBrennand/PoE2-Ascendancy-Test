@@ -38,7 +38,7 @@ void main(){ gl_FragColor = texture2D(map, vUv, -0.45) * uA; }`;
 const OVR_FRAG = `uniform sampler2D map; varying vec2 vUv; void main(){ gl_FragColor = texture2D(map, vUv); }`;
 // skill icon: cross-fade on change, optional meter (Berserk build-up: unlit part ashen, a liquid red level line),
 // window rim light when the slot is held, red light-up (Berserk ready / active)
-const ICON_FRAG = `uniform sampler2D map; uniform sampler2D map0; uniform float uMix, uLit, uFill, uRed, uTime, uDim; uniform vec3 uLitCol, uFillCol;
+const ICON_FRAG = `uniform sampler2D map; uniform sampler2D map0; uniform float uMix, uLit, uFill, uRed, uTime, uDim, uHold; uniform vec3 uLitCol, uFillCol;
 varying vec2 vUv;
 void main(){
   vec2 uv = vUv;
@@ -56,6 +56,12 @@ void main(){
   float rim = exp(-max(ed - 0.02, 0.0) * 26.0);
   c += uLitCol * (rim * 0.75 + 0.07) * uLit;
   c = c * (1.0 + uRed * 0.22) + vec3(1.0, 0.09, 0.04) * (rim * 1.25 + 0.05) * uRed;
+  if (uHold > 0.0) {   // hold-to-revert: a ring filling clockwise from the top (no text)
+    vec2 d = uv - 0.5; float r = length(d), a01 = fract(atan(d.x, d.y) / 6.2831853 + 1.0);
+    float band = 1.0 - smoothstep(0.012, 0.03, abs(r - 0.43));
+    float on = smoothstep(uHold + 0.004, uHold - 0.004, a01);
+    c = c * (1.0 - 0.35 * smoothstep(0.5, 0.0, r) * min(1.0, uHold * 3.0)) + vec3(0.85, 0.95, 1.0) * band * (on * 1.6 + 0.12);
+  }
   gl_FragColor = vec4(c, 1.0);
 }`;
 // liquid bar
@@ -258,7 +264,7 @@ export class PlayerHUD {
     // icons cover their window and tuck 2 units under the front rim on every side (no seams)
     const blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1); blank.needsUpdate = true;
     this.slots = SLOT_ID.map((id, i) => {
-      const u = { map: { value: blank }, map0: { value: blank }, uMix: { value: 1 }, uLit: { value: 0 }, uFill: { value: -1 }, uRed: { value: 0 }, uTime: { value: 0 }, uDim: { value: 1 }, uLitCol: { value: new THREE.Color(0.75, 0.93, 1.0) }, uFillCol: { value: new THREE.Color(1.0, 0.18, 0.08) } };
+      const u = { map: { value: blank }, map0: { value: blank }, uMix: { value: 1 }, uLit: { value: 0 }, uFill: { value: -1 }, uRed: { value: 0 }, uTime: { value: 0 }, uDim: { value: 1 }, uHold: { value: 0 }, uLitCol: { value: new THREE.Color(0.75, 0.93, 1.0) }, uFillCol: { value: new THREE.Color(1.0, 0.18, 0.08) } };
       const m = F.quad(SLOT_X[i] - 2, SLOT_Y - 2, SLOT_W + 4, SLOT_H + 4, F.mat(ICON_FRAG, u));
       m.visible = false;
       return { id, i, mesh: m, u, icon: null, cx: SLOT_X[i] + SLOT_W / 2 };
@@ -340,6 +346,7 @@ export class PlayerHUD {
     B.uFill.value = st.human ? -1 : st.bz ? Math.max(0, st.bzTimer) : st.bzReady ? -1 : Math.min(1, st.bzMeter);   // human form: Ascend is always available (no meter)
     if (st.human) S.du.u.uLit.value = ease(S.du.u.uLit, st.ascending ? 1 : 0.25 + 0.15 * Math.sin(this.t * 2.2), 10);   // a slow cold pulse: the power waiting under the skin
     B.uRed.value = Math.min(1.4, this.redK + this.readyFlash * 0.8);
+    B.uHold.value = st.revertHold > 0 ? Math.min(1, st.revertHold) : 0;   // hold D-up / V in bone form: Revert to human
     B.uDim.value = 1;
     const rimTo = st.bz ? 0.9 : st.bzReady ? 0.22 + 0.3 * pulse : 0;
     this.rim.material.uniforms.uRim.value += (rimTo + this.readyFlash * 0.9 - this.rim.material.uniforms.uRim.value) * Math.min(1, dt * 6);

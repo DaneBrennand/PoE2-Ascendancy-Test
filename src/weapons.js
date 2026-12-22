@@ -294,11 +294,18 @@ export class Weapons {
   }
   updateRev(dt) {
     for (const k of Object.keys(this.rev)) { const r = this.rev[k]; if (r.t >= 1) continue;
-      r.t = Math.min(1, r.t + dt / r.dur); const e = 1 - Math.pow(1 - r.t, 2.2);   // fast out of the grip, easing into the tip
+      r.t = Math.min(1, r.t + dt / r.dur);
+      if (r.out) { const e = r.t * r.t * (3 - 2 * r.t); this.mat(k).userData.rev.value = r.len - (r.len + 0.05) * e; continue; }   // withdrawing: held fully cut at the end (endDematerialise)
+      const e = 1 - Math.pow(1 - r.t, 2.2);   // fast out of the grip, easing into the tip
       this.mat(k).userData.rev.value = r.t >= 1 ? 99 : -0.03 + (r.len + 0.03) * e;
       if (r.t >= 1) r.mesh.castShadow = true; }   // (shadow joins once whole: the depth pass has no reveal mask)
   }
   revealing() { return Object.values(this.rev).some((r) => r.t < 1); }
+  // the reverse (Revert): the active bone blades withdraw tip -> grip over dur seconds, then stay fully cut until hidden
+  dematerialise(dur = 0.8, keys = this.activeBone()) {
+    for (const k of keys) { const r = this.rev[k]; r.t = 0; r.dur = Math.max(0.05, dur); r.out = true; r.mesh.castShadow = false; }
+  }
+  endDematerialise() { for (const k of Object.keys(this.rev)) { const r = this.rev[k]; if (r.out) { r.out = false; r.t = 1; this.mat(k).userData.rev.value = 99; r.mesh.castShadow = true; } } }
   setHuman(on) { this.human = !!on; if (!on) this.boneShow = false; for (const k of Object.keys(this.items)) this.setDissolve(k, this.state[k] ? this.state[k].v : 1); if (this.human) this.humanStance(this.stance || 'dual'); this.resetSheaths(); if (this.sheath) for (const s of Object.values(this.sheath)) s.mesh.visible = this.human; }
   fade(k, target, speed) { const s = this.state[k]; s.target = target; s.speed = speed; }
   // Berserk: the greatsword's resting form becomes the 2nd phase (morphs up); leaving Berserk reduces it back

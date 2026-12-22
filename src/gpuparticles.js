@@ -178,6 +178,7 @@ export class GPUParticles {
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
       uniforms: { uSharp: { value: 0 }, uThemeRed: THEME.uThemeRed, uReady: THEME.uReady, tPos: { value: null }, tVel: { value: null }, tAttr: { value: null }, uAspect: { value: 1 }, uTime: { value: 0 }, uPx: { value: 0.002 }, tDepth: { value: null }, uScreen: { value: new THREE.Vector2(1, 1) }, uNear: { value: 0.05 }, uFar: { value: 600 } },
       vertexShader: `uniform sampler2D tPos, tVel, tAttr; uniform float uAspect, uPx, uThemeRed, uSharp; attribute vec2 aRef;
+        uniform float uReady;
         ${GHOST_GLSL}
         varying vec4 vCol; varying vec2 vUv; varying float vKind; varying float vSeed; varying float vAge; varying float vAgeK;
         void main(){
@@ -266,7 +267,7 @@ export class GPUParticles {
           vCol = kind > 22.5 ? vec4(c * a, a) : ((kind > 5.5 && kind < 9.5) || (kind > 16.5 && kind < 19.5) || (kind > 20.5 && kind < 21.5)) ? vec4(c * a, a * 0.06) : (kind > 15.5 && kind < 16.5) || kind > 19.5 ? vec4(c * a, a * mix(0.18, 0.8, smoothstep(0.45, 0.8, age))) : kind > 11.5 ? vec4(c * a, a * mix(0.22, 0.85, smoothstep(0.45, 0.8, age))) : kind > 10.5 ? vec4(c * a, a * 0.1) : vec4(c * a, a);   // filaments are (almost) purely additive
           if (kind > 3.1 && kind < 3.4) vCol.a *= 0.08;   // hot sparks add light (almost no occlusion)
           vKind = kind; vAgeK = age; vSeed = seed; vAge = age;
-          if ((kind < 2.5 || kind > 4.5) && kind < 13.5) vCol.rgb = ghostify(vCol.rgb, 1.0 - formRed);   // per-particle element (stamped at birth); kind 14/15 = always red   // bone form: ghostfire cyan (blood stays blood)
+          if ((kind < 2.5 || kind > 4.5) && kind < 13.5 && !(kind > 5.5 && kind < 9.5 && fract(seed * 37.7) < 0.3 * uReady)) vCol.rgb = ghostify(vCol.rgb, 1.0 - formRed);   // per-particle element (stamped at birth); kind 14/15 = always red   // bone form: ghostfire cyan (blood stays blood)
           float vl = length(V.xyz); vec3 vdir = vl > 0.05 ? V.xyz / vl : vec3(0.0, 1.0, 0.0);
           bool smoky = (kind > 9.5 && kind < 10.5) || (kind > 19.5 && kind < 20.5) || kind > 22.5;   // shadow smoke / ash: billowing noise-eroded puffs (Niagara-style smoke), not dots
           if (smoky) { size *= 3.2; vCol *= 0.16; }

@@ -13,6 +13,7 @@
 //    shock, a local cyan light flash) and a frozen crater mark (scorchfield) on the struck surface / the ground under
 //    the foe.
 import * as THREE from 'three';
+import { THEME } from './theme.js';
 
 const FIRE = 0.62, PEAK = 0.7, HOLD = 0.78, OUT = 0.9;   // move time (s): ignite just before the stab lands, hold through it
 const REACH = 160, RADIUS = 0.42, DMG = 85;   // thick: both blades drive one lance; reach is effectively unlimited (stops only on a foe or solid geometry)
@@ -34,7 +35,7 @@ const LANCE_FS = /* glsl */`
   #include <packing>
   uniform sampler2D tDepth; uniform vec2 uScreen; uniform float uNear, uFar, uSharp, uPass;
   uniform vec3 uA, uB; uniform float uI, uT, uHit, uEnd;
-  uniform vec3 uCCore, uCBody, uCHaze, uCFil;
+  uniform vec3 uCCore, uCBody, uCHaze, uCFil; uniform float uReady;
   varying vec3 vW;
   float h(vec2 p){ return fract(sin(dot(p, vec2(12.9, 78.2))) * 43758.5); }
   float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1,0)), f.x), mix(h(i + vec2(0,1)), h(i + vec2(1,1)), f.x), f.y); }
@@ -68,25 +69,27 @@ const LANCE_FS = /* glsl */`
     float shim = n(vec2(sc * 5.0 - uT * 20.0, lat * 9.0 + 1.3));
     float core = tube(dd, 0.032, tc, sn, tS), body = tube(dd, 0.1, tc, sn, tS), haze = tube(dd, 0.3, tc, sn, tS);
     // crisp filaments writhing around the core (frost lightning), flickering on and off, depth-clipped like the rest
-    float px = max(fwidth(lat), 1e-4), wf = max(0.011, px * 0.8), fil = 0.0;
+    float px = max(fwidth(lat), 1e-4), wf = max(0.011, px * 0.8), fil = 0.0, filR = 0.0;
     float vis = smoothstep(-0.04, 0.12, tS - tc) * smoothstep(0.3, 0.8, sc);
     for (int k = 0; k < 4; k++) {
       float fk = float(k);
       float c = (n(vec2(sc * (1.3 + fk * 0.6) - uT * (14.0 + fk * 5.0), fk * 13.0)) - 0.5) * (0.42 + 0.1 * fk)
               + (n(vec2(sc * (4.1 + fk) - uT * 25.0, fk * 5.0 + 2.0)) - 0.5) * 0.08;
       float on = smoothstep(0.42, 0.72, n(vec2(sc * 0.55 - uT * 22.0, fk * 7.0 + 40.0)));
-      fil += exp(-pow((lat - c) / wf, 2.0)) * on;
+      float line = exp(-pow((lat - c) / wf, 2.0)) * on;
+      if (k == 1 || k == 3) filR += line * uReady; fil += line * (k == 1 || k == 3 ? 1.0 - uReady : 1.0);   // Berserk ready: two of the four run red
     }
     fil *= vis * (0.011 / wf) * smoothstep(0.25, 0.05, dd);
+    filR *= vis * (0.011 / wf) * smoothstep(0.25, 0.05, dd);
     float hitG = ball(uB, 0.26, ro, rd, tS) * uHit, hitC = ball(uB, 0.07, ro, rd, tS) * uHit;
     float srcG = ball(uA, 0.1, ro, rd, tS);
     float flick = 0.85 + 0.15 * sin(uT * 47.0) * sin(uT * 23.0);
     vec3 col;
     if (uSharp > 0.5) {   // full resolution: the crisp parts
       col = uCCore * core * (0.7 + 0.45 * surge) * 0.85 + uCFil * fil * (0.5 + 0.5 * surge) * 0.8 + uCBody * body * 0.12 * (0.6 + 0.6 * surge)
-          + uCCore * (hitC * 0.6 * flick + srcG * 0.3);
+          + uCCore * (hitC * 0.6 * flick + srcG * 0.3) + vec3(1.8, 0.03, 0.02) * filR * (0.6 + 0.5 * surge);
     } else {              // half resolution, diffused into the field: the luminous body and haze
-      col = uCBody * body * (0.3 + 0.4 * surge) * (0.8 + 0.4 * shim) + uCHaze * haze * (0.1 + 0.08 * surge)
+      col = uCBody * body * (0.3 + 0.4 * surge) * (0.8 + 0.4 * shim) + mix(uCHaze, vec3(0.55, 0.01, 0.02), uReady * smoothstep(0.35, 0.75, shim)) * haze * (0.1 + 0.08 * surge)
           + uCBody * hitG * 0.45 * flick + uCCore * hitC * 0.15 + uCBody * srcG * 0.25;
     }
     gl_FragColor = vec4(col * uI * ends * nearC, 0.0);   // purely additive in the field's premultiplied blend
@@ -98,7 +101,7 @@ export class FrostLance {
   constructor(scene, fieldScene, gp) {
     this.gp = gp; this.pal = PAL;
     const G = gp ? gp.mat.uniforms : { tDepth: { value: null }, uScreen: { value: new THREE.Vector2(1, 1) }, uNear: { value: 0.05 }, uFar: { value: 600 }, uSharp: { value: 0 } };
-    this.U = { uA: { value: new THREE.Vector3() }, uB: { value: new THREE.Vector3() }, uW: { value: RADIUS * 0.9 }, uI: { value: 0 }, uT: { value: 0 }, uOn: { value: 0 }, uHit: { value: 0 }, uEnd: { value: 1 }, uPass: { value: 1 },
+    this.U = { uReady: THEME.uReady, uA: { value: new THREE.Vector3() }, uB: { value: new THREE.Vector3() }, uW: { value: RADIUS * 0.9 }, uI: { value: 0 }, uT: { value: 0 }, uOn: { value: 0 }, uHit: { value: 0 }, uEnd: { value: 1 }, uPass: { value: 1 },
       tDepth: G.tDepth, uScreen: G.uScreen, uNear: G.uNear, uFar: G.uFar, uSharp: G.uSharp,   // shared with the particle field: its depth, target size and pass
       uCCore: { value: new THREE.Vector3().fromArray(PAL.core) }, uCBody: { value: new THREE.Vector3().fromArray(PAL.body) }, uCHaze: { value: new THREE.Vector3().fromArray(PAL.haze) }, uCFil: { value: new THREE.Vector3().fromArray(PAL.fil) } };
     this.mat = new THREE.ShaderMaterial({ uniforms: this.U, vertexShader: LANCE_VS, fragmentShader: LANCE_FS, transparent: true, depthTest: false, depthWrite: false, side: THREE.BackSide,
