@@ -744,3 +744,4 @@ UI
 - ✅ (20:27) User approved the ghostflame swing method/look. Roll out to all remaining bone ghostflame skills (cells 2,3,4,5,7,8,9,10,11,12). (branch ghostfx)
 - ❌ (20:29) Berserk: the first R2 (heavy) attack of greatsword and dual swords should fire the red beam; dual-sword running attack in Berserk should fire the beam. (branch bzfix)
 - ❌ (20:29) Jump: feet awkwardly re-position backwards then forwards — smooth to one clean plant. (branch bzfix)
+- ❌ (20:31) World Splitter arms must never move in sync: full-loop random start offsets, per-arm speed/noise variation, independent fingers. (branch gsarms)
