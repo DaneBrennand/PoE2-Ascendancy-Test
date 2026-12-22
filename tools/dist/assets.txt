@@ -270,3 +270,9 @@ assets/ui/load_skullknight.webp
 assets/ui/poe2_logo2.webp
 assets/ui/poe2_logo2_1100.webp
 assets/ui/poe2_logo2_880.webp
+assets/ui/hud/globe_hp_back.webp
+assets/ui/hud/globe_hp_bars.webp
+assets/ui/hud/globe_hp_front.webp
+assets/ui/hud/globe_mp_back.webp
+assets/ui/hud/globe_mp_bars.webp
+assets/ui/hud/globe_mp_front.webp

@@ -1,6 +1,6 @@
 // The ornate HUD frames (art from the user's mockup, assets/ui/hud/): the PLAYER HUD at the bottom centre (12 skill
-// slots in 4 groups - LB LT | D-pad | A B X Y | RB RT - every one bound, with live input prompts, the green stamina bar on top and the
-// red HP bar along the bottom) and the BOSS HUD at the top centre (name + red HP bar). Each frame is ONE small WebGL
+// slots in 4 groups - LB LT | D-pad | A B X Y | RB RT - every one bound, with live input prompts, the yellow stun bar on top and the
+// red Berserk bar along the bottom; health / mana are the globes, GlobeHUD) and the BOSS HUD at the top centre (name + red HP bar). Each frame is ONE small WebGL
 // canvas of its own (back plate -> icons / liquid bars -> front plate -> Berserk light-up -> prompts), drawn at the
 // device pixel ratio from the full-resolution art (mipmapped, slightly sharpened LOD) so it stays crisp at 4K.
 // Bars are animated liquid (flowing domain-warped texture, caustics, scrolling shimmer, meniscus at the fill end and a
@@ -284,7 +284,9 @@ export class PlayerHUD {
     const bar = (x, y, w, h, win, hi, gh, gl, seed) => F.quad(x, y, w, h, F.mat(BAR_FRAG + '', { map: { value: bars }, rect: { value: new THREE.Vector4(x, y, w, h) }, win: { value: new THREE.Vector2(...win) },
       texSize: { value: new THREE.Vector2(F.W, F.H) }, fill: { value: 1 }, ghost: { value: 1 }, time: { value: 0 }, low: { value: 0 }, seed: { value: seed },
       hiCol: { value: new THREE.Color(...hi) }, ghostCol: { value: new THREE.Color(...gh) }, glowCol: { value: new THREE.Color(...gl) } }));
-    this.stBar = bar(688, 63, 974, 29, [698, 1648], [0.62, 0.9, 0.36], [0.85, 0.95, 0.7], [0.45, 0.8, 0.2], 3.7);
+    // (user 23 Dec) the top bar is the STUN meter (yellow; stamina is gone), the long bottom bar the BERSERK meter (red;
+    // health moved to the left globe)
+    this.stBar = bar(688, 63, 974, 29, [698, 1648], [1.0, 0.86, 0.38], [1.0, 0.95, 0.75], [0.95, 0.72, 0.15], 3.7);
     this.hpBar = bar(256, 351, 1847, 30, [265, 2091], [1.0, 0.42, 0.36], [1.0, 0.82, 0.7], [1.0, 0.15, 0.08], 0.0);
     F.image('front.webp');
     this.rim = F.quad(0, 0, F.W, F.H, F.mat(RIM_FRAG, { map: { value: glow }, uRim: { value: 0 }, uTime: { value: 0 } }));
@@ -347,7 +349,7 @@ export class PlayerHUD {
     S.dr.u.uLit.value = ease(S.dr.u.uLit, st.debugOn ? 0.8 : 0, 12);   // debug panel open
     S.dd.u.uLit.value = ease(S.dd.u.uLit, st.iso ? 0.5 : 0, 12);        // isometric camera active
     S.a.u.uLit.value = ease(S.a.u.uLit, st.jumping ? 1 : 0, 18); S.x.u.uLit.value = ease(S.x.u.uLit, st.buffed ? 0.8 : 0, 12);
-    // X slot level line: the War Cry's remaining stamina boost (human, warm parchment) / the nova's cooldown (frost cyan / Berserk red)
+    // X slot level line: the War Cry's remaining health-regen boost (human, warm parchment) / the nova's cooldown (frost cyan / Berserk red)
     S.x.u.uFill.value = st.buffFrac > 0 ? st.buffFrac : -1; S.x.u.uFillCol.value.setRGB(...(st.bz ? [1.0, 0.18, 0.08] : st.human ? [0.95, 0.82, 0.55] : [0.45, 0.95, 1.0]));
     // R2 slot while it shows World Splitter (modifier + greatsword): its cooldown draining, like the X slot's (22:04)
     S.rt.u.uFill.value = st.mod && st.stance === 'gs' && st.splitFrac > 0 ? st.splitFrac : -1; S.rt.u.uFillCol.value.copy(S.x.u.uFillCol.value);
@@ -368,18 +370,187 @@ export class PlayerHUD {
     this.rim.material.uniforms.uRim.value += (rimTo + this.readyFlash * 0.9 - this.rim.material.uniforms.uRim.value) * Math.min(1, dt * 6);
     this.rim.material.uniforms.uTime.value = this.t;
     this.halo.material.uniforms.uHalo.value += ((st.bz ? 0.7 : st.bzReady ? 0.18 + 0.22 * pulse : 0) + this.readyFlash * 0.6 - this.halo.material.uniforms.uHalo.value) * Math.min(1, dt * 6);
-    // bars
-    const hp = this.hpBar.material.uniforms, sb = this.stBar.material.uniforms;
-    hp.fill.value = st.hp; hp.ghost.value = Math.max(st.hp, st.hpGhost); hp.time.value = this.t; hp.low.value += ((st.low ? 1 : 0) - hp.low.value) * Math.min(1, dt * 4);
-    if (st.stam < this.stGhost) { this.stGhostT += dt; if (this.stGhostT > 0.5) this.stGhost = Math.max(st.stam, this.stGhost - dt * 0.9); } else { this.stGhost = st.stam; this.stGhostT = 0; }
-    sb.fill.value = st.stam; sb.ghost.value = this.stGhost; sb.time.value = this.t;
-    {   // War Cry (human X): the stamina bar's sheen brightens and warms while the regen boost runs (a pulse at the cry)
-      const wk = this.wcK = (this.wcK || 0) + ((st.warcry > 0 ? 1 : 0) - (this.wcK || 0)) * Math.min(1, dt * 5);
-      if (st.warcry > 0 && !this.wcWas) this.wcPulse = 1; this.wcWas = st.warcry > 0; this.wcPulse = Math.max(0, (this.wcPulse || 0) - dt * 1.6);
-      const b = 1 + wk * (0.35 + 0.15 * Math.sin(this.t * 5.0)) + this.wcPulse * 0.9;
-      sb.hiCol.value.setRGB(0.62 * b, 0.9 * b, 0.36 * b + wk * 0.05); sb.glowCol.value.setRGB(0.45 * b + wk * 0.2, 0.8 * b, 0.2 * b);
-    }
+    // bars: Berserk meter (bottom, red: builds with landed hits, lights up when ready, drains with the timer while
+    // active) and stun (top, yellow: builds as you are hit, ebbs away; full = a heavy stun, the bar flashes)
+    const bb = this.hpBar.material.uniforms, sb = this.stBar.material.uniforms;
+    const bzF = st.human ? 0 : st.bz ? Math.max(0, st.bzTimer) : st.bzReady ? 1 : Math.min(1, st.bzMeter);
+    if (bzF < (this.bzGhost ?? 0)) { this.bzGhostT = (this.bzGhostT || 0) + dt; if (this.bzGhostT > 0.5) this.bzGhost = Math.max(bzF, this.bzGhost - dt * 0.9); } else { this.bzGhost = bzF; this.bzGhostT = 0; }
+    bb.fill.value = bzF; bb.ghost.value = st.bz ? bzF : this.bzGhost; bb.time.value = this.t;
+    bb.low.value += ((st.bz ? 0.6 : st.bzReady ? 0.35 + 0.35 * pulse : 0) + this.readyFlash - bb.low.value) * Math.min(1, dt * 6);
+    if (st.stun < (this.stGhost ?? 0)) { this.stGhostT += dt; if (this.stGhostT > 0.35) this.stGhost = Math.max(st.stun, this.stGhost - dt * 0.6); } else { this.stGhost = st.stun; this.stGhostT = 0; }
+    sb.fill.value = st.stun; sb.ghost.value = this.stGhost; sb.time.value = this.t; sb.low.value = st.stunFlash * 1.5;
+    if (st.stunFlash > 0.9) { this.stGhost = 1; this.stGhostT = -0.3; }   // the moment it fills: the whole bar flashes, then drains
     if (F.dirty) { F.dirty = false; this.drawPrompts(); }
+    F.render();
+  }
+}
+
+// ---------------------------------------------------------------- the globes (user art 23 Dec, tools/hud_src): health +
+// energy shield (left), mana + spirit (right). Each is its own canvas (750 x 560 art units): back plate -> the liquid
+// orb -> the arc bar -> front plate (statue, ring, the dark glass over the orb and the tile windows over the arc).
+// The orb is liquid: its level rises and falls with the value - a wavy, sloshing surface with a bright meniscus, a
+// slowly swirling body (the art carried by a domain warp), drifting caustics, motes rising, a film of recent loss
+// streaking down the glass. The arc bar fills from its bottom end like the frame's bars.
+const GLOBE_FRAG = NOISE + `
+uniform sampler2D map; uniform vec2 texSize, c; uniform float R, fill, ghost, time, slosh, low, seed, blink, glow;
+uniform vec3 hiCol, glowCol;
+varying vec2 vPos;
+vec2 curl2(vec2 p){ const float e = 0.09; float a = snoise(p + vec2(0.0, e)), b = snoise(p - vec2(0.0, e)), cc = snoise(p + vec2(e, 0.0)), dd = snoise(p - vec2(e, 0.0)); return vec2(a - b, dd - cc) / (2.0 * e); }
+// a slow vortex: rotation about the centre, faster near the core, wandering a little
+vec2 vortex(vec2 d, float t, float spd, float s){ float r = length(d); float a = t * spd * (1.5 - 0.9 * r) + 0.35 * sin(t * 0.07 + s); float ca = cos(a), sa = sin(a); return mat2(ca, -sa, sa, ca) * d; }
+// one depth layer of the liquid: the art carried by a curl flow (two phases cross-faded)
+vec3 flowLayer(sampler2D map, vec2 d, float t, float sc, float spd, float amt, float vspd, float s, float k){
+  vec2 v = vortex(d, t, vspd, s);
+  vec2 cv = curl2(v * sc + s + vec2(t * 0.03, -t * 0.025));
+  float p0 = fract(t * spd + s * 0.13), p1 = fract(p0 + 0.5), w = abs(1.0 - 2.0 * p0);
+  vec2 a = v - cv * amt * p0, b = v - cv * amt * p1; a *= min(1.0, 1.0 / max(length(a), 1e-4)); b *= min(1.0, 1.0 / max(length(b), 1e-4));
+  vec2 ua = (c + a * R * k) / texSize, ub = (c + b * R * k) / texSize; ua.y = 1.0 - ua.y; ub.y = 1.0 - ub.y;
+  vec4 A = texture2D(map, ua), B = texture2D(map, ub);
+  return mix(A.rgb / max(A.a, 0.08), B.rgb / max(B.a, 0.08), w);
+}
+void main(){
+  vec2 d = (vPos - c) / R; float r = length(d);
+  if (r > 1.03) discard;
+  float t = time;
+  vec2 uv0 = vPos / texSize; uv0.y = 1.0 - uv0.y;
+  float mask = texture2D(map, uv0).a * (1.0 - smoothstep(0.985, 1.0, r));
+  // the surface (d.y grows downward: level 0 sits at d.y = 1, level 1 at d.y = -1); waves + a slosh that tilts it
+  float live = smoothstep(0.0, 0.03, fill) * (1.0 - smoothstep(0.97, 1.0, fill));
+  float wave = 0.016 * sin(d.x * 6.0 + t * 2.3 + seed) + 0.009 * sin(d.x * 13.0 - t * 3.7 + seed * 2.0)
+             + 0.012 * snoise(vec2(d.x * 2.4 + t * 0.35, t * 0.55 + seed)) + slosh * d.x * 0.22 * sin(t * 6.5) + slosh * 0.03 * sin(d.x * 9.0 - t * 9.0);
+  float ys = 1.0 - 2.0 * fill + wave * live;
+  float depth = d.y - ys;
+  float px = 1.3 / R;
+  float inL = smoothstep(-px, px, depth) * step(0.0005, fill);
+  // the liquid body (user 09:42: real liquid swirling, filling the space): two layers of the orb's own art at different
+  // depths, each advected by a curl-noise flow (flow-map style: two phases cross-faded, so it streams forever without
+  // smearing) inside a slow vortex that turns faster towards the core; between them glowing veins drift with the same
+  // flow, dark tendrils fold through, light scatters out of the core and the curved wall catches a fresnel rim
+  float z = sqrt(max(0.0, 1.0 - r * r));
+  vec3 deepL = flowLayer(map, d, t, 1.05, 0.05, 0.07, 0.07, seed + 11.0, 0.86);
+  vec3 nearL = flowLayer(map, d * (1.0 + 0.06 * (1.0 - z)), t, 1.7, 0.085, 0.055, 0.13, seed, 0.9);
+  vec3 base = mix(deepL * 0.55, nearL, 0.62);
+  vec2 fv = vortex(d, t, 0.16, seed + 5.0) * 2.2 + curl2(d * 1.4 + seed + vec2(t * 0.05, -t * 0.04)) * 0.12;
+  float vein = pow(1.0 - abs(snoise(fv * 1.3 + vec2(0.0, t * 0.12))), 9.0) * smoothstep(0.45, 0.8, fbm2(fv * 0.7 - vec2(t * 0.05, 0.0)));
+  float tend = smoothstep(0.5, 0.85, fbm2(fv * 0.8 + vec2(seed, t * 0.07)));
+  float dens = fbm2(fv * 0.45 + vec2(t * 0.035, -t * 0.02) + seed);   // big slow billows of denser / thinner liquid
+  vec2 q = vec2(fbm2(fv * 0.9 + seed), fbm2(fv * 0.9 + 3.3));
+  float body = mix(0.42, 1.08, smoothstep(0.0, 0.65, z)) * (1.0 - 0.42 * tend) * (0.68 + 0.6 * dens);
+  float under = exp(-max(depth, 0.0) * 4.5);
+  vec2 cp = fv * 1.4 + q * 1.2;
+  float c1 = 1.0 - abs(snoise(cp + vec2(t * 0.22, -t * 0.17)));
+  float c2 = 1.0 - abs(snoise(cp * 1.7 - vec2(t * 0.29, t * 0.11) + 4.0));
+  float caus = (pow(c1, 5.0) * 0.5 + pow(c2, 6.0) * 0.32) * smoothstep(0.3, 0.75, q.x);
+  // motes carried up and round by the flow (fine points, not blobs)
+  vec2 bp = (fv + vec2(0.0, t * 0.25)) * 9.0;
+  float mote = smoothstep(0.9, 0.99, snoise(bp + seed * 3.0)) * smoothstep(0.0, 0.25, depth);
+  vec3 col = base * body;
+  col += base * exp(-r * r * 2.6) * 0.45;                                  // light scattered out of the core
+  col += hiCol * (vein * 0.55 * (0.4 + 0.8 * dens) + caus * 0.38 * (0.45 + 0.55 * under) + under * 0.2 + mote * 0.55);
+  col += hiCol * pow(1.0 - z, 3.0) * 0.3;                                  // the curved wall's fresnel rim
+  col *= 1.0 + low * (0.28 + 0.28 * sin(t * 6.5));
+  // the meniscus line, and the far side of the surface seen from just above it (a lighter sheet)
+  float men = exp(-abs(depth) / (2.0 * px)) * live;
+  float sheet = smoothstep(0.0, 0.03, depth) * (1.0 - smoothstep(0.03, 0.1, depth)) * live * (0.6 + 0.4 * snoise(vec2(d.x * 5.0 - t * 0.8, seed)));
+  col += hiCol * (men * 1.3 + sheet * 0.3);
+  // recent loss: a translucent film still clinging to the glass, streaking down
+  float yg = 1.0 - 2.0 * ghost;
+  float inG = smoothstep(yg - px, yg + px, d.y) * (1.0 - inL) * step(fill + 0.002, ghost);
+  float streak = smoothstep(0.3, 0.85, fbm2(vec2(d.x * 16.0 + seed, d.y * 1.4 - t * 0.8)));
+  vec3 gc = mix(base * 0.8, glowCol, 0.3);
+  float ga = inG * (0.22 + 0.38 * streak);
+  // light spilling up the glass above the surface
+  float spill = exp(-max(-depth, 0.0) * 10.0) * (1.0 - inL) * live;
+  vec3 pc = col * inL + gc * ga + glowCol * spill * 0.3 + glowCol * (blink * 0.55 + glow * 0.4) * inL;
+  float a = clamp(inL + ga + spill * 0.12, 0.0, 1.0);
+  gl_FragColor = vec4(pc, a) * mask;
+}`;
+const ARC_FRAG = NOISE + `
+uniform sampler2D map; uniform vec2 texSize, c; uniform float R, rIn, rOut, a0, a1, wrap, fill, ghost, time, seed, flash;
+uniform vec3 hiCol, ghostCol, glowCol;
+varying vec2 vPos;
+void main(){
+  vec2 dv = vPos - c; float r = length(dv);
+  if (r < R + 3.0) discard;
+  vec2 uv0 = vPos / texSize; uv0.y = 1.0 - uv0.y;
+  float mask = texture2D(map, uv0).a; if (mask < 0.003) discard;
+  float t = time;
+  float th = degrees(atan(dv.y, dv.x)); if (wrap > 0.5 && th < 0.0) th += 360.0;
+  float u = (th - a0) / (a1 - a0);                    // 0 at the bottom end, 1 at the top end
+  float span = abs(a1 - a0) * 0.01745 * (rIn + rOut) * 0.5, s = u * span, v = clamp((r - rIn) / (rOut - rIn), 0.0, 1.0);
+  float w = rOut - rIn;
+  // flowing liquid: the bar's own art carried along the arc by a domain warp
+  vec2 p = vec2(s, v * w) / w + seed;
+  vec2 q = vec2(fbm2(p * vec2(0.32, 0.8) + vec2(-t * 0.21, t * 0.05)), fbm2(p * vec2(0.32, 0.8) + vec2(4.3 - t * 0.14, 1.7 - t * 0.06)));
+  float da = (q.x - 0.5) * w * 0.5 / r * sign(a1 - a0);
+  float ca = cos(da), sa = sin(da); vec2 sp = c + mat2(ca, sa, -sa, ca) * dv * (1.0 + (q.y - 0.5) * 0.02);
+  vec2 tuv = sp / texSize; tuv.y = 1.0 - tuv.y;
+  vec4 sm = texture2D(map, tuv); vec3 base = sm.rgb / max(sm.a, 0.08);
+  float wob = (snoise(vec2(v * 2.2, t * 1.5 + seed)) * 0.09 + sin(v * 5.5 + t * 4.6) * 0.035) * w;
+  float live = step(0.002, fill) * step(fill, 0.998);
+  float se = fill * span + wob * live + (fill >= 0.998 ? w * 2.0 : 0.0);
+  float dd = se - s;
+  float inL = smoothstep(-0.7, 0.7, dd) * step(0.0005, fill);
+  vec2 cp = p * vec2(0.3, 0.85) + q * 1.3;
+  float c1 = 1.0 - abs(snoise(cp + vec2(-t * 0.36, 0.0)));
+  float c2 = 1.0 - abs(snoise(cp * 1.6 + vec2(-t * 0.62, t * 0.15) + 3.1));
+  float caus = pow(c1, 4.0) * 0.5 + pow(c2, 5.0) * 0.3;
+  float shade = mix(1.1, 0.62, abs(v - 0.4) * 1.6) * (0.86 + 0.28 * q.x);
+  float period = span + w * 30.0, bc = -w * 12.0 + mod(t * w * 7.0 + seed * 300.0, period);
+  float sw = exp(-pow((s - bc) / (w * 1.2), 2.0)) * (0.55 + 0.45 * snoise(vec2(p.x * 0.6, t * 0.7)));
+  vec3 col = base * shade + hiCol * (caus * 0.45 + sw * 0.8) + hiCol * flash * 0.8;
+  float men = exp(-max(dd, 0.0) / (w * 0.2)) * live;
+  col += hiCol * men * (1.0 + 0.25 * sin(t * 6.0 + v * 8.0));
+  float sg = ghost * span;
+  float inG = (1.0 - inL) * smoothstep(-0.7, 0.7, sg - s) * step(fill + 0.0005, ghost);
+  vec3 gc = mix(base * 0.7, ghostCol, 0.5);
+  float ga = inG * 0.55;
+  float spill = exp(-max(-dd, 0.0) / (w * 0.25)) * (1.0 - inL) * live;
+  vec3 pc = col * inL + gc * ga + glowCol * spill * 0.5;
+  float a = clamp(inL + ga + spill * 0.22, 0.0, 1.0);
+  gl_FragColor = vec4(pc, a) * mask;
+}`;
+// art geometry (measured from the art, tools/hud_src): the orb's centre + radius, the arc's radii and end angles
+// (degrees, 0 = right, 90 = down; a0 = the bottom end where it fills from, a1 = the top end)
+const GLOBES = {
+  hp: { pre: 'globe_hp', c: [433.8, 312.8], R: 193.6, arc: { rIn: 199, rOut: 240, a0: 111, a1: -93, wrap: 0 }, seed: 1.3,
+    hi: [1.0, 0.45, 0.38], glow: [1.0, 0.16, 0.08], arcHi: [0.55, 1.0, 0.95], arcGhost: [0.8, 1.0, 1.0], arcGlow: [0.2, 0.9, 0.85] },
+  mp: { pre: 'globe_mp', c: [313.5, 313.7], R: 198.3, arc: { rIn: 204, rOut: 231, a0: 88, a1: 273, wrap: 1 }, seed: 7.9,
+    hi: [0.45, 0.72, 1.0], glow: [0.15, 0.45, 1.0], arcHi: [1.0, 0.93, 0.72], arcGhost: [1.0, 0.97, 0.85], arcGlow: [0.95, 0.8, 0.45] },
+};
+export class GlobeHUD {
+  constructor(root, side) {
+    const G = this.G = GLOBES[side];
+    this.el = document.createElement('div'); this.el.id = side + 'globe'; this.el.className = 'globe'; root.appendChild(this.el);
+    const F = this.f = new Frame(this.el, 750, 560);
+    F.image(G.pre + '_back.webp');
+    const map = tex(G.pre + '_bars.webp'), V2 = (a) => new THREE.Vector2(...a), C = (a) => new THREE.Color(...a);
+    this.orb = F.quad(0, 0, F.W, F.H, F.mat(GLOBE_FRAG, { map: { value: map }, texSize: { value: V2([F.W, F.H]) }, c: { value: V2(G.c) }, R: { value: G.R },
+      fill: { value: 1 }, ghost: { value: 1 }, time: { value: 0 }, slosh: { value: 0 }, low: { value: 0 }, seed: { value: G.seed }, blink: { value: 0 }, glow: { value: 0 },
+      hiCol: { value: C(G.hi) }, glowCol: { value: C(G.glow) } }));
+    this.arc = F.quad(0, 0, F.W, F.H, F.mat(ARC_FRAG, { map: { value: map }, texSize: { value: V2([F.W, F.H]) }, c: { value: V2(G.c) }, R: { value: G.R },
+      rIn: { value: G.arc.rIn }, rOut: { value: G.arc.rOut }, a0: { value: G.arc.a0 }, a1: { value: G.arc.a1 }, wrap: { value: G.arc.wrap },
+      fill: { value: 1 }, ghost: { value: 1 }, time: { value: 0 }, seed: { value: G.seed + 3.3 }, flash: { value: 0 },
+      hiCol: { value: C(G.arcHi) }, ghostCol: { value: C(G.arcGhost) }, glowCol: { value: C(G.arcGlow) } }));
+    F.image(G.pre + '_front.webp');
+    F.warm();
+    this.t = 0; this.lvl = 1; this.vel = 0; this.slosh = 0; this.arcGhost = 1; this.arcGhostT = 0;
+  }
+  // v: { fill, ghost, arc, arcOn, low, blink, glow, flash }
+  update(dt, v, pr) {
+    const F = this.f; this.t += dt; F.fit(pr);
+    // the level follows the value like a liquid: a quick spring (a big drop or refill visibly pours) and the surface
+    // sloshes in proportion to how fast it moved
+    const k = 60, damp = 2 * Math.sqrt(k) * 0.8;
+    this.vel += ((v.fill - this.lvl) * k - this.vel * damp) * Math.min(dt, 0.05); this.lvl += this.vel * Math.min(dt, 0.05);
+    this.slosh += (Math.min(1, Math.abs(this.vel) * 0.9) - this.slosh) * Math.min(1, dt * (Math.abs(this.vel) > 0.05 ? 8 : 0.8));
+    const o = this.orb.material.uniforms;
+    o.fill.value = Math.max(0, Math.min(1, this.lvl)); o.ghost.value = Math.max(o.fill.value, v.ghost); o.time.value = this.t;
+    o.slosh.value = this.slosh * 0.6 + 0.05; o.low.value += ((v.low ? 1 : 0) - o.low.value) * Math.min(1, dt * 4);
+    o.blink.value = v.blink || 0; o.glow.value = v.glow || 0;
+    const a = this.arc.material.uniforms, af = v.arcOn ? v.arc : 0;
+    if (af < this.arcGhost) { this.arcGhostT += dt; if (this.arcGhostT > 0.5) this.arcGhost = Math.max(af, this.arcGhost - dt * 0.9); } else { this.arcGhost = af; this.arcGhostT = 0; }
+    a.fill.value = af; a.ghost.value = this.arcGhost; a.time.value = this.t; a.flash.value = v.flash || 0;
     F.render();
   }
 }
