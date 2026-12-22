@@ -312,7 +312,8 @@ export class Corruption {
         if (this.wall.length >= 420) return;
         const p = S.riftAt(w.cut, u + s.K, new THREE.Vector3()); p.y = world.groundAt(p.x, p.z, s.o.y + 1.5).y;
         if (Math.abs(p.y - s.o.y) > 2.5) return;
-        const q = { red, p, t: this.time, life: 5.0 + Math.random() * 2.0, seed: Math.random() * 100, side, acc: 0 };
+        const q = { red, p, t: this.time, life: red ? 5.0 + Math.random() * 2.0 : 9.0 + Math.random() * 2.5,   // (bone: the ghostflame wall lingers while its arms claw)
+           seed: Math.random() * 100, side, acc: 0 };
         this.wall.push(q);
         if (!red && this.splitFx) this.splitFx.lay(q, w, u);   // bone: the ghostflame wall + ghost arms (splitterflame.js)
       };

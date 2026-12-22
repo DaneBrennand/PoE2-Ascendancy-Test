@@ -26,12 +26,12 @@ export default async function (T) {
     if (pass === 'A') {   // atlas framing at several times (each shot freezes the game for a few frames)
       for (let i = 0; i < 6; i++) await frame();
       await shot('cell6_a_imp', chest(0.6).addScaledVector(fwdV(), 4.0), 1.5, 8.0, 0.3);
-      for (const t of [0.5, 0.9, 1.4, 2.0, 2.7, 3.5, 4.5, 5.5]) { while (el() < t) await frame(); await shot('cell6_t' + t.toFixed(1), chest(0.6).addScaledVector(fwdV(), 5.0), 1.5, 8.0, 0.28); }
+      for (const t of [0.9, 2.0, 3.5, 5.5, 7.5, 9.0, 10.0]) { while (el() < t) await frame(); await shot('cell6_t' + t.toFixed(1), chest(0.6).addScaledVector(fwdV(), 5.0), 1.5, 8.0, 0.28); }
     } else if (pass === 'B') {   // gameplay camera strip + perf
       // frozen game time, stepped at a fixed 1/60 s: exact game times regardless of the capture cost
       window.__fixedDt = 0; await frame();
       const step = () => new Promise((r) => { window.__fixedDt = 1 / 60; window.__afterRender = () => { window.__fixedDt = 0; window.__afterRender = null; r(); }; });
-      for (let f = 1; f <= 378; f++) { await step(); if (f % 18 === 0) await cap('play_t' + (f / 60).toFixed(2)); }
+      for (let f = 1; f <= 660; f++) { await step(); if (f % 30 === 0) await cap('play_t' + (f / 60).toFixed(2)); }
       window.__fixedDt = undefined;
     } else if (pass === 'C') {   // perf over the whole effect, then close views
       await log('perf wall 0-2.5s', JSON.stringify(await perf(2.5)));
@@ -42,10 +42,19 @@ export default async function (T) {
         if (near) { G.photo.enter(); const ph = document.getElementById('photo'); if (ph) ph.style.display = 'none'; const Ph = G.photo; Ph.target.copy(near.pos).setY(near.pos.y + 0.35); Ph.dist = 2.0; Ph.pitch = 0.03; Ph.yaw = P.yaw + 1.5; Ph.updateCamera(); await frame(); await frame(); await frame(); await cap('armbase'); G.photo.exit(); await frame(); }
         else await log('no arm for the base shot'); }
     }
-    await sleep(6.5);
+    await sleep(4);
   };
   await log('perf idle before', JSON.stringify(await perf(1.5)));
   for (const p of ['A', 'B', 'C', 'D']) await run(p);
+  // E: five arms side by side, all playing the shared clip from different start times (frame-exact 0.5 s steps over 4 s)
+  { const A = G.fx.cx.splitFx.arms; tp(d0.x - 8, d0.z, Math.PI / 2, 0.0, 4.2, 0.12); await sleep(0.8);
+    const f = fwdV(), rt = new THREE.Vector3(f.z, 0, -f.x); const arms = [];
+    for (let i = 0; i < 5; i++) { const p = P.pos.clone().addScaledVector(f, 5.5).addScaledVector(rt, (i - 2) * 1.3); p.y = G.world.groundAt(p.x, p.z, p.y + 2).y;
+      const a = A.spawn(p, f.clone().negate(), { scale: 1.9 }); a.claw = 30; a.life = 40; a.ph0 = i / 5; a.speed = 1; a.tiltX = a.tiltZ = 0; arms.push(a); }
+    window.__fixedDt = 0; await frame();
+    const step = () => new Promise((r) => { window.__fixedDt = 1 / 60; window.__afterRender = () => { window.__fixedDt = 0; window.__afterRender = null; r(); }; });
+    for (let fr = 1; fr <= 270; fr++) { await step(); if (fr >= 30 && fr % 30 === 0) await cap('arms5_t' + (fr / 60).toFixed(1)); }
+    window.__fixedDt = undefined; for (const a of arms) a.claw = 0.1; await sleep(2.5); }
   P.input.down = origDown;
   await log('perf idle', JSON.stringify(await perf(1.5)), 'wallPts', G.fx.cx.splitFx.pts.length, 'armsLive', G.fx.cx.splitFx.arms.active, 'hidden', document.hidden);
   await sleep(3); await log('perf idle2', JSON.stringify(await perf(1.5)));
