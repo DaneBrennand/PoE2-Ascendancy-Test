@@ -72,6 +72,7 @@ export class Arbiter {
     this.state = 'dormant'; this.engaged = false; this.act = null; this.stateT = 0; this.storm = []; this.proj = []; this.ireS = null;
     this.ground.clear(); if (this.debris) this.debris.clear(); this.later = []; this.rims = []; this.arena.U.uCorrupt.value = 0; HOLY.uWrath.value = 0; HOLY.uBurn.value = 0; HOLY.uDissolve.value = 0;
     this.model.root.visible = this.arena.active;
+    if (this.arena.fog) this.arena.fog.drop();   // the fight resets: the fog wall is gone (it rises again with the next encounter)
     // dormant: standing at the end of the sanctum, barely breathing, waiting (the emergence cine lies on the floor
     // for most of its length, so it is not used)
     this.model.play('idle_01', { fade: 0, t: 0, rate: 0.45, loop: true });
@@ -161,6 +162,7 @@ export class Arbiter {
   // ------------------------------------------------------------------ intro
   intro() {
     this.state = 'intro'; this.engaged = true; this.combat.boss = this;
+    if (this.arena.fog) { this.arena.fog.player = this.player; this.arena.fog.raise(); }   // the fog wall seals the gate behind you
     if (!this.world.dummies.includes(this.target)) this.world.dummies.push(this.target);
     this.yaw = this.faceTo(this.ppos);
     // the descent: the light gathers, he falls out of it and lands in a holy blast (timeline in introFx)
@@ -566,6 +568,7 @@ export class Arbiter {
     this.deathT += dt;
     // he crumbles into light: the body dissolves away from 3s, motes stream up into the broken halo
     if (this.deathT > 3.0) HOLY.uDissolve.value = Math.min(1, (this.deathT - 3.0) / 3.5);
+    if (this.deathT > 3.0 && this.arena.fog && this.arena.fog.blocking) this.arena.fog.dissolve();   // as he crumbles, the fog wall thins away: the way out is open
     if (this.deathT > 2.6 && this.deathT < 7) for (let i = 0; i < 6; i++) { const p = this.target.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 2.2, (Math.random() - 0.5) * 1.6)); this.gp.emit(p, new THREE.Vector3((Math.random() - 0.5), 2 + Math.random() * 3, (Math.random() - 0.5)), 2 + Math.random() * 2, 17, 0.008); }
     this.arena.U.uCorrupt.value = Math.max(0, this.arena.U.uCorrupt.value - dt * 0.15);
     if (this.deathT > 7) { this.gone = true; this.model.root.visible = false; this.engaged = false; }

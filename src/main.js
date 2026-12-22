@@ -31,6 +31,8 @@ import { BladeBuff } from './bladebuff.js';
 import { ScorchField, applyScorchToMaterial, loadCharTextures, CHAR_TEX } from './scorchfield.js';
 import { BladeContact } from './contact.js';
 import { VolumeFire, VolumePass } from './volume.js';
+import { Music } from './music.js';
+import { FogWallPass } from './fogwall.js';
 import { BladeFire } from './bladefire.js';
 import { BloodField, applyBloodToMaterial } from './blood.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
@@ -405,7 +407,7 @@ addEventListener('resize', () => {
 
 // ---------------------------------------------------------------- game
 setStatus('Loading');
-const audio = new AudioEngine(); const audioReady = audio.load().catch((e) => console.warn('audio load failed', e));   // decoded alongside the rest of the load
+const audio = new AudioEngine(); audio.music = new Music(audio); const audioReady = audio.load().catch((e) => console.warn('audio load failed', e));   // decoded alongside the rest of the load
 // every download starts now and overlaps: the animation library and the Arbiter stream in while the characters build
 const libReady = loadAnimLib(); const bossModelReady = BossModel.load(renderer); bossModelReady.catch(() => {});
 const char = await loadCharacter(renderer); await loadHuman(char, renderer); mark('character');   // BeastShell (the Ascendancy) + the human base form on the same skeleton
@@ -447,7 +449,9 @@ const bladeBuff = new BladeBuff(fx, weapons); bladeBuff.scorch = scorch; player.
 const contact = new BladeContact({ scene, world, weapons, fx, player, audio });   // blade striking / scraping stone (contact.js)
 for (const m of world.limeMats) applyScorchToMaterial(m);   // body surface samples (used by the dash streak)
 // ---- the Sanctum of the Arbiter (boss arena), combat (health / stamina / death), the boss
-const arena = new Arena(scene, world, fx.gp); applyScorchToMaterial(arena.floorMat); for (const m of arena.stoneMats) applyScorchToMaterial(m);   // (pillars / walls / plinths take blade scuffs)
+const arena = new Arena(scene, world, fx.gp);
+const fogPass = new FogWallPass(arena.fog, camera, gtao.depthTexture); composer.insertPass(fogPass, composer.passes.indexOf(volLight) + 1);   // the gate's fog wall (needs this frame's depth)
+applyScorchToMaterial(arena.floorMat); for (const m of arena.stoneMats) applyScorchToMaterial(m);   // (pillars / walls / plinths take blade scuffs)
 // ---- ONE lighting setup for the whole map (test area, temple, Sanctum): the moon, the fill, the rim, the key light,
 // fog, sky, environment and exposure are set once here and NEVER change with where you stand or where the camera
 // looks (there used to be a per-zone profile blended across the doorway: the moon swung overhead and dimmed as you
@@ -526,7 +530,7 @@ function updateWarp(dt) {
 const bossReady = bossModelReady.then((m) => {
   boss = new Arbiter({ model: m, scene, camera, world, fx, combat, player, arena, rig, hud });
   boss.onDefeat = () => { combat.felled(); };
-  window.GAME.boss = boss; volLight.beam = boss.beam;
+  window.GAME.boss = boss; window.GAME.fogWall = arena.fog; volLight.beam = boss.beam;
   lunge = new LungeBeam(scene, fx.gp, fxScene); volLight.beams = [boss.beam, lunge.beam]; window.GAME.lunge = lunge;   // Lunging Strike's frost lance (bone form)
 }).catch((e) => console.error('boss load failed', e));
 // ---- point-light pool: every effect keeps its own PointLight (position / colour / intensity), but those are
@@ -799,6 +803,7 @@ mark('pre-boss'); await bossReady; mark('boss'); if (boss) sfx.attachBoss(boss);
   lpStage('compile-scenes');
   const warmFrame = () => { blood.renderReflection([fx.gp.points]); composer.render(); };
   renderer.setRenderTarget(null);
+  fogPass.warm = true;   // the fog wall's volume program compiles with everything else (it is drawn only during the fight)
   const recs = discoverFrame(renderer, warmFrame, [scene, fxScene, DISTORT_SCENE]); const nrec = compileRecords(renderer, recs, LP ? (LP.made = []) : null);
   if (LP) LP.discovered = nrec;
   lpStage('compile-issued');
@@ -817,6 +822,7 @@ mark('pre-boss'); await bossReady; mark('boss'); if (boss) sfx.attachBoss(boss);
   for (let i = 0; i < 3; i++) { const n0 = renderer.info.programs.length; warmFrame();
     if (LP) { lpSync(); lpStage('r' + i); } }
   if (LP) LP.restore();
+  fogPass.warm = false;
   if (window.__bootHook) window.__bootHook('warm');   // autotest: the last warm-up frame (inert otherwise)
   mark('rendered');
   for (const [o, fc, keep] of shown) { if (!keep) o.visible = false; o.frustumCulled = fc; }
@@ -836,6 +842,7 @@ frame.count = 0; frame.raw = 1;
 requestAnimationFrame(frame);
 { const t0 = performance.now();
   while (performance.now() - t0 < 2500 && !(frame.count >= 8 && frame.raw < 0.034)) await new Promise((r) => requestAnimationFrame(r)); }
+audio.music.prefetch();   // the boss music streams in the background now (never part of the load)
 mark('done'); console.log('load timings', JSON.stringify(window.__loadT)); loading.classList.add('done');
 setTimeout(() => loading.remove(), 1200);
 

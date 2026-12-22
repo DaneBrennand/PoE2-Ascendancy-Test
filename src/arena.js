@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { limeMat } from './limestone.js';
+import { FogWall } from './fogwall.js';
 
 export const ARENA_C = new THREE.Vector3(-24, 0, -58.6);   // north of the Temple of Trials, reached on foot (world.js MAP)
 export const ARENA_R = 24;
@@ -59,6 +60,10 @@ export class Arena {
     this.U = { uCorrupt: { value: 0 }, uTime: { value: 0 }, uSigil: { value: 1 }, uCenter: { value: ARENA_C.clone() } };
     this.group = new THREE.Group(); scene.add(this.group);
     this.build();
+    // the fog wall across the south gate (between the gate posts' inner faces, x +-3.6; posts are 2.2 m, the wall
+    // stands ~5.5 m and overlaps into the posts so no gap shows at its sides)
+    const gz = ARENA_C.z + Math.sqrt((ARENA_R + 3.5) ** 2 - 4.4 * 4.4);
+    this.fog = new FogWall(scene, world, new THREE.Vector3(ARENA_C.x, ARENA_C.y, gz), new THREE.Vector3(4.6, 2.8, 1.6));
   }
   build() {
     const C = ARENA_C, U = this.U, G = this.group;
@@ -189,6 +194,7 @@ export class Arena {
     this.beam = { x, z, rB };
   }
   update(dt, t, playerPos) {
+    this.fog.update(dt, t, playerPos);
     if (!this.active && !this.awake) return;   // awake: in view on the approach (main.js), so the fires already burn as you arrive
     this.U.uTime.value = t;
     for (let i = 0; i < this.lights.length; i++) this.lights[i].intensity = 3.2 + 1.3 * Math.sin(t * 9 + i * 1.7) * Math.sin(t * 4.3 + i);

@@ -175,3 +175,15 @@ CC0: "80 CC0 RPG SFX" by rubberduck (https://opengameart.org/content/80-cc0-rpg-
 Hell-opening layer and choir of the damned (`bz_hell`, `bz_choir`): the Oculus pack above (CC BY 4.0): VOXMale death screams and hurt cries, creature death screams, stretched, detuned and reverberated. CC0 (OpenGameArt): "Horror Hit Soundpack 1" (Very_Bassy_2, Mid_10), "150 combat sound effects" (low_frequency_explosion_000), ghost breath (https://opengameart.org/sites/default/files/ghostbreath.flac); CC0 (Freesound): 567249 (iwanPlays), 135752 monster snort, 244926 fire whoosh. No synthesised noise.
 bz_hell rebuilt 14:15 (bzsound4, own atlas `sfx_bzh.flac`): no synthesised noise, no time-stretch, no drive - CC0 OpenGameArt "Horror Hit Soundpack 1" (Very_Bassy_2, Mid_13, Mid_15), "150 combat sound effects" (low_frequency_explosion_000); CC0 freesound 260555 "Basic Fire Whoosh 2" (LookIMadeAThing), 178886 "red whoosh gladiator 04" (martian); CC BY 4.0 Oculus Audio Pack 01 CREAHmn_GiantDeath_OS_01 (pitched down). A pure sine sub drop sits under it.
 Darkened ignition (no synthetic hiss; since reverted) and the Berserk burning loop (`bz_burn`): CC0 freesound 186932 "fire_explosion.wav" (ReadeOnly), 244926 fire whoosh.
+
+## Boss music (`music_arbiter_*.ogg` + `music_arbiter.json`, `tools/audio/gen_music.py`)
+"The Arbiter of Divinity" - supplied by the project owner (their own track) for this demo; not under an open licence,
+all rights with its owner. Re-encoded to 192 kbps Opus in 16 s streaming chunks with a baked seamless loop (bar 262 s back
+to bar 22 s); otherwise unaltered.
+
+## Fog wall (`sfx_fog.ogg`, `tools/audio/gen_fog.py`) - all CC0 1.0, real recordings (filtered, pitched, layered)
+- "Whoosh Deep Heavy" by Qvantor (https://freesound.org/people/Qvantor/sounds/877977/)
+- "Subterranean Deep Sub-Bass Rumble Drop" by brktkrgll (Freesound 856174)
+- "earthquake3.wav" by zatar (https://freesound.org/people/zatar/sounds/514381/)
+- "woosh_low_long01" by moogy73 (https://freesound.org/s/425702/)
+- "Mild wind background noise" (https://opengameart.org/content/mild-wind-background-noise, mirror github.com/zuujis-cc0/opengameart-sound-effect-9)

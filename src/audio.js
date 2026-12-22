@@ -51,6 +51,7 @@ export const SFX = {
   rf_ignite: { gain: 0.95, max: 1, ref: 12, rev: 0.35, rv: 0 }, rf_loop: { gain: 0.6, max: 1, ref: 7, rv: 0, gv: 0 },
   blink_out: { gain: 0.85, max: 1, ref: 12, rv: 0 }, phase_rise: { gain: 0.9, max: 1, ref: 14, rev: 0.4, rv: 0 }, phase_ascend: { gain: 1.0, max: 1, ref: 16, rev: 0.5, bus: 'big', rv: 0 },
   boss_flinch: { gain: 0.8, max: 2, ref: 10 }, boss_knockdown: { gain: 1.0, max: 1, ref: 12, rev: 0.35 }, boss_death: { gain: 1.0, max: 1, ref: 16, rev: 0.5, bus: 'big', rv: 0 }, boss_dissolve: { gain: 0.8, max: 1, ref: 14, rev: 0.5, rv: 0 },
+  fog_rise: { gain: 1.0, max: 1, ref: 10, rev: 0.35, rv: 0, gv: 0 }, fog_dissolve: { gain: 0.8, max: 1, ref: 10, rev: 0.4, rv: 0, gv: 0 }, fog_hum: { gain: 0.3, max: 1, ref: 4, rv: 0, gv: 0, rev: 0.12 },   // the fog wall (gen_fog.py)
   boss_intro: { gain: 0.9, max: 1, ref: 16, rev: 0.45, rv: 0 }, boss_land: { gain: 1.0, max: 1, ref: 16, rev: 0.5, bus: 'big', rv: 0 },
   // UI (not positional, dry)
   ui_lock: { bus: 'ui', pos: false, rev: 0, gain: 0.6, rv: 0.02 }, ui_unlock: { bus: 'ui', pos: false, rev: 0, gain: 0.5, rv: 0.02 }, ui_click: { bus: 'ui', pos: false, rev: 0, gain: 0.5 },
@@ -214,6 +215,7 @@ export class AudioEngine {
     if (!this.ok) return; amount = Math.max(0, Math.min(0.9, fin(amount, 0.3))); hold = Math.max(0, fin(hold, 0.2)); release = Math.max(0.05, fin(release, 0.8)); const g = this.duck.gain, t = this.ctx.currentTime;
     g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(1 - amount, t + 0.02);
     g.setValueAtTime(1 - amount, t + 0.02 + hold); g.linearRampToValueAtTime(1, t + 0.02 + hold + release);
+    if (this.music && amount >= 0.4) this.music.duck(amount, hold, release);   // the boss music dips only under the biggest moments, and only a little
   }
   setListener(cam) {
     if (!this.ok) return; const L = this.ctx.listener, e = cam.matrixWorld.elements, t = this.ctx.currentTime;
@@ -313,6 +315,7 @@ export class AudioEngine {
   update() {
     if (!this.ok) return;
     for (const v of this.voices) if (v.follow && v.pan) { const p = this._fpos(v.follow); if (p) v.setPos(p); }
+    if (this.music) this.music.update();
     this._health();
     if (this.debug) this._overlay();
   }
@@ -347,6 +350,7 @@ export class AudioEngine {
       `${location.host}  swing takes: human ${takes('swk_')}  bone ${takes('sw_')}`,
       `volume ${Math.round(s.volume * 100)}${s.muted ? '  MUTED (N)' : ''}  ` + Object.entries(s.gains).map(([k, v]) => `${k} ${v.toFixed(2)}`).join('  '),
       'voices ' + Object.entries(s.voices).map(([k, v]) => `${k} ${v.playing}+${v.scheduled}`).join('  ') + `  loops ${s.loops.length}  stolen ${s.stolen}`,
+      ...(this.music ? [`music ${this.music.state}  pos ${this.music.position.toFixed(1)} s  loops ${this.music.loops || 0}  vol ${Math.round(this.music.volume * 100)}  bus ${this.music.ok ? this.music.bus.gain.value.toFixed(2) : '-'}`] : []),
       `played ${s.plays}  dropped ${Object.entries(s.drops).map(([k, v]) => `${k}: ${v}`).join(', ') || '0'}`,
       ...s.recent.map((r) => `${String(r.t).padStart(8)}  ${r.name}${r.n > 1 ? ' x' + r.n : ''}${r.status === 'ok' ? '' : '  DROPPED: ' + r.status}`),
     ].join('\n');

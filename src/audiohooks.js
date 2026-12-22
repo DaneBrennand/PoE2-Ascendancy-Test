@@ -103,7 +103,14 @@ export function installAudioHooks(audio, g) {
     A.play('death_body', { follow: ppos }); voice('death', { cut: true, form: H.dieForm });
     A.play('ui_died', { delay: 0.2 }); A.duckFor(0.5, 1.5, 2.0);
   }, () => { H.dieForm = vform(); });
+  if (g.arena && g.arena.fog) {   // the fog wall rising / thinning away
+    const fw = g.arena.fog, at = () => fw.c.clone().setY(fw.c.y + 1.5);
+    wrap(fw, 'raise', function () { if (this.state === 'rising' && this.t === 0) A.play('fog_rise', { pos: at() }); });
+    wrap(fw, 'dissolve', function () { if (this.state === 'fading' && this.t === 0) A.play('fog_dissolve', { pos: at() }); });
+  }
   wrap(combat, 'felled', () => { A.play('ui_felled', { delay: 0.6 }); });
+  // the boss music: fades out when the player dies (it starts again with the next encounter)
+  wrap(combat, 'die', () => { if (A.music) A.music.stop(2.5, 'player died'); });
   if (photo) wrap(photo, 'toggle', () => A.play('ui_click'));
 
   // ---------------------------------------------------------------- the transformation (human -> bone form)
@@ -269,6 +276,8 @@ export function installAudioHooks(audio, g) {
     const B = H.boss; const wrath = B && g.arena && g.arena.active ? B.wrath || 0 : 0;
     A.loop('amb_w', 'amb_wrath', wrath * k, { attack: 2, release: 2 });
     const ar = g.arena;
+    // the fog wall: a low hum where it stands (positional, at its foot)
+    const fw = ar && ar.fog; if (fw) { if (!H.fogP) H.fogP = fw.c.clone().setY(fw.c.y + 1.4); A.loop('fogw', 'fog_hum', fw.state === 'off' ? 0 : fw.vis * Math.max(0.2, fw.k) * (1 + 0.6 * fw.touch), { pos: H.fogP, attack: 0.8, release: 1.2 }); }
     if (ar && ar.braziers) ar.braziers.forEach((b, i) => A.loop('braz' + i, 'brazier', (ar.active || ar.awake) ? 1 : 0, { pos: b, attack: 1.5, release: 1.0 }));
   }
 
@@ -276,7 +285,7 @@ export function installAudioHooks(audio, g) {
   function attachBoss(B) {
     H.boss = B; const Bp = () => B.target ? B.target.pos : B.pos;
     const BS = H.b = { act: null, sw: new Set(), ev: new Set(), stage: -1, fire: false, dis: false, feet: {}, wing: {}, beam: { from: V(), to: V() } };
-    wrap(B, 'intro', () => { A.play('boss_intro', { pos: B.pos.clone().setY(B.pos.y + 4) }); BS.ev = new Set(); });
+    wrap(B, 'intro', () => { A.play('boss_intro', { pos: B.pos.clone().setY(B.pos.y + 4) }); BS.ev = new Set(); if (A.music) A.music.start(0.6); });   // his music starts as he appears
     wrap(B, 'slamFx', (r, c) => { if (!c) return; A.play('boss_slam', { pos: c.clone() }); A.play('debris', { pos: c.clone(), delay: 0.4 }); A.duckFor(0.3, 0.1, 0.6); });
     wrap(B, 'craterFx', (r, c, R) => { if (!c) return; A.play('holy_flash', { pos: c.clone() }); A.play('boss_slam', { pos: c.clone() }); A.play('debris', { pos: c.clone(), delay: 0.45 }); A.play('debris', { pos: c.clone(), delay: 0.9, gain: 0.7 }); A.duckFor(0.45, 0.2, 0.9); });
     if (B.debris) wrap(B.debris, 'burst', (r, p, n = 10) => { if (!p || n < 12 || !once('bdeb', 0.5)) return; A.play('debris', { pos: p.clone(), delay: 0.3, gain: Math.min(1, 0.4 + n / 60) }); });
@@ -285,8 +294,8 @@ export function installAudioHooks(audio, g) {
     wrap(B, 'startIre', () => A.play('ire_gather', { follow: Bp }));
     wrap(B, 'startBlink', () => A.play('blink_out', { follow: Bp }));
     wrap(B, 'ascendFx', () => { A.play('phase_ascend', { pos: Bp().clone() }); A.duckFor(0.55, 0.6, 1.5); });
-    wrap(B, 'die', () => { A.play('boss_death', { follow: Bp }); A.duckFor(0.4, 1.0, 2.0); BS.dis = false; });
-    wrap(B, 'reset', () => { BS.dis = false; BS.stage = -1; BS.fire = false; });
+    wrap(B, 'die', () => { A.play('boss_death', { follow: Bp }); A.duckFor(0.4, 1.0, 2.0); BS.dis = false; if (A.music) A.music.stop(3.5, 'boss felled'); });   // the music fades under the felled sting
+    wrap(B, 'reset', () => { BS.dis = false; BS.stage = -1; BS.fire = false; if (A.music) A.music.stop(0.8, 'reset'); });
     if (B.ground) wrap(B.ground, 'telegraph', (r, pos, rad, dur) => { if (pos) A.play('sigil', { pos: pos.clone(), rate: Math.max(0.7, Math.min(2.2, 1.0 / Math.max(0.2, dur || 1))) }); });
     if (B.beam) wrap(B.beam, 'set', null, (from, to) => { if (from && to) { BS.beam.from.copy(from); BS.beam.to.copy(to); } });
     const meta = (clip) => ((B.model.meta && B.model.meta.clips[clip]) || {}).hits || [];
@@ -369,10 +378,13 @@ export function installAudioHooks(audio, g) {
   // master volume + mute: a small slider docked under the debug panel (shown with the debug ` / F2 and help H / F1
   // panels; persisted). N toggles mute (M is motion blur).
   const vol = document.createElement('div'); vol.id = 'volctl';
-  vol.innerHTML = '<span>Volume</span><input type="range" min="0" max="100" step="1"><b></b><button type="button">Mute (N)</button>';
+  vol.innerHTML = '<span>Volume</span><input type="range" min="0" max="100" step="1"><b></b><button type="button">Mute (N)</button><span>Music</span><input type="range" min="0" max="100" step="1"><b></b>';
   vol.style.cssText = 'position:fixed;left:22px;top:22px;z-index:40;display:none;align-items:center;gap:10px;padding:7px 14px;background:rgba(8,6,7,.62);border:1px solid rgba(200,180,170,.18);font:15px/1 "Cormorant Garamond","EB Garamond",Georgia,serif;letter-spacing:.08em;color:#d9cfc8;pointer-events:auto';
-  const vin = vol.querySelector('input'), vtx = vol.querySelector('b'), vbt = vol.querySelector('button');
-  vin.style.cssText = 'width:120px;accent-color:#b9a89c'; vtx.style.cssText = 'font-weight:400;min-width:2.2em;text-align:right';
+  const [vin, min] = vol.querySelectorAll('input'), [vtx, mtx] = vol.querySelectorAll('b'), vbt = vol.querySelector('button');
+  for (const i of [vin, min]) i.style.cssText = 'width:120px;accent-color:#b9a89c'; for (const b of [vtx, mtx]) b.style.cssText = 'font-weight:400;min-width:2.2em;text-align:right';
+  // music volume (the boss music's own bus; persisted)
+  min.value = Math.round((A.music ? A.music.volume : 0.7) * 100);
+  min.addEventListener('input', () => { if (A.music) A.music.setVolume(min.value / 100); });
   vbt.style.cssText = 'font:inherit;letter-spacing:inherit;color:inherit;background:transparent;border:1px solid rgba(200,180,170,.25);padding:3px 9px;cursor:pointer';
   vin.value = Math.round(A.volume * 100);
   vin.addEventListener('input', () => { A.setVolume(vin.value / 100); if (A.muted) A.setMuted(false); A.play('ui_tick'); });
@@ -383,6 +395,7 @@ export function installAudioHooks(audio, g) {
   document.body.appendChild(vol);
   const volumeUI = () => {
     const t = A.muted ? 'off' : Math.round(A.volume * 100) + ''; if (vtx.textContent !== t) vtx.textContent = t;
+    const tm = A.music ? Math.round(A.music.volume * 100) + '' : '-'; if (mtx.textContent !== tm) mtx.textContent = tm;
     const dbg = document.getElementById('debug'); let top = 22;   // dock under the debug panel when it is open
     if (hud.showDebug && dbg) { const r = dbg.getBoundingClientRect(); if (r.height > 0) { top = Math.round(r.bottom + 8); vol.style.left = Math.round(r.left) + 'px'; } }
     else vol.style.left = '22px';
