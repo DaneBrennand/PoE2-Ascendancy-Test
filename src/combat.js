@@ -11,6 +11,7 @@ import { Ragdoll } from './ragdoll.js';
 
 const FREE = /\/(swap|calm|berserk|stance|hurt|hurt_big)$/;
 // resource tuning (user 23 Dec: health + mana regenerate "moderately fast")
+export const BZ_HUMAN = 1.3;   // Berserk build-up in human form vs bone form (user 23 Dec 10:28: makes the human form viable)
 export const MANA = { WAVE: 6, NOVA: 22, SPLITTER: 30, SLASH: 1.5, SKILL_MIN: 10, DELAY: 0.6 };
 export const REGEN = { HP: 0.03, HP_DELAY: 2.5, MANA: 0.12, ES: 0.3, ES_DELAY: 2.0 };   // fractions of the max per second
 export const STUN = { PER_HP: 2.4, HEAVY: 1.5, EBB: 0.3, EBB_DELAY: 1.5, LOCK: 1.1 };   // a blow of 1/2.4 of your health fills it
@@ -47,16 +48,10 @@ export class Combat {
     };
     // Berserk is built by hits that LAND (any source), never by whiffs
     world.hitListeners.push((d, dmg, pos, kind) => {
-      if (this.dead || player.human) return;   // human form: no Berserk until ascended
+      if (this.dead) return;
       const p = kind === 'melee' ? 1 : kind === 'impact' || kind === 'slash' || kind === 'wave' ? 0.7 : kind === 'burn' || kind === 'claw' ? 0.1 : 0.35;   // (the Splitter wall / arm ticks build Berserk only a little)
-      bz.addHit(p * (d.isBoss ? 1 : 0.8));
-      // Berserk lifesteal (user 12:31): every landed hit heals, melee most; capped per frame so wave/nova spam can't refill instantly
-      if (player.berserk && this.hp > 0) {
-        const k = kind === 'melee' ? 0.22 : kind === 'beam' ? 0.12 : 0.1;
-        const now = performance.now(); if (now - (this._healT || 0) > 16) { this._healT = now; this._healF = 0; }
-        const amt = Math.min(dmg * k, 45, 90 - (this._healF || 0));
-        if (amt > 0) { this._healF = (this._healF || 0) + amt; this.heal(amt); }
-      }
+      bz.addHit(p * (d.isBoss ? 1 : 0.8) * (player.human ? BZ_HUMAN : 1));   // (user 10:28) human form builds it a little faster
+      // (user 23 Dec 10:25: no lifesteal in Berserk - the old landed-hit heal is gone)
     });
   }
   heal(amt, quiet = false) { if (this.dead || amt <= 0) return; this.hp = Math.min(this.maxHp, this.hp + amt); if (this.hpChip < this.hp) this.hpChip = this.hp; if (!quiet) this.healGlow = Math.min(1, (this.healGlow || 0) + amt / 80); }
@@ -83,13 +78,17 @@ export class Combat {
     if (this.dead || this.invulnerable()) { if (!this.dead && this.invulnerable()) this.dodged = (this.dodged || 0) + 1; return false; }
     if (this.grace > 0) return false;
     const P = this.player;
-    // the ghostflame shield (bone form) soaks the blow first; the stun meter builds from the whole blow
-    let hpDmg = dmg;
-    if (this.boneForm() && this.es > 0) { const a = Math.min(this.es, dmg); this.es -= a; hpDmg -= a; this.esHit = 1; }
-    this.esDelay = REGEN.ES_DELAY; this.hurtT = 0;
-    this.hp = Math.max(0, this.hp - hpDmg); this.grace = opts.grace ?? 0.35; this.flash = 1;
-    this.bz.takeDamage(dmg / this.maxHp);
-    this.stun += dmg / this.maxHp * STUN.PER_HP * (opts.heavy || dmg >= 90 ? STUN.HEAVY : 1) * (opts.tick ? 0.5 : 1); this.stunT = 0;
+    // (user 23 Dec 10:25) bone form: the ghostflame shield soaks the blow first; whatever gets through costs ONE notch
+    // of the Berserk meter (any size of blow), not health - only with the meter empty does health take it. Berserk:
+    // every blow costs a notch and health is never touched by enemies (it only burns down on its own, main.js).
+    // The stun meter builds from the whole blow (not in Berserk).
+    let hpDmg = dmg; const bone = this.boneForm(), bzA = this.bz.active;
+    if (bone && this.es > 0) { const a = Math.min(this.es, dmg); this.es -= a; hpDmg -= a; this.esHit = 1; }
+    if (hpDmg > 0 && (bone || bzA) && this.bz.takeHit()) hpDmg = 0;
+    if (bzA) hpDmg = 0;
+    this.esDelay = REGEN.ES_DELAY; if (hpDmg > 0) this.hurtT = 0;
+    this.hp = Math.max(0, this.hp - hpDmg); this.grace = opts.grace ?? 0.35; this.flash = hpDmg > 0 ? 1 : 0.35;
+    if (!bzA) { this.stun += dmg / this.maxHp * STUN.PER_HP * (opts.heavy || dmg >= 90 ? STUN.HEAVY : 1) * (opts.tick ? 0.5 : 1); this.stunT = 0; }
     let heavyStun = false; if (this.stun >= 1) { this.stun = 0; heavyStun = true; this.stunFlash = 1; }
     const dir = new THREE.Vector3(P.pos.x - from.x, 0, P.pos.z - from.z); if (dir.lengthSq() < 1e-6) dir.copy(P.facingVec()).negate(); dir.normalize();
     // blood from the wound + impact feel

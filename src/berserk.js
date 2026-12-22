@@ -225,7 +225,7 @@ export class Berserk {
     this.char = char; this.fx = fx; this.world = world; this.active = false; this.k = 0; this.t = 0;
     // unlock mechanic (demo tuning): swings in bone form build the rage; at SWINGS_NEEDED Berserk is unlocked (red eye
     // flare + red tracer threads), and Berserk itself burns for DURATION seconds then dissipates on its own
-    this.SWINGS_NEEDED = 10; this.DURATION = 10; this.BREAK = 0.3; this.meter = 0; this.hurt = 0; this.broken = false;
+    this.SWINGS_NEEDED = 10; this.NOTCHES = 12; this.DURATION = 12; this.pauseT = 0; this.BREAK = 0.3;   // (user 23 Dec 10:25) the meter is 12 notches (the HUD bar's 12 segments); while Berserk burns it drains a notch a second this.meter = 0; this.hurt = 0; this.broken = false;
     this.swings = 0; this.ready = false; this.flashT = 9; this.eyeFlash = 0; this.eyeLin = 0; this.eyeK = 0; this.formK = 1; this.timer = 0; this.onReady = null;
     this.blood = null;   // BloodField (set by main)
     this.light = new THREE.PointLight(0xff1208, 0, 6, 2); scene.add(this.light);
@@ -306,38 +306,42 @@ export class Berserk {
       }
     });
   }
-  // Berserk is EARNED: only blows that land build it (whiffs do nothing) and taking damage knocks it back down.
-  // While Berserk burns, every hit you land feeds the fire (time back on the clock); getting hit accumulates, and past
-  // BREAK (a share of your max health) you are broken out of it.
-  // Two rule sets. Test area (hub): every swing builds the meter, hit or miss (SWINGS_NEEDED swings unlock it), and
-  // once active it lasts as long as you keep attacking - each swing refills the timer. Sanctum (arenaRules): only hits
-  // that land build it, landing hits sustain it, and taking damage drains / breaks it.
-  addSwing() {
+  // Berserk rules (user 23 Dec 10:25). The meter is NOTCHES notches.
+  //  - Built by attacking: test area (hub) every swing, hit or miss (SWINGS_NEEDED swings fill it); the Sanctum
+  //    (arenaRules) only blows that land.
+  //  - Bone form: every hit you take (after the energy shield) costs ONE notch, a 1-damage poke or a 11-million-damage
+  //    blow alike, instead of health; with no notches left, hits hurt health again (takeHit).
+  //  - Full: Berserk can be entered. It then drains a notch a second; attacking / landing blows slows the decline
+  //    (and a landed blow puts a sliver back) but it always runs down; each hit taken still costs a notch; empty =
+  //    you are thrown back to the bone form (main.js).
+  addSwing(k = 1) {
     if (this.arenaRules) return;
-    if (this.active) { this.timer = this.DURATION; return; }
+    if (this.active) { this.pauseT = 0.35; return; }
     if (this.ready) return;
-    this.meter = Math.min(1, (this.meter || 0) + 1 / this.SWINGS_NEEDED);
+    this.meter = Math.min(1, (this.meter || 0) + k / this.SWINGS_NEEDED);
     this.swings = this.meter * this.SWINGS_NEEDED;
     if (this.meter >= 1 - 1e-6) { this.meter = Math.max(this.meter, 1); this.ready = true; this.flashT = 0; if (this.onReady) this.onReady(); }
   }
   addHit(power = 1) {
     if (!this.arenaRules) return;
-    if (this.active) { this.timer = Math.min(this.DURATION, this.timer + 0.9 * power); return; }
+    if (this.active) { this.pauseT = 0.4; this.timer = Math.min(this.DURATION, this.timer + 0.05 * power); return; }
     if (this.ready) return;
     this.meter = Math.min(1, (this.meter || 0) + 0.085 * power);
     this.swings = this.meter * this.SWINGS_NEEDED;
     if (this.meter >= 1 - 1e-6) { this.meter = Math.max(this.meter, 1); this.ready = true; this.flashT = 0; if (this.onReady) this.onReady(); }
   }
-  // frac = damage as a fraction of max health
-  takeDamage(frac) {
-    if (!this.arenaRules) return;
-    if (this.active) { this.hurt = (this.hurt || 0) + frac; if (this.hurt >= this.BREAK) this.broken = true; return; }
-    this.meter = Math.max(0, (this.meter || 0) - frac * 0.5);   // (user 23 Dec: too much lost per hit; was x1.6 - a quarter-health hit now costs 1/8 of the meter) this.swings = this.meter * this.SWINGS_NEEDED;
-    if (this.ready && this.meter < 1) { this.ready = false; }
+  // a hit taken in bone form / Berserk: one notch, whatever the damage. true = the meter took it (no health damage)
+  takeHit() {
+    const n = 1 / this.NOTCHES;
+    if (this.active) { this.timer = Math.max(0, this.timer - this.DURATION * n); this.notchFlash = 1; return true; }
+    if ((this.meter || 0) <= 1e-4) return false;
+    this.meter = Math.max(0, this.meter - n); this.swings = this.meter * this.SWINGS_NEEDED; this.notchFlash = 1;
+    if (this.ready && this.meter < 1) this.ready = false;
+    return true;
   }
   // death / reset: no effects, straight back to bone form
   reset() {
-    this.active = false; this.ready = false; this.meter = 0; this.swings = 0; this.timer = 0; this.hurt = 0; this.broken = false; this.redHold = 0; this.eyeLin = 0; this.eyeK = 0; this.flashT = 9; this.eyeFlash = 0;
+    this.active = false; this.ready = false; this.meter = 0; this.swings = 0; this.timer = 0; this.pauseT = 0; this.hurt = 0; this.broken = false; this.redHold = 0; this.eyeLin = 0; this.eyeK = 0; this.flashT = 9; this.eyeFlash = 0;
     THEME.uThemeRed.value = 0; this.k = 0;
     const show = (n, v) => { const o = this.char.root.getObjectByName(n); if (o) o.visible = v; };
     for (const n of ['BerserkHelmet', 'BerserkGorget', 'BerserkVisor']) show(n, false);
@@ -387,7 +391,8 @@ export class Berserk {
     // the transformation build-up is already the beast's: blood red and black, not ghost cyan (so the darkening, the
     // pulse and the inflowing streams are red from the first moment of the cast)
     { const a = player.action; if (a && /\/berserk$/.test(a.key) && a.mv.transformAt) THEME.uThemeRed.value = Math.max(THEME.uThemeRed.value, 0.35 * THREE.MathUtils.smoothstep(a.t, a.mv.transformAt * 0.55, a.mv.transformAt)); }   // a red undertone builds into the thrust; full red lands with the transform
-    if (this.active) { this.timer = Math.max(0, this.timer - dt); this.hurt = Math.max(0, this.hurt - dt * 0.015); }   // a clean streak slowly heals the break threshold
+    if (this.active) { this.pauseT = Math.max(0, this.pauseT - dt); this.timer = Math.max(0, this.timer - dt * (this.pauseT > 0 ? 0.35 : 1)); }   // a notch a second; attacking slows it to a third, never stops it
+    this.notchFlash = Math.max(0, (this.notchFlash || 0) - dt * 3);
     // the "Berserk is ready" flash: a one-shot envelope, 65 ms attack, ~0.6 s decay
     this.flashT += dt; const ft = this.flashT;
     this.eyeFlash = !this.ready || this.active ? 0 : ft < 0.065 ? ft / 0.065 : Math.pow(Math.max(0, 1 - (ft - 0.065) / 0.6), 2);
