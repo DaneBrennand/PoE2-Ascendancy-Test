@@ -2,20 +2,21 @@
 // (shockwave ring, crack decal, debris, dust), stance-swap flashes, camera shake + hitstop.
 import * as THREE from 'three';
 import { Corruption } from './corruption.js';
+import { GF_GLSL, GF } from './ghostflame.js';
 import { THEME, GHOST_GLSL, themeColor, ghostK } from './theme.js';
 import { Vanilla, VANILLA } from './vanilla.js';
 import { WindBlast } from './windblast.js';
 
 // ---------------------------------------------------------------- swipe trail
 const TRAIL_VS = /* glsl */`
-  attribute float aAge; attribute float aSpan; attribute float aTail; attribute float aW; varying float vAge; varying float vSpan; varying float vTail; varying float vW; varying vec3 vWorld;
-  void main(){ vAge=aAge; vSpan=aSpan; vTail=aTail; vW=aW; vec4 w=modelMatrix*vec4(position,1.0); vWorld=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`;
+  attribute float aAge; attribute float aSpan; attribute float aTail; attribute float aW; attribute float aArc; varying float vAge; varying float vSpan; varying float vTail; varying float vW; varying float vArc; varying vec3 vWorld;
+  void main(){ vAge=aAge; vSpan=aSpan; vTail=aTail; vW=aW; vArc=aArc; vec4 w=modelMatrix*vec4(position,1.0); vWorld=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }`;
 // Slash trail, modelled on modern action-RPG sword trails (FFXV-style): a crisp, anti-aliased bright crescent
 // along the path of the blade tip, a smooth crimson gradient that fills in behind the blade and fades toward the
 // hilt, and a tail that thins and dissolves gently. Only low-frequency flow distorts it, so it never reads as
 // stripes. Every boundary is feathered: the ribbon has feather rows inside the hilt and just past the tip.
 const TRAIL_SHAPE = /* glsl */`
-  uniform vec3 uCore; uniform vec3 uEdge; uniform float uTime; uniform float uIntensity; varying float vAge; varying float vSpan; varying float vTail; varying float vW; varying vec3 vWorld;
+  uniform vec3 uCore; uniform vec3 uEdge; uniform float uTime; uniform float uIntensity; uniform float uArcNow; varying float vAge; varying float vSpan; varying float vTail; varying float vW; varying float vArc; varying vec3 vWorld;
   float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
   float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
   float fbm(vec2 p){ return n2(p)*0.6 + n2(p*2.03+7.1)*0.3 + n2(p*4.1+3.7)*0.1; }
@@ -54,7 +55,31 @@ const TRAIL_SHAPE = /* glsl */`
             * (1.0 - smoothstep(0.0, 0.85, age)) * smoothstep(0.0, 0.06, age) * swE * swE * endE;
     return vec3(body, e, n);
   }`;
-const TRAIL_FS = TRAIL_SHAPE + 'uniform float uThemeRed, uReady, uHuman;' + GHOST_GLSL + /* glsl */`
+// GHOSTFLAME sheet of the bone-form slash (18:52 paint-over, cell 1): long sinuous cold-fire filaments streaming back along
+// the arc (x across the blade = which filament, y back along the arc = the flow), lengths varying per filament so the tail
+// frays, curling licks peeling off past the cutting edge; plus a soft low-frequency halo (the bloom-like falloff round the
+// fire). Shared by the colour pass and the heat-shimmer (distortion) pass so the refraction follows the actual flames.
+const TRAIL_GF = GF_GLSL + /* glsl */`
+  vec3 trailGhost(float u, float age){   // x: flame bodies, y: core filaments, z: soft halo
+    float tipD = u - 0.985;
+    float hilt = smoothstep(0.1, 0.45, u);
+    float env = smoothstep(0.02, 0.45, vW) * smoothstep(0.0, 0.22, vTail) * smoothstep(0.0, 0.04, age);
+    float fade = 1.0 - smoothstep(0.5, 1.0, age);
+    // the broad soft translucent body under the strands: smoky, eroded by 2D domain-warped noise of varying scale (no
+    // filaments, no bands), plus soft licks peeling off past the cutting edge
+    float back = max(uArcNow - vArc, 0.0);
+    vec2 p = vec2(vArc * 1.3, u * 2.2 - uTime * 0.6 + back * 0.8);
+    vec2 w = vec2(gfF(p * 0.5 + uTime * 0.1, 0.0), gfF(p * 0.5 + vec2(5.7, 2.3), 0.0)) - 0.5;
+    float n = gfF(p * (0.8 + 0.5 * age) + w * 2.6, 0.0);
+    float span = smoothstep(0.25, 0.8, u) * (1.0 - smoothstep(0.95, 1.2, u + (n - 0.5) * 0.3));
+    float bodyS = span * smoothstep(0.3, 0.8, n + 0.15 - age * 0.3);
+    vec2 b2 = gfFireS(vArc * 3.0 + 2.0, max(tipD + 0.03, 0.0) / 0.3, uTime * 1.4 + 4.0, 0.0, 3.0);
+    float m2 = smoothstep(-0.05, 0.0, tipD) * (1.0 - smoothstep(0.15, 0.5, age));
+    vec2 bc = max(vec2(bodyS * 0.55, 0.0), b2 * m2 * 0.55) * env * fade;
+    float halo = smoothstep(0.3, 0.85, u) * (1.0 - smoothstep(0.0, 0.32, tipD)) * env * (1.0 - smoothstep(0.25, 0.85, age)) * smoothstep(0.25, 0.75, gfF(vec2(vArc * 1.6 + u * 1.2, uTime * 0.9), 0.0));
+    return vec3(bc, halo);
+  }`;
+const TRAIL_FS = TRAIL_SHAPE + 'uniform float uThemeRed, uReady, uHuman;' + GHOST_GLSL + TRAIL_GF + /* glsl */`
   // liquid-smeared slash (painted VFX style): streak noise stretched along the arc, white-hot inner band, hot red and
   // crimson body, black streaks cutting through, eroding into broken frayed streaks toward the tail and hilt
   void main(){
@@ -81,6 +106,22 @@ const TRAIL_FS = TRAIL_SHAPE + 'uniform float uThemeRed, uReady, uHuman;' + GHOS
       vec3 cE = vec3(0.86, 0.85, 0.81) * gc + vec3(0.5, 0.44, 0.34) * (g - gc) * 0.9;                // white-hot core -> beige halo
       float aE = clamp(g * 0.85, 0.0, 1.0) * I;
       gl_FragColor = vec4(cB * aB * (1.0 - aE) + cE * I, clamp(aB + aE * 0.7, 0.0, 0.85));            // premultiplied
+      return;
+    }
+    if (uThemeRed < 0.5) {
+      // BONE FORM = GHOSTFLAME (18:52 paint-over): the arc is a sheaf of cold-fire tongues streaming back off the blade's
+      // path - each tongue rooted at the blade (age 0) and licking back along the arc, tongue lengths varying across the
+      // blade, a ragged licking fringe peeling off past the cutting edge, the bright gleam on the edge as its hot core.
+      // (theme.js: authored in the Berserk ramp, ghostify re-lights it onto the locked GHOST palette)
+      float I = uIntensity * (0.88 + 0.12 * sin(uTime * 23.0) * sin(uTime * 7.7 + 1.3));   // flicker
+      vec3 tg = trailGhost(u, age);
+      vec3 gcol = gfRampRed(tg.x * 0.55 + tg.y * 0.7) * (tg.x * 0.55 + tg.y * 0.75) * I * 1.05 + vec3(0.26, 0.004, 0.012) * tg.z * I;   // fire + its soft halo
+      float g = s.y; float gc = g * g * g;
+      gcol += (vec3(1.5, 0.3, 0.2) * gc * 0.12 + vec3(1.4, 0.05, 0.03) * g * 0.1) * I;   // a faint hot edge (the strands carry the fire, not a sharp blade line)
+      vec3 fn = normalize(cross(dFdx(vWorld), dFdy(vWorld))); float face = smoothstep(0.12, 0.55, abs(dot(fn, normalize(cameraPosition - vWorld))));   // grazing: the flat sheet fades out (the camera-facing strands carry the fire)
+      gcol *= 0.45 * face;
+      float gcov = clamp(smoothstep(0.0, 0.6, tg.x) * 0.1 + tg.z * 0.03 + g * 0.06, 0.0, 0.5) * face;
+      gl_FragColor = vec4(ghostify(gcol, 1.0), gcov);
       return;
     }
     // palette: black demonic smoke and deep arterial red, with a flash of hotter red that burns out quickly.
@@ -130,9 +171,65 @@ const TRAIL_HOLY_FS = TRAIL_SHAPE + /* glsl */`
     float cov = clamp(body * (0.4 + soot * 0.5) + g * 0.2, 0.0, 0.9);
     gl_FragColor = vec4(outc, cov);
   }`;
+// GHOSTFLAME STRANDS (bone swing, pass 3 - user 20:01: no visible mesh edges from any angle, broad and voluminous, large-scale
+// perlin distortion billowing / breaking the strands up, saturated teal with mint only at thin spines).
+// Each strand is its own CAMERA-FACING swept ribbon around a spine that follows the swing at a fixed span along the blade
+// (some beyond the tip, so the fire extends well past the sweep): the vertex shader displaces the spine with large,
+// low-frequency 3D value-noise (+ a finer octave) that evolves in time and grows with age, lifts it, and then spreads the
+// ribbon across the direction perpendicular to both the spine and the view - so it never turns edge-on. The fragment
+// shader fades it to zero at all four borders with noise-driven falloffs and erodes it into separate wisps with large-scale
+// domain-warped noise as it ages. One program, six materials (uStrand), built with the trail at load.
+const STRAND_VS = /* glsl */`
+  attribute vec3 aTan; attribute float aSide; attribute float aAge; attribute float aArc; attribute float aTail; attribute float aW;
+  uniform float uStrand, uTime, uRise, uWidth;
+  varying float vAge, vSide, vTail, vW, vArc, vFace;
+  float h1(float n){ return fract(sin(n) * 43758.5453); }
+  float vn3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); float n = i.x + i.y * 57.0 + i.z * 113.0;
+    return mix(mix(mix(h1(n), h1(n + 1.0), f.x), mix(h1(n + 57.0), h1(n + 58.0), f.x), f.y),
+               mix(mix(h1(n + 113.0), h1(n + 114.0), f.x), mix(h1(n + 170.0), h1(n + 171.0), f.x), f.y), f.z); }
+  vec3 nz3(vec3 p){ return vec3(vn3(p), vn3(p + vec3(17.1, 3.3, 9.7)), vn3(p + vec3(5.9, 23.1, 11.3))) - 0.5; }
+  void main(){
+    vAge = aAge; vSide = aSide; vTail = aTail; vW = aW; vArc = aArc;
+    float a = clamp(aAge, 0.0, 1.0), k = uStrand;
+    vec3 p = position;   // the spine, world space
+    vec3 q = p * 0.5 + vec3(0.0, -uTime * 0.45, uTime * 0.25) + k * 3.7;
+    vec3 dsp = nz3(q) * (0.1 + 1.12 * a * a) + nz3(q * 2.4 + 7.0) * (0.025 + 0.23 * a);   // large billow + finer warp, growing with age
+    p += dsp + vec3(0.0, uRise * (0.55 + 0.1 * k) * pow(a, 1.25), 0.0);                // drifts up and away
+    vec3 V = normalize(p - cameraPosition);
+    vec3 T = normalize(aTan + 1e-5);
+    vec3 B = cross(T, V); float bl = length(B); B = bl > 1e-4 ? B / bl : vec3(0.0, 1.0, 0.0);
+    vFace = smoothstep(0.08, 0.35, bl);   // spine pointing straight at the camera: fade (never a flat card)
+    float w = uWidth * (0.55 + 1.7 * a) * (0.8 + 0.45 * fract(k * 0.618 + 0.3));
+    p += B * aSide * w;
+    gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+  }`;
+const STRAND_FS = GHOST_GLSL + GF_GLSL + /* glsl */`
+  uniform float uStrand, uTime, uIntensity; varying float vAge, vSide, vTail, vW, vArc, vFace;
+  void main(){
+    float k = uStrand, age = clamp(vAge, 0.0, 1.0), x = vSide;
+    // large-scale domain-warped erosion (scale varies with age): the strand breaks into separate wisps
+    vec2 p2 = vec2(vArc * 0.9 + k * 7.3, x * 0.9 + age * 1.7 - uTime * 0.45);
+    vec2 w2 = vec2(gfF(p2 * 0.4 + vec2(0.0, uTime * 0.1), 0.0), gfF(p2 * 0.4 + vec2(9.2, 4.1 - uTime * 0.08), 0.0)) - 0.5;
+    float n = gfF(p2 * (0.6 + 0.6 * age) + w2 * 2.8, 0.0);
+    // all four borders fade to zero with wide noise-driven falloffs
+    float ax = abs(x) + (n - 0.5) * 0.35;
+    float prof = exp(-ax * ax * 3.0) * (1.0 - smoothstep(0.6, 1.0, abs(x)));
+    float lifeK = 0.62 + 0.33 * fract(sin(k * 12.9898 + 4.1) * 437.585);
+    float ends = smoothstep(0.0, 0.06 + 0.14 * n, age) * (1.0 - smoothstep(lifeK - 0.45, lifeK, age + (n - 0.5) * 0.45)) * smoothstep(0.0, 0.3, vTail + (n - 0.5) * 0.15);
+    float erode = smoothstep(0.3 + 0.35 * age, 0.68 + 0.2 * age, n + prof * 0.15);
+    float fine = gfF(vec2(vArc * 4.2 + k * 3.1, x * 1.8 - uTime * 1.1 + age * 2.0) + w2 * 1.6, 0.0);   // finer wisps inside each strand
+    erode *= 0.35 + 0.9 * smoothstep(0.3, 0.8, fine);
+    float env = smoothstep(0.02, 0.45, vW) * vFace;
+    float body = prof * erode * ends * env;
+    float spine = exp(-x * x * 30.0) * smoothstep(0.45, 0.8, n) * ends * env * (1.0 - smoothstep(0.05, 0.5, age));
+    float I = uIntensity * (0.9 + 0.1 * sin(uTime * 17.0 + k * 2.3));
+    vec3 col = (gfRampRed(body * 0.42) * body * 0.5 + gfRampRed(0.9 + spine * 0.3) * spine * 0.45) * I;   // saturated teal bodies, mint only on the thin spines
+    gl_FragColor = vec4(ghostify(col, 1.0), body * 0.06);
+  }`;
+const STRAND_SPANS = [0.55, 0.7, 0.85, 0.98, 1.12, 1.3];   // (20:26: ~75 cm max reach past the blade path incl. billow / rise)   // span along the blade (1 = tip; beyond = past the sweep)
 // distortion: the same shape written as a height field; a post pass refracts the frame through its gradient
-const TRAIL_DIST_FS = '#include <packing>\n' + TRAIL_SHAPE + /* glsl */`
-  uniform sampler2D tDepth; uniform vec2 uScreen; uniform float uNear, uFar;
+const TRAIL_DIST_FS = '#include <packing>\n' + TRAIL_SHAPE + TRAIL_GF + /* glsl */`
+  uniform sampler2D tDepth; uniform vec2 uScreen; uniform float uNear, uFar; uniform float uThemeRed;
   void main(){
     // occluded by anything in front of the sweep (the character from behind, walls): no shimmer there
     float sd = texture2D(tDepth, gl_FragCoord.xy / uScreen).r;
@@ -142,6 +239,8 @@ const TRAIL_DIST_FS = '#include <packing>\n' + TRAIL_SHAPE + /* glsl */`
     // heat shimmer only inside the sweep: fine animated ripples, faded away from the edge and the hilt
     float interior = smoothstep(0.25, 0.6, vSpan) * (1.0 - smoothstep(0.82, 0.96, vSpan));
     float m = s.x * interior * vis;
+    if (uThemeRed < 0.5) {   // bone ghostflame: the air shimmers in and around the fire itself (incl. the licks past the edge), stronger
+      vec3 tg = trailGhost(vSpan, clamp(vAge, 0.0, 1.0)); m = clamp(tg.x * 0.9 + tg.y * 0.5 + tg.z * 0.35, 0.0, 1.0) * vis * 1.4; }
     vec2 rip = vec2(n2(vWorld.xz * 11.0 + vWorld.y * 7.0 + uTime * 7.0), n2(vWorld.zy * 13.0 - vWorld.x * 5.0 - uTime * 8.0)) - 0.5;
     gl_FragColor = vec4(rip * 2.0 * m, m, 1.0); }`;   // rg: signed shimmer offset, b: mask
 export const DISTORT_SCENE = new THREE.Scene();
@@ -149,18 +248,19 @@ export const TRAIL_DEPTH = { tTDepth: { value: null }, uTScreen: { value: new TH
 export const DIST_DEPTH = { tDepth: { value: null }, uScreen: { value: new THREE.Vector2(1, 1) }, uNear: { value: 0.05 }, uFar: { value: 600 } };
 
 class SwipeTrail {
-  constructor(scene, rows = 7, maxCols = 64, { holy = false } = {}) {
+  constructor(scene, rows = 7, maxCols = 96, { holy = false } = {}) {
     this.rows = rows; this.max = maxCols; this.hist = []; // [{pts:[Vector3], t}]
     this.sub = 4; // spline subdivisions between captured frames
     this.IN = 1; this.OUT = 2; this.RO = rows + this.IN + this.OUT;   // feather rows inside the hilt and beyond the tip
     const nv = this.RO * maxCols * this.sub;
     const g = new THREE.BufferGeometry();
-    this.pos = new Float32Array(nv * 3); this.age = new Float32Array(nv); this.span = new Float32Array(nv); this.tail = new Float32Array(nv); this.wgt = new Float32Array(nv);
+    this.pos = new Float32Array(nv * 3); this.age = new Float32Array(nv); this.span = new Float32Array(nv); this.tail = new Float32Array(nv); this.wgt = new Float32Array(nv); this.arc = new Float32Array(nv); this.arcAcc = 0;
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('aAge', new THREE.BufferAttribute(this.age, 1).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('aSpan', new THREE.BufferAttribute(this.span, 1).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('aTail', new THREE.BufferAttribute(this.tail, 1).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('aW', new THREE.BufferAttribute(this.wgt, 1).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('aArc', new THREE.BufferAttribute(this.arc, 1).setUsage(THREE.DynamicDrawUsage));   // world arc length of the tip's path (m): the ghostflame sheet's along-arc coordinate, fixed in the world
     const idx = [];
     const cols = maxCols * this.sub;
     const RO = this.RO;
@@ -170,8 +270,22 @@ class SwipeTrail {
     g.setIndex(idx); this.geo = g;
     this.mat = new THREE.ShaderMaterial({ vertexShader: TRAIL_VS, fragmentShader: holy ? TRAIL_HOLY_FS : TRAIL_FS, transparent: true, depthWrite: false, side: THREE.DoubleSide,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-      uniforms: { uThemeRed: THEME.uThemeRed, uReady: THEME.uReady, uHuman: VANILLA.uHuman, uCore: { value: new THREE.Color(0.72, 0.004, 0.02) }, uEdge: { value: new THREE.Color(0.14, 0.0, 0.006) }, uTime: { value: 0 }, uIntensity: { value: 1 } } });
+      uniforms: { uThemeRed: THEME.uThemeRed, uReady: THEME.uReady, uHuman: VANILLA.uHuman, uCore: { value: new THREE.Color(0.72, 0.004, 0.02) }, uEdge: { value: new THREE.Color(0.14, 0.0, 0.006) }, uTime: { value: 0 }, uIntensity: { value: 1 }, uArcNow: { value: 0 } } });
     this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; scene.add(this.mesh);
+    this.strands = [];   // bone ghostflame strands (shown only while the trail is in its ghostflame form: fx.update)
+    if (!holy) {
+      const C = maxCols * this.sub, RW = 5; this.gsC = C; this.gsRW = RW; this.gsSpine = STRAND_SPANS.map(() => new Float32Array(C * 3)); this.gsMeta = new Float32Array(C * 3);
+      const idx = []; for (let c = 0; c < C - 1; c++) for (let r = 0; r < RW - 1; r++) { const a0 = c * RW + r, b0 = a0 + 1, d0 = a0 + RW, e0 = d0 + 1; idx.push(a0, d0, b0, b0, d0, e0); }
+      STRAND_SPANS.forEach((sp, k) => {
+        const gg = new THREE.BufferGeometry(), n = C * RW, side = new Float32Array(n); for (let c = 0; c < C; c++) for (let r = 0; r < RW; r++) side[c * RW + r] = -1 + 2 * r / (RW - 1);
+        for (const [nm, sz] of [['position', 3], ['aTan', 3], ['aAge', 1], ['aArc', 1], ['aTail', 1], ['aW', 1]]) gg.setAttribute(nm, new THREE.BufferAttribute(new Float32Array(n * sz), sz).setUsage(THREE.DynamicDrawUsage));
+        gg.setAttribute('aSide', new THREE.BufferAttribute(side, 1)); gg.setIndex(idx); gg.setDrawRange(0, 0);
+        const m = new THREE.ShaderMaterial({ vertexShader: STRAND_VS, fragmentShader: STRAND_FS, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+          blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+          uniforms: { uStrand: { value: k }, uTime: this.mat.uniforms.uTime, uIntensity: this.mat.uniforms.uIntensity, uRise: { value: 0.56 }, uWidth: { value: 0.135 } } });
+        const sm = new THREE.Mesh(gg, m); sm.frustumCulled = false; sm.userData.noVelocity = true; sm.userData.span = sp; scene.add(sm); this.strands.push(sm);
+      });
+    }
     this.distMat = new THREE.ShaderMaterial({ vertexShader: TRAIL_VS, fragmentShader: TRAIL_DIST_FS, transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending, uniforms: Object.assign({}, this.mat.uniforms, DIST_DEPTH) });
     this.distMesh = new THREE.Mesh(g, this.distMat); this.distMesh.frustumCulled = false; DISTORT_SCENE.add(this.distMesh);
@@ -182,8 +296,10 @@ class SwipeTrail {
   push(pts, strength, dt) {
     this.time += dt; this.mat.uniforms.uTime.value = this.time;
     if (typeof strength === 'boolean') strength = strength ? 1 : 0;
-    if (strength > 0.005 && pts.length) this.hist.unshift({ pts: pts.map((p) => p.clone()), t: this.time, w: strength });
+    if (!this.hist.length) this.arcAcc = Math.random() * 40;   // a new stroke: fresh pattern, and the coordinate never grows large
+    if (strength > 0.005 && pts.length) { const h0 = this.hist[0]; if (h0) this.arcAcc += Math.min(2, h0.pts[h0.pts.length - 1].distanceTo(pts[pts.length - 1])); this.hist.unshift({ pts: pts.map((p) => p.clone()), t: this.time, w: strength, arc: this.arcAcc }); }
     this.hist = this.hist.filter((h) => this.time - h.t < this.life).slice(0, this.max);
+    if (this.mat.uniforms.uArcNow) this.mat.uniforms.uArcNow.value = this.arcAcc;
     this.build();
   }
   build() {
@@ -201,7 +317,10 @@ class SwipeTrail {
       const a = Math.min(1, Math.max(0, age));
       for (let j = 0; j < IN; j++) { const k = col * RO + j, f = -0.1 * (IN - j) / IN; this._w(k, d.clone().multiplyScalar(f).add(row[0]), age, f); }
       for (let r = 0; r < R; r++) this._w(col * RO + IN + r, row[r], age, r / (R - 1));
-      const ext = 0.1;   // tight outer feather
+      if (this.gsOn && col < this.gsC) { const S = this.strands, M = this.gsMeta; M[col * 3] = age; M[col * 3 + 1] = this._ca ?? 0; M[col * 3 + 2] = this._cw ?? 1;
+        const arcC = this._ca ?? 0; for (let k = 0; k < S.length; k++) { const sp = S[k].userData.span + 0.13 * Math.sin(arcC * 1.9 + k * 2.1) + 0.06 * Math.sin(arcC * 4.3 + k * 5.0), A = this.gsSpine[k];   // spans wander along the arc: strands cross / merge, never parallel rings
+          A[col * 3] = row[0].x + d.x * sp; A[col * 3 + 1] = row[0].y + d.y * sp; A[col * 3 + 2] = row[0].z + d.z * sp; } }
+      const ext = 0.3;   // outer feather (bone ghostflame: room for the licks peeling off the edge; the crimson slash's crest ends at the tip)
       for (let j = 1; j <= OUT; j++) { const f = ext * j / OUT; this._w(col * RO + IN + R - 1 + j, d.clone().multiplyScalar(f).add(row[R - 1]), age, 1 + f); }
       col++;
     };
@@ -209,21 +328,38 @@ class SwipeTrail {
       for (let i = 0; i < H.length - 1; i++) {
         const h0 = H[Math.max(0, i - 1)], h1 = H[i], h2 = H[i + 1], h3 = H[Math.min(H.length - 1, i + 2)];
         for (let s = 0; s < this.sub; s++) {
-          const t = s / this.sub; const age = ((this.time - h1.t) + (h1.t - h2.t) * t) / this.life; this._cw = h1.w + (h2.w - h1.w) * t;   // h2 is OLDER: age must grow monotonically along the ribbon (the old sign made a sawtooth = radial slices)
+          const t = s / this.sub; const age = ((this.time - h1.t) + (h1.t - h2.t) * t) / this.life; this._cw = h1.w + (h2.w - h1.w) * t; this._ca = h1.arc + (h2.arc - h1.arc) * t;   // h2 is OLDER: age must grow monotonically along the ribbon (the old sign made a sawtooth = radial slices)
           for (let r = 0; r < R; r++) cr(h0.pts[r], h1.pts[r], h2.pts[r], h3.pts[r], t, row[r]);
           writeCol(age);
         }
       }
       const last = H[H.length - 1];
       for (let r = 0; r < R; r++) row[r].copy(last.pts[r]);
-      this._cw = 0; writeCol(1);
+      this._cw = 0; this._ca = last.arc; writeCol(1);
     }
     for (let c = 0; c < col; c++) { const f = col > 1 ? 1 - c / (col - 1) : 1; for (let r = 0; r < RO; r++) this.tail[c * RO + r] = f; }
     this.geo.attributes.aTail.needsUpdate = true;
     this.geo.setDrawRange(0, Math.max(0, (col - 1)) * (RO - 1) * 6);
-    this.geo.attributes.position.needsUpdate = true; this.geo.attributes.aAge.needsUpdate = true; this.geo.attributes.aSpan.needsUpdate = true; this.geo.attributes.aW.needsUpdate = true;
+    if (this.strands.length) this.buildStrands(this.gsOn ? Math.min(col, this.gsC) : 0);
+    this.geo.attributes.position.needsUpdate = true; this.geo.attributes.aAge.needsUpdate = true; this.geo.attributes.aSpan.needsUpdate = true; this.geo.attributes.aW.needsUpdate = true; this.geo.attributes.aArc.needsUpdate = true;
   }
-  _w(k, p, age, span) { this.pos[k * 3] = p.x; this.pos[k * 3 + 1] = p.y; this.pos[k * 3 + 2] = p.z; this.age[k] = age; this.span[k] = span; this.wgt[k] = this._cw ?? 1; }
+  buildStrands(col) {   // camera-facing strand ribbons: spine + tangent per column (5 vertices across, spread in the vertex shader)
+    const RW = this.gsRW, M = this.gsMeta;
+    for (let k = 0; k < this.strands.length; k++) {
+      const g = this.strands[k].geometry, A = this.gsSpine[k], P = g.attributes.position.array, T = g.attributes.aTan.array, AG = g.attributes.aAge.array, AR = g.attributes.aArc.array, TL = g.attributes.aTail.array, W = g.attributes.aW.array;
+      for (let c = 0; c < col; c++) {
+        const c0 = Math.max(0, c - 1), c1 = Math.min(col - 1, c + 1);
+        const tx = A[c1 * 3] - A[c0 * 3], ty = A[c1 * 3 + 1] - A[c0 * 3 + 1], tz = A[c1 * 3 + 2] - A[c0 * 3 + 2];
+        const tail = col > 1 ? 1 - c / (col - 1) : 1;
+        for (let r = 0; r < RW; r++) { const v = c * RW + r;
+          P[v * 3] = A[c * 3]; P[v * 3 + 1] = A[c * 3 + 1]; P[v * 3 + 2] = A[c * 3 + 2]; T[v * 3] = tx; T[v * 3 + 1] = ty; T[v * 3 + 2] = tz;
+          AG[v] = M[c * 3]; AR[v] = M[c * 3 + 1]; W[v] = M[c * 3 + 2]; TL[v] = tail; }
+      }
+      for (const nm of ['position', 'aTan', 'aAge', 'aArc', 'aTail', 'aW']) g.attributes[nm].needsUpdate = true;
+      g.setDrawRange(0, Math.max(0, col - 1) * (RW - 1) * 6);
+    }
+  }
+  _w(k, p, age, span) { this.pos[k * 3] = p.x; this.pos[k * 3 + 1] = p.y; this.pos[k * 3 + 2] = p.z; this.age[k] = age; this.span[k] = span; this.wgt[k] = this._cw ?? 1; this.arc[k] = this._ca ?? 0; }
 }
 
 // ---------------------------------------------------------------- particles (sparks / embers / dust / debris)
@@ -373,6 +509,8 @@ export class FX {
       const spK = Math.min(1, Math.max(0, (tipSp[bi] - 2.0) / 6.0));   // strength also follows blade speed
       tr.env = tr.env ?? 0; tr.env += ((tr.on ? spK : 0) - tr.env) * Math.min(1, dt * (tr.on ? 14 : 4.5)); if (!tr.on && tr.env < 0.03) tr.env = 0;
       tr.mat.uniforms.uIntensity.value = b.key === 'gs' ? 0.8 + weapons.tier * 0.35 : 0.65;
+      const ghostT = !human && THEME.uThemeRed.value < 0.5; tr.life = ghostT ? 0.75 : 0.46;   // bone ghostflame lingers a little longer
+      for (const sm of tr.strands) sm.visible = ghostT; tr.gsOn = ghostT;
       tr.push(b.pts, tr.env, dt); tr.distMesh.visible = !human;   // (no heat shimmer on a plain physical slash)
       if (tr.on && human) { tr.prevTip = b.pts[b.pts.length - 1].clone(); tr.prevPts = null; }   // vanilla: the trail alone - no element shed off the blade, no blade light
       else if (tr.on) {   // blood droplets flung off the blade, glowing red, falling
@@ -405,6 +543,41 @@ export class FX {
             this.gp.emit(p, v.clone().multiplyScalar(0.03).add(new THREE.Vector3((Math.random() - 0.5) * 0.4, Math.random() * 0.3, (Math.random() - 0.5) * 0.4)), 0.6 + Math.random() * 0.6, 10, 0.012 + Math.random() * 0.01); }
         }
         if (!player.berserk && sp > 4 && this.gp) {   // bone form: the swing tears spirit out of the air - shadow smoke and ectoplasm wisps left on the arc
+          {   // GHOSTFLAME (18:52): licking tongues torn off the swept arc - coherent strands born on the band between last frame's
+            // blade and this one (denser toward the tip), carried a little with the swing, rising and curling (kind 20.6), + embers
+            const P0 = tr.lastPts && tr.lastPts.length === b.pts.length ? tr.lastPts : null, N1 = b.pts.length - 1, sk = Math.min(1, (sp - 4) / 8);
+            const q = this._gq || (this._gq = new THREE.Vector3()), q2 = this._gq2 || (this._gq2 = new THREE.Vector3()), vv = this._gv || (this._gv = new THREE.Vector3());
+            if (tr.seed === undefined) tr.seed = Math.random() * 10;
+            const nm = GF.nmod(tr.time || 0, tr.seed);   // noise-modulated rate: never a constant stream
+            for (let i = 0, n = Math.floor(dt * 340 * (0.4 + 0.6 * sk) * nm * (b.key === 'gs' ? 1.3 : 1) + Math.random()); i < n; i++) {
+              const u = 0.35 + Math.pow(Math.random(), 0.55) * 0.65, k = Math.min(N1 - 1e-3, u * N1), i0 = Math.floor(k), f = k - i0;
+              q.copy(b.pts[i0]).lerp(b.pts[i0 + 1], f); if (P0) { q2.copy(P0[i0]).lerp(P0[i0 + 1], f); q.lerp(q2, Math.random()); }
+              vv.copy(v).multiplyScalar(0.015 + Math.random() * 0.025); vv.x += (Math.random() - 0.5) * 0.4; vv.y += 0.35 + Math.random() * 0.7; vv.z += (Math.random() - 0.5) * 0.5;
+              GF.tongue(this.gp, q, vv, { n: 12, len: 0.1, life: 0.32 + Math.random() * 0.22, size: 0.0012 + 0.0007 * u, jitter: 0.12 });
+            }
+            for (let i = 0, n = Math.floor(dt * 70 * sk * nm + Math.random()); i < n; i++) {   // flipbook flame licks (the baked fluid-sim fire atlas) rising off the outer arc, random t along the swept band
+              const u = 0.55 + Math.random() * 0.45, k = Math.min(N1 - 1e-3, u * N1), i0 = Math.floor(k), f = k - i0;
+              q.copy(b.pts[i0]).lerp(b.pts[i0 + 1], f); if (P0) { q2.copy(P0[i0]).lerp(P0[i0 + 1], f); q.lerp(q2, Math.random()); }
+              GF.flame(this.gp, q, vv.copy(v).multiplyScalar(0.03).add(q2.set((Math.random() - 0.5) * 0.3, 0.2 + Math.random() * 0.4, (Math.random() - 0.5) * 0.3)), 0.0045 + Math.random() * 0.0035, 0.26);
+            }
+            {   // DENSE STREAM LAYER (user 20:04): tens of thousands of fine soft points laid on the swept band (and past the tip),
+              // advected by the broad nested curl flow (kind 20.85) so they bunch into moving caustic filaments over the strands
+              // and spill off the tail as wisps. Distance LOD: full within 6 m, none beyond ~22 m (the strands / flipbooks stay)
+              const camD = this.camera ? this.camera.position.distanceTo(b.pts[N1]) : 0, lod = 1 - THREE.MathUtils.smoothstep(camD, 6, 22);
+              if (P0 && lod > 0.01) for (let i = 0, n = Math.min(3200, Math.floor(dt * 160000 * lod * sk * nm + Math.random())); i < n; i++) {
+                const u = 0.4 + Math.pow(Math.random(), 0.8) * 0.88, k = Math.min(N1 - 1e-3, Math.min(u, 1) * N1), i0 = Math.floor(k), f = k - i0;
+                q.copy(b.pts[i0]).lerp(b.pts[i0 + 1], f); q2.copy(P0[i0]).lerp(P0[i0 + 1], f); q.lerp(q2, Math.random());
+                if (u > 1) q.addScaledVector(vv.subVectors(b.pts[N1], b.pts[0]), u - 1);   // past the tip
+                q.x += (Math.random() - 0.5) * 0.018; q.y += (Math.random() - 0.5) * 0.018; q.z += (Math.random() - 0.5) * 0.018;   // a thin volume: the flow, not jitter, shapes it
+                vv.copy(v).multiplyScalar(0.03); vv.y += 0.19;
+                this.gp.emit(q, vv, 0.6 + Math.random() * 0.6, 20.85, 0.0011 + Math.random() * 0.0008);
+              }
+            }
+            for (let i = 0, n = Math.floor(dt * 12 * sk + Math.random()); i < n; i++) {   // a few sparse embers
+              const j = Math.min(N1 - 1, Math.floor((0.5 + Math.random() * 0.5) * N1)); q.copy(b.pts[j]).lerp(b.pts[j + 1], Math.random());
+              GF.ember(this.gp, q, vv.copy(v).multiplyScalar(0.12).add(q2.set((Math.random() - 0.5) * 1.2, 0.6 + Math.random() * 1.4, (Math.random() - 0.5) * 1.2)), 0.7, 0.0014);
+            }
+          }
           const fireK = 0;   // ectoplasm wisps / ember streaks off the arc removed: they read as velocity-stretched sticks; the buffed blade's fire (bladefire.js) carries the swing
           for (let i = 0; i < 18; i++) { const k = Math.random(), j = Math.min(b.pts.length - 2, Math.floor(k * (b.pts.length - 1))); const p = b.pts[j].clone().lerp(b.pts[j + 1], Math.random());
             this.gp.emit(p, v.clone().multiplyScalar(0.025).add(new THREE.Vector3((Math.random() - 0.5) * 0.3, Math.random() * 0.25, (Math.random() - 0.5) * 0.3)), 0.7 + Math.random() * 0.6, 10, 0.01 + Math.random() * 0.008); }
