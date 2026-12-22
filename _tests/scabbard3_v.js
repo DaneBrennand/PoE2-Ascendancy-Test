@@ -74,7 +74,7 @@ export default async function (T) {
     if (!pick && Math.max(...sw) < 1.5 && Math.max(c.R1.depth, c.L1.depth) <= 1.5) pick = cfg.hipPos.slice();
   }
   cfg.hipPos = pick || base; reinit(); await log('hip pick', JSON.stringify(cfg.hipPos));
-  await idle('gs', 6); await seq('gs', ['R1', 'L1']);
+  W.debugCaps = []; await idle('gs', 6); { const h = {}; for (const x of W.debugCaps) { const kk = x.split(':').slice(0, 3).join(':'); h[kk] = (h[kk] || 0) + 1; } await log('gs idle contacts (slot:capsule:sample -> substeps)', JSON.stringify(h), 'sheath th deg', Object.values(W.sheath).map((S) => (S.th.length() * 57.3).toFixed(2)).join('/')); } W.debugCaps = null; await seq('gs', ['R1', 'L1']);
   key('KeyF'); await sleep(0.1); key('KeyF', false); await sleep(1.8);
   await idle('dual', 10); await seq('dual', ['GS0', 'R1', 'L1']);
   key('KeyF'); await sleep(0.1); key('KeyF', false); await sleep(1.8);
@@ -97,9 +97,9 @@ export default async function (T) {
     view(bone('spine_2_jntBnd'), Math.PI, 0.1, 1.9); await sleep(0.3); await cap(p + '_back');
     view(bone('R_clavicle_jntBnd'), Math.PI * 0.75, 0.25, 0.85); await sleep(0.3); await cap(p + '_back_close');
   };
-  await shots('gs'); lit(); G.scene.add(kl, kt, hemi); await shots('gsLit'); G.scene.remove(kl, kt, hemi);
+  lit(); G.scene.add(kl, kt, hemi); await shots('gsLit'); G.scene.remove(kl, kt, hemi);
   ph.exit(); await sleep(0.3); key('KeyF'); await sleep(0.1); key('KeyF', false); await sleep(1.8);
   f = P.facingVec(new THREE.Vector3()); fy = Math.atan2(f.x, f.z); ph.enter(); await sleep(0.4);
-  await shots('dual');
+  lit(); G.scene.add(kl, kt, hemi); await shots('dualLit'); G.scene.remove(kl, kt, hemi);
   ph.exit();
 }
