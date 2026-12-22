@@ -12,7 +12,7 @@ import { Ragdoll } from './ragdoll.js';
 const FREE = /\/(swap|calm|berserk|stance|hurt|hurt_big)$/;
 // resource tuning (user 23 Dec: health + mana regenerate "moderately fast")
 export const BZ_HUMAN = 1.3;   // Berserk build-up in human form vs bone form (user 23 Dec 10:28: makes the human form viable)
-export const MANA = { WAVE: 6, NOVA: 22, SPLITTER: 30, SLASH: 1.5, SKILL_MIN: 10, DELAY: 0.6 };
+export const MANA = { WAVE: 6, NOVA: 22, SPLITTER: 10, SPLIT_TIER: 20, SPLIT_HIT: 12, SLASH: 1.5, SKILL_MIN: 10, DELAY: 0.6 };
 export const REGEN = { HP: 0.03, HP_DELAY: 2.5, MANA: 0.12, ES: 0.3, ES_DELAY: 2.0 };   // fractions of the max per second
 export const STUN = { PER_HP: 2.4, HEAVY: 1.5, EBB: 0.3, EBB_DELAY: 1.5, LOCK: 1.1 };   // a blow of 1/2.4 of your health fills it
 
@@ -36,6 +36,7 @@ export class Combat {
     this.hurtV = document.createElement('div'); this.hurtV.id = 'hurtv'; document.body.appendChild(this.hurtV);
     // mana (bone form): the magic skills need it up front (refused without - the orb flickers), every slash pays a
     // little (never refused); a heavy stun locks out everything but the hit reactions
+    player.onChargeTier = (t, a) => this.chargeTier(t, a); player.onSplitImpact = (t) => this.splitImpact(t);
     const orig = player.startAction.bind(player);
     player.startAction = (key, opts = {}) => {
       if (this.dead) return false;
@@ -65,6 +66,10 @@ export class Combat {
     if (mv.hits) return MANA.SLASH;                      // any slash: a little
     return 0;
   }
+  // (user 10:51) World Splitter in bone form: a little to start, a decent draw on every charge tier, some on the final blow.
+  //   Not enough for the next tier = the charge stops building and the chop comes down at the tier reached.
+  chargeTier(tier, a) { if (!this.boneForm() || !(a && a.mv && a.mv.splitter)) return true; return this.useMana(MANA.SPLIT_TIER); }
+  splitImpact() { if (this.boneForm()) this.useMana(Math.min(MANA.SPLIT_HIT, this.mana)); }
   useMana(n) { if (n <= 0) return true; if (this.mana < n) { this.manaBlink = 0.7; return false; } this.mana -= n; this.manaDelay = MANA.DELAY; return true; }
   // a magic projectile (wave) about to fire: paid from the mana pool in bone form, refused (no wave) without
   payProjectile() { return !this.boneForm() || this.useMana(MANA.WAVE); }
@@ -165,6 +170,7 @@ export class Combat {
     // stamina), mana after a shorter one since the last spend (no health regen in Berserk: its drain + lifesteal stay as they were); the shield recharges after a pause in bone form and
     // fades away in the other forms; the stun meter ebbs once you stop being hit
     this.hurtT += dt; this.stunT += dt; this.stunnedT = Math.max(0, this.stunnedT - dt);
+    { const a = this.player.action; if (a && a.charge && !a.charge.released) this.manaDelay = MANA.DELAY; }   // no mana recovery while a charge is held
     this.manaDelay = Math.max(0, this.manaDelay - dt); this.esDelay = Math.max(0, this.esDelay - dt);
     this.manaBlink = Math.max(0, this.manaBlink - rawDt); this.stunFlash = Math.max(0, this.stunFlash - rawDt * 1.5); this.esHit = Math.max(0, (this.esHit || 0) - rawDt * 3); this.healGlow = Math.max(0, (this.healGlow || 0) - rawDt * 1.5);
     if (!this.dead) {

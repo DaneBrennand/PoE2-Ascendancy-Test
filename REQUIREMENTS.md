@@ -837,3 +837,5 @@ UI
 - ✅ (10:41) Playtest starts with the Berserk meter half full (6 notches), no energy shield in human form; death/respawn returns to half; Berserk burn-out leaves it empty.
 - ✅ (10:41) Test area: the meter fills just by attacking (swings). Boss arena: only blows that land on the boss build it.
 - ✅ (10:42/10:46) Hits in human form take HP only, never Berserk notches (notches are spent in bone form and in Berserk only). Verified rules_bz_4.
+- ✅ (10:50) Berserk sustain: a landed hit pauses the decline (0.9 s) and puts a sliver back; in the boss arena a whiff slows it to 40%; in the test area every swing counts as a landed hit (8 s of swinging held the timer at 11.8; idle drains a notch a second). Verified bz_sustain_2.
+- ✅ (10:51) World Splitter mana (bone form): 10 to start, 20 per charge tier, 12 on the final blow; not enough mana for the next tier = the chop comes down at the tier reached; no mana recovery while charging. Verified split_mana_1.

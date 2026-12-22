@@ -316,8 +316,10 @@ export class Berserk {
   //    (and a landed blow puts a sliver back) but it always runs down; each hit taken still costs a notch; empty =
   //    you are thrown back to the bone form (main.js).
   addSwing(k = 1) {
+    // (user 10:50) while Berserk burns: in the test area an empty swing counts as a landed hit (the decline pauses);
+    //   in the boss arena a swing that misses only slows it (to 40%) - a landed blow pauses it
+    if (this.active) { if (this.arenaRules) this.slowT = Math.max(this.slowT || 0, 0.6); else this.pauseT = Math.max(this.pauseT, 0.75); return; }
     if (this.arenaRules) return;
-    if (this.active) { this.pauseT = 0.35; return; }
     if (this.ready) return;
     this.meter = Math.min(1, (this.meter || 0) + k / this.SWINGS_NEEDED);
     this.swings = this.meter * this.SWINGS_NEEDED;
@@ -325,7 +327,7 @@ export class Berserk {
   }
   addHit(power = 1) {
     if (!this.arenaRules) return;
-    if (this.active) { this.pauseT = 0.4; this.timer = Math.min(this.DURATION, this.timer + 0.05 * power); return; }
+    if (this.active) { this.pauseT = Math.max(this.pauseT, 0.9); this.timer = Math.min(this.DURATION, this.timer + 0.06 * power); return; }   // (10:50) a landed blow pauses the decline and puts a sliver back
     if (this.ready) return;
     this.meter = Math.min(1, (this.meter || 0) + 0.085 * power);
     this.swings = this.meter * this.SWINGS_NEEDED;
@@ -342,7 +344,7 @@ export class Berserk {
   }
   // death / reset: no effects, straight back to bone form; the meter back to its starting half (10:41)
   reset() {
-    this.active = false; this.ready = false; this.meter = this.START; this.swings = this.meter * this.SWINGS_NEEDED; this.timer = 0; this.pauseT = 0; this.hurt = 0; this.broken = false; this.redHold = 0; this.eyeLin = 0; this.eyeK = 0; this.flashT = 9; this.eyeFlash = 0;
+    this.active = false; this.ready = false; this.meter = this.START; this.swings = this.meter * this.SWINGS_NEEDED; this.timer = 0; this.pauseT = 0; this.slowT = 0; this.hurt = 0; this.broken = false; this.redHold = 0; this.eyeLin = 0; this.eyeK = 0; this.flashT = 9; this.eyeFlash = 0;
     THEME.uThemeRed.value = 0; this.k = 0;
     const show = (n, v) => { const o = this.char.root.getObjectByName(n); if (o) o.visible = v; };
     for (const n of ['BerserkHelmet', 'BerserkGorget', 'BerserkVisor']) show(n, false);
@@ -392,7 +394,7 @@ export class Berserk {
     // the transformation build-up is already the beast's: blood red and black, not ghost cyan (so the darkening, the
     // pulse and the inflowing streams are red from the first moment of the cast)
     { const a = player.action; if (a && /\/berserk$/.test(a.key) && a.mv.transformAt) THEME.uThemeRed.value = Math.max(THEME.uThemeRed.value, 0.35 * THREE.MathUtils.smoothstep(a.t, a.mv.transformAt * 0.55, a.mv.transformAt)); }   // a red undertone builds into the thrust; full red lands with the transform
-    if (this.active) { this.pauseT = Math.max(0, this.pauseT - dt); this.timer = Math.max(0, this.timer - dt * (this.pauseT > 0 ? 0.35 : 1)); }   // a notch a second; attacking slows it to a third, never stops it
+    if (this.active) { this.pauseT = Math.max(0, this.pauseT - dt); this.slowT = Math.max(0, (this.slowT || 0) - dt); this.timer = Math.max(0, this.timer - dt * (this.pauseT > 0 ? 0 : this.slowT > 0 ? 0.4 : 1)); }   // a notch a second; (10:50) a landed hit pauses it, a whiff slows it; stop attacking and it runs down
     this.notchFlash = Math.max(0, (this.notchFlash || 0) - dt * 3);
     // the "Berserk is ready" flash: a one-shot envelope, 65 ms attack, ~0.6 s decay
     this.flashT += dt; const ft = this.flashT;

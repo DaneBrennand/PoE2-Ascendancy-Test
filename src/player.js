@@ -676,14 +676,15 @@ export class Player {
       const C = mv.chop; const held = a.btn ? inp.down(a.btn) : false;
       a.charge.time += dt;
       for (let i = 0; i < C.tierT.length; i++) if (a.t >= C.tierT[i] && a.charge.tier < i + 1) {
-        const tier = i + 1; a.charge.tier = tier; this.weapons.setTier(tier); this.fx.tierUp(this, tier); inp.rumble(0.4 + tier * 0.25, 0.6, 160); this.events.push({ type: 'tier', tier });
+        const tier = i + 1; if (this.onChargeTier && !this.onChargeTier(tier, a)) { a.charge.dry = true; break; }   // (user 10:51) each World Splitter charge costs mana (combat.js); dry = released below
+        a.charge.tier = tier; this.weapons.setTier(tier); this.fx.tierUp(this, tier); inp.rumble(0.4 + tier * 0.25, 0.6, 160); this.events.push({ type: 'tier', tier });
       }
       if (!this.human) {   // (human form: no glow pulse, no darkening world - a plain, heavy wind-up)
         this.weapons.chargeGlow(a.charge.time);
         this.fx.post.dark = Math.max(this.fx.post.dark || 0, Math.min(1, a.charge.time / C.max) * 0.55);   // the world dims and hardens as the power builds
       }
       if (a.t >= C.loop[1]) a.t = C.loop[0] + ((a.t - C.loop[1]) % (C.loop[1] - C.loop[0]));
-      if ((!held && a.el > 0.15) || a.charge.time > C.max) {
+      if ((!held && a.el > 0.15) || a.charge.time > C.max || a.charge.dry) {
         a.charge.released = true; this.events.push({ type: 'release', tier: a.charge.tier });
         this.snapshot(a.t < 1.0 ? 0.2 : 0.14); a.t = C.endAt; a.dir.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)); rate = this.rateAt(mv, a.t);
       }
@@ -695,7 +696,8 @@ export class Player {
         if (held && a.charge.time < mv.charge.max) {
           rate = 0; a.t = mv.charge.holdAt; a.charge.time += dt;
           const tier = a.charge.time >= mv.charge.tiers[1] ? 2 : a.charge.time >= mv.charge.tiers[0] ? 1 : 0;
-          if (tier > a.charge.tier) { a.charge.tier = tier; this.weapons.setTier(tier); this.fx.tierUp(this, tier); inp.rumble(0.4 + tier * 0.25, 0.6, 160); this.events.push({ type: 'tier', tier }); }
+          if (tier > a.charge.tier && this.onChargeTier && !this.onChargeTier(tier, a)) a.charge.time = mv.charge.max;   // out of mana: release
+          else if (tier > a.charge.tier) { a.charge.tier = tier; this.weapons.setTier(tier); this.fx.tierUp(this, tier); inp.rumble(0.4 + tier * 0.25, 0.6, 160); this.events.push({ type: 'tier', tier }); }
           if (!this.human) this.weapons.chargeGlow(a.charge.time);
         } else { a.charge.released = true; this.events.push({ type: 'release', tier: a.charge.tier }); }
       } else if (!held && a.el > 0.12) a.charge.releasedEarly = true;
@@ -813,7 +815,7 @@ export class Player {
       const touched = Math.min(...dys) <= 0.02;
       const bottomed = prev && moved && a.t >= mv.impactAt - 0.04 && tipDy > prev.dy + 0.01;   // a blade that never reaches the floor: rising again
       if (touched || bottomed || a.t >= mv.impactAt + 0.12) {
-        a.impactDone = true; a.charge.done = true;
+        a.impactDone = true; a.charge.done = true; if (this.onSplitImpact) this.onSplitImpact(a.charge.tier);
         const tier = a.charge.tier; a.splitLen = this.weapons.gsLen(this.weapons.tier);
         // the touch point: where the tip crossed the floor between the last frame and this one
         const contact = prev && prev.dy > 0 && tipDy < prev.dy ? prev.tip.clone().lerp(tip, Math.min(1, prev.dy / Math.max(prev.dy - tipDy, 1e-4))) : tip.clone();
