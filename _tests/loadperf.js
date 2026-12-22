@@ -11,6 +11,8 @@ export default async function (T) {
     for (const p of G.renderer.info.programs) { const fs = gl.getShaderSource(p.fragmentShader) || '', vs = gl.getShaderSource(p.vertexShader) || '';
       rows.push([T2 && T2.has(p) ? Math.round(T2.get(p)) : -1, p.name, fs.length, vs.length, (p.cacheKey || '').slice(0, 60)]); }
     rows.sort((a, b) => b[0] - a[0]); await log('PROGS', JSON.stringify(rows)); }
+  await log('stuck', JSON.stringify(window.__progStuck || null));
+  if (location.search.includes('lponly')) return;
   await sleep(1.5);
   const pf = async (tag, s = 3) => { const r = await perf(s); await log('perf', tag, JSON.stringify(r)); };
   await pf('hub idle');

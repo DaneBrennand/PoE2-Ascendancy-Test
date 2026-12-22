@@ -51,5 +51,5 @@ export function programsReady(R, timeoutMs = 15000) {
   const T = window.__progTimes = window.__progTimes || new Map();   // (perf3 profiling) when each program finished linking
   return new Promise((res) => { const poll = () => { const now = performance.now() - t0; for (const p of R.info.programs) if (!T.has(p) && p.isReady()) T.set(p, now);
     const pending = R.info.programs.filter((p) => !p.isReady()).length;
-    if (pending === 0 || performance.now() - t0 > timeoutMs) res(pending); else setTimeout(poll, 8); }; poll(); });
+    if (pending === 0 || performance.now() - t0 > timeoutMs) { window.__progStuck = R.info.programs.filter((p) => !p.isReady()).map((p) => [p.name, p.cacheKey.slice(0, 200)]); res(pending); } else setTimeout(poll, 8); }; poll(); });
 }

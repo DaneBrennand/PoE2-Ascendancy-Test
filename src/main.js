@@ -925,7 +925,7 @@ mark('pre-boss'); await bossReady; mark('boss'); if (boss) sfx.attachBoss(boss);
   { const texs = new Set(); for (const sc of [scene, fxScene, DISTORT_SCENE]) sc.traverse((o) => { for (const m of [].concat(o.material || [])) { for (const v of Object.values(m)) if (v && v.isTexture) texs.add(v); if (m.uniforms) for (const u of Object.values(m.uniforms)) if (u && u.value && u.value.isTexture) texs.add(u.value); } });
     for (const t of texs) if (t.image && !t.isRenderTargetTexture) renderer.initTexture(t); }
   lpStage('tex-init');
-  const notReady = await programsReady(renderer, 20000); if (notReady) console.warn('programs still linking after 20 s:', notReady);   // never wait forever on the driver
+  const notReady = await programsReady(renderer, +params.get('progwait') || 20000); if (notReady) console.warn('programs still linking after 20 s:', notReady);   // never wait forever on the driver
   renderer.setRenderTarget(null); mark('compiled'); lpStage('compiled');
   if (LP) lpSync(), lpStage('compiled-sync');
   let lpRBD = null; if (LP) { lpRBD = renderer.renderBufferDirect; const rbd = lpRBD; const rr = renderer.render; let inner = null;   // which draw still creates a program
