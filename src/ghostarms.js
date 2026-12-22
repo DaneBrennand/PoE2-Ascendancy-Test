@@ -332,7 +332,8 @@ export class GhostArms {
     const P = this.clipParams(tau, A); A.tn -= 0.14; const Pw = this.clipParams(tau - 0.14, A); A.tn -= 0.1; const Pf = this.clipParams(tau - 0.24, A); A.tn += 0.24;   // wrist / fingers lag
     if (em > 0) for (const Q of [P, Pw, Pf]) for (let j = 0; j < 7; j++) Q[j] += (EMERGE[j] - Q[j]) * em;   // growing out of the crack: folded, fist closed, unfurling as it rises
     if (this.dbg) { P.fill(0); Pw.fill(0); Pf.fill(0); P[3] = Pw[3] = Pf[3] = 0.3; Pf[6] = this.dbg.grip; }   // (dev: hand open/close strip)
-    const lean = c(P[0], -0.2, 0.75), swipe = c(P[1], -0.7, 0.7), twist = c(P[2], -0.5, 0.5);
+    const lean = c(P[0], -0.15, 0.55), swipe = c(P[1], -0.6, 0.6), twist = c(P[2], -0.5, 0.5);
+    const elbowMax = c(1.25 - Math.max(0, lean) * 1.1 - Math.abs(swipe) * 0.4, 0.25, 1.25);   // the forearm never ends up pointing at the floor (arm reaches up / out)
     const rot = (i, ax, ang) => W[i].multiply(_m.makeRotationAxis(ax, ang));
     // per-digit curl: own timing + twitch (per arm)
     const g = [];
@@ -349,7 +350,7 @@ export class GhostArms {
       else W[k].multiplyMatrices(W[p], R.L[k]);
       const ci = R.coreIdx[k];
       if (ci === 0) rot(k, R.upperTw, c(P[2] * 0.8 + P[5] * 0.3, -0.6, 0.6));                    // shoulder roll
-      else if (ci === 1) rot(k, R.elbow, c(P[3], 0.0, 1.25));                                  // + the bind's ~32 deg: ~32-105 deg
+      else if (ci === 1) rot(k, R.elbow, c(P[3], 0.0, elbowMax));                                  // + the bind's ~32 deg: ~32-105 deg
       else if (ci === 2) { rot(k, R.wristAx, c(Pw[4], -0.45, 0.95)); rot(k, R.wristTw, roll); }
       else if (ci >= 3) { const d = (ci - 3) / 3 | 0, kk = (ci - 3) % 3;
         rot(k, R.curl[ci], (kk === 0 ? 0.9 : 1.15) * g[d] + 0.12);                              // at the real knuckle, about its authored hinge axis
