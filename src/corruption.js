@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { themeShader, themeColor, THEME, elementRed, ELEMENT, ghostArr, ghostHex } from './theme.js';
 import { GF_GLSL, GF, GhostRibbons } from './ghostflame.js';
+import { DISTORT_SCENE } from './fx.js';   // (circular import: only read in the constructor, after fx.js has evaluated)
 const THEME_RED = () => elementRed();
 
 // AgX desaturates very bright reds toward pink/white, so corruption colours stay deep and saturated; bloom carries the glow
@@ -226,8 +227,8 @@ export class Corruption {
     }
     this.waves = [];
     // GHOSTFLAME ribbons (the approved swing method, 20:27): 7 per wave slot streaming off the crescent's edge, 32 per nova ring
-    this.gfWave = new GhostRibbons(scene, { n: 6 * 7, cols: 36, life: 0.7, width: 0.17, rise: 0.55, billow: 1.0, intensity: 0.75 });
-    this.gfNova = new GhostRibbons(scene, { n: 64, cols: 30, life: 0.6, width: 0.16, rise: 0.75, billow: 0.9, intensity: 0.7 });
+    this.gfWave = new GhostRibbons(scene, { n: 6 * 7, cols: 36, life: 0.7, width: 0.15, rise: 0.5, billow: 0.9, intensity: 0.6, distortScene: DISTORT_SCENE });
+    this.gfNova = new GhostRibbons(scene, { n: 64, cols: 12, life: 1.0, width: 0.2, rise: 0.9, billow: 1.0, intensity: 0.65, distortScene: DISTORT_SCENE });
     // slash marks at hit points (thin crescents that flash and fade)
     this.marks = [];
     for (let i = 0; i < 6; i++) { const m = new THREE.Mesh(this.waveGeo, wm.clone()); m.visible = false; m.frustumCulled = false; m.userData.noVelocity = true; scene.add(m); this.marks.push({ m, t: 1, dur: 1 }); }
@@ -258,7 +259,7 @@ export class Corruption {
     w.p0 = m.position.clone().addScaledVector(fwd, -0.5);   // the blade's impact point (where the rend's scar starts)
     slot.w = w; this.waves.push(w);
     slot.el.value = w.red ? 1 : 0;   // the blade keeps the element it was launched in
-    w.gf = !w.red && !groundRun && !rend; slot.gf.value = w.gf ? 1 : 0;
+    w.gf = !w.red && !groundRun && !rend; slot.gf.value = 0;   // (20:40) the crisp crescent blade stays as the core (its own shader); the ghostflame is layered on it
     { const si = this.wavePool.indexOf(slot); for (let j = 0; j < 7; j++) this.gfWave.cut(si * 7 + j); }
     if (groundRun) this.startCut(w);
     if (!quiet) { this.fx.flashLight(m.position, 0xff3a18, 10 * power, 6, 0.18); this.fx.addShake(0.08 * power); }
@@ -577,7 +578,7 @@ export class Corruption {
     const S = { c: center.clone(), g: groundY, R: 0.6, speed: 17, Rmax: 22, t: 0, player, alive, hit: new Set(), lastBurst: -9, red: el.value > 0.5,
       mesh, mini: !!mini, thick: 1, dens: 1, dmg: 165, push: 8, xp: 1, ...(mini || {}) };
     S.red = el.value > 0.5;
-    { const U = mesh.material.uniforms; U.uGF.value = S.red ? 0 : 1; U.uPer.value = S.mini ? 56 : 120; }   // bone: the ghostflame ring of fire
+    { const U = mesh.material.uniforms; U.uGF.value = 0; U.uPer.value = S.mini ? 56 : 120; }   // (20:39) the defined blade ring stays the core; ghostflame ribbons are layered on it (ringStep)
     if (mini) this.miniS = S; else this.novaS = S;
     for (let j = 0; j < 32; j++) this.gfNova.cut((S.mini ? 0 : 32) + j);
     mesh.position.copy(center); mesh.visible = true;
@@ -604,9 +605,8 @@ export class Corruption {
         continue;
       }
       if (!gp) continue;
-      if (!n.red && (i & 1) === 0) {   // GHOSTFLAME ribbons: one per two sectors, trailing the expanding ring, billowing up off it
-        const a2 = a + Math.sin(n.t * 2.1 + i) * 0.04, j = (n.mini ? 0 : 32) + (i >> 1) % 32;
-        this.gfNova.push(j, _v.set(n.c.x + Math.sin(a2) * (n.R - 0.15), n.g + 0.12 + 0.18 * (0.5 + 0.5 * Math.sin(i * 1.7 + n.t * 3.0)), n.c.z + Math.cos(a2) * (n.R - 0.15)), fade);
+      if (!n.red && (i & 1) === 0) {   // dense caustic stream points riding the ring (distance LOD)
+        _v.set(n.c.x + Math.sin(a) * n.R, n.g + 0.3, n.c.z + Math.cos(a) * n.R);
         const lod = 1 - THREE.MathUtils.smoothstep(this.camera.position.distanceTo(_v), 6, 22);
         if (lod > 0.01) for (let q = 0, nq = Math.min(160, Math.floor(dt * 5200 * lod * fade * n.dens + Math.random())); q < nq; q++) {   // dense caustic stream points riding the ring
           const aj = a + (Math.random() - 0.5) * (Math.PI * 2 / 24), rj = n.R - Math.random() * 0.35;
@@ -652,6 +652,19 @@ export class Corruption {
         if (Math.random() < 0.5 * fade * dt * 60) gp.emit(p.clone().add(new THREE.Vector3(rnd(0.3), rnd(0.5) - 0.3, rnd(0.3))), new THREE.Vector3(Math.sin(a), 0.2, Math.cos(a)).multiplyScalar(n.speed * 0.35), 0.7 + Math.random() * 0.6, 21, 0.004 + Math.random() * 0.003);
       }
     }
+    if (!n.red) {   // GHOSTFLAME ring: 3 layers x 8 curling flame-ribbon segments laid along the ring at different radii / heights / lags,
+      // rebuilt each frame (setStrip): billow, rise and erode with the ring's progress; soft against the floor (depth fade)
+      const base = n.mini ? 0 : 32, kk = Math.min(1, n.R / n.Rmax);
+      for (let l = 0; l < 3; l++) for (let sg = 0; sg < 8; sg++) {
+        const j = base + l * 8 + sg, a0 = (sg + 0.5 * l + 0.25 * Math.sin(n.t * 0.9 + j)) / 8 * Math.PI * 2, span = (0.7 + 0.25 * Math.sin(j * 1.3)) / 8 * Math.PI * 2;
+        const rr = n.R - (0.15 + 0.45 * l) * (n.mini ? 0.6 : 1), hh = n.g + (0.12 + 0.22 * l) * (n.mini ? 0.7 : 1);
+        const pts = [], ages = [], arcs = [];
+        for (let q = 0; q < 10; q++) { const u = q / 9, aa = a0 + span * u;
+          const al = n.alive[Math.floor(((aa / (Math.PI * 2)) % 1 + 1) % 1 * 48)]; if (al <= 0) break;
+          pts.push(new THREE.Vector3(n.c.x + Math.sin(aa) * rr, hh + 0.12 * Math.sin(aa * 5 + n.t * 3 + l), n.c.z + Math.cos(aa) * rr)); ages.push(Math.min(0.95, 0.08 + 0.55 * kk + 0.3 * u)); arcs.push(aa * 7 + l * 13); }
+        if (pts.length >= 2) this.gfNova.setStrip(j, pts, ages, arcs, Math.pow(Math.max(0, 1 - kk), 0.7) * Math.min(1, n.t / 0.08)); else this.gfNova.cut(j);
+      }
+    }
     if (world) for (const d of world.dummies) {
       if (n.hit.has(d)) continue;
       const dist = Math.hypot(d.pos.x - n.c.x, d.pos.z - n.c.z);
@@ -666,7 +679,7 @@ export class Corruption {
       }
     }
     if (gp) gp.forceRed = null;
-    if (k >= 1 || n.alive.every((x) => x <= 0)) { if (n.mini) this.miniS = null; else this.novaS = null; n.mesh.visible = false; }
+    if (k >= 1 || n.alive.every((x) => x <= 0)) { if (n.mini) this.miniS = null; else this.novaS = null; n.mesh.visible = false; for (let j = 0; j < 24; j++) this.gfNova.cut((n.mini ? 0 : 32) + j); }
   }
   // the small (X) nova striking something: a tight burst of fine crackle points in its element, nothing round or soft
   miniHitFx(pos, red, fade) {
@@ -876,12 +889,12 @@ export class Corruption {
       if (Math.random() < (w.gf ? 0.25 : 0.8)) this.boltAlong(w);
       if (w.gf) {   // GHOSTFLAME ribbons streaming off the crescent's leading edge + the dense caustic stream layer (distance LOD)
         const si = this.wavePool.indexOf(w.slot);
-        for (let j = 0; j < 7; j++) { const a = -0.95 + 1.9 * j / 6 + Math.sin(this.time * 1.7 + j * 2.3) * 0.05, r0 = 0.88 + 0.08 * Math.sin(this.time * 2.3 + j);
+        for (let j = 0; j < 7; j++) { const a = -0.95 + 1.9 * j / 6 + Math.sin(this.time * 1.7 + j * 2.3) * 0.05, r0 = 0.62 + 0.1 * Math.sin(this.time * 2.3 + j);   // off the trailing edge
           const p = _v.set(Math.cos(a) * r0, Math.sin(a), 0).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position);
           this.gfWave.push(si * 7 + j, p, fade * Math.pow(Math.max(0, Math.cos(a * 1.2)), 0.5)); }
         const gp = this.fx.gp, lod = 1 - THREE.MathUtils.smoothstep(this.camera.position.distanceTo(m.position), 6, 22);
-        if (gp && lod > 0.01) for (let i = 0, n = Math.min(2600, Math.floor(dt * 90000 * lod * fade + Math.random())); i < n; i++) {
-          const a = rnd(1.1), r0 = 0.6 + Math.random() * 0.45; const p = _v.set(Math.cos(a) * r0, Math.sin(a), rnd(0.04)).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position).addScaledVector(w.vel, -dt * Math.random());
+        if (gp && lod > 0.01) for (let i = 0, n = Math.min(1800, Math.floor(dt * 45000 * lod * fade + Math.random())); i < n; i++) {
+          const a = rnd(1.1), r0 = 0.45 + Math.random() * 0.4; const p = _v.set(Math.cos(a) * r0, Math.sin(a), rnd(0.04)).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position).addScaledVector(w.vel, -dt * Math.random());
           gp.emit(p, _w.copy(w.vel).multiplyScalar(0.03).add(_u.set(rnd(0.05), 0.2, rnd(0.05))), 0.6 + Math.random() * 0.6, 20.85, 0.0011 + Math.random() * 0.0008);
         }
       }

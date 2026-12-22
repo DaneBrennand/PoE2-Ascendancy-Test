@@ -85,6 +85,8 @@ export const GF = {
   ember(gp, p, vel, life = 0.8, size = 0.0016) { if (gp) gp.emit(p, vel, life * (0.6 + 0.8 * Math.random()), GF.EMBER, size * (0.7 + 0.6 * Math.random())); },
 };
 
+// scene depth for soft fades (set each frame by main.js through fx.js TRAIL_DEPTH, which IS this object)
+export const GF_DEPTH = { tTDepth: { value: null }, uTScreen: { value: new THREE.Vector2(1, 1) }, uTNear: { value: 0.05 }, uTFar: { value: 600 } };
 // ---- (d) GhostRibbons: the approved swing method (user 20:27) as a reusable emitter. n soft, camera-facing smoky flame
 // ribbons, each trailing behind a moving spine point that the effect pushes every frame (a point on a wave's edge, a nova
 // ring, an eye, a bone...). The vertex shader billows the spine with large-scale 3D value noise growing with age, lifts it,
@@ -94,7 +96,7 @@ export const GF = {
 const RIB_VS = /* glsl */`
   attribute vec3 aTan; attribute float aSide; attribute float aAge; attribute float aArc; attribute float aTail; attribute float aW; attribute float aK;
   uniform float uTime, uRise, uWidth, uBillow;
-  varying float vAge, vSide, vTail, vW, vArc, vFace, vK;
+  varying float vAge, vSide, vTail, vW, vArc, vFace, vK; varying vec3 vScr;
   float h1(float n){ return fract(sin(n) * 43758.5453); }
   float vn3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); float n = i.x + i.y * 57.0 + i.z * 113.0;
     return mix(mix(mix(h1(n), h1(n + 1.0), f.x), mix(h1(n + 57.0), h1(n + 58.0), f.x), f.y),
@@ -113,11 +115,15 @@ const RIB_VS = /* glsl */`
     vFace = smoothstep(0.08, 0.35, bl);
     float w = uWidth * (0.55 + 1.7 * a) * (0.8 + 0.45 * fract(k * 0.618 + 0.3));
     p += B * aSide * w;
-    gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+    gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); vScr = gl_Position.xyw;
   }`;
-const RIB_FS = GHOST_GLSL + GF_GLSL + /* glsl */`
-  uniform float uTime, uIntensity; varying float vAge, vSide, vTail, vW, vArc, vFace, vK;
+const RIB_FS = '#include <packing>\n' + GHOST_GLSL + GF_GLSL + /* glsl */`
+  uniform float uTime, uIntensity, uDist; uniform sampler2D tTDepth; uniform float uTNear, uTFar; varying float vAge, vSide, vTail, vW, vArc, vFace, vK; varying vec3 vScr;
   void main(){
+    // soft fade against the scene depth: nothing ever visibly cuts into the floor / walls / bodies
+    vec2 suv = vScr.xy / vScr.z * 0.5 + 0.5;
+    float sZ = perspectiveDepthToViewZ(texture2D(tTDepth, suv).r, uTNear, uTFar), mZ = perspectiveDepthToViewZ(gl_FragCoord.z, uTNear, uTFar);
+    float soft = clamp((mZ - sZ) / 0.3, 0.0, 1.0);
     float k = vK, age = clamp(vAge, 0.0, 1.0), x = vSide;
     vec2 p2 = vec2(vArc * 0.9 + mod(k, 17.0) * 7.3, x * 0.9 + age * 1.7 - uTime * 0.45);
     vec2 w2 = vec2(gfF(p2 * 0.4 + vec2(0.0, uTime * 0.1), 0.0), gfF(p2 * 0.4 + vec2(9.2, 4.1 - uTime * 0.08), 0.0)) - 0.5;
@@ -129,15 +135,18 @@ const RIB_FS = GHOST_GLSL + GF_GLSL + /* glsl */`
     float erode = smoothstep(0.3 + 0.35 * age, 0.68 + 0.2 * age, n + prof * 0.15);
     float fine = gfF(vec2(vArc * 4.2 + mod(k, 11.0) * 3.1, x * 1.8 - uTime * 1.1 + age * 2.0) + w2 * 1.6, 0.0);
     erode *= 0.35 + 0.9 * smoothstep(0.3, 0.8, fine);
-    float body = prof * erode * ends * clamp(vW, 0.0, 1.0) * vFace;
-    float spine = exp(-x * x * 30.0) * smoothstep(0.45, 0.8, n) * ends * clamp(vW, 0.0, 1.0) * vFace * (1.0 - smoothstep(0.05, 0.5, age));
+    float body = prof * erode * ends * clamp(vW, 0.0, 1.0) * vFace * soft;
+    float spine = exp(-x * x * 30.0) * smoothstep(0.45, 0.8, n) * ends * clamp(vW, 0.0, 1.0) * vFace * soft * (1.0 - smoothstep(0.05, 0.5, age));
     float I = uIntensity * (0.9 + 0.1 * sin(uTime * 17.0 + k * 2.3));
     vec3 col = (gfRampRed(body * 0.42) * body * 0.5 + gfRampRed(0.9 + spine * 0.3) * spine * 0.45) * I;
+    if (uDist > 0.5) {   // the heat-shimmer twin (distortion pass): rg = refraction offset, b = mask
+      vec2 fc = gl_FragCoord.xy * 0.05; vec2 rip = vec2(gfN(fc + vec2(0.0, -uTime * 5.0), 0.0) - 0.5, gfN(fc * 1.13 + vec2(7.3, -uTime * 6.1), 0.0) - 0.5);
+      float m = clamp(body * 1.3 + spine, 0.0, 1.0); gl_FragColor = vec4(rip * 2.2 * m, m, 1.0); return; }
     gl_FragColor = vec4(ghostify(col, 1.0), body * 0.06);
   }`;
 export class GhostRibbons {
   // n ribbons x cols samples; life (s); width / rise (m); billow (x the swing's); intensity
-  constructor(scene, { n = 8, cols = 40, life = 0.75, width = 0.135, rise = 0.56, billow = 1, intensity = 0.8 } = {}) {
+  constructor(scene, { n = 8, cols = 40, life = 0.75, width = 0.135, rise = 0.56, billow = 1, intensity = 0.8, distortScene = null } = {}) {
     this.n = n; this.C = cols; this.RW = 5; this.life = life; this.time = 0; this.hist = Array.from({ length: n }, () => []); this.arc = new Float32Array(n);
     const NV = n * cols * this.RW, g = new THREE.BufferGeometry();
     this.A = {}; for (const [nm, sz] of [['position', 3], ['aTan', 3], ['aAge', 1], ['aArc', 1], ['aTail', 1], ['aW', 1]]) { this.A[nm] = new Float32Array(NV * sz); g.setAttribute(nm, new THREE.BufferAttribute(this.A[nm], sz).setUsage(THREE.DynamicDrawUsage)); }
@@ -145,10 +154,14 @@ export class GhostRibbons {
     for (let k = 0; k < n; k++) for (let c = 0; c < cols; c++) for (let r = 0; r < this.RW; r++) { const v = (k * cols + c) * this.RW + r; side[v] = -1 + 2 * r / (this.RW - 1); kk[v] = k; }
     for (let k = 0; k < n; k++) for (let c = 0; c < cols - 1; c++) for (let r = 0; r < this.RW - 1; r++) { const a = (k * cols + c) * this.RW + r, b = a + 1, d = a + this.RW, e = d + 1; idx.push(a, d, b, b, d, e); }
     g.setAttribute('aSide', new THREE.BufferAttribute(side, 1)); g.setAttribute('aK', new THREE.BufferAttribute(kk, 1)); g.setIndex(idx);
-    this.U = { uTime: { value: 0 }, uRise: { value: rise }, uWidth: { value: width }, uBillow: { value: billow }, uIntensity: { value: intensity } };
+    this.U = { uTime: { value: 0 }, uRise: { value: rise }, uWidth: { value: width }, uBillow: { value: billow }, uIntensity: { value: intensity }, uDist: { value: 0 }, ...GF_DEPTH };
     this.mat = new THREE.ShaderMaterial({ vertexShader: RIB_VS, fragmentShader: RIB_FS, uniforms: this.U, transparent: true, depthWrite: false, side: THREE.DoubleSide,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
     this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.userData.noVelocity = true; this.geo = g; scene.add(this.mesh);
+    if (distortScene) {   // heat shimmer: the same ribbons drawn into the distortion pass (fx.js DISTORT_SCENE)
+      this.dmat = new THREE.ShaderMaterial({ vertexShader: RIB_VS, fragmentShader: RIB_FS, uniforms: { ...this.U, uDist: { value: 1 } }, transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+      this.dmesh = new THREE.Mesh(g, this.dmat); this.dmesh.frustumCulled = false; distortScene.add(this.dmesh);
+    }
   }
   // this frame's spine point of ribbon k (w: 0..1 strength - fade in / out with it)
   // drift (optional Vector3, m/s): the sample keeps moving after it is laid (a static source still streams: eyes, a burning body)
@@ -160,6 +173,11 @@ export class GhostRibbons {
     H.unshift({ p: p.clone(), t: this.time, c: this.time, w, arc: this.arc[k], d: drift ? drift.clone() : null });
   }
   cut(k) { this.hist[k].length = 0; }
+  // a whole ribbon given at once (a ring segment rebuilt every frame): pts newest -> oldest, ages 0..1, arcs (noise coordinate)
+  setStrip(k, pts, ages, arcs, w = 1) {
+    const H = this.hist[k]; H.length = 0;
+    for (let i = 0; i < pts.length && i < this.C; i++) H.push({ p: pts[i], t: this.time - ages[i] * this.life, c: 0, w, arc: arcs[i], d: null });
+  }
   update(dt) {
     this.time += dt; this.U.uTime.value = this.time;
     const A = this.A, RW = this.RW, C = this.C; let any = false;
@@ -178,6 +196,6 @@ export class GhostRibbons {
       }
     }
     for (const nm in A) this.geo.attributes[nm].needsUpdate = true;
-    this.mesh.visible = any;
+    this.mesh.visible = any; this.geo.setDrawRange(0, any ? Infinity : 0);   // (empty: the distortion pass stays off)
   }
 }

@@ -2,7 +2,7 @@
 // (shockwave ring, crack decal, debris, dust), stance-swap flashes, camera shake + hitstop.
 import * as THREE from 'three';
 import { Corruption } from './corruption.js';
-import { GF_GLSL, GF, GhostRibbons } from './ghostflame.js';
+import { GF_GLSL, GF, GhostRibbons, GF_DEPTH } from './ghostflame.js';
 import { THEME, GHOST_GLSL, themeColor, ghostK } from './theme.js';
 import { Vanilla, VANILLA } from './vanilla.js';
 import { WindBlast } from './windblast.js';
@@ -244,7 +244,7 @@ const TRAIL_DIST_FS = '#include <packing>\n' + TRAIL_SHAPE + TRAIL_GF + /* glsl 
     vec2 rip = vec2(n2(vWorld.xz * 11.0 + vWorld.y * 7.0 + uTime * 7.0), n2(vWorld.zy * 13.0 - vWorld.x * 5.0 - uTime * 8.0)) - 0.5;
     gl_FragColor = vec4(rip * 2.0 * m, m, 1.0); }`;   // rg: signed shimmer offset, b: mask
 export const DISTORT_SCENE = new THREE.Scene();
-export const TRAIL_DEPTH = { tTDepth: { value: null }, uTScreen: { value: new THREE.Vector2(1, 1) }, uTNear: { value: 0.05 }, uTFar: { value: 600 } };
+export const TRAIL_DEPTH = GF_DEPTH;   // (the ghostflame ribbons' soft depth fade reads it)
 export const DIST_DEPTH = { tDepth: { value: null }, uScreen: { value: new THREE.Vector2(1, 1) }, uNear: { value: 0.05 }, uFar: { value: 600 } };
 
 class SwipeTrail {
