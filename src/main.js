@@ -277,11 +277,11 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.
 composer.addPass(new OutputPass());
 // final grade: subtle radial chromatic aberration, smooth vignette, fine grain + dither (no visible ring / banding)
 const gradePass = new ShaderPass({ uniforms: { uThemeRed: { value: 0 }, uGlow0: { value: new THREE.Vector4() }, uGlow1: { value: new THREE.Vector4() }, tDiffuse: { value: null }, uStrength: { value: 0.3 }, uCA: { value: 0.0018 }, uTime: { value: 0 }, uPulse: { value: 0 }, uFlash: { value: 0 },
-    tDepth: { value: null }, uNear: { value: 0.05 }, uFar: { value: 600 }, uAspect: { value: 1 }, uEye0: { value: new THREE.Vector4() }, uEye1: { value: new THREE.Vector4() }, uEyeBurst: { value: 0 }, uEyeCore: { value: 1 }, uEyeLen: { value: 1 }, uEyeCyan: { value: 0 }, uDark: { value: 0 }, uBurst: { value: new THREE.Vector4() } },
+    tDepth: { value: null }, uNear: { value: 0.05 }, uFar: { value: 600 }, uAspect: { value: 1 }, uEye0: { value: new THREE.Vector4() }, uEye1: { value: new THREE.Vector4() }, uEyeBurst: { value: 0 }, uEyeCore: { value: 1 }, uEyeLen: { value: 1 }, uEyeCyan: { value: 0 }, uEyeReady: { value: 0 }, uEyeSize: { value: 0.06 }, uDark: { value: 0 }, uBurst: { value: new THREE.Vector4() } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
   fragmentShader: `#include <packing>
     uniform sampler2D tDiffuse; uniform float uStrength; uniform float uCA; uniform float uTime; uniform float uPulse; uniform float uFlash; varying vec2 vUv;
-    uniform sampler2D tDepth; uniform float uNear, uFar, uAspect, uEyeBurst, uEyeCore, uEyeLen, uEyeCyan, uDark; uniform vec4 uBurst; uniform vec4 uEye0, uEye1;   // eye: xy = screen uv, z = view distance, w = intensity
+    uniform sampler2D tDepth; uniform float uNear, uFar, uAspect, uEyeBurst, uEyeCore, uEyeLen, uEyeCyan, uEyeReady, uEyeSize, uDark; uniform vec4 uBurst; uniform vec4 uEye0, uEye1;   // eye: xy = screen uv, z = view distance, w = intensity
     float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
     // per-eye occlusion: the eye is visible only where nothing in the depth buffer sits in front of it (soft, 13 taps)
     float eyeVis(vec4 e){
@@ -301,7 +301,8 @@ const gradePass = new ShaderPass({ uniforms: { uThemeRed: { value: 0 }, uGlow0: 
     vec3 eyeGlow(vec4 e, float vis){
       if (vis <= 0.001) return vec3(0.0);
       vec2 d = (vUv - e.xy) * vec2(uAspect, 1.0); float r = length(d) * e.z / 3.0; float I = e.w * vis;
-      return vec3(0.2, 1.9, 2.05) * (exp(-r * r / 0.0000022) * 1.3 + exp(-r / 0.0042) * 0.65 + exp(-r / 0.015) * 0.12) * I; }
+      float a = (1.0 - uEyeReady) * (1.0 - uEyeReady), b = uEyeReady * uEyeReady;   // cyan -> red without passing through white
+      return (vec3(0.2, 1.9, 2.05) * a + vec3(1.5, 0.025, 0.012) * b) * (exp(-r * r / 0.0000022) * 1.3 + exp(-r / 0.0042) * 0.65 + exp(-r / 0.015) * 0.12) * I; }
     // glowing-eye flare (Berserk visor / bone-form 'ready'): a red-hot core (Berserk only: uEyeCore = Berserk k; in bone
     // form the cyan socket glow is the core and the red sits AROUND it, so the two never add up to white), a soft red halo
     // and a short, soft horizontal glare. The long thin anamorphic line and the white-gold heat exist only on the
@@ -320,6 +321,20 @@ const gradePass = new ShaderPass({ uniforms: { uThemeRed: { value: 0 }, uGlow0: 
       float ghost = (smoothstep(0.03, 0.02, length((vUv - g1) * vec2(uAspect, 1.0))) * 0.05 + exp(-length((vUv - g2) * vec2(uAspect, 1.0)) / 0.04) * 0.04) * min(B, 1.0);
       vec3 hot = mix(vec3(1.0, 0.16, 0.08), vec3(1.0, 0.5, 0.36), min(B, 1.0)), red = vec3(1.0, 0.04, 0.02), deep = vec3(0.55, 0.0, 0.01);
       return (hot * core + red * (halo + streak + rays) + deep * (streak2 + ghost)) * I; }
+    // Berserk ready (bone eyes): a red glint, sized by the head on screen (uEyeSize, fraction of the frame height), with
+    // a faint cyan copy of the streak shifted a few px (a lens' chromatic split). The cyan is held back wherever the red
+    // already is, so the two never add up to white.
+    float readyLine(vec2 d, float L, float t){ return exp(-abs(d.y) / t) * exp(-pow(abs(d.x) / L, 0.9) * 3.0); }
+    vec3 eyeReady(vec4 e, float vis){
+      if (vis <= 0.001) return vec3(0.0);
+      vec2 d = (vUv - e.xy) * vec2(uAspect, 1.0); float r = length(d), s = uEyeSize;
+      float L = clamp(s * 1.5, 0.05, 0.3), t = clamp(s * 0.012, 0.0014, 0.0032);
+      float red = readyLine(d, L, t) * 0.9 + exp(-r / clamp(s * 0.09, 0.005, 0.016)) * 0.3 + exp(-r / clamp(s * 0.35, 0.02, 0.07)) * 0.06;
+      vec2 off = vec2(1.0, -0.55) * clamp(s * 0.07, 0.0055, 0.01);
+      float fr = readyLine(d - off, L * 0.8, t) * 0.6 + readyLine(d + off * vec2(1.6, 0.8), L * 0.45, t) * 0.22;
+      fr *= 1.0 - smoothstep(0.04, 0.4, red);
+      return (vec3(1.0, 0.035, 0.02) * red + vec3(0.0, 0.62, 0.95) * fr) * e.w * vis; }
+    vec3 eyeLens(vec4 e){ float vis = eyeVis(e); return uEyeReady > 0.001 ? mix(eyeFlare(e, vis), eyeReady(e, vis), uEyeReady) : eyeFlare(e, vis); }
     void main(){ vec2 d = (vUv - 0.5) * vec2(1.0, 0.82); vec2 off = (vUv - 0.5) * dot(d, d) * uCA * 8.0;
       vec4 c = texture2D(tDiffuse, vUv); c.r = texture2D(tDiffuse, vUv + off).r; c.b = texture2D(tDiffuse, vUv - off).b;
       { float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722)); c.rgb = max(mix(vec3(l), c.rgb, 1.18), 0.0); }   // gentle saturation after AgX
@@ -331,7 +346,7 @@ const gradePass = new ShaderPass({ uniforms: { uThemeRed: { value: 0 }, uGlow0: 
       float edge = smoothstep(0.05, 0.6, dot(d, d) * 2.2) * uPulse; float lum = dot(c.rgb, vec3(0.3, 0.55, 0.15));
       c.rgb = mix(c.rgb, ghostify(vec3(lum * 1.1, lum * 0.08, lum * 0.08), 1.0 - uThemeRed), edge * 0.7);
       c.rgb = mix(c.rgb, vec3(1.0, 0.82, 0.8), uFlash * 0.75) + vec3(0.6, 0.02, 0.02) * uFlash * 0.4;   // transformation flash
-      c.rgb += ghostify(eyeFlare(uEye0, eyeVis(uEye0)) + eyeFlare(uEye1, eyeVis(uEye1)), uEyeCyan);   // uEyeCyan: the ascension's burst (transform.js) - the same flare, ghostly cyan
+      c.rgb += ghostify(eyeLens(uEye0) + eyeLens(uEye1), uEyeCyan);   // uEyeCyan: the ascension's burst (transform.js) - the same flare, ghostly cyan
       c.rgb += eyeGlow(uGlow0, eyeVis(uGlow0)) + eyeGlow(uGlow1, eyeVis(uGlow1));
       if (uBurst.w > 0.001) {   // impact lens flash: blinding core, wide anamorphic streak, ghosts, exposure bloom
         float bv = eyeVis(vec4(uBurst.xyz, 1.0)); vec2 bd = (vUv - uBurst.xy) * vec2(uAspect, 1.0); float br = length(bd); float I = uBurst.w * bv;
@@ -678,6 +693,9 @@ function frame(now) {
       [U.uEye0, U.uEye1].forEach((u, i) => { const e = ascend.eyeData[i]; if (!e || e.I <= 0.001) { u.value.set(0, 0, 0, 0); return; }
         const q = e.p.clone().project(camera); const dist = -e.p.clone().applyMatrix4(camera.matrixWorldInverse).z;
         u.value.set(q.x * 0.5 + 0.5, q.y * 0.5 + 0.5, q.z < 1 && dist > 0 ? dist : -1, q.z < 1 && dist > 0 ? e.I : 0); }); }
+    // Berserk ready: the eye glow and flare turn red (gone as the beast takes over; never during the ascension)
+    U.uEyeReady.value = asc ? 0 : (bz.eyeK || 0) * (1 - THREE.MathUtils.smoothstep(bz.k, 0, 0.3)) * bz.formK;
+    if (eyes[0]) U.uEyeSize.value = THREE.MathUtils.clamp(0.12 * camera.projectionMatrix.elements[5] / Math.max(0.3, camera.position.distanceTo(eyes[0].p)), 0.02, 0.35);
     const gl = spirit.glowData || [];
     [U.uGlow0, U.uGlow1].forEach((u, i) => { const e = gl[i]; if (!e || e.I <= 0.001) { u.value.set(0, 0, 0, 0); return; }
       const q = e.p.clone().project(camera); const dist = -e.p.clone().applyMatrix4(camera.matrixWorldInverse).z;

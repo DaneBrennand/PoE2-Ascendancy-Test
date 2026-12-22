@@ -103,11 +103,15 @@ const TRAIL_FS = TRAIL_SHAPE + 'uniform float uThemeRed, uReady, uHuman;' + GHOS
     outc += vec3(1.5, 0.3, 0.2) * gc * 0.75 + vec3(1.6, 0.05, 0.03) * g * 0.5;
     float cov = clamp(body * (0.55 + dark * 0.4) + g * 0.25, 0.0, 0.96);
     outc = ghostify(outc, gk);
-    // Berserk unlocked (bone form only): a thin blood-red tracer threads through the ghostfire just inside the edge,
-    // and the gleam gets a red under-glow - the attacks themselves tell you the beast is ready
-    float rb = exp(-pow((u - 0.9 + warp * 0.05) / 0.035, 2.0)) * smoothstep(0.35, 0.7, st) * s.x * (1.0 - smoothstep(0.1, 0.6, age));
-    outc += (vec3(1.6, 0.03, 0.02) * rb + vec3(1.3, 0.02, 0.02) * g * 0.45) * uReady * gk;
-
+    // Berserk ready (bone form only): red energy layered into the frost - a thin red-hot tracer just inside the cutting
+    // edge and a broken red streak deeper in the sweep. They REPLACE the cyan where they run (adding the two is white).
+    float R = uReady * gk;
+    float rw = max(0.014, fwidth(u) * 1.3);
+    float rl = exp(-pow((u - (0.935 - age * 0.05)) / rw, 2.0)) * s.x * (1.0 - smoothstep(0.35, 0.85, age));
+    float rb = exp(-pow((u - 0.8 + warp * 0.12) / 0.055, 2.0)) * smoothstep(0.3, 0.65, st) * s.x * (1.0 - smoothstep(0.2, 0.75, age));
+    float rm = clamp(rl * 1.3 + rb, 0.0, 1.0) * R;
+    outc = mix(outc, vec3(1.5, 0.018, 0.012) * min(uIntensity, 1.2), rm) + vec3(0.45, 0.004, 0.006) * g * (1.0 - gc) * R;
+    cov = max(cov, rm * 0.75);
     gl_FragColor = vec4(outc, cov);   // premultiplied
   }`;
 // the Arbiter's spear: the same slash (shape, strokes, erosion, gleam) in holy scorching fire - a white-hot cutting
@@ -411,11 +415,13 @@ export class FX {
           const fireK = 0;   // ectoplasm wisps / ember streaks off the arc removed: they read as velocity-stretched sticks; the buffed blade's fire (bladefire.js) carries the swing
           for (let i = 0; i < 18; i++) { const k = Math.random(), j = Math.min(b.pts.length - 2, Math.floor(k * (b.pts.length - 1))); const p = b.pts[j].clone().lerp(b.pts[j + 1], Math.random());
             this.gp.emit(p, v.clone().multiplyScalar(0.025).add(new THREE.Vector3((Math.random() - 0.5) * 0.3, Math.random() * 0.25, (Math.random() - 0.5) * 0.3)), 0.7 + Math.random() * 0.6, 10, 0.01 + Math.random() * 0.008); }
+          {   // Berserk ready: a few faint deep-red embers left in the wake
+            const n = Math.floor(THEME.uReady.value * dt * 40 + Math.random());
+            for (let i = 0; i < n; i++) { const k = 0.45 + Math.random() * 0.55, j = Math.min(b.pts.length - 2, Math.floor(k * (b.pts.length - 1))); const p = b.pts[j].clone().lerp(b.pts[j + 1], Math.random());
+              this.gp.emit(p, v.clone().multiplyScalar(0.015).add(new THREE.Vector3((Math.random() - 0.5) * 0.3, 0.05 + Math.random() * 0.2, (Math.random() - 0.5) * 0.3)), 0.4 + Math.random() * 0.4, 14.25, 0.001 + Math.random() * 0.0009); }
+          }
           for (let i = 0; i < Math.round(14 * fireK); i++) { const k = 0.3 + Math.random() * 0.7, j = Math.min(b.pts.length - 2, Math.floor(k * (b.pts.length - 1))); const p = b.pts[j].clone().lerp(b.pts[j + 1], Math.random());
             this.gp.emit(p, v.clone().multiplyScalar(0.05).add(new THREE.Vector3((Math.random() - 0.5) * 0.25, 0.1 + Math.random() * 0.3, (Math.random() - 0.5) * 0.25)), 0.6 + Math.random() * 0.6, 13, 0.0015 + Math.random() * 0.0015); }
-          const ready = THEME.uReady.value;   // Berserk unlocked: red embers threaded into the swing
-          if (ready > 0.05) for (let i = 0; i < Math.round(12 * ready * fireK); i++) { const k = 0.5 + Math.random() * 0.5, j = Math.min(b.pts.length - 2, Math.floor(k * (b.pts.length - 1))); const p = b.pts[j].clone().lerp(b.pts[j + 1], Math.random());
-            this.gp.emit(p, v.clone().multiplyScalar(0.06).add(new THREE.Vector3((Math.random() - 0.5) * 0.2, Math.random() * 0.2, (Math.random() - 0.5) * 0.2)), 0.3 + Math.random() * 0.35, 14, 0.0012 + Math.random() * 0.001); }
         }
         if (sp > 5) { themeColor(0xff1a0a, this.tipLight.color); this.tipLight.position.copy(tip); this.tipLight.intensity = Math.max(this.tipLight.intensity, Math.min(5, (sp - 5) * 0.45)); }
         if (false) for (let i = 0; i < Math.min(4, sp * dt * 6); i++) {   // droplet sprites removed (read as confetti)
