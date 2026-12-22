@@ -29,10 +29,10 @@ export class XSkill {
     const ef = ELEMENT.force, fr = gp ? gp.forceRed : null; ELEMENT.force = red; if (gp) gp.forceRed = red;
     try {
       if (cx.scorchField) cx.scorchField.addBurst(new THREE.Vector3(c.x, g, c.z), { radius: 1.3, frost: !red, heat: 0.6, life: 0.45, speed: 12 });   // a small cracked ring at the feet
-      this.fx.flashLight(c.clone().setY(c.y + 0.4), 0xff3020, 9, 9, 0.35);   // modest: lights the floor around, never a white-out
+      this.fx.flashLight(c.clone().setY(c.y + 0.4), 0xff3020, 6, 8, 0.3);   // modest: lights the floor around, never a white-out
       if (gp) {
         gp.flowBurst(c, 380, 4.2, 0.42, { ring: true, radius: 0.3, size: 0.0018, kind: 7, per: 16, tail: 1.6 });   // a thin ring of crackle shed with the blade
-        if (!red) gp.flowBurst(c.clone().setY(g + 0.3), 520, 1.6, 0.9, { radius: 0.35, size: 0.003, kind: 20.45, per: 10 });   // fine frost mist rolled off the body
+        if (!red) gp.flowBurst(c.clone().setY(g + 0.15), 320, 1.6, 0.9, { radius: 0.4, size: 0.003, kind: 20.45, per: 10 });   // fine frost mist rolled off the body
       }
     } finally { ELEMENT.force = ef; if (gp) gp.forceRed = fr; }
     this.fx.addShake(0.16); this.fx.hitstop = Math.max(this.fx.hitstop || 0, 0.04);
@@ -49,13 +49,13 @@ export class XSkill {
     if (gp) {   // rock dust (fine grains, 4.03) driven out along the floor in a ring: clusters, so the curl field threads them into streams
       const fr = gp.forceRed; gp.forceRed = null;
       const ns = [Math.random() * 6.28, Math.random() * 6.28];
-      for (let k = 0; k < 150; k++) {
+      for (let k = 0; k < 260; k++) {
         const a = Math.random() * Math.PI * 2, st = 0.5 + 0.5 * Math.sin(a * 7 + ns[0] + Math.sin(a * 3 + ns[1]) * 1.5);   // denser filaments, gaps between
         if (Math.random() > 0.25 + 0.75 * st) continue;
         const dir = _v.set(Math.sin(a), 0, Math.cos(a)).clone(), r = 0.35 + Math.random() * 0.5, sp = 3.2 + Math.random() * 3.2;
         const cx = p.x + dir.x * r, cz = p.z + dir.z * r, cy = g + 0.03 + Math.pow(Math.random(), 2) * 0.35, life = 0.7 + Math.random() * 0.6;
         const v = dir.clone().multiplyScalar(sp).add(new THREE.Vector3(0, 0.15 + Math.random() * 0.4, 0));
-        for (let m = 0; m < 10; m++) gp.emit(new THREE.Vector3(cx + rnd(0.08), cy + rnd(0.04), cz + rnd(0.08)), v.clone().add(new THREE.Vector3(rnd(0.3), rnd(0.12), rnd(0.3))), life * (0.8 + Math.random() * 0.4), 4.03, 0.005 + Math.random() * 0.005);
+        for (let m = 0; m < 14; m++) gp.emit(new THREE.Vector3(cx + rnd(0.08), cy + rnd(0.04), cz + rnd(0.08)), v.clone().add(new THREE.Vector3(rnd(0.3), rnd(0.12), rnd(0.3))), life * (0.8 + Math.random() * 0.4), 4.03, 0.008 + Math.random() * 0.007);
       }
       gp.forceRed = fr;
     }

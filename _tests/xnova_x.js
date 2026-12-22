@@ -13,15 +13,16 @@ export default async function (T) {
   const place = () => { const yaw = 0; tp(d0.x, d0.y, d0.z - 2.2, yaw); P.pos.y = G.world.groundAt(P.pos.x, P.pos.z, 50).y; P.visualY = P.pos.y; };
   const cam = (close) => { rig.yaw = P.yaw + Math.PI - (close ? 0.9 : 0.35); rig.pitch = close ? 0.1 : 0.32; rig.dist = close ? 2.8 : 5.5; rig.recenterT = 0; };
   const seq = async (tag, close) => {
-    place(); for (let i = 0; i < 30; i++) { cam(close); await frame(); }
+    place(); for (let i = 0; i < 20; i++) { cam(close); await frame(); }
     const hp0 = D.map((d) => d.hp ?? 0), n0 = X.log.length; X.cd = 0;
     await log(tag, 'cast', P.buff(), P.action && P.action.key, 'human', P.human, 'berserk', !!P.berserk);
     window.__timeScale = 0.3;
     const t0 = performance.now();
-    for (let i = 0; i < 9; i++) { cam(close); await sleep(i < 2 ? 0.55 : 0.18); await cap(`${tag}_${i}`); }
-    window.__timeScale = 1; await sleep(1.0);
+    let wob = 0; const W = () => { for (const d of D) wob = Math.max(wob, d.wob.length()); };
+    await sleep(0.95); for (let i = 0; i < 6; i++) { cam(close); await sleep(0.16); W(); await cap(`${tag}_${i}`); }
+    window.__timeScale = 1; for (let i = 0; i < 20; i++) { await frame(); W(); }
     await log(tag, 'xlog', JSON.stringify(X.log.slice(n0)), 'cd', X.cd.toFixed(2), 'warcryT', (P.warcryT || 0).toFixed(2), 'xFrac', (P.xFrac || 0).toFixed(2));
-    await log(tag, 'dummy wob', D.slice(0, 4).map((d) => d.wob.length().toFixed(3)).join(','));
+    await log(tag, 'max dummy lean', wob.toFixed(3));
     await log(tag, 'recast during cooldown ->', (X.cd > 0) ? P.buff() : 'n/a');
   };
   // human
@@ -33,17 +34,14 @@ export default async function (T) {
     P.action = null; P.warcryT = 3; C.st = 10; C.stDelay = 0; C.update(0.5, 0.5); const a = C.st - 10;
     P.warcryT = 0; C.st = 10; C.stDelay = 0; C.update(0.5, 0.5); const b = C.st - 10;
     [C.st, C.stDelay, P.warcryT, P.action] = sv; await log('stamina regen per 0.5 s: warcry', a.toFixed(1), 'normal', b.toFixed(1)); }
-  await sleep(0.5);
   await seq('h_close', true);
   // bone
   G.char.setHuman(false); P.human = false; await sleep(1.0);
-  await seq('b_game', false); await sleep(0.5);
+  await seq('b_game', false);
   await seq('b_close', true);
   // Berserk
-  G.bz.meter = 1; G.bz.ready = true; key('KeyV'); await sleep(0.12); key('KeyV', false);
-  for (let i = 0; i < 40 && !G.bz.active; i++) await sleep(0.25);
-  await sleep(3.0); await log('bz active', G.bz.active);
-  await seq('z_game', false); await sleep(0.5);
+  G.bz.meter = 1; G.bz.ready = true; G.bz.toggle(P); await sleep(4.5); P.action = null; await log('bz active', G.bz.active);
+  await seq('z_game', false);
   await seq('z_close', true);
   await log('sounds', JSON.stringify(plays.filter((n) => !/^foot|^amb/.test(n))));
   await log('loops on', JSON.stringify([...loops]));

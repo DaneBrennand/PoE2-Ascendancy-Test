@@ -2,7 +2,7 @@
 // the world and dummies, explode on impact), explosions (shock shell, fireball, smoke, arcs, embers), hit bursts.
 // Every material is created once up-front and every light is pooled: nothing here triggers shader recompiles.
 import * as THREE from 'three';
-import { themeShader, themeColor, THEME, elementRed } from './theme.js';
+import { themeShader, themeColor, THEME, elementRed, ELEMENT } from './theme.js';
 const THEME_RED = () => elementRed();
 
 // AgX desaturates very bright reds toward pink/white, so corruption colours stay deep and saturated; bloom carries the glow
@@ -552,7 +552,7 @@ export class Corruption {
       const a = (i + 0.5) / 48 * Math.PI * 2; const p = new THREE.Vector3(n.c.x + Math.sin(a) * n.R, n.c.y, n.c.z + Math.cos(a) * n.R);
       if (world && world.hitSolid(p)) {   // this part of the ring strikes a wall: it detonates there and is consumed
         n.alive[i] = 0;
-        if (this.time - n.lastBurst > 0.06) { n.lastBurst = this.time; this.sectionBurst({ power: (1.0 * fade + 0.3) * n.xp, lastBlast: -9 }, p); }
+        if (this.time - n.lastBurst > 0.06) { n.lastBurst = this.time; if (n.mini) this.miniHitFx(p, n.red, fade); else this.sectionBurst({ power: (1.0 * fade + 0.3) * n.xp, lastBlast: -9 }, p); }
         continue;
       }
       if (!gp) continue;
@@ -595,11 +595,17 @@ export class Corruption {
         n.hit.add(d); world.hitTarget(d, Math.round(n.dmg * (n.mini ? 0.6 + 0.4 * fade : 1)), d.pos, 'nova'); d.flash = 1.6; d.corrupt = Math.min(1.5, (d.corrupt || 0) + (n.mini ? 0.6 : 1.0));
         const dx = (d.pos.x - n.c.x) / (dist + 0.1), dz = (d.pos.z - n.c.z) / (dist + 0.1); d.wobV.x += dx * n.push * fade; d.wobV.y += dz * n.push * fade;
         if (n.mini && this.hitLog) this.hitLog.push({ t: +this.time.toFixed(2), d: d.name || d.id || 'dummy', dist: +dist.toFixed(2), red: n.red });
-        this.explode(d.pos.clone().setY(n.c.y), (0.8 * fade + 0.3) * n.xp, n.player, new THREE.Vector3(-dx, 0, -dz));
+        if (n.mini) this.miniHitFx(d.pos.clone().setY(n.c.y), n.red, fade);   // the small nova: fine crackle only (no explosion flash / round energy puffs)
+        else this.explode(d.pos.clone().setY(n.c.y), (0.8 * fade + 0.3) * n.xp, n.player, new THREE.Vector3(-dx, 0, -dz));
       }
     }
     if (gp) gp.forceRed = null;
     if (k >= 1 || n.alive.every((x) => x <= 0)) { if (n.mini) this.miniS = null; else this.novaS = null; n.mesh.visible = false; }
+  }
+  // the small (X) nova striking something: a tight burst of fine crackle points in its element, nothing round or soft
+  miniHitFx(pos, red, fade) {
+    const gp = this.fx.gp; if (!gp) return; const ef = ELEMENT.force; ELEMENT.force = red;
+    try { gp.flowBurst(pos, Math.round(500 + 700 * fade), 0.9 + 0.8 * fade, 0.4, { radius: 0.1, size: 0.0019, kind: 7, per: 12, tail: 1.4 }); } finally { ELEMENT.force = ef; }
   }
   // ---- leaving Berserk: the beast's power is expelled as a blood-red NOVA - one continuous ring of energy expanding
   // in every direction at chest height and fading out with distance (per-sector collision: it detonates on walls and
