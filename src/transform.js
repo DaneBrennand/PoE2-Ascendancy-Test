@@ -340,7 +340,7 @@ export class Ascension {
     const F = TR.uTrFront.value, ws = this.char.weaponSys;
     // the human set comes back fully masked (everything 'burned'), over the bone body which is still whole
     F.set(this.front(0, 1) + 0.05, this.front(1, 1) + 0.05, this.front(2, 1) + 0.05, this.front(2, 1) + 1.5); TR.uTrBrief.value = F.w - 0.03;
-    TR.uTrRig.value = 1.2; TR.uTrHeat.value = 0; TR.uTrCrack.value = 0; TR.uTrWet.value = 0; TR.uTrGlow.value = 0.3;   // healing, not burning: the re-weaving edges only smoulder faintly
+    TR.uTrRig.value = 1.2; TR.uTrHeat.value = 0; TR.uTrCrack.value = 0; TR.uTrWet.value = 0; TR.uTrGlow.value = 0.1;   // healing, not burning: the re-weaving edges only smoulder faintly
     if (this.char.humanSet) this.char.humanSet.visible = true; for (const o of this.humanMeshes) o.visible = true;
     if (this.char.hair && this.char.hair.reset) this.char.hair.reset();
     if (ws) { ws.boneShow = true; ws.setHuman(true); }   // human steel + scabbards shown (masked: uTrRig), bone blades stay in hand
@@ -388,7 +388,7 @@ export class Ascension {
       }
     }
     ELEMENT.force = null;
-    this.eyeI = Math.max(0, this.eyeI - dt * 1.5); this.lights(dt, 0.25 * (1 - ss(0.4, 1.8, t)), 0); this.updateEyes(dt);
+    this.eyeI = Math.max(0, this.eyeI - dt * 1.5); this.lights(dt, 0, 0);   /* no fire light on the way back: it lit the healing body orange */ this.updateEyes(dt);
     const end = t >= RV.END && TR.uTrRig.value <= -0.07 && (!ws || !ws.revealing());
     if (end || !a || !/\/revert$/.test(a.key)) this.finishRevert();
   }
