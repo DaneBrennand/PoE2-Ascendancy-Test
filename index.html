@@ -42,6 +42,9 @@
       radial-gradient(20% 15% at 15% 55%,rgba(100,20,40,.25),transparent 70%);
     filter:url(#smokeWarp3);animation:drift3 11s ease-in-out infinite alternate;will-change:transform}
   #loading .dim{position:absolute;inset:0;background:rgba(0,0,0,.3);pointer-events:none}
+  #loading .knight{position:absolute;bottom:0;height:100vh;width:auto;max-width:none;pointer-events:none;user-select:none;filter:drop-shadow(0 0 30px rgba(0,0,0,.5))}
+  #loading .knight.l{left:0}
+  #loading .knight.r{right:0}
   #loading .vig{position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 35%,rgba(0,0,0,.75) 100%);pointer-events:none}
   #loading .grain{position:absolute;inset:-10%;opacity:.1;filter:url(#grain);pointer-events:none;animation:grainjit .5s steps(5) infinite}
   @keyframes drift{0%{transform:translate3d(-4%,-2.5%,0) scale(1.06) rotate(-1.5deg)}50%{transform:translate3d(1%,2.5%,0) scale(1.14) rotate(1deg)}100%{transform:translate3d(4%,-1%,0) scale(1.08) rotate(2deg)}}
@@ -49,7 +52,7 @@
   @keyframes drift3{0%{transform:translate3d(-6%,3%,0) rotate(4deg) scale(1.1)}100%{transform:translate3d(6%,-3%,0) rotate(-4deg) scale(1.0)}}
   @keyframes grainjit{0%{transform:translate(0,0)}20%{transform:translate(-3%,2%)}40%{transform:translate(2%,-3%)}60%{transform:translate(-2%,-1%)}80%{transform:translate(3%,3%)}100%{transform:translate(0,0)}}
   #loading .title{position:relative;text-align:center}
-  #loading .logo{display:block;width:min(80vw,1100px,110vh);height:auto;margin:0 auto 10px;filter:drop-shadow(0 6px 24px rgba(0,0,0,.6))}
+  #loading .logo{display:block;width:min(80vw,1100px,110vh);height:auto;image-rendering:auto;margin:0 auto 10px;filter:drop-shadow(0 6px 24px rgba(0,0,0,.6))}
   #loading .sub .dash{color:#8d6a6e;margin:0 .35em}
   #loading h1{margin:0;font-family:var(--caps);font-weight:600;font-size:clamp(54px,8.2vw,124px);letter-spacing:.055em;line-height:1;
     background:linear-gradient(180deg,#e9cfcf 0%,#c99a9d 46%,#8f5d63 100%);-webkit-background-clip:text;background-clip:text;color:transparent;
@@ -157,9 +160,9 @@
   <filter id="grain"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter>
 </svg>
 <div id="loading">
-  <div class="smoke"></div><div class="smoke2"></div><div class="smoke3"></div><div class="dim"></div><div class="vig"></div><div class="grain" style="background:#888"></div>
+  <div class="smoke"></div><div class="smoke2"></div><div class="smoke3"></div><div class="dim"></div><div class="vig"></div><img class="knight l" src="assets/ui/load_skullknight.webp" alt=""><img class="knight r" src="assets/ui/load_demonknight.webp" alt=""><div class="grain" style="background:#888"></div>
   <div class="title">
-    <img class="logo" src="assets/ui/poe2_logo.webp" alt="Path of Exile 2">
+    <img class="logo" src="assets/ui/poe2_logo_1100.webp" alt="Path of Exile 2">
     <div class="game">Soulslayer</div>
     <div class="sub"><em>Secret</em> Duelist Ascendancy <span class="dash">-</span> <i>Concept Vertical Slice</i></div>
     <div class="status" id="load-status">Loading</div>
@@ -167,6 +170,28 @@
     <div class="detail" id="load-detail">starting renderer</div>
   </div>
 </div>
+<script>
+// loading-screen images sit on whole device pixels (no subpixel resampling blur): the logo is sized to a whole number of
+// pixels, served from a pre-resampled (Lanczos + light unsharp) source matching that size where possible, and every
+// image is nudged so its top-left lands exactly on a device pixel
+(function () {
+  const L = document.querySelector('#loading .logo'); if (!L) return;
+  function snap() {
+    const dpr = window.devicePixelRatio || 1, vw = innerWidth, vh = innerHeight;
+    const w = Math.round(Math.min(vw * 0.8, 1100, vh * 1.1)), h = Math.round(w * 766 / 1400), px = w * dpr;
+    const src = px <= 880 ? 'assets/ui/poe2_logo_880.webp' : px <= 1100 ? 'assets/ui/poe2_logo_1100.webp' : 'assets/ui/poe2_logo.webp';
+    if (!L.src.endsWith(src)) L.src = src;
+    L.style.width = w + 'px'; L.style.height = h + 'px';
+    for (const el of document.querySelectorAll('#loading .logo, #loading .knight')) {
+      el.style.transform = ''; const r = el.getBoundingClientRect();
+      const dx = Math.round(r.left * dpr) / dpr - r.left, dy = Math.round(r.top * dpr) / dpr - r.top;
+      if (Math.abs(dx) > 1e-3 || Math.abs(dy) > 1e-3) el.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+    }
+  }
+  snap(); addEventListener('resize', snap); addEventListener('load', snap);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(snap);   // text reflow can shift the logo
+})();
+</script>
 <div id="hud"></div>
 <div id="clickhint">Click to capture the mouse · connect a controller at any time · H for controls</div>
 <script type="module" src="./src/main.js"></script>
