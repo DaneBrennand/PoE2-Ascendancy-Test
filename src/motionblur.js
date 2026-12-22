@@ -37,10 +37,19 @@ const VEL_VS = /* glsl */`
       ps += pX * sp * skinWeight.x; ps += pY * sp * skinWeight.y; ps += pZ * sp * skinWeight.z; ps += pW * sp * skinWeight.w;
       prevT = ( bindMatrixInverse * ps ).xyz;
     #endif
+    #ifdef USE_INSTANCING
+      transformed = ( instanceMatrix * vec4( transformed, 1.0 ) ).xyz; prevT = ( instanceMatrix * vec4( prevT, 1.0 ) ).xyz;
+    #endif
     vCur = uCurViewProj * modelMatrix * vec4( transformed, 1.0 );
     vPrev = uPrevViewProj * uPrevModel * vec4( prevT, 1.0 );
     gl_Position = projectionMatrix * modelViewMatrix * vec4( transformed, 1.0 );
   }`;
+// Shutter model (object motion), in pixels per 1/60 s at a 1440p reference:
+//  - soft knee: below ~1-6 px (idle, slow motion) the image stays crisp;
+//  - the open fraction of the shutter grows with speed (SHUTTER_LO -> strength), so only the fast actions smear long;
+//  - a surface that only moves on screen because the camera does is treated as camera motion (cameraStrength);
+//  - at dash / flip speeds part of the motion through the WORLD also counts, so a body the camera is chasing streaks.
+const SHUTTER_LO = 0.45, DRAG = 0.4, MAX_BLUR = 96, TILE_MAX = 64;
 const VEL_FS = /* glsl */`
   uniform sampler2D uAlphaMap; uniform float uAlphaTest; uniform float uDynamic;
   varying vec4 vCur; varying vec4 vPrev; varying vec2 vUv;
@@ -48,7 +57,7 @@ const VEL_FS = /* glsl */`
     if ( uAlphaTest > 0.0 && texture2D( uAlphaMap, vUv ).a < uAlphaTest ) discard;
     vec2 v = vec2( 0.0 );
     if ( vCur.w > 1e-3 && vPrev.w > 1e-3 ) v = ( vCur.xy / vCur.w - vPrev.xy / vPrev.w ) * 0.5;   // uv units
-    if ( !( abs( v.x ) < 0.2 ) || !( abs( v.y ) < 0.2 ) ) v = vec2( 0.0 );                      // NaN / teleport guard
+    if ( !( abs( v.x ) < 0.35 ) || !( abs( v.y ) < 0.35 ) ) v = vec2( 0.0 );                      // NaN / teleport guard
     gl_FragColor = vec4( v, uDynamic, 1.0 );
   }`;
 
@@ -64,7 +73,7 @@ function makeVelMat(skinned) {
 const QUAD_VS = 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.0,1.0); }';
 
 export class MotionBlurPass extends Pass {
-  constructor(scene, camera, renderer, { tile = 20, samples = 16, strength = 0.5, cameraStrength = 0.35 } = {}) {
+  constructor(scene, camera, renderer, { tile = 36, samples = 28, strength = 0.8, cameraStrength = 0.35 } = {}) {
     super();
     this.scene = scene; this.camera = camera; this.renderer = renderer;
     this.tile = tile; this.samples = samples; this.strength = strength; this.cameraStrength = cameraStrength;
@@ -83,8 +92,8 @@ export class MotionBlurPass extends Pass {
     // ---- combine: object velocity where dynamic, depth-weighted camera velocity elsewhere; output in pixels + view distance
     this.combQuad = new FullScreenQuad(new THREE.ShaderMaterial({ vertexShader: QUAD_VS,
       uniforms: { tVel: { value: null }, tDepth: { value: null }, uInvVP: { value: new THREE.Matrix4() }, uPrevVP: { value: new THREE.Matrix4() },
-        uCamPos: { value: new THREE.Vector3() }, uRes: { value: new THREE.Vector2() }, uScale: { value: 1 }, uCamScale: { value: 1 }, uShutter: { value: 1 }, uMaxPx: { value: 48 } },
-      fragmentShader: `uniform sampler2D tVel, tDepth; uniform mat4 uInvVP, uPrevVP; uniform vec3 uCamPos; uniform vec2 uRes; uniform float uScale, uCamScale, uShutter, uMaxPx; varying vec2 vUv;
+        uCamPos: { value: new THREE.Vector3() }, uRes: { value: new THREE.Vector2() }, uScale: { value: 1 }, uCamScale: { value: 1 }, uShutter: { value: 1 }, uStrength: { value: strength }, uMaxPx: { value: 48 }, uObjMaxPx: { value: MAX_BLUR }, uRef: { value: 1 } },
+      fragmentShader: `uniform sampler2D tVel, tDepth; uniform mat4 uInvVP, uPrevVP; uniform vec3 uCamPos; uniform vec2 uRes; uniform float uScale, uCamScale, uShutter, uStrength, uMaxPx, uObjMaxPx, uRef; varying vec2 vUv;
         void main(){
           vec4 vo = texture2D(tVel, vUv);
           float d = texture2D(tDepth, vUv).r;
@@ -93,9 +102,16 @@ export class MotionBlurPass extends Pass {
           float dist = distance(wp.xyz, uCamPos);
           vec4 pp = uPrevVP * vec4(wp.xyz, 1.0);
           vec2 vCam = pp.w > 1e-4 ? (vUv - (pp.xy / pp.w * 0.5 + 0.5)) : vec2(0.0);
-          vec2 vPix;
+          vec2 vPix; float maxPx = uMaxPx;
           if (vo.z > 0.5) {
-            vPix = vo.xy * uRes * uScale;                                // true screen-space motion of animated objects
+            vec2 v = vo.xy * uRes * uScale;                              // true screen-space motion of animated objects, per 1/60 s
+            vec2 world = v - vCam * uRes * uScale;                       // the part that is the object's own motion
+            float w = length(world) / uRef;
+            v += world * ${DRAG.toFixed(2)} * smoothstep(30.0, 75.0, w);
+            float L = length(v) / uRef;
+            float shutter = mix(${SHUTTER_LO.toFixed(2)}, uStrength, smoothstep(10.0, 45.0, L)) * smoothstep(0.8, 6.0, L);
+            vPix = v * mix(uCamScale, shutter, smoothstep(1.5, 8.0, w));
+            maxPx = uObjMaxPx;
           } else {
             // camera motion in pixels per 1/60 s: the gate must judge the camera's SPEED, not this frame's step - gated on the
             // raw per-frame displacement, every long frame (a hitch, a GC pause) opened it and that one frame smeared the whole
@@ -105,13 +121,13 @@ export class MotionBlurPass extends Pass {
             float gate = smoothstep(2.0, 7.0, length(cp));               // ignore slow, steady camera motion
             vPix = cp * w * gate * uCamScale;
           }
-          float l = length(vPix); if (!(l < 1e4)) vPix = vec2(0.0); else if (l > uMaxPx) vPix *= uMaxPx / l;
+          float l = length(vPix); if (!(l < 1e4)) vPix = vec2(0.0); else if (l > maxPx) vPix *= maxPx / l;
           gl_FragColor = vec4(vPix, d >= 1.0 ? 1e4 : dist, 1.0);
         }` }));
     this.tileQuad = new FullScreenQuad(new THREE.ShaderMaterial({ vertexShader: QUAD_VS, uniforms: { tVel: { value: null }, uTile: { value: tile }, uRes: { value: new THREE.Vector2() } },
       fragmentShader: `uniform sampler2D tVel; uniform float uTile; uniform vec2 uRes; varying vec2 vUv;
         void main(){ vec2 base = floor(gl_FragCoord.xy) * uTile; vec2 best = vec2(0.0); float bl = 0.0;
-          for (float y = 0.0; y < 40.0; y += 2.0) { if (y >= uTile) break; for (float x = 0.0; x < 40.0; x += 2.0) { if (x >= uTile) break;
+          for (float y = 0.0; y < ${TILE_MAX}.0; y += 2.0) { if (y >= uTile) break; for (float x = 0.0; x < ${TILE_MAX}.0; x += 2.0) { if (x >= uTile) break;
             vec2 v = texture2D(tVel, (base + vec2(x, y) + 0.5) / uRes).xy; float l = dot(v, v); if (l > bl) { bl = l; best = v; } } }
           gl_FragColor = vec4(best, 0.0, 1.0); }` }));
     this.nbQuad = new FullScreenQuad(new THREE.ShaderMaterial({ vertexShader: QUAD_VS, uniforms: { tTile: { value: null }, uTiles: { value: new THREE.Vector2() } },
@@ -133,10 +149,12 @@ export class MotionBlurPass extends Pass {
           if (length(vn) < 0.75) { gl_FragColor = c0; return; }
           vec3 cX = texture2D(tVel, vUv).xyz; float zX = cX.z; float lX = max(length(cX.xy), 0.5);
           float j = ign(gl_FragCoord.xy) - 0.5;
-          float wsum = float(uSamples) / (lX * 2.0 + 1.0);   // centre weight (Jimenez): stays sharp when this pixel is still
+          float n = clamp(ceil(length(vn) * 0.45), 10.0, float(uSamples));   // taps follow the blur length
+          float wsum = n / (lX * 2.0 + 1.0);   // centre weight (Jimenez): stays sharp when this pixel is still
           vec4 acc = c0 * wsum;
           for (int i = 0; i < uSamples; i++) {
-            float t = mix(-1.0, 1.0, (float(i) + j + 1.0) / (float(uSamples) + 1.0));
+            if (float(i) >= n) break;
+            float t = mix(-1.0, 1.0, (float(i) + j + 1.0) / (n + 1.0));
             vec2 off = vn * t * 0.5; float d = length(off);
             vec2 uv = vUv + off / uRes;
             vec3 cY = textureLod(tVel, uv, 0.0).xyz; float lY = max(length(cY.xy), 0.5); float zY = cY.z;
@@ -150,6 +168,9 @@ export class MotionBlurPass extends Pass {
         }` }));
   }
   setSize(w, h) {
+    const ref = h / 1440;   // every pixel figure is quoted at 1440p
+    this.tile = Math.max(16, Math.min(TILE_MAX, Math.ceil(MAX_BLUR * 0.5 * ref)));   // a tile covers half the longest streak
+    const cu = this.combQuad.material.uniforms; cu.uRef.value = ref; cu.uObjMaxPx.value = Math.min(2 * this.tile, MAX_BLUR * ref);
     this.velRT.setSize(w, h); this.velC.setSize(w, h);
     const tw = Math.ceil(w / this.tile), th = Math.ceil(h / this.tile);
     this.tileRT.setSize(tw, th); this.nbRT.setSize(tw, th);
@@ -187,7 +208,10 @@ export class MotionBlurPass extends Pass {
       o.material = vm;
       o.onBeforeRender = () => {
         const pm = this.prevModel.get(o) || o.matrixWorld;
-        vm.uniforms.uPrevModel.value.copy(pm);
+        // attached skinning: the previous bone matrices are already in world space, and bindMatrixInverse is the inverse
+        // of the CURRENT model matrix, so the current model matrix must undo it (the previous one counted the root's
+        // motion a second time)
+        vm.uniforms.uPrevModel.value.copy(o.isSkinnedMesh && o.bindMode === 'attached' ? o.matrixWorld : pm);
         vm.uniforms.uPrevViewProj.value.copy(this.prevVP);
         vm.uniforms.uCurViewProj.value.copy(this.curVP);
         vm.uniforms.uDynamic.value = (o.isSkinnedMesh || !pm.equals(o.matrixWorld)) ? 1 : 0;
@@ -212,7 +236,7 @@ export class MotionBlurPass extends Pass {
     cu.tVel.value = this.velRT.texture; cu.tDepth.value = this.velRT.depthTexture;
     this.invCurVP.copy(this.curVP).invert(); cu.uInvVP.value.copy(this.invCurVP); cu.uPrevVP.value.copy(this.prevVP);
     cu.uCamPos.value.setFromMatrixPosition(this.camera.matrixWorld);
-    cu.uScale.value = this.strength * this.scale; cu.uShutter.value = this.scale; cu.uCamScale.value = this.cameraStrength;
+    cu.uScale.value = this.scale; cu.uStrength.value = this.strength; cu.uShutter.value = this.scale; cu.uCamScale.value = this.cameraStrength;
     renderer.setRenderTarget(this.velC); this.combQuad.render(renderer);
     // ---- 3. tile max + neighbour max
     this.tileQuad.material.uniforms.tVel.value = this.velC.texture; renderer.setRenderTarget(this.tileRT); this.tileQuad.render(renderer);
