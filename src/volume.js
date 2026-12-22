@@ -224,7 +224,7 @@ export class VolumePass extends Pass {
     if (u.uK.value > 0) {   // half-res march (skipped entirely while only the shock ring plays)
       const hw = Math.max(4, Math.ceil(readBuffer.width / 2)), hh = Math.max(4, Math.ceil(readBuffer.height / 2));
       if (this.vRT.width !== hw || this.vRT.height !== hh) this.vRT.setSize(hw, hh);
-      u.uHalf.value.set(hw, hh); u.uMode.value = 1; renderer.setRenderTarget(this.vRT); this.q.render(renderer); u.uMode.value = 0; u.tVol.value = this.vRT.texture;
+      u.uHalf.value.set(hw, hh); u.uMode.value = 1; u.tVol.value = null; renderer.setRenderTarget(this.vRT);   /* (tVol unbound while vRT is the target: no feedback loop) */ this.q.render(renderer); u.uMode.value = 0; u.tVol.value = this.vRT.texture;
     }
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.q.render(renderer);
   }
