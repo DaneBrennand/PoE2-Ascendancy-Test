@@ -555,3 +555,5 @@ UI
 - ❌ Swings are missing the sharp slice sound - currently mostly whoosh. (branch voices3)
 - ❌ Hip scabbards still float off the body. (branch scabbard3)
 - 🟡 (11:22) The game launched by PLAY.bat was served by an old devserver from D:\4.0\...\BeastShellDemo still holding port 8765. Killed it and started devserver.py from E:\...\Demo on 8765 (verified).
+- ❌ (11:26) Only use the good sword swing takes - drop the bad ones. (branch voices3)
+- ❌ (11:27) Bone/Berserk swings must go back to the solid, impactful, oomphy sounds they had before; the crisp "standard" swings were meant for human form only. (branch voices3)
