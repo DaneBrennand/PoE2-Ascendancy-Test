@@ -230,6 +230,9 @@ export class Ascension {
     return out.copy((this.bz.boneEyes && this.bz.boneEyes[i]) || this.J.head.getWorldPosition(out));
   }
   front(L, p) { const r = this.range[L]; return r[0] + (r[1] - r[0]) * p; }
+  // a rigid burnable that is not actually shown (e.g. the human World Splitter's Worldcutter model, hidden in the weapon set,
+  // whose stale transform sat 1-2 m above the head: PC audit 14:08) never sheds flames / embers / ash
+  shown(o) { for (let q = o; q; q = q.parent) if (!q.visible) return false; return true; }
   worldOf(s, out) { s.o.getVertexPosition(s.i, out); return out.applyMatrix4(s.o.matrixWorld); }
   // outward direction from the body's core (closest point on the hip -> neck segment)
   outward(p, out) {
@@ -282,7 +285,7 @@ export class Ascension {
     const headY = this.J.neck.getWorldPosition(this._hy || (this._hy = new THREE.Vector3())).y + 0.3, hipP = this.J.hip.getWorldPosition(this._hp || (this._hp = new THREE.Vector3()));
     for (const L of [0, 1]) {
       const th = L === 0 ? F.x : F.y, rg = TR.uTrRig.value; if (th < -0.5 && rg < -0.5) continue;
-      const tb = TR.uTrBrief.value, band = this.samples[L].filter((s) => { if (s.rigid) return rg > -0.5 && s.f >= rg && s.f < rg + 0.08; if (th < -0.5) return false; const t2 = s.bk > 0 ? th + (Math.min(th, tb) - th) * s.bk : th; return s.f >= t2 && s.f < t2 + 0.06; });   // samples on the glowing rim
+      const tb = TR.uTrBrief.value, band = this.samples[L].filter((s) => { if (s.rigid) return rg > -0.5 && s.f >= rg && s.f < rg + 0.08 && this.shown(s.o); if (th < -0.5) return false; const t2 = s.bk > 0 ? th + (Math.min(th, tb) - th) * s.bk : th; return s.f >= t2 && s.f < t2 + 0.06; });   // samples on the glowing rim
       if (!band.length) continue;
       const k = L === 1 ? 0.7 : 1, nF = this.rate('fl' + L, 260 * k, dt), nE = this.rate('em' + L, 70 * k, dt), nS = this.rate('sm' + L, 26 * k, dt), nA = this.rate('as' + L, 30 * k, dt);
       for (let i = 0; i < nF + nE + nS + nA; i++) {
@@ -380,7 +383,7 @@ export class Ascension {
     const rg = TR.uTrRig.value;
     for (const [L, th, rk, pk] of [[0, F.x, 1, pc], [1, F.y, 0.6, ph], [9, rg, 0.7, rg]]) {
       const isR = L === 9; if (isR ? (rg > 1.15 || rg < -0.07) : (pk >= 1 || pk <= 0)) continue;
-      const band = isR ? this.samples[0].filter((s) => s.rigid && s.f >= th - 0.02 && s.f < th + 0.06) : this.samples[L].filter((s) => !s.rigid && s.f >= th - 0.04 && s.f < th + 0.02);
+      const band = isR ? this.samples[0].filter((s) => s.rigid && s.f >= th - 0.02 && s.f < th + 0.06 && this.shown(s.o)) : this.samples[L].filter((s) => !s.rigid && s.f >= th - 0.04 && s.f < th + 0.02);
       if (!band.length) continue;
       const nE = this.rate('rve' + L, 45 * rk, dt), nA = this.rate('rva' + L, 40 * rk, dt);
       for (let i = 0; i < nE + nA; i++) { const s = band[(Math.random() * band.length) | 0]; this.worldOf(s, tg); this.outward(tg, o);
