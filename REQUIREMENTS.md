@@ -562,3 +562,5 @@ UI
 - 🟡 (11:38) Sometimes sounds don't play at all - intermittent audio dropouts. (branch voices3) Fixed causes found in code: voice limits cancelled sounds scheduled for later; resume only on key / mouse (not gamepad / focus / visibility); one failed atlas file broke loading; one hook error skipped the rest. ?audiolog overlay added. The cause of the user's own dropouts is not confirmed.
 - 🟡 (11:42) User says the wrong takes were removed: all 19 human swing takes restored in the manifest; user re-auditioning individual raw files H01-H19 to decide.
 - 🟡 (11:46) User re-audition of human swings (individual files): removed H03, H07, H12, H14, H17 (bad) and H04, H09 (TERRIBLE - never use a sound like these again; sources blacklisted in the generator). Kept: H01, H02, H05, H06 (twin light), H08, H10 (twin heavy), H11, H13, H15 (greatsword), H16, H18, H19 (greatsword heavy).
+- ✅ (12:00) User: back (two-handed) scabbard not a concern; some clipping is acceptable - only avoid really bad clipping on the hip scabbards.
+- ❌ (12:02) Global mix EQ on all sounds: more low-mid, less high-mid (less trebly/silly), keeping sharp treble, bass and low-mid. (branch voices3)
