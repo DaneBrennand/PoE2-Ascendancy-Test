@@ -152,24 +152,34 @@ export class WindBlast {
       const x0 = B.x; B.x = B.range * e; u.uT.value = B.t; u.uTravel.value = B.x;
       const gp = this.fx.gp; if (!gp || dt <= 0) continue;
       const live = 1 - B.t / B.life, spd = (B.x - x0) / dt, H = u.uH.value, Rc = H * 0.78, amax = Math.asin(Math.min(1, 0.5 * H / Rc));
-      // a dense field of fine wind motes shed along the crescent's edge; the particle sim's curl flow carries them into
-      // swirling gusts streaming behind the wave (soft, shimmering, fading - no stretched streaks)
-      B.emitE += dt * (1500 + 800 * B.k) * live;
+      // wind (user 14:05: no big single motes - "sperms"): MANY tiny faint points spawned in tight clusters off the
+      // crescent's edge, each cluster sharing one velocity, so the particle sim's curl flow draws every cluster out into a
+      // continuous stream / filament; the streams overlap into a shimmering field trailing and curling behind the wave
+      B.emitE += dt * (500 + 260 * B.k) * live;   // clusters per second (x ~28 points each)
+      const c = new THREE.Vector3(), v = new THREE.Vector3(), p = new THREE.Vector3();
       while (B.emitE >= 1) {
         B.emitE -= 1;
         const a = (Math.random() * 1.9 - 0.95) * amax, ex = B.x - Rc + Math.cos(a) * Rc, ey = H * 0.5 + Math.sin(a) * Rc;
-        const p = B.o.clone().addScaledVector(B.f, ex - Math.random() * 0.5).addScaledVector(B.side, rnd(0.25)).setY(B.gy + Math.max(0.04, ey));
-        const v = B.f.clone().multiplyScalar(spd * (0.25 + Math.random() * 0.35)).addScaledVector(B.side, rnd(0.8)).setY(Math.sin(a) * 0.8 + rnd(0.4));
-        gp.emit(p, v, 0.45 + Math.random() * 0.6, 4.07, 0.007 + Math.random() * 0.009);
+        c.copy(B.o).addScaledVector(B.f, ex - Math.random() * 0.6).addScaledVector(B.side, rnd(0.3)).setY(B.gy + Math.max(0.05, ey));
+        v.copy(B.f).multiplyScalar(spd * (0.2 + Math.random() * 0.4)).addScaledVector(B.side, rnd(0.9)).setY(Math.sin(a) * 0.8 + rnd(0.4));
+        const n = 20 + (Math.random() * 16 | 0), r = 0.04 + Math.random() * 0.1, life = 0.5 + Math.random() * 0.6;
+        for (let q = 0; q < n; q++) {
+          p.set(c.x + rnd(r), c.y + rnd(r), c.z + rnd(r));
+          gp.emit(p, v.clone().addScalar(rnd(0.12)), life * (0.8 + Math.random() * 0.4), 4.07, 0.003 + Math.random() * 0.004);
+        }
       }
-      // a soft turbulent wake of air and dust curling behind it, and dust + grit kicked up beneath its foot
-      B.emitT += dt * (90 + 60 * B.k) * live;
+      // dust + grit kicked up beneath its foot and rolled along the floor in its wake: clustered fine grains, not puffs
+      B.emitT += dt * (70 + 45 * B.k) * live;   // clusters per second (x ~14 grains each)
       while (B.emitT >= 1) {
         B.emitT -= 1;
-        const low = Math.random() < 0.6, h = low ? 0.03 + Math.random() * 0.1 : Math.random() * H * 0.6;
-        const p = B.o.clone().addScaledVector(B.f, x0 + Math.random() * (B.x - x0) - 0.3 - Math.random() * 0.6).addScaledVector(B.side, (Math.random() - 0.5) * (0.5 + 0.3 * B.k)).setY(B.gy + h);
-        const v = B.f.clone().multiplyScalar(spd * (0.1 + Math.random() * 0.25)).addScaledVector(B.side, rnd(1.6)).setY((low ? 0.5 : 0.1) + Math.random() * (0.9 + 0.3 * B.k));
-        gp.emit(p, v, 0.6 + Math.random() * 0.7, 4.03, 0.03 + Math.random() * 0.035);
+        const low = Math.random() < 0.7, h = low ? 0.03 + Math.random() * 0.12 : Math.random() * H * 0.5;
+        c.copy(B.o).addScaledVector(B.f, x0 + Math.random() * (B.x - x0) - 0.3 - Math.random() * 0.6).addScaledVector(B.side, (Math.random() - 0.5) * (0.5 + 0.3 * B.k)).setY(B.gy + h);
+        v.copy(B.f).multiplyScalar(spd * (0.1 + Math.random() * 0.25)).addScaledVector(B.side, rnd(1.6)).setY((low ? 0.5 : 0.1) + Math.random() * (0.9 + 0.3 * B.k));
+        const n = 10 + (Math.random() * 10 | 0), r = 0.06 + Math.random() * 0.12, life = 0.6 + Math.random() * 0.7;
+        for (let q = 0; q < n; q++) {
+          p.set(c.x + rnd(r), c.y + rnd(r * 0.6), c.z + rnd(r));
+          gp.emit(p, v.clone().addScalar(rnd(0.15)), life * (0.8 + Math.random() * 0.4), 4.03, 0.007 + Math.random() * 0.008);
+        }
       }
     }
   }

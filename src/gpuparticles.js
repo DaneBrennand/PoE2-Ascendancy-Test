@@ -211,7 +211,7 @@ export class GPUParticles {
               bool airS = fract(kind) > 0.05;
               float shim = 0.6 + 0.4 * sin(seed * 61.0 + age * 23.0) * sin(seed * 17.0 + age * 9.0);   // 4.07 wind: each mote shimmers softly as it rides the gust
               c = airS ? vec3(0.62, 0.64, 0.66) * (1.0 - 0.3 * age) * shim : vec3(0.27, 0.25, 0.225) * (1.0 - 0.3 * age);
-              a = smoothstep(0.0, airS ? 0.15 : 0.06, age) * (1.0 - smoothstep(airS ? 0.3 : 0.35, 1.0, age)) * (airS ? 0.1 * shim : 0.16);
+              a = smoothstep(0.0, airS ? 0.15 : 0.06, age) * (1.0 - smoothstep(airS ? 0.3 : 0.35, 1.0, age)) * (airS ? 0.07 * shim : 0.12);
               stretch = 0.012; size *= airS ? 0.8 + age * 1.4 : 1.0 + age * 1.8;   // soft motes, never stretched into sticks
             }
           } else if (kind < 5.5) { c = vec3(0.0); a = 0.0; stretch = 0.0;
@@ -282,7 +282,7 @@ export class GPUParticles {
           bool round = (kind > 4.5 && kind < 5.5) || (kind > 15.5 && kind < 17.5) || kind > 19.5 || smoky;   // smoke / holy flame / holy mote / ash: round soft sprites, never velocity sticks
           if (kind > 17.5 && kind < 18.5) stretch = min(stretch, 0.012);                             // holy sparks: short glinting trails
           vec3 p0 = P.xyz, p1 = round ? P.xyz - vdir * 1e-4 : P.xyz - vdir * max(vl * stretch, size * 3.0);
-          if (kind > 4.05 && kind < 4.1) p1 = P.xyz - vdir * (vl * 0.018 + size * 0.4);   // 4.07 wind motes: round when slow, a short soft motion-blur smear when fast - never a stick
+          if (kind > 4.02 && kind < 4.1) p1 = P.xyz - vdir * min(vl * 0.006, size * 2.0);   // 4.03 / 4.07 blast dust + wind: fine soft points, at most a tiny symmetric smear (no head / tail, no tadpoles)
           vec4 c0 = projectionMatrix * modelViewMatrix * vec4(p0, 1.0), c1 = projectionMatrix * modelViewMatrix * vec4(p1, 1.0);
           vec2 s0 = c0.xy / c0.w, s1 = c1.xy / c1.w; vec2 d = (s1 - s0) * vec2(uAspect, 1.0);
           float len = length(d); vec2 dir = len > 1e-5 ? d / len : vec2(0.0, 1.0);
@@ -349,7 +349,7 @@ export class GPUParticles {
             gl_FragColor = vCol * body * 1.4 * softFade();
             return;
           }
-          if ((vKind > 16.5 && vKind < 17.5) || vKind > 19.5) {   // holy mote / frost glint: a soft round glow
+          if ((vKind > 16.5 && vKind < 17.5) || vKind > 19.5 || (vKind > 4.02 && vKind < 4.1)) {   // holy mote / frost glint / blast dust + wind: a soft symmetric point
             vec2 q = vec2(x, y * 2.0 - 1.0); float r2 = dot(q, q);
             float g = exp(-r2 * 4.0) + exp(-r2 * 14.0) * 0.35;   // soft: the blurred field, not hard dots
             gl_FragColor = vec4(vCol.rgb * g, vCol.a * g) * softFade();
