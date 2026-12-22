@@ -639,3 +639,4 @@ UI
 - 🟡 (14:16) Stray mid-air/high-above Ascension flames fixed (hidden Worldcutter mesh was burning; off-body guard; flames cling to cloth, only embers rise).
 - ❌ (14:33) Seen in test runs on the PC: backstep (back roll) travels FORWARDS; a run moving forwards while the body faces an angle (sliding). Probably the feetfix WIP or its test harness; check on master before shipping feetfix. (feetfix agent stopped by user; work saved at e74d8f8)
 - ❌ (14:33) Berserk: stray particles flicker out across the screen in straight lines at acute angles (user suspects afterimages). Check the afterimg WIP (3b5b808) and master before shipping. (afterimg agent stopped by user; work saved)
+- ♾ (14:34) "Just continue doing the work and get it to a point we can call it done, then I'll tackle individual bugs." Finish all open branches to done, ship, then hand over for bug passes.
