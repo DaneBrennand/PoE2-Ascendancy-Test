@@ -181,7 +181,10 @@ export function cutoutVariant(base, src) {
   const m = base; m.side = src.side;
   m.userData.cutSrc = src;
   const U = { uCutMap: { value: src.map }, uCutTest: { value: src.alphaTest }, uCutXf: { value: src.map ? src.map.matrix : new THREE.Matrix3() } };
-  m.onBeforeCompile = (sh) => {
+  const baseOBC = m.userData.baseOBC;   // the override material's own injection (e.g. the SSS occluder's alpha-0 write), chained first
+  const rv = !!(src.userData.rev && src.userData.dissolve);   // weapon dissolve / grip->tip materialise mask (addDissolve): same discard as the shaded pass
+  m.onBeforeCompile = (sh, r) => {
+    if (baseOBC) baseOBC(sh, r);
     Object.assign(sh.uniforms, U); sh.uniforms.uBerserk = BERSERK.uBerserk; sh.uniforms.uBTime = BERSERK.uBTime; sh.uniforms.uBzTint = BERSERK.uBzTint;
     // inject before main(): not every built-in shader includes <common> (MeshNormalMaterial's fragment doesn't)
     sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec2 vCutUv; uniform mat3 uCutXf;\n' + BERSERK_GLSL.vertPars + '\nvoid main() {')
@@ -190,18 +193,28 @@ export function cutoutVariant(base, src) {
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
         if (texture2D(uCutMap, vCutUv).a < uCutTest) discard;
         ${src.userData.skirtDissolve ? '{ vec4 diffuseColor = vec4(1.0); ' + BERSERK_GLSL.skirt + ' }' : ''}`);
+    if (rv) {   // every auxiliary pass (shadow depth, GTAO depth/normals, contact-shadow depth, SSS occluder) sees exactly the revealed part
+      sh.uniforms.uDissolve = src.userData.dissolve; sh.uniforms.uRevY = src.userData.rev;
+      sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vObjPos;\nvoid main() {\n  vObjPos = position;');
+      sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'uniform float uRevY;\n' + dissolveChunk.pars.replace('uniform vec3 uEdgeColor; uniform float uEdgeWidth; uniform float uGlowBoost;', '') + '\nvoid main() {')
+        .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+        if (fbm3(vObjPos*9.0) * 0.85 + (vObjPos.y*0.25+0.5)*0.15 - uDissolve < 0.0) discard;
+        if (uRevY < 50.0 && uRevY - max(vObjPos.y, -1.5 * vObjPos.y) + (fbm3(vObjPos * vec3(16.0, 5.0, 16.0)) - 0.5) * 0.08 < 0.0) discard;`);
+    }
     if (src.userData.trLayer !== undefined) trCutChunks(src.userData.trLayer, !!src.userData.trRigid, src.userData.trLen).inject(sh);   // ascension burn / reveal mask (trmask.js)
   };
-  m.customProgramCacheKey = () => 'cut_' + (src.userData.skirtDissolve ? 's' : '') + (src.userData.trLayer !== undefined ? (src.userData.trRigid ? 'trR' : 'tr') : '') + base.type;
+  const bk = baseOBC && base.customProgramCacheKey !== THREE.Material.prototype.customProgramCacheKey ? base.customProgramCacheKey() : '';
+  m.customProgramCacheKey = () => 'cut_' + bk + (rv ? 'rv' : '') + (src.userData.skirtDissolve ? 's' : '') + (src.userData.trLayer !== undefined ? (src.userData.trRigid ? 'trR' : 'tr') : '') + base.type;
   return m;
 }
 // per-source cached variant of a shared override material (e.g. GTAO's MeshNormalMaterial)
 // does this material need its own auxiliary-pass variant (alpha cutout or the ascension mask)?
-export const needsCut = (m) => (m.alphaTest > 0 && !!m.map) || (m.userData && m.userData.trLayer !== undefined);
+export const needsCut = (m) => (m.alphaTest > 0 && !!m.map) || (m.userData && (m.userData.trLayer !== undefined || !!m.userData.rev));
 export function cutoutFor(overrideMat, src) {
   let byOv = _cutCache.get(src); if (!byOv) { byOv = new Map(); _cutCache.set(src, byOv); }
   let v = byOv.get(overrideMat);
-  if (!v) { v = cutoutVariant(overrideMat.clone(), src); byOv.set(overrideMat, v); }
+  if (!v) { const c = overrideMat.clone(); if (Object.prototype.hasOwnProperty.call(overrideMat, 'onBeforeCompile')) { c.userData.baseOBC = overrideMat.onBeforeCompile; c.customProgramCacheKey = overrideMat.customProgramCacheKey; }
+    v = cutoutVariant(c, src); byOv.set(overrideMat, v); }
   return v;
 }
 

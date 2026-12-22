@@ -8,6 +8,7 @@
 //     neighbourhood velocity, with soft depth comparison so foreground blurs over background, never the reverse.
 import * as THREE from 'three';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { TR } from './trmask.js';
 
 const VEL_VS = /* glsl */`
   #include <common>
@@ -189,7 +190,11 @@ export class MotionBlurPass extends Pass {
       if (o.isPoints || o.isLine || o.isSprite) { swapped.push([o, null, true]); return; }
       if (!o.isMesh) return;
       const mat = o.material;
-      if (!mat || Array.isArray(mat) || (mat.transparent && !mat.alphaTest) || mat.isShaderMaterial || mat.blending === THREE.AdditiveBlending || o.userData.noVelocity) {
+      // masked surfaces (weapon dissolve / grip->tip materialise, the Ascension burn / reveal) would write their FULL
+      // silhouette here (the velocity material has no mask) and smear it into the frame: left out while a mask is active
+      const ud = mat && mat.userData, F = TR.uTrFront.value;
+      const masked = ud && ((ud.rev && (ud.rev.value < 50 || (ud.dissolve && ud.dissolve.value > 0.001))) || (ud.trLayer !== undefined && (F.x > -0.5 || F.y > -0.5 || F.z > -0.5 || F.w < 8.0 || TR.uTrRig.value > -0.5)));
+      if (!mat || Array.isArray(mat) || masked || (mat.transparent && !mat.alphaTest) || mat.isShaderMaterial || mat.blending === THREE.AdditiveBlending || o.userData.noVelocity) {
         swapped.push([o, null, true]); return;
       }
       const vm = this.velMaterialFor(o);

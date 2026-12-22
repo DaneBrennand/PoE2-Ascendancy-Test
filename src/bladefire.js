@@ -206,7 +206,9 @@ export class BladeFire {
   // blade span per hand in hand-local Y (matches Weapons.bladeSamples) and how visible that blade is
   spans() {
     const W = this.weapons, out = [];
-    const vis = (k) => (W.state[k] ? 1 - W.state[k].v : 0);
+    // only what is actually shown: a hidden blade has no fire, and a blade still growing out of the grip (Ascension) /
+    // withdrawing into it (Revert) burns only along its revealed part (weapons.js revealFrac) - never its whole shape at once
+    const vis = (k) => (W.state[k] && W.items[k] && W.items[k].visible ? 1 - W.state[k].v : 0);
     if (W.deathDrop && W.deathDrop.released) return out;   // empty hands
     if (W.stance === 'dual') {
       const bz = W.baseTier >= 1, L = bz ? 1.42 : 1.16;
@@ -215,6 +217,7 @@ export class BladeFire {
       const len = W.tier === 2 ? 2.7 : W.tier === 1 ? 2.05 : 1.42;
       out.push({ h: 0, y0: 0.15, y1: len, w: 0.045 + 0.02 * W.tier, item: W.tier === 2 ? 'GS2' : W.tier === 1 ? 'GS1' : 'GS0', vis: Math.max(vis('GS0'), vis('GS1'), vis('GS2')) });
     }
+    for (const sp of out) { const f = W.revealFrac ? W.revealFrac(sp.item) : 1; sp.frac = f; if (f <= 0.02) sp.vis = 0; }
     return out;
   }
   // the blade's own silhouette in hand space, binned along the blade: per bin [centre x, half width x, centre z, half
@@ -304,7 +307,7 @@ export class BladeFire {
       // blade speed at the tip (more particles while it moves, so a swing's arc stays continuously covered)
       const H = this.hist[sp.h]; let tipV = 0;
       if (H.length >= 2) { const a = H[H.length - 2], b = H[H.length - 1]; this._v.set(0, sp.y1, 0).applyMatrix4(a.m); this._w.set(0, sp.y1, 0).applyMatrix4(b.m); tipV = this._v.distanceTo(this._w) / Math.max(1e-4, b.t - a.t); }
-      const mv = 1 / (1 + tipV / 5), len = sp.y1 - sp.y0, prof = this.profile(sp);
+      const mv = 1 / (1 + tipV / 5), len = (sp.y1 - sp.y0) * (sp.frac ?? 1), prof = this.profile(sp);   // (profile keyed on the full blade; sampling clipped to the revealed part)
       const key = sp.h + (this.weapons.stance || '');
       const nb = this.rate('b' + key, this.rates.body * len * K * mv, dt), nl = this.rate('l' + key, this.rates.lick * len * K * mv, dt), ns = this.rate('s' + key, this.rates.smoke * len * K * mv, dt);
       const g = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;   // ~gaussian in [-1, 1]: dense at the core
