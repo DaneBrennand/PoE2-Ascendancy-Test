@@ -7,14 +7,16 @@ import { limeMat } from './src/limestone.js';
 import { applyHolyGround, HOLYG } from './src/bossfx.js';
 import { loadCharTextures } from './src/scorchfield.js';
 import { texturesSettled } from './src/texload.js';
+import { ARENA_FLOOR_GLSL } from './src/arena.js';
 const qs = new URLSearchParams(location.search);
 const W = +(qs.get('w') || 800), H = +(qs.get('h') || 600);
 const r = new THREE.WebGLRenderer({ antialias: false }); r.setSize(W, H); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.0; document.body.appendChild(r.domElement);
 loadCharTextures();
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0x050505);
 scene.add(new THREE.HemisphereLight(0x8090a0, 0x201810, 0.35));
-const sun = new THREE.DirectionalLight(0xb8c4ff, 0.6); sun.position.set(5, 10, 3); scene.add(sun);
-const m = limeMat('floor', { top: [0, 0], tint: [0.5, 0.485, 0.47] }); applyHolyGround(m);
+const sun = new THREE.DirectionalLight(0xb8c4ff, +(qs.get('sun') || 0.6)); sun.position.set(5, 10, 3); scene.add(sun);
+const AU = { uCorrupt: { value: 0 }, uTime: { value: 0 }, uSigil: { value: 1 }, uCenter: { value: new THREE.Vector3(+(qs.get('ax') || 0), 0, +(qs.get('az') || 0)) } };
+const m = qs.has('arena') ? limeMat('floor', { top: [0, 0], tint: [0.5, 0.485, 0.47], extra: { key: 'sigil', uniforms: AU, header: 'uniform float uCorrupt, uTime, uSigil; uniform vec3 uCenter;\n' + ARENA_FLOOR_GLSL.NOISE, pre: ARENA_FLOOR_GLSL.SIGIL_PRE } }) : limeMat('floor', { top: [0, 0], tint: [0.5, 0.485, 0.47] }); applyHolyGround(m);
 const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60, 1, 1), m); floor.rotation.x = -Math.PI / 2; scene.add(floor);
 // sigils: ?s=x,z,R,k,type;...   (k = charge fraction at capture time, charge duration ?dur)
 const T = +(qs.get('t') || 10), dur = +(qs.get('dur') || 1.0);

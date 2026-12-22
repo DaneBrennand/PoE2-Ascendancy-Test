@@ -19,7 +19,31 @@ const NOISE = /* glsl */`
   float afbmAA(vec2 p, float fw){ float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * mix(an(p), 0.5, smoothstep(0.25, 0.5, fw)); p = p * 2.03 + 7.1; a *= 0.5; fw *= 2.03; } return s; }
   // box-filtered line of half width w at signed distance d, filter width fw / box-filtered step at e
   float aaLine(float d, float w, float fw){ return (clamp(d + fw * 0.5, -w, w) - clamp(d - fw * 0.5, -w, w)) / fw; }
-  float aaStep(float e, float x, float fw){ return clamp((x - e) / fw + 0.5, 0.0, 1.0); }`;
+  float aaStep(float e, float x, float fw){ return clamp((x - e) / fw + 0.5, 0.0, 1.0); }
+  float aSeg(vec2 p, vec2 a, vec2 b){ vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); return length(pa - ba * h); }
+  // an engraved rune (the same futhark-like alphabet as the Arbiter's sigils, bossfx.js sgRune): a stem plus branch
+  // strokes picked by the glyph's bits; p in metres (x along the band, y across it), s = half height. Returns distance.
+  float aRune(vec2 p, float id, float s){
+    uint b = uint(ah(vec2(id * 0.173, id * 0.311 + 5.0)) * 4095.0);
+    float hx = s * 0.56, m1 = s * 0.34, m2 = -s * 0.34;
+    bool twin = (b & 3u) == 0u;
+    float dd = twin ? min(aSeg(p, vec2(-hx, s), vec2(-hx, -s)), aSeg(p, vec2(hx, s), vec2(hx, -s))) : aSeg(p, vec2(0.0, s), vec2(0.0, -s));
+    if (twin) {
+      if ((b & 4u) != 0u) dd = min(dd, aSeg(p, vec2(-hx, s), vec2(hx, m2)));
+      if ((b & 8u) != 0u) dd = min(dd, aSeg(p, vec2(hx, s), vec2(-hx, m2)));
+      if ((b & 12u) == 0u) dd = min(dd, aSeg(p, vec2(-hx, m1 * 0.3), vec2(hx, -m1 * 0.3)));
+    } else {
+      if ((b & 4u) != 0u) dd = min(dd, aSeg(p, vec2(0.0, m1), vec2(hx, s)));
+      if ((b & 8u) != 0u) dd = min(dd, aSeg(p, vec2(0.0, m1), vec2(-hx, s)));
+      if ((b & 16u) != 0u) dd = min(dd, aSeg(p, vec2(0.0, s), vec2(hx, m1 * 0.5)));
+      if ((b & 32u) != 0u) dd = min(dd, aSeg(p, vec2(0.0, m2), vec2(hx, -s)));
+      if ((b & 64u) != 0u) dd = min(dd, aSeg(p, vec2(0.0, m2), vec2(-hx, -s)));
+      if ((b & 128u) != 0u) dd = min(dd, aSeg(p, vec2(hx, m1), vec2(0.0, 0.0)));
+      if ((b & 256u) != 0u) dd = min(dd, aSeg(p, vec2(-hx, m2 * 0.2), vec2(0.0, m2)));
+      if ((b & 252u) == 0u) { dd = min(dd, aSeg(p, vec2(0.0, m1), vec2(hx, 0.0))); dd = min(dd, aSeg(p, vec2(hx, 0.0), vec2(0.0, m2))); }
+    }
+    return dd;
+  }`;
 
 // the sanctum floor: natural limestone paving (src/limestone.js) cut in concentric courses and radial joints (warped
 // and width-varied with noise), with the gold sigil inlaid as real metal
@@ -42,11 +66,14 @@ const SIGIL_PRE = /* glsl */`
     float ringA = aaLine(r - 6.5, 0.05, 0.04 + fwP), ringB = aaLine(r - 7.3, 0.035, 0.03 + fwP), ringC = aaLine(r - 15.5, 0.065, 0.05 + fwP);
     float rayD = abs(fract(ang / 6.28318 * 24.0) - 0.5) * 2.0 * r * 0.26;            // (metres-ish across the ray; its footprint is ~2 fwP)
     float rays = aaLine(rayD, 0.025, 0.05 + 2.0 * fwP) * aaStep(7.3, r, fwP) * (1.0 - aaStep(15.5, r, fwP)) * smoothstep(7.3, 8.5, r);
+    // the rune band between the two inner rings: engraved glyphs (a stem + branch strokes, futhark-like) with a small
+    // lozenge every ninth cell, set between fine border lines - real lettering instead of the old noise blocks
     float runeBand = aaStep(6.55, r, fwP) * (1.0 - aaStep(7.25, r, fwP));
-    float fwA = fwP / max(r, 0.5);                                                       // angular footprint (radians)
-    float rn = an(vec2(ang * 40.0, 3.0)), rf = fract(ang * 40.0 / 6.28318 * 3.0);
-    float rune = smoothstep(0.62 - 0.02 - fwA * 40.0, 0.62 + 0.02 + fwA * 40.0, rn)
-               * min(smoothstep(0.35 - 0.02 - fwA * 19.1, 0.35 + 0.02 + fwA * 19.1, rf), 1.0 - smoothstep(1.0 - 0.02 - fwA * 19.1, 1.0, rf)) * runeBand;
+    float rNc = 128.0, rU = (ang / 6.28318 + 0.5) * rNc, rC = floor(rU);
+    vec2 rP = vec2((fract(rU) - 0.5) * 6.28318 * r / rNc, r - 6.9);
+    float rS = 0.2, rD = mod(rC, 9.0) < 0.5 ? abs(abs(rP.x) * 1.4 + abs(rP.y) - rS * 0.45) : aRune(rP, rC + 11.0, rS);
+    float rune = aaLine(rD, 0.016, 0.012 + fwP) * step(abs(rP.y), rS * 1.4) + aaLine(r - 6.62, 0.007, 0.01 + fwP) + aaLine(r - 7.18, 0.007, 0.01 + fwP);
+    rune *= runeBand;
     float core = aaLine(r - 2.2, 0.045, 0.03 + fwP);
     goldMask = clamp(ringA + ringB + ringC + rays * 0.8 + rune + core, 0.0, 1.0) * uSigil;
     limeAlb = mix(limeAlb, vec3(1.0, 0.77, 0.34), goldMask);                 // gold F0
@@ -54,6 +81,7 @@ const SIGIL_PRE = /* glsl */`
     limeNW = normalize(mix(limeNW, normalize(vLimeN), goldMask * 0.85));       // the inlay is polished flat: the stone's grain stays in the stone
     limeMetal = goldMask * 0.95;
   }`;
+export const ARENA_FLOOR_GLSL = { NOISE, SIGIL_PRE };   // (for tools/labs that render the sanctum floor alone)
 export class Arena {
   constructor(scene, world, gp) {
     this.scene = scene; this.world = world; this.gp = gp; this.active = false;
