@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>Soulslayer — Duelist Ascendancy Prototype</title>
+<html lang="en"><head><meta charset="utf-8"><title>Soulslayer — Secret Duelist Ascendancy · Concept Vertical Slice</title>
 <meta name="claude:search" content="A playable third-person action combat slice in the browser: the Soulslayer duelist ascendancy prototype - transform into the Beast Shell, a bone-form skeleton knight with ghostfire twin blades that merge into a greatsword, a Berserk transformation, souls-like dodging and combos in a greybox training arena. Elegant dark-fantasy UI with controller and keyboard prompts.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/jsm/"}}</script>
@@ -59,6 +59,8 @@
     background:linear-gradient(90deg,transparent,rgba(201,143,149,.55) 22%,#e0404c 50%,rgba(201,143,149,.55) 78%,transparent);
     box-shadow:0 0 14px 1px rgba(208,48,63,.55)}
   #loading .sub{font-family:var(--serif);font-weight:600;font-size:clamp(20px,2.3vw,34px);letter-spacing:.01em;color:#d9c3c6;text-shadow:0 1px 0 #000}
+  #loading .game{font-family:var(--caps);font-weight:700;font-size:clamp(26px,3vw,46px);letter-spacing:.6em;margin:0 0 10px .6em;text-transform:uppercase;color:#e6d3d5;text-shadow:0 1px 0 #000,0 0 22px rgba(0,0,0,.6)}
+  #loading .sub i{font-style:italic;font-weight:500}
   #loading .sub em{font-style:normal;color:#d35a63;text-shadow:0 0 18px rgba(200,40,55,.45)}
   #loading .status{margin-top:46px;font-family:var(--caps);font-size:14px;letter-spacing:.42em;color:#8d6a6e;text-transform:lowercase}
   #loading .detail{margin-top:14px;min-height:1.4em;font-family:var(--caps);font-size:12px;letter-spacing:.32em;color:#6e5256;text-transform:lowercase;transition:opacity .3s ease}
@@ -158,7 +160,8 @@
   <div class="smoke"></div><div class="smoke2"></div><div class="smoke3"></div><div class="dim"></div><div class="vig"></div><div class="grain" style="background:#888"></div>
   <div class="title">
     <img class="logo" src="assets/ui/poe2_logo.webp" alt="Path of Exile 2">
-    <div class="sub">Soulslayer <span class="dash">-</span> Duelist <em>Ascendancy</em> Prototype</div>
+    <div class="game">Soulslayer</div>
+    <div class="sub"><em>Secret</em> Duelist Ascendancy <span class="dash">-</span> <i>Concept Vertical Slice</i></div>
     <div class="status" id="load-status">Loading</div>
     <div class="bar"></div>
     <div class="detail" id="load-detail">starting renderer</div>
