@@ -72,7 +72,13 @@ THREE.ShaderChunk.opaque_fragment = THREE.ShaderChunk.opaque_fragment.replace(
 
 const params = new URLSearchParams(location.search);
 const loading = document.getElementById('loading');
-window.__loadT = {}; const __t0 = performance.now(); const mark = (k) => { window.__loadT[k] = Math.round(performance.now() - __t0); };
+window.__loadT = {}; const __t0 = performance.now();
+// what the load is doing now, shown under the loading bar (each mark = a stage finished -> name the next one)
+const LOAD_NEXT = { character: 'binding the animation library', anims: 'raising the sanctum', 'pre-boss': 'awakening the arbiter of divinity',
+  boss: 'kindling every shader', 'warm-start': 'decoding textures', textures: 'linking shader programs', compiled: 'rendering warm-up frames',
+  rendered: 'fitting the feet to the ground', feet: 'tuning the soundscape', audio: 'settling the first frames', done: 'enter' };
+const setDetail = (s) => { const e = document.getElementById('load-detail'); if (e) e.textContent = s; };
+const mark = (k) => { window.__loadT[k] = Math.round(performance.now() - __t0); if (LOAD_NEXT[k]) setDetail(LOAD_NEXT[k]); };
 // any failure during load is shown on the loading screen (never a silent hang)
 addEventListener('error', (e) => { const el = document.getElementById('load-status'); if (el && document.getElementById('loading')) { el.style.textTransform = 'none'; el.textContent = 'Error: ' + (e.message || e.error); } });
 addEventListener('unhandledrejection', (e) => { const el = document.getElementById('load-status'); if (el && document.getElementById('loading')) { el.style.textTransform = 'none'; el.textContent = 'Error: ' + (e.reason && e.reason.message || e.reason); } });
@@ -404,7 +410,7 @@ addEventListener('resize', () => {
 });
 
 // ---------------------------------------------------------------- game
-setStatus('Loading');
+setStatus('Loading'); setDetail('building the bodies: human and beast shell');
 const audio = new AudioEngine(); const audioReady = audio.load().catch((e) => console.warn('audio load failed', e));   // decoded alongside the rest of the load
 // every download starts now and overlaps: the animation library and the Arbiter stream in while the characters build
 const libReady = loadAnimLib(); const bossModelReady = BossModel.load(renderer); bossModelReady.catch(() => {});

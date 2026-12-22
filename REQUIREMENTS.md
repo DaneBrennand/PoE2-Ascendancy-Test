@@ -668,3 +668,4 @@ UI
 - ✅ (15:53) User: "the transformation looks good, I'm happy with this, call this done for now." (detransform2 closed)
 - ❌ (15:54) Warping back to the test area mid-boss must reset the boss and end the fog wall (fog currently stays stuck at the doorway) and stop the music; re-entering starts a fresh encounter. (branch bossintro)
 - ❌ (15:55) Boss music must fade out (never hard-cut) on defeat and on skipping/warping back to the test area. (branch bossintro)
+- 🟡 (15:56) Loading screen: lower-case status line under the bar in the same font, naming the current load stage (bodies, animations, sanctum, Arbiter, shaders, textures, programs, warm-up, feet, sound, first frames).
