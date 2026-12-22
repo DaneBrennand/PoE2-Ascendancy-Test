@@ -606,3 +606,5 @@ UI
 - ❌ (13:15) Human World Splitter air blast looks like a plain gradient: needs wind force, distortion and motion-blurred air particles streaming from it. (branch hsplit2)
 - ❌ (13:14) Revert blood swirl too angular/janky: smoother, darker, faster, with soft blood particles and droplets swirling in too. (branch detransform2)
 - ❌ (13:20) "Ghostflame nova": a cyan/frost version of the Berserk nova fired at the peak impact of the human → bone transformation. (branch detransform2/ghostnova)
+- 🟡 (13:12) Berserk ignition radial blur burst shipped (radialburst.js, after grade, 8 dithered taps from half-res, 60 ms attack / ~0.65 s ease-out, 0.18 ms while active, 0 at rest). Tune: radialPass.burst(1, 0.65) in main.js.
+- ❌ (13:26) Stronger per-object/per-vertex motion blur on fast attacks and player movement (currently too tight). (branch mblur2)
