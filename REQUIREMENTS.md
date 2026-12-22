@@ -716,3 +716,4 @@ UI
 - ♾ (18:27) Bone form = GHOSTFLAME (cold fire), not frost/snow/ice: retire frost/snow imagery (ice glints, frost motes, snowy sparkles, ice cracks, frosty mist) in favour of cold-flame tongues, wisps, ghostly embers in the unified greener teal. (branch ghostpal)
 - (18:33, image ghostflame_ref_c.png) Ghostflame palette target = this reference's green-mint spectrum, shifted slightly bluer. (branch ghostpal)
 - ❌ (18:33, image ghostflame_ref_c_weapon.png) Primary ghostflame colour = this reference's spectrum (hue ≈153°, vivid emerald/spring-green teal, mint-white cores), very slightly bluer (≈160°). (branch ghostpal)
+- (18:34) User: the colours in the ghostpal WIP test on screen are good — lock that palette (781e8d9); finish the ghostflame material conversion without re-tuning hue.
