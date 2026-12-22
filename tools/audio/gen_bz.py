@@ -1,8 +1,11 @@
 # The Berserk ignition beat: a subtle wind-up that builds into the apex of the cast (bz_gather), then on the flash a short
-# concussive blast (bz_enter: boom, fire catching, sub, debris) and a demonic scream on the voice bus (vo_bz_scream).
+# concussive blast (bz_enter: boom, fire catching, sub, debris), hell opening under it (bz_hell: whump, tearing rift, sulphur
+# hiss and fire breath; bz_choir: a howling mass of souls) and a demonic scream on the voice bus (vo_bz_scream).
 # Real CC0 / CC BY recordings (assets/audio/CREDITS.md), rendered to their own lossless atlas (sfx_bz.flac); no other sound is
 # touched. Run from the repo root, after gen_voices.py:  python3 tools/audio/gen_bz.py
+import subprocess
 import numpy as np
+from scipy.signal import fftconvolve
 import gen_swings as S
 import gen_voices as V
 from gen_swings import SR, N, db, load, hp, lp, filt, nrm, fade, trim
@@ -32,7 +35,8 @@ def bz_gather():
     suck = nrm(lp(cut(K + 'MasterBurst/fs750251*', PEAK_AT, b=0.02)[::-1], 2500))          # air and fire pulled in
     rum = nrm(lp(load(K + 'MasterSlam/fs856174*')[N(1.0):N(1.0) + n], 220))
     heart = cut('heartbeat-sounds__heartbeat_slow_0*', 0.45)
-    y = add(n, (suck * up[:len(suck)] ** 1.5, PEAK_AT - len(suck) / SR, -3), (rum * up ** 2, 0, -2), (heart, 0.06, -7))
+    souls = nrm(choir()[:N(PEAK_AT)][::-1])                                                # the host of them, dragged in backwards
+    y = add(n, (suck * up[:len(suck)] ** 1.5, PEAK_AT - len(suck) / SR, -3), (rum * up ** 2, 0, -2), (heart, 0.06, -7), (souls * up[:len(souls)] ** 2, 0.0, -6))
     return fade(y, 0.03, 0.035)
 
 
@@ -64,8 +68,90 @@ def vo_scream():
     return fade(lp(hp(y, 65, 2), 5200, 3), 0.008, 0.4)
 
 
+# ---------------------------------------------------------------- hell opening (the same instant as the blast)
+def warp(x, semis, tempo):
+    """pitch and length set separately (rubberband), formants left to move with the pitch: bigger / smaller throats"""
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-f', 'f32le', '-ar', str(SR), '-ac', '1', '-i', '-', '-af', 'rubberband=pitch=%.5f:tempo=%.4f' % (2 ** (semis / 12), tempo),
+                          '-f', 'f32le', '-'], input=np.asarray(x, np.float32).tobytes(), capture_output=True, check=True).stdout
+    return np.frombuffer(raw, np.float32).astype(np.float64)
+
+
+def drift(x, depth, hz, phase):
+    """a slow uneven waver of the pitch (depth in semitones): a wail, not a held note"""
+    t = np.arange(len(x)) / SR
+    r = 2 ** (depth * (np.sin(2 * np.pi * hz * t + phase) + 0.5 * np.sin(2 * np.pi * hz * 2.37 * t + phase * 1.7)) / 12)
+    pos = np.cumsum(r); pos = pos[pos < len(x) - 1]
+    return np.interp(pos, np.arange(len(x)), x)
+
+
+def room(x, dur, seed, lo=200, hi=4200):
+    """a long diffuse tail (decaying noise impulse)"""
+    g = np.random.default_rng(seed); t = np.arange(N(dur)) / SR
+    ir = lp(hp(g.standard_normal(len(t)) * np.exp(-t / (dur * 0.28)) * np.minimum(1, t / 0.03), lo, 2), hi, 2)
+    return fftconvolve(x, ir / np.sqrt((ir ** 2).sum()))[:len(x)]
+
+
+_choir = None
+
+
+def choir():
+    """a crowd of the damned: two dozen recorded screams and cries, each stretched, wavering and pitched to an unrelated
+    interval so no chord forms; some reversed; far ones dulled; all washed in one long room"""
+    global _choir
+    if _choir is not None: return _choir
+    g = np.random.default_rng(6661); n = N(3.0); y = np.zeros(n)
+    src = [O + f + '.ogg' for f in ('VOXMale_Male01DeathScream_OS_01', 'VOXMale_Male02DeathScream_OS_01', 'VOXMale_Male02Hurt_OS_01',
+                                    'VOXMale_Male02Hurt_OS_02', 'VOXMale_Male02Hurt_OS_03', 'CREAHmn_TrollDeathScream_OS_01', 'CREAHmn_OgreDeathScream_OS_01',
+                                    'CREAHmn_GiantDeathScream_OS_01')] + ['ghost-breath__ghostbreath*']
+    for i in range(30):
+        x = trim(load(src[i % len(src)]), 0.05)[:N(1.6)]
+        far = i >= 18
+        x = warp(x, float(g.uniform(-9.5, 5.5)) + (3.0 if far else 0.0), float(g.uniform(0.45, 0.8)))       # drawn out
+        x = drift(x, float(g.uniform(0.3, 1.1)), float(g.uniform(1.1, 3.3)), float(g.uniform(0, 6.28)))
+        if i % 5 == 3: x = x[::-1]
+        x = nrm(x)[:N(2.6)]
+        x = fade(x, float(g.uniform(0.12, 0.45)), len(x) / SR * 0.45)
+        if far: x = lp(hp(x, 350, 2), 2600, 2)
+        S.place(y, x, float(g.uniform(0.0, 1.0 if far else 0.45)), float(g.uniform(-15, -8) if far else g.uniform(-7, 0)))
+    y = 0.55 * nrm(y) + 0.9 * nrm(room(y, 2.2, 31))
+    t = np.arange(n) / SR
+    env = np.minimum(1, (t / 0.3) ** 0.7 + 0.45) * np.clip((3.0 - t) / 1.7, 0, 1) ** 1.4                  # swells, gone by 3 s
+    _choir = fade(lp(hp(y * env, 130, 2), 5600, 2), 0.01, 0.2)
+    return _choir
+
+
+def bz_hell():
+    n = N(2.9); t = np.arange(n) / SR; g = np.random.default_rng(13)
+    # the whump
+    boom = nrm(lp(cut('150-combat-sound-effects__low_frequency_explosion_000*', 1.4, b=0.9), 260))
+    deep = nrm(cut('horror-hit-soundpack-1__Very_Bassy_2*', 2.6, b=1.4))
+    # the rift: stone and earth tearing, dragged an octave down, with a ragged edge
+    tear = warp(trim(load('issen_freesound/debris__freesound_567249*'), 0.04)[:N(2.0)], -11.0, 0.8)
+    tear = nrm(lp(tear, 2400)); tear = V.growl(tear, 24, 0.7); tear = fade(tear[:N(2.4)], 0.02, 1.4)
+    rend = nrm(cut('horror-hit-soundpack-1__Mid_10*', 2.6, b=1.5))
+    # the hiss: steam and sulphur venting - noise with an unsteady pressure, fire catching in it
+    noise = lp(hp(g.standard_normal(n), 2600, 3), 9500, 2)
+    noise += 0.6 * filt(g.standard_normal(n), [1100, 2600], 'bandpass', 2)
+    flutter = 1 + 0.45 * nrm(lp(g.standard_normal(n), 14, 2))
+    hiss = nrm(noise * flutter * np.minimum(1, t / 0.07) * np.exp(-np.maximum(t - 0.3, 0) / 0.65))
+    hiss = fade(hiss, 0.003, 0.5)
+    spit = fade(nrm(hp(cut('flare-ignition__ignition*', 1.1, a=0.01, b=0.4), 900)), 0.01, 0.3)
+    breath_ = warp(trim(load(K + 'TellBrute/fs135752*'), 0.05), -7.0, 0.55)
+    breath_ = fade(nrm(lp(breath_, 3200))[:N(2.0)], 0.04, 1.0)
+    roar = nrm(lp(cut(K + 'ColossusSwing/fs244926*', 2.4, a=0.04, b=1.4), 3000))
+    y = add(n, (boom, 0, -1), (sub_drop(1.6, 62, 24), 0, -9), (deep, 0.0, -7), (tear, 0.03, 0), (rend, 0.0, -6), (hiss, 0.035, -2), (spit, 0.03, -7),
+            (breath_, 0.08, 0), (roar, 0.05, -2))
+    y = y + 0.5 * filt(y, [300, 2500], 'bandpass', 2)
+    y = np.tanh(nrm(hp(y, 36, 2)) * 2.8) / np.tanh(2.8)
+    return fade(y, 0.001, 0.8)
+
+
+def bz_choir(): return choir()
+
+
 # name -> (recipe, loudness dB: loudest 100 ms, A-weighted)
-SETS = {'bz_gather': (bz_gather, -20), 'bz_enter': (bz_enter, -10.5), 'vo_bz_scream': (vo_scream, -11)}
+SETS = {'bz_gather': (bz_gather, -20), 'bz_enter': (bz_enter, -10.5), 'vo_bz_scream': (vo_scream, -11),
+        'bz_hell': (bz_hell, -11), 'bz_choir': (bz_choir, -14)}
 
 if __name__ == '__main__':
     out = {}
