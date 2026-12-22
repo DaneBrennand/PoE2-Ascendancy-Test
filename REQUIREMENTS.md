@@ -624,3 +624,4 @@ UI
 - ❌ (13:56) Ascension burn flames should be ghostflame colours (ghostly cyan), with only hints of orange fire. (branch detransform2)
 - ❌ (13:57) Ascension burn flames in ghostflame colours (ghostly cyan/pale spectral), only hints of orange fire. (branch detransform2)
 - 🟡 (13:58) Berserk transform TV-static hiss: stopgap - bz_hell (synthesised sulphur hiss layer) muted live; bzsound3 rebuilding it with no synthesised noise and checking all ignition layers.
+- 🟡 (14:00) Debug panel keyboard bind: F2 replaced by the ~ key (left of 1); HUD D-right slot and help text show "~". Arrow-Right still mirrors D-right.
