@@ -1,2 +1,4 @@
-tools/audio/__pycache__/
+Build/
 __pycache__/
+tools/audio/__pycache__/
+tools/dist/node_modules

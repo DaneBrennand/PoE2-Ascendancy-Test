@@ -56,7 +56,7 @@ export class HUD {
   helpHTML(dev) {
     const d = dev === 'kbm' ? 'kbm' : dev;
     const L = (a) => glyph(d, a);
-    return `<h1>Soulslayer</h1><h2>Controls — ${dev === 'kbm' ? 'Keyboard & Mouse' : dev === 'ps' ? 'PlayStation' : 'Xbox'}</h2>
+    return `<h1>SLAYER</h1><h2>Controls — ${dev === 'kbm' ? 'Keyboard & Mouse' : dev === 'ps' ? 'PlayStation' : 'Xbox'}</h2>
       <div class="cols"><div>
         <h3>Movement</h3>
         <p>${L('move')} Move (tilt for walk / run)</p><p>${L('look')} Camera</p>
