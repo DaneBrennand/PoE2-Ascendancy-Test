@@ -623,3 +623,4 @@ UI
 - ❌ (13:56) Frost nova mist is puffballs (too large, too spaced, not random). Rebuild as dense clusters of small particles grouped by perlin/curl noise into streams and fields. GENERAL RULE: never puffball particles; dense clusters of small particles forming larger fields. (branch detransform2)
 - ❌ (13:56) Ascension burn flames should be ghostflame colours (ghostly cyan), with only hints of orange fire. (branch detransform2)
 - ❌ (13:57) Ascension burn flames in ghostflame colours (ghostly cyan/pale spectral), only hints of orange fire. (branch detransform2)
+- 🟡 (13:58) Berserk transform TV-static hiss: stopgap - bz_hell (synthesised sulphur hiss layer) muted live; bzsound3 rebuilding it with no synthesised noise and checking all ignition layers.
