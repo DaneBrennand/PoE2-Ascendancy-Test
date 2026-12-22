@@ -391,22 +391,44 @@ export class PlayerHUD {
 // The orb is liquid: its level rises and falls with the value - a wavy, sloshing surface with a bright meniscus, a
 // slowly swirling body (the art carried by a domain warp), drifting caustics, motes rising, a film of recent loss
 // streaking down the glass. The arc bar fills from its bottom end like the frame's bars.
-const GLOBE_FRAG = NOISE + `
-uniform sampler2D map; uniform vec2 texSize, c; uniform float R, fill, ghost, time, slosh, low, seed, blink, glow;
+const SURF_N = 48;   // surface wave simulation columns across the orb (GlobeHUD)
+const GLOBE_FRAG = `#define SURF_N ${SURF_N}
+` + NOISE + `
+uniform sampler2D map; uniform vec2 texSize, c; uniform float R, fill, ghost, time, low, seed, blink, glow; uniform float uH[SURF_N];
 uniform vec3 hiCol, glowCol;
 varying vec2 vPos;
-vec2 curl2(vec2 p){ const float e = 0.09; float a = snoise(p + vec2(0.0, e)), b = snoise(p - vec2(0.0, e)), cc = snoise(p + vec2(e, 0.0)), dd = snoise(p - vec2(e, 0.0)); return vec2(a - b, dd - cc) / (2.0 * e); }
-// a slow vortex: rotation about the centre, faster near the core, wandering a little
-vec2 vortex(vec2 d, float t, float spd, float s){ float r = length(d); float a = t * spd * (1.5 - 0.9 * r) + 0.35 * sin(t * 0.07 + s); float ca = cos(a), sa = sin(a); return mat2(ca, -sa, sa, ca) * d; }
-// one depth layer of the liquid: the art carried by a curl flow (two phases cross-faded)
-vec3 flowLayer(sampler2D map, vec2 d, float t, float sc, float spd, float amt, float vspd, float s, float k){
-  vec2 v = vortex(d, t, vspd, s);
-  vec2 cv = curl2(v * sc + s + vec2(t * 0.03, -t * 0.025));
-  float p0 = fract(t * spd + s * 0.13), p1 = fract(p0 + 0.5), w = abs(1.0 - 2.0 * p0);
-  vec2 a = v - cv * amt * p0, b = v - cv * amt * p1; a *= min(1.0, 1.0 / max(length(a), 1e-4)); b *= min(1.0, 1.0 / max(length(b), 1e-4));
-  vec2 ua = (c + a * R * k) / texSize, ub = (c + b * R * k) / texSize; ua.y = 1.0 - ua.y; ub.y = 1.0 - ub.y;
-  vec4 A = texture2D(map, ua), B = texture2D(map, ub);
-  return mix(A.rgb / max(A.a, 0.08), B.rgb / max(B.a, 0.08), w);
+// 3D simplex noise (Ashima / Gustavson) - the liquid's detail lives on the sphere, so it moves AROUND it
+vec4 _p4(vec4 x){ return mod(((x * 34.0) + 1.0) * x, 289.0); }
+float snoise3(vec3 v){
+  const vec2 C = vec2(1.0 / 6.0, 1.0 / 3.0); const vec4 D = vec4(0.0, 0.5, 1.0, 2.0);
+  vec3 i = floor(v + dot(v, C.yyy)); vec3 x0 = v - i + dot(i, C.xxx);
+  vec3 g = step(x0.yzx, x0.xyz); vec3 l = 1.0 - g; vec3 i1 = min(g.xyz, l.zxy); vec3 i2 = max(g.xyz, l.zxy);
+  vec3 x1 = x0 - i1 + C.xxx; vec3 x2 = x0 - i2 + C.yyy; vec3 x3 = x0 - D.yyy;
+  i = mod(i, 289.0);
+  vec4 p = _p4(_p4(_p4(i.z + vec4(0.0, i1.z, i2.z, 1.0)) + i.y + vec4(0.0, i1.y, i2.y, 1.0)) + i.x + vec4(0.0, i1.x, i2.x, 1.0));
+  vec3 ns = 0.142857142857 * D.wyz - D.xzx;
+  vec4 j = p - 49.0 * floor(p * ns.z * ns.z);
+  vec4 x_ = floor(j * ns.z); vec4 y_ = floor(j - 7.0 * x_);
+  vec4 x = x_ * ns.x + ns.yyyy; vec4 y = y_ * ns.x + ns.yyyy; vec4 h = 1.0 - abs(x) - abs(y);
+  vec4 b0 = vec4(x.xy, y.xy); vec4 b1 = vec4(x.zw, y.zw);
+  vec4 s0 = floor(b0) * 2.0 + 1.0; vec4 s1 = floor(b1) * 2.0 + 1.0; vec4 sh = -step(h, vec4(0.0));
+  vec4 a0 = b0.xzyw + s0.xzyw * sh.xxyy; vec4 a1 = b1.xzyw + s1.xzyw * sh.zzww;
+  vec3 p0 = vec3(a0.xy, h.x); vec3 p1 = vec3(a0.zw, h.y); vec3 p2 = vec3(a1.xy, h.z); vec3 p3 = vec3(a1.zw, h.w);
+  vec4 norm = inversesqrt(vec4(dot(p0, p0), dot(p1, p1), dot(p2, p2), dot(p3, p3))); p0 *= norm.x; p1 *= norm.y; p2 *= norm.z; p3 *= norm.w;
+  vec4 m = max(0.6 - vec4(dot(x0, x0), dot(x1, x1), dot(x2, x2), dot(x3, x3)), 0.0); m = m * m;
+  return 42.0 * dot(m * m, vec4(dot(p0, x0), dot(p1, x1), dot(p2, x2), dot(p3, x3)));
+}
+mat3 rotY(float a){ float c0 = cos(a), s0 = sin(a); return mat3(c0, 0.0, -s0, 0.0, 1.0, 0.0, s0, 0.0, c0); }
+mat3 rotX(float a){ float c0 = cos(a), s0 = sin(a); return mat3(1.0, 0.0, 0.0, 0.0, c0, s0, 0.0, -s0, c0); }
+// the orb's art wrapped on a turning sphere: a point of the ball (P, y up) is turned, then read back from the art
+// at its turned x / y (front and back hemispheres share the disc, so it is continuous across the limb) - detail
+// sweeps across the face and bunches up as it rolls round the edge, like a real ball of liquid seen from the front
+vec3 shell(sampler2D map, vec3 P, mat3 M, float k, float tw, float t, float s){
+  vec3 Q = M * P;
+  Q.xy += vec2(snoise3(Q * 1.3 + vec3(s, t * 0.04, 0.0)), snoise3(Q * 1.3 + vec3(7.1 + s, 0.0, t * 0.04))) * tw;   // gentle inner turbulence
+  vec2 a = Q.xy * vec2(1.0, -1.0); a *= min(1.0, 0.98 / max(length(a), 1e-4));
+  vec2 ua = (c + a * R * k) / texSize; ua.y = 1.0 - ua.y;
+  vec4 A = texture2D(map, ua); return A.rgb / max(A.a, 0.08);
 }
 void main(){
   vec2 d = (vPos - c) / R; float r = length(d);
@@ -414,51 +436,72 @@ void main(){
   float t = time;
   vec2 uv0 = vPos / texSize; uv0.y = 1.0 - uv0.y;
   float mask = texture2D(map, uv0).a * (1.0 - smoothstep(0.985, 1.0, r));
-  // the surface (d.y grows downward: level 0 sits at d.y = 1, level 1 at d.y = -1); waves + a slosh that tilts it
+  // the surface (d.y grows downward: level 0 sits at d.y = 1, level 1 at d.y = -1): a real 1D wave simulation across
+  // the liquid's width (GlobeHUD: a loss drops a dent in where the blow lands, the waves run out, bounce off the glass
+  // and die away; draining stirs it a little); at rest it lies still (09:58 / 10:07), the meniscus creeping up the glass
   float live = smoothstep(0.0, 0.03, fill) * (1.0 - smoothstep(0.97, 1.0, fill));
-  float wave = 0.016 * sin(d.x * 6.0 + t * 2.3 + seed) + 0.009 * sin(d.x * 13.0 - t * 3.7 + seed * 2.0)
-             + 0.012 * snoise(vec2(d.x * 2.4 + t * 0.35, t * 0.55 + seed)) + slosh * d.x * 0.22 * sin(t * 6.5) + slosh * 0.03 * sin(d.x * 9.0 - t * 9.0);
+  float yl = 1.0 - 2.0 * fill, hw = sqrt(max(0.02, 1.0 - yl * yl)), xn = clamp(d.x / hw, -1.0, 1.0);
+  float fx = (xn * 0.5 + 0.5) * float(SURF_N - 1); int i0 = int(floor(fx)); int i1 = min(i0 + 1, SURF_N - 1); float fr = fx - float(i0);
+  float hs = mix(uH[i0], uH[i1], smoothstep(0.0, 1.0, fr)) * hw; float slope = (uH[i1] - uH[i0]) * float(SURF_N - 1) * 0.5;
+  float wave = hs - 0.016 * hw * pow(smoothstep(0.7, 1.0, abs(xn)), 2.0) + 0.0012 * snoise(vec2(d.x * 3.0 + t * 0.2, t * 0.3 + seed));
   float ys = 1.0 - 2.0 * fill + wave * live;
   float depth = d.y - ys;
   float px = 1.3 / R;
   float inL = smoothstep(-px, px, depth) * step(0.0005, fill);
-  // the liquid body (user 09:42: real liquid swirling, filling the space): two layers of the orb's own art at different
-  // depths, each advected by a curl-noise flow (flow-map style: two phases cross-faded, so it streams forever without
-  // smearing) inside a slow vortex that turns faster towards the core; between them glowing veins drift with the same
-  // flow, dark tendrils fold through, light scatters out of the core and the curved wall catches a fresnel rim
+  // the liquid body (09:42 real liquid filling the space; 10:00 not spirally / distorted: a SPHERICAL motion that moves
+  // around towards the edges, giving it frontal depth): two shells of the orb's art on turning spheres - the outer one
+  // turning one way, a smaller inner one slower the other way and seen through it - plus 3D-noise billows, dark
+  // tendrils and glowing veins that all live on the same turning sphere, light from the core and a fresnel rim
   float z = sqrt(max(0.0, 1.0 - r * r));
-  vec3 deepL = flowLayer(map, d, t, 1.05, 0.05, 0.07, 0.07, seed + 11.0, 0.86);
-  vec3 nearL = flowLayer(map, d * (1.0 + 0.06 * (1.0 - z)), t, 1.7, 0.085, 0.055, 0.13, seed, 0.9);
-  vec3 base = mix(deepL * 0.55, nearL, 0.62);
-  vec2 fv = vortex(d, t, 0.16, seed + 5.0) * 2.2 + curl2(d * 1.4 + seed + vec2(t * 0.05, -t * 0.04)) * 0.12;
-  float vein = pow(1.0 - abs(snoise(fv * 1.3 + vec2(0.0, t * 0.12))), 9.0) * smoothstep(0.45, 0.8, fbm2(fv * 0.7 - vec2(t * 0.05, 0.0)));
-  float tend = smoothstep(0.5, 0.85, fbm2(fv * 0.8 + vec2(seed, t * 0.07)));
-  float dens = fbm2(fv * 0.45 + vec2(t * 0.035, -t * 0.02) + seed);   // big slow billows of denser / thinner liquid
-  vec2 q = vec2(fbm2(fv * 0.9 + seed), fbm2(fv * 0.9 + 3.3));
-  float body = mix(0.42, 1.08, smoothstep(0.0, 0.65, z)) * (1.0 - 0.42 * tend) * (0.68 + 0.6 * dens);
+  vec3 P = vec3(d.x, -d.y, z);
+  mat3 Mo = rotY(t * 0.11 + seed) * rotX(0.3 + 0.08 * sin(t * 0.05 + seed));
+  float ri = 0.82, zi = sqrt(max(0.0, ri * ri - r * r));
+  vec3 Pi = vec3(d.x, -d.y, zi) / ri;
+  mat3 Mi = rotY(-t * 0.06 + seed * 2.0) * rotX(-0.2);
+  vec3 outerL = shell(map, P, Mo, 0.88, 0.07, t, seed);
+  vec3 innerL = shell(map, Pi, Mi, 0.85, 0.05, t, seed + 4.0);
+  float inner = smoothstep(ri, ri - 0.12, r);
+  vec3 base = mix(outerL, mix(outerL, innerL * 0.85, 0.45), inner);
+  vec3 So = Mo * P, Si = Mi * Pi;
+  float dens = 0.5 + 0.5 * snoise3(So * 0.9 + vec3(0.0, t * 0.03, seed));                              // big slow billows
+  float tend = smoothstep(0.25, 0.75, snoise3(Si * 1.5 + vec3(seed, -t * 0.03, 0.0)) * 0.5 + 0.5);       // dark folds deeper in
+  float vein = pow(1.0 - abs(snoise3(So * 2.0 + vec3(t * 0.05, 0.0, seed))), 9.0) * smoothstep(0.45, 0.8, dens);
+  float body = mix(0.42, 1.08, smoothstep(0.0, 0.65, z)) * (1.0 - 0.38 * tend * inner) * (0.7 + 0.55 * dens);
   float under = exp(-max(depth, 0.0) * 4.5);
-  vec2 cp = fv * 1.4 + q * 1.2;
-  float c1 = 1.0 - abs(snoise(cp + vec2(t * 0.22, -t * 0.17)));
-  float c2 = 1.0 - abs(snoise(cp * 1.7 - vec2(t * 0.29, t * 0.11) + 4.0));
-  float caus = (pow(c1, 5.0) * 0.5 + pow(c2, 6.0) * 0.32) * smoothstep(0.3, 0.75, q.x);
-  // motes carried up and round by the flow (fine points, not blobs)
-  vec2 bp = (fv + vec2(0.0, t * 0.25)) * 9.0;
-  float mote = smoothstep(0.9, 0.99, snoise(bp + seed * 3.0)) * smoothstep(0.0, 0.25, depth);
+  float c1 = 1.0 - abs(snoise3(So * 2.6 + vec3(0.0, t * 0.12, 1.0)));
+  float c2 = 1.0 - abs(snoise3(So * 4.1 - vec3(t * 0.1, 0.0, 3.0)));
+  float caus = (pow(c1, 5.0) * 0.5 + pow(c2, 6.0) * 0.32) * smoothstep(0.35, 0.75, dens);
+  // fine motes riding the turning sphere, drifting up
+  float mote = smoothstep(0.88, 0.98, snoise3(So * 11.0 + vec3(0.0, -t * 0.35, seed * 3.0))) * smoothstep(0.0, 0.25, depth) * z;
   vec3 col = base * body;
   col += base * exp(-r * r * 2.6) * 0.45;                                  // light scattered out of the core
-  col += hiCol * (vein * 0.55 * (0.4 + 0.8 * dens) + caus * 0.38 * (0.45 + 0.55 * under) + under * 0.2 + mote * 0.55);
+  col += hiCol * (vein * 0.5 + caus * 0.38 * (0.45 + 0.55 * under) + under * 0.2 + mote * 0.55);
   col += hiCol * pow(1.0 - z, 3.0) * 0.3;                                  // the curved wall's fresnel rim
   col *= 1.0 + low * (0.28 + 0.28 * sin(t * 6.5));
-  // the meniscus line, and the far side of the surface seen from just above it (a lighter sheet)
-  float men = exp(-abs(depth) / (2.0 * px)) * live;
+  // the surface cross-section (10:07): just under the surface a thin oily film rides on the liquid - lighter, marbled
+  // streaks drawn out along the surface with a faint thin-film sheen - parted from the body by a fine dark line
+  float fd = depth - 0.004;
+  float fb = 0.075 + 0.01 * snoise(vec2(d.x * 3.0 + seed, t * 0.08));          // the film's lower edge, gently uneven
+  float film = smoothstep(0.0, 0.008, fd) * (1.0 - smoothstep(fb - 0.012, fb, fd)) * live;
+  float oil = fbm2(vec2(d.x * 4.0 + 0.8 * snoise(vec2(d.x * 1.2, t * 0.05 + seed)) - t * 0.025, fd * 22.0 + seed));
+  float oil2 = smoothstep(0.35, 0.75, fbm2(vec2(d.x * 9.0 - t * 0.04 + 3.0, fd * 45.0 - seed)));
+  vec3 sheen = 0.5 + 0.5 * cos(6.2832 * (oil * 1.4 + fd * 6.0 + vec3(0.0, 0.33, 0.67)));
+  vec3 filmC = mix(base * 1.55, hiCol, 0.42) * (0.7 + 0.6 * oil) + hiCol * oil2 * 0.25 + sheen * 0.09;
+  col = mix(col, filmC, film * 0.85);
+  float sep = exp(-abs(fd - fb - 0.004) / (1.1 * px)) * live;               // the fine dark parting line under it
+  col *= 1.0 - 0.5 * sep;
+  col += hiCol * exp(-abs(fd - fb - 0.016) / (2.5 * px)) * live * 0.06;     // and a faint light seam just below
+  // the meniscus line (brighter where a wave face tilts to the light), and the far side of the surface seen from just
+  // above it (a lighter sheet)
+  float men = exp(-abs(depth) / (2.0 * px)) * live * (1.0 + 2.5 * clamp(-slope, 0.0, 0.6));
   float sheet = smoothstep(0.0, 0.03, depth) * (1.0 - smoothstep(0.03, 0.1, depth)) * live * (0.6 + 0.4 * snoise(vec2(d.x * 5.0 - t * 0.8, seed)));
   col += hiCol * (men * 1.3 + sheet * 0.3);
   // recent loss: a translucent film still clinging to the glass, streaking down
   float yg = 1.0 - 2.0 * ghost;
   float inG = smoothstep(yg - px, yg + px, d.y) * (1.0 - inL) * step(fill + 0.002, ghost);
-  float streak = smoothstep(0.3, 0.85, fbm2(vec2(d.x * 16.0 + seed, d.y * 1.4 - t * 0.8)));
+  float streak = smoothstep(0.35, 0.85, fbm2(vec2(d.x * 7.0 + seed, d.y * 0.9 - t * 0.5)));
   vec3 gc = mix(base * 0.8, glowCol, 0.3);
-  float ga = inG * (0.22 + 0.38 * streak);
+  float ga = inG * (0.12 + 0.3 * streak) * smoothstep(0.0, 0.35, d.y - yg + 0.05);
   // light spilling up the glass above the surface
   float spill = exp(-max(-depth, 0.0) * 10.0) * (1.0 - inL) * live;
   vec3 pc = col * inL + gc * ga + glowCol * spill * 0.3 + glowCol * (blink * 0.55 + glow * 0.4) * inL;
@@ -526,7 +569,7 @@ export class GlobeHUD {
     F.image(G.pre + '_back.webp');
     const map = tex(G.pre + '_bars.webp'), V2 = (a) => new THREE.Vector2(...a), C = (a) => new THREE.Color(...a);
     this.orb = F.quad(0, 0, F.W, F.H, F.mat(GLOBE_FRAG, { map: { value: map }, texSize: { value: V2([F.W, F.H]) }, c: { value: V2(G.c) }, R: { value: G.R },
-      fill: { value: 1 }, ghost: { value: 1 }, time: { value: 0 }, slosh: { value: 0 }, low: { value: 0 }, seed: { value: G.seed }, blink: { value: 0 }, glow: { value: 0 },
+      fill: { value: 1 }, ghost: { value: 1 }, time: { value: 0 }, uH: { value: new Float32Array(SURF_N) }, low: { value: 0 }, seed: { value: G.seed }, blink: { value: 0 }, glow: { value: 0 },
       hiCol: { value: C(G.hi) }, glowCol: { value: C(G.glow) } }));
     this.arc = F.quad(0, 0, F.W, F.H, F.mat(ARC_FRAG, { map: { value: map }, texSize: { value: V2([F.W, F.H]) }, c: { value: V2(G.c) }, R: { value: G.R },
       rIn: { value: G.arc.rIn }, rOut: { value: G.arc.rOut }, a0: { value: G.arc.a0 }, a1: { value: G.arc.a1 }, wrap: { value: G.arc.wrap },
@@ -534,19 +577,33 @@ export class GlobeHUD {
       hiCol: { value: C(G.arcHi) }, ghostCol: { value: C(G.arcGhost) }, glowCol: { value: C(G.arcGlow) } }));
     F.image(G.pre + '_front.webp');
     F.warm();
-    this.t = 0; this.lvl = 1; this.vel = 0; this.slosh = 0; this.arcGhost = 1; this.arcGhostT = 0;
+    this.t = 0; this.lvl = 1; this.vel = 0; this.sh = new Float32Array(SURF_N); this.sv = new Float32Array(SURF_N); this.acc = 0; this.prevFill = 1; this.arcGhost = 1; this.arcGhostT = 0;
   }
   // v: { fill, ghost, arc, arcOn, low, blink, glow, flash }
   update(dt, v, pr) {
     const F = this.f; this.t += dt; F.fit(pr);
-    // the level follows the value like a liquid: a quick spring (a big drop or refill visibly pours) and the surface
-    // sloshes in proportion to how fast it moved
-    const k = 60, damp = 2 * Math.sqrt(k) * 0.8;
-    this.vel += ((v.fill - this.lvl) * k - this.vel * damp) * Math.min(dt, 0.05); this.lvl += this.vel * Math.min(dt, 0.05);
-    this.slosh += (Math.min(1, Math.abs(this.vel) * 0.9) - this.slosh) * Math.min(1, dt * (Math.abs(this.vel) > 0.05 ? 8 : 0.8));
+    // the level pours: a critically damped approach (no bounce - a loss drains away over ~0.6 s, regeneration creeps up)
+    const h = Math.min(dt, 0.05), k = 30, damp = 2 * Math.sqrt(k);
+    this.vel += ((v.fill - this.lvl) * k - this.vel * damp) * h; this.lvl += this.vel * h;
+    // the surface: a 1D wave equation over SURF_N columns (reflecting at the glass, damped, volume kept), stepped at a
+    // fixed 240 Hz. A loss drops a dent in where the blow 'lands' (off centre), waves run out, bounce back and die
+    // away in ~2 s; while it drains the outflow stirs it a little; at rest it is flat.
+    const drop = this.prevFill - v.fill; this.prevFill = v.fill;
+    const H = this.sh, Vv = this.sv, N = SURF_N;
+    if (drop > 0.004) {
+      const j = Math.min(1, 0.3 + drop * 3), at = (0.2 + Math.random() * 0.6) * (N - 1), wd = 2.0 + Math.random() * 1.5;
+      for (let i = 0; i < N; i++) Vv[i] -= j * 0.8 * Math.exp(-(((i - at) / wd) ** 2));
+    }
+    if (Math.abs(this.vel) > 0.02 && Math.random() < h * 30) { const i = (Math.random() * N) | 0; Vv[i] += (Math.random() - 0.5) * Math.min(0.1, Math.abs(this.vel) * 0.2); }
+    this.acc = Math.min(this.acc + h, 0.05); const st = 1 / 240, c2 = (N * 0.6) ** 2, dmp = 2.2;
+    while (this.acc >= st) {
+      this.acc -= st;
+      for (let i = 0; i < N; i++) { const l = H[i > 0 ? i - 1 : 1], r = H[i < N - 1 ? i + 1 : N - 2]; Vv[i] += (c2 * (l + r - 2 * H[i]) - dmp * Vv[i]) * st; }
+      let m = 0; for (let i = 0; i < N; i++) { H[i] += Vv[i] * st; m += H[i]; } m /= N; for (let i = 0; i < N; i++) H[i] = Math.max(-0.1, Math.min(0.1, H[i] - m));
+    }
     const o = this.orb.material.uniforms;
     o.fill.value = Math.max(0, Math.min(1, this.lvl)); o.ghost.value = Math.max(o.fill.value, v.ghost); o.time.value = this.t;
-    o.slosh.value = this.slosh * 0.6 + 0.05; o.low.value += ((v.low ? 1 : 0) - o.low.value) * Math.min(1, dt * 4);
+    o.uH.value.set(H); o.low.value += ((v.low ? 1 : 0) - o.low.value) * Math.min(1, dt * 4);
     o.blink.value = v.blink || 0; o.glow.value = v.glow || 0;
     const a = this.arc.material.uniforms, af = v.arcOn ? v.arc : 0;
     if (af < this.arcGhost) { this.arcGhostT += dt; if (this.arcGhostT > 0.5) this.arcGhost = Math.max(af, this.arcGhost - dt * 0.9); } else { this.arcGhost = af; this.arcGhostT = 0; }
