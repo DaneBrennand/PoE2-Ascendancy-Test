@@ -482,7 +482,7 @@ const lib = await libReady; await Promise.all([loadAscendClips(lib), loadJumpCli
 const feetBaked = fetch('assets/foot_tables.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);   // baked foot-matching tables
 setStatus('Loading');
 const world = new World(scene);
-const blood = new BloodField(renderer, scene, camera); blood.setSize(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio()); blood.reflEveryFrame = params.has('reflall');   // dev A/B: ?reflall = mirror every frame
+const blood = new BloodField(renderer, scene, camera); blood.setSize(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio()); blood.reflEveryFrame = !params.has('refl2');   // mirror every frame (every-other-frame measured ~0.4 ms in Berserk, within noise, and would halve the reflection rate at 60 Hz); dev A/B: ?refl2
 for (const m of world.limeMats) applyBloodToMaterial(m);
 const input = new Input(renderer.domElement);
 const fx = new FX(scene, camera);
