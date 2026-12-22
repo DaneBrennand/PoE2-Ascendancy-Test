@@ -132,9 +132,9 @@ const PREMUL = { transparent: true, depthTest: false, depthWrite: false, blendin
 // ---------------------------------------------------------------- a frame: one canvas, its own little ortho scene
 const _loader = new THREE.TextureLoader();
 const _tex = new Map();
-function tex(name, { mip = true } = {}) {
+function tex(name, { mip = true, r = null } = {}) {
   if (_tex.has(name)) return _tex.get(name);
-  const t = _loader.load(DIR + name); t.colorSpace = THREE.NoColorSpace; t.premultiplyAlpha = true;
+  const t = _loader.load(DIR + name, r ? (tt) => r.initTexture(tt) : undefined); t.colorSpace = THREE.NoColorSpace; t.premultiplyAlpha = true;
   t.generateMipmaps = mip; t.minFilter = mip ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter; t.magFilter = THREE.LinearFilter;
   _tex.set(name, t); return t;
 }
@@ -228,7 +228,18 @@ const PS_FACE = { a: 'cross', b: 'circle', x: 'square', y: 'triangle' };
 const KBM = { lb: 'Q', lt: 'E', du: 'V', dr: '~', dd: 'C', dl: 'B', a: 'X', b: 'Space', x: 'R', y: 'F', rb: 'mouse:l', rt: 'mouse:r' };
 
 // ---------------------------------------------------------------- icons per slot (both forms, both weapon stances)
+// combat icons come in three graded sets (tools/icon_grade.py): _h human (beige), _b bone (cyan magic), _z Berserk (red)
+const COMBAT = new Set(['lb', 'lt', 'a', 'x', 'b', 'y', 'rb', 'rt']);
+const ICON_SETS = { h: ['parry', 'twohandparry', 'swordstormrain', 'jump', 'buff_frost', 'dash', 'coatedinsand', 'slicingwinds', 'swordcyclone',
+  'dashreadied', 'plungingblade', 'engage', 'readiedattackwave', 'shieldthrowcharge', 'bigswordworldcutterbase'] };
+ICON_SETS.b = ICON_SETS.h;
+ICON_SETS.z = ['parry', 'twohandparry', 'swordstormrain', 'engage', 'jump_bz', 'buff_flame', 'bloodychannelleddash', 'coatedinblood', 'bloodlossslash',
+  'bloodlossslashreadied', 'perforate', 'readiedattackwaveblood', 'bigswordworldcutterblood', 'shieldthrowchargemorphed'];
 function iconFor(id, st) {
+  const n = iconBase(id, st);
+  return n && COMBAT.has(id) ? n + (st.bz ? '_z' : st.human ? '_h' : '_b') : n;
+}
+function iconBase(id, st) {
   const bz = st.bz, gs = st.stance === 'gs';
   switch (id) {
     case 'lb': return gs ? 'twohandparry' : 'parry';                    // Ready Stance (hold)
@@ -284,6 +295,9 @@ export class PlayerHUD {
     (document.fonts ? document.fonts.load("700 40px 'Cormorant SC'") : Promise.resolve()).then(() => { this.fontReady = true; F.dirty = true; });
     for (const n of new Set([...Object.values(PAD_XB), 'shoulderleft', 'shoulderright', 'blank_round', 'blank_key', 'blank_trig_l', 'blank_trig_r'])) img('inputs/' + n + '.webp').addEventListener('load', () => { F.dirty = true; });
     this.pr = 0;
+    // preload + upload every icon of all three form sets during the load, so a form / stance swap never decodes or uploads
+    for (const [k, names] of Object.entries(ICON_SETS)) for (const n of names) tex('icons/' + n + '_' + k + '.webp', { r: F.r });
+    for (const n of ['ascend', 'bloodrage', 'debug', 'camera', 'warp_hub', 'warp_sanctum']) tex('icons/' + n + '.webp', { r: F.r });
   }
   setIcon(s, name) {
     if (s.icon === name) return;
