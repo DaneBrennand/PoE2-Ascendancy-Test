@@ -6,7 +6,7 @@ import { PlayerHUD, BossHUD } from './hudframe.js';
 const GLYPH = {
   xbox: { arena: 'D←', light: 'RB', heavy: 'RT', dodge: 'B', swap: 'Y', lock: 'R3', skill: 'LT', guard: 'LB', jump: 'A', buff: 'X', move: 'LS', look: 'RS', help: '☰', debug: 'D→', cam: 'D↓', berserk: 'D↑', slow: '⧉' },
   ps: { arena: 'D←', light: 'R1', heavy: 'R2', dodge: '○', swap: '△', lock: 'R3', skill: 'L2', guard: 'L1', jump: '✕', buff: '□', move: 'L', look: 'R', help: 'OPT', debug: 'D→', cam: 'D↓', berserk: 'D↑', slow: 'CREATE' },
-  kbm: { arena: 'B', light: 'LMB', heavy: 'RMB', dodge: 'SPACE', swap: 'F', lock: 'TAB', skill: 'E', guard: 'Q', jump: 'X', buff: 'R', move: 'WASD', look: 'MOUSE', help: 'H', debug: 'F2', cam: 'C', berserk: 'V', sprint: 'SHIFT', walk: 'CTRL', slow: 'P', mblur: 'M', photo: 'ESC', dview: 'F4' },
+  kbm: { arena: 'B', light: 'LMB', heavy: 'RMB', dodge: 'SPACE', swap: 'F', lock: 'TAB', skill: 'E', guard: 'Q', jump: 'X', buff: 'R', move: 'WASD', look: 'MOUSE', help: 'H', debug: '~', cam: 'C', berserk: 'V', sprint: 'SHIFT', walk: 'CTRL', slow: 'P', mblur: 'M', photo: 'ESC', dview: 'F4' },
 };
 const FACE_COL = { xbox: { A: '#5fae3e', B: '#c8392b', X: '#2f6fd1', Y: '#d8a72a' }, ps: { '✕': '#7d9ad8', '□': '#d57ab4', '○': '#d6574a', '△': '#4fb39c' } };
 

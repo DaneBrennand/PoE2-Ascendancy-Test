@@ -104,7 +104,7 @@ export class Input {
       s.s1 = k('Digit1'); s.s2 = k('Digit2'); s.s3 = k('Digit3'); s.s4 = k('Digit4');
       // utility row: letter keys (shown on the HUD) + the arrow keys mirroring the D-pad (↑ Berserk, → debug, ↓ camera, ← warp)
       s.help = k('KeyH') || k('F1'); s.slow = k('KeyP'); s.mblur = k('KeyM');
-      s.berserk = k('KeyV') || k('ArrowUp'); s.debug = k('Backquote') || k('F2') || k('ArrowRight');
+      s.berserk = k('KeyV') || k('ArrowUp'); s.debug = k('Backquote') || k('ArrowRight');   // debug panel: the ~ key (left of 1), user 14:00 (was F2)
       s.camMode = k('KeyC') || k('ArrowDown'); s.warp = k('KeyB') || k('ArrowLeft');
       s.jump = k('KeyX'); s.buff = k('KeyR');   // Space stays Roll / Sprint (the core action, unchanged)
       lx = this.mouseDX * 0.0022; ly = this.mouseDY * 0.0022;
