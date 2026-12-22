@@ -62,7 +62,7 @@ const CRES_SHAPE = /* glsl */`
     float k = uT / uLife;
     float wake = 1.0 - smoothstep(0.0, 1.0, k) * (dd < 0.0 ? 0.5 + 0.5 * broad : 0.0);
     float fade = smoothstep(0.0, 0.03, uT) * (1.0 - smoothstep(0.45, 1.0, k));
-    return vec2(prof * inArc * wake * 0.5, prof * inArc) * fade; }`;
+    return vec2(prof * inArc * wake * 0.38, prof * inArc) * fade; }`;
 
 const VIS_FS = (shape) => /* glsl */`${SNOISE}
   varying vec3 vL; varying vec2 vDir; varying vec2 vUv;
@@ -142,12 +142,12 @@ export class WindBlast {
       const gp = this.fx.gp; if (!gp || dt <= 0) continue;
       const live = 1 - B.t / B.life, spd = (B.x - x0) / dt, H = u.uH.value, Rc = H * 0.78, amax = Math.asin(Math.min(1, 0.5 * H / Rc));
       // dust + grit kicked up beneath the wave where its foot passes (a secondary reaction on the floor)
-      B.emitT += dt * (120 + 70 * B.k) * live;
+      B.emitT += dt * (80 + 50 * B.k) * live;
       while (B.emitT >= 1) {
         B.emitT -= 1;
         const p = B.o.clone().addScaledVector(B.f, x0 + Math.random() * (B.x - x0) - 0.2).addScaledVector(B.side, (Math.random() - 0.5) * (0.6 + 0.3 * B.k)).setY(B.gy + 0.03 + Math.random() * 0.1);
         const v = B.f.clone().multiplyScalar(spd * (0.15 + Math.random() * 0.25)).addScaledVector(B.side, rnd(1.4)).setY(0.4 + Math.random() * (1.0 + 0.4 * B.k));
-        gp.emit(p, v, 0.7 + Math.random() * 0.7, 4.03, 0.045 + Math.random() * 0.05);
+        gp.emit(p, v, 0.6 + Math.random() * 0.6, 4.03, 0.03 + Math.random() * 0.03);
       }
     }
   }
