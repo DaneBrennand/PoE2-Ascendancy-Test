@@ -1,0 +1,154 @@
+// Human-form World Splitter: the WIND BLAST. When the blade cleaves into the floor (all charge tiers, scaled by tier) a
+// VERTICAL air-slash shockwave stands up in the plane of the downward cut and surges away along the cut line (user
+// 12:49: "a vertical slice / air blast wave, not a horizontal one along the ground"). Physical air, never a glow:
+// pale steel-white, low opacity, normal (not additive) blending.
+//   - the wave: a tall crescent of displaced air, its convex face forward, its foot on the floor; a crisp leading edge
+//     and a soft trailing wake, the edge wandering with layered simplex noise, streaked along its curve, tearing apart
+//     as it decelerates and fades. ONE clean sheet (user 12:57: a single slice, no squiggly lines inside it): smooth
+//     gradients, a razor leading edge, only a very broad soft thinning of the wake as it fades.
+//   - refraction: the wave writes into the slash-distortion height field (DISTORT_SCENE, main.js), so the world bends
+//     across the sheet (pushed forward + shimmer)
+//   - secondary: stone dust and grit kicked up beneath it where it passes
+// Programs: 2 materials (visible + refraction) ; the meshes always exist (drawRange
+// 0 while idle), so the load-time compile + prewarm discovery cover them - nothing compiles during play. Loop-free.
+import * as THREE from 'three';
+import { DISTORT_SCENE, DIST_DEPTH } from './fx.js';
+
+const rnd = (a = 1) => (Math.random() * 2 - 1) * a;
+const SNOISE = /* glsl */`
+  vec3 wbP(vec3 x){ return mod(((x * 34.0) + 1.0) * x, 289.0); }
+  float snoise(vec2 v){   // 2D simplex noise (Ashima / Gustavson)
+    const vec4 C = vec4(0.211324865405187, 0.366025403784439, -0.577350269189626, 0.024390243902439);
+    vec2 i = floor(v + dot(v, C.yy)); vec2 x0 = v - i + dot(i, C.xx);
+    vec2 i1 = (x0.x > x0.y) ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
+    vec4 x12 = x0.xyxy + C.xxzz; x12.xy -= i1; i = mod(i, 289.0);
+    vec3 p = wbP(wbP(i.y + vec3(0.0, i1.y, 1.0)) + i.x + vec3(0.0, i1.x, 1.0));
+    vec3 m = max(0.5 - vec3(dot(x0, x0), dot(x12.xy, x12.xy), dot(x12.zw, x12.zw)), 0.0); m = m * m; m = m * m;
+    vec3 x = 2.0 * fract(p * C.www) - 1.0; vec3 h = abs(x) - 0.5; vec3 ox = floor(x + 0.5); vec3 a0 = x - ox;
+    m *= 1.79284291400159 - 0.85373472095314 * (a0 * a0 + h * h);
+    vec3 g; g.x = a0.x * x0.x + h.x * x0.y; g.yz = a0.yz * x12.xz + h.yz * x12.yw;
+    return 130.0 * dot(m, g); }
+  float fbm3(vec2 p){ return snoise(p) * 0.55 + snoise(p * 2.07 + 5.3) * 0.3 + snoise(p * 4.31 + 1.7) * 0.15; }   // ~[-1, 1]
+  uniform float uT, uLife, uSeed, uK, uH, uTravel, uDist, uAlpha; uniform vec3 uCres;`;
+
+// vertex: world position, local blast coordinates, and the screen-space direction the air is pushing (for refraction)
+const VS_HEAD = /* glsl */`${SNOISE}
+  varying vec3 vL; varying vec2 vDir; varying vec2 vUv;
+  vec2 scrDir(vec3 wp, vec3 wdir){ vec4 a = projectionMatrix * viewMatrix * vec4(wp, 1.0), b = projectionMatrix * viewMatrix * vec4(wp + wdir * 0.25, 1.0);
+    vec2 d = b.xy / b.w - a.xy / a.w; float l = length(d); return l > 1e-6 ? d / l : vec2(0.0); }`;
+// crescent: a vertical sheet in the cut's plane (local x = along the cut, y = up)
+const CRES_VS = VS_HEAD + /* glsl */`
+  void main(){ vUv = uv; vec3 p = vec3(uCres.x + position.x * uCres.y, 0.02 + position.y * uCres.z, 0.0); vL = p;
+    vec4 wp = modelMatrix * vec4(p, 1.0);
+    vDir = scrDir(wp.xyz, normalize((modelMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xyz));
+    gl_Position = projectionMatrix * viewMatrix * wp; }`;
+
+// ---- shapes (shared by the visible and the refraction pass); each returns x = air density, y = refraction mask
+const CRES_SHAPE = /* glsl */`
+  vec2 shape(out float streakOut){
+    // ONE standing crescent ")" in the cut plane: circle about C (behind the apex, at half height), its arc running
+    // from the floor (foot) up to the crest; the apex rides at uTravel along the cut
+    float H = uH, Rc = H * 0.78;
+    vec2 C = vec2(uTravel - Rc, H * 0.5);
+    vec2 rel = vL.xy - C; float rr = length(rel), ang = atan(rel.y, rel.x);
+    float amax = asin(clamp(0.5 * H / Rc, 0.0, 1.0)), u = ang / amax;      // -1 at the floor, +1 at the crest
+    float s = clamp(u * 0.5 + 0.5, 0.0, 1.0);
+    float inArc = smoothstep(-1.08, -0.95, u) * (1.0 - smoothstep(0.6, 1.0, u));   // foot on the floor, tapering to a point at the crest
+    float w = (0.1 + 0.3 * pow(sin(3.14159 * clamp(s * 0.9 + 0.05, 0.0, 1.0)), 0.7)) * (0.75 + 0.25 * uK) * (1.0 + 0.6 * uT / uLife);
+    float dd = rr - Rc * (1.0 + 0.02 * snoise(vec2(s * 1.5 + uSeed, uT * 1.5)));   // a smooth, barely wandering edge
+    float prof = dd > 0.0 ? exp(-pow(dd / (w * 0.12), 2.0)) : exp(-pow(dd / (w * 1.5), 2.0));   // razor-crisp leading face, smooth wake behind
+    // no streak lines inside it: only a very broad, soft thinning of the trailing wake as it fades
+    float broad = snoise(vec2(s * 1.6 + uSeed, uT * 0.8)) * 0.5 + 0.5; streakOut = 0.5 + 0.5 * prof;
+    float k = uT / uLife;
+    float wake = 1.0 - smoothstep(0.0, 1.0, k) * (dd < 0.0 ? 0.5 + 0.5 * broad : 0.0);
+    float fade = smoothstep(0.0, 0.03, uT) * (1.0 - smoothstep(0.45, 1.0, k));
+    return vec2(prof * inArc * wake * 0.38, prof * inArc) * fade; }`;
+
+const VIS_FS = (shape) => /* glsl */`${SNOISE}
+  varying vec3 vL; varying vec2 vDir; varying vec2 vUv;
+  ${shape}
+  void main(){ float st; vec2 s = shape(st);
+    float a = clamp(s.x * uAlpha, 0.0, 0.4); if (a < 0.002) discard;
+    vec3 col = mix(vec3(0.72, 0.74, 0.76), vec3(0.88, 0.9, 0.92), st);        // pale steel / dust-white air, no glow
+    gl_FragColor = vec4(col, a); }`;
+const DIST_FS = (shape) => '#include <packing>\n' + /* glsl */`${SNOISE}
+  uniform sampler2D tDepth; uniform vec2 uScreen; uniform float uNear, uFar;
+  varying vec3 vL; varying vec2 vDir; varying vec2 vUv;
+  ${shape}
+  void main(){
+    float sd = texture2D(tDepth, gl_FragCoord.xy / uScreen).r;               // hidden behind something nearer: no bend
+    float vis = clamp((perspectiveDepthToViewZ(gl_FragCoord.z, uNear, uFar) - perspectiveDepthToViewZ(sd, uNear, uFar)) / 0.08 + 1.0, 0.0, 1.0);
+    float st; vec2 s = shape(st); float m = s.y * vis * uDist;
+    gl_FragColor = vec4(vDir * 1.5 * m, m, 1.0); }`;   // rg: screen offset (pushed forward, smooth and coherent), b: mask
+
+function uniforms() {
+  return { uT: { value: 0 }, uLife: { value: 1 }, uCres: { value: new THREE.Vector3(-1, 8, 4) }, uSeed: { value: 0 }, uK: { value: 1 }, uH: { value: 3 },
+    uTravel: { value: 0 }, uDist: { value: 1 }, uAlpha: { value: 0.5 } };
+}
+function grid(nx, ny, f) {   // (u, v) grid -> f(u, v) = [x, y, z]
+  const pos = [], uv = [], idx = [];
+  for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) { const u = i / nx, v = j / ny; pos.push(...f(u, v)); uv.push(u, v); }
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const a = j * (nx + 1) + i, b = a + 1, c = a + nx + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 30); return g;
+}
+
+class Blast {
+  constructor(scene) {
+    this.u = uniforms(); this.on = false; this.t = 0; this.leaves = [];
+    const C = grid(96, 64, (u, v) => [u, v, 0]);   // the wave's sheet (local x = along the cut, y = up), sized per blast in the vertex shader
+    {
+      const U = this.u;
+      const vis = new THREE.ShaderMaterial({ vertexShader: CRES_VS, fragmentShader: VIS_FS(CRES_SHAPE), uniforms: U, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+      const dis = new THREE.ShaderMaterial({ vertexShader: CRES_VS, fragmentShader: DIST_FS(CRES_SHAPE), uniforms: Object.assign({}, U, DIST_DEPTH), transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+      const m = new THREE.Mesh(C, vis), d = new THREE.Mesh(C.clone(), dis);
+      for (const o of [m, d]) { o.frustumCulled = false; o.renderOrder = 5; o.geometry.setDrawRange(0, 0); o.userData.tilt = 0; }
+      scene.add(m); DISTORT_SCENE.add(d);   // (DISTORT_SCENE's children must all be meshes: main.js reads their draw ranges)
+      this.leaves.push(m, d);
+    }
+  }
+  meshes() { return this.leaves; }
+  show(on) { for (const m of this.meshes()) m.geometry.setDrawRange(0, on ? m.geometry.index.count : 0); }
+}
+
+export class WindBlast {
+  constructor(scene, fx) {
+    this.fx = fx; this.pool = [new Blast(scene), new Blast(scene)]; this.i = 0;
+  }
+  // contact: the blade's ground contact; fwd: the cut's direction on the floor; tier 0..2; reach: the blade's length
+  blast(contact, fwd, tier, reach, world) {
+    const B = this.pool[this.i++ % this.pool.length], u = B.u, k = Math.min(2, Math.max(0, tier | 0));
+    const f = fwd.clone().setY(0).normalize(), gy = world ? world.groundAt(contact.x, contact.z, contact.y + 0.5).y : contact.y;
+    B.on = true; B.t = 0; B.k = k; B.gy = gy; B.o = new THREE.Vector3(contact.x, gy, contact.z); B.f = f; B.side = new THREE.Vector3(-f.z, 0, f.x); B.world = world;
+    B.range = [6, 9, 13][k]; B.life = [0.8, 0.95, 1.15][k]; B.emitT = 0; B.emitE = 0; B.x = 0;
+    u.uLife.value = B.life; u.uSeed.value = Math.random() * 50; u.uK.value = [0.7, 0.85, 1.0][k]; u.uH.value = [2.4, 3.3, 4.6][k];
+    u.uAlpha.value = [0.5, 0.58, 0.66][k]; u.uDist.value = [0.9, 1.15, 1.4][k];
+    // the sheet spans from just behind the contact to past the wave's full run, and up over its crest
+    const H = u.uH.value; u.uCres.value.set(-H * 0.4, B.range + H * 0.4, H * 1.08);
+    // orientation: local +x = the cut, y up
+    const yaw = Math.atan2(-f.z, f.x);
+    for (const m of B.meshes()) { m.position.set(B.o.x, gy, B.o.z); m.rotation.set(m.userData.tilt, yaw, 0, 'YXZ'); m.updateMatrixWorld(); }
+    B.show(true); this.update(0, B);
+    if (this.fx.van) this.fx.van.chips(B.o.clone().setY(gy + 0.1), Math.round(8 + 6 * k), f, gy, { speed: 4 + 2 * k, up: 2.4 + 0.6 * k, size: 0.026 + 0.01 * k, life: 2.6 });
+    return B;
+  }
+  update(dt, only = null) {
+    for (const B of only ? [only] : this.pool) {
+      if (!B.on) continue;
+      B.t += dt; const u = B.u;
+      if (B.t >= B.life) { B.on = false; B.show(false); continue; }
+      const kk = 2.6, e = (1 - Math.exp(-kk * B.t)) / (1 - Math.exp(-kk * B.life));
+      const x0 = B.x; B.x = B.range * e; u.uT.value = B.t; u.uTravel.value = B.x;
+      const gp = this.fx.gp; if (!gp || dt <= 0) continue;
+      const live = 1 - B.t / B.life, spd = (B.x - x0) / dt, H = u.uH.value, Rc = H * 0.78, amax = Math.asin(Math.min(1, 0.5 * H / Rc));
+      // dust + grit kicked up beneath the wave where its foot passes (a secondary reaction on the floor)
+      B.emitT += dt * (80 + 50 * B.k) * live;
+      while (B.emitT >= 1) {
+        B.emitT -= 1;
+        const p = B.o.clone().addScaledVector(B.f, x0 + Math.random() * (B.x - x0) - 0.2).addScaledVector(B.side, (Math.random() - 0.5) * (0.6 + 0.3 * B.k)).setY(B.gy + 0.03 + Math.random() * 0.1);
+        const v = B.f.clone().multiplyScalar(spd * (0.15 + Math.random() * 0.25)).addScaledVector(B.side, rnd(1.4)).setY(0.4 + Math.random() * (1.0 + 0.4 * B.k));
+        gp.emit(p, v, 0.6 + Math.random() * 0.6, 4.03, 0.03 + Math.random() * 0.03);
+      }
+    }
+  }
+}

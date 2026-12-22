@@ -191,7 +191,9 @@ export function installAudioHooks(audio, g) {
     A.loop('charge', 'charge_loop', ch ? 0.5 + 0.25 * (a.charge.tier || 0) : 0, { follow: ppos, rate: ch ? 0.85 + 0.12 * (a.charge.tier || 0) + 0.02 * a.charge.time : undefined, attack: 0.6, release: 0.08 });
     for (const ev of P.events) {
       if (ev.type === 'tier') { A.play(ev.tier >= 2 ? 'tier2' : 'tier1', { follow: ppos }); A.duckFor(0.25, 0.1, 0.5); }
-      else if (ev.type === 'impact') { const gp = P.weapons.tipGroundPoint(world); A.play('splitter_impact' + Math.min(2, ev.tier | 0), { pos: gp.clone() }); A.play('debris', { pos: gp.clone(), delay: 0.35, gain: 0.5 + 0.25 * ev.tier }); A.duckFor(0.35 + 0.15 * ev.tier, 0.2 + 0.2 * ev.tier, 1.0 + 0.5 * ev.tier); }
+      else if (ev.type === 'impact') { const gp = P.weapons.tipGroundPoint(world), k = Math.min(2, ev.tier | 0);
+        if (P.human) A.play('hsplit_impact' + k, { pos: gp.clone() });   // human form: the big mega slice (its debris and wind rush are in the take)
+        else { A.play('splitter_impact' + k, { pos: gp.clone() }); A.play('debris', { pos: gp.clone(), delay: 0.35, gain: 0.5 + 0.25 * ev.tier }); } A.duckFor(0.35 + 0.15 * ev.tier, 0.2 + 0.2 * ev.tier, 1.0 + 0.5 * ev.tier); }
     }
     // World Splitter's rend travelling: grinding stone + roaring fire riding the crescent; a crack where it bites into a solid
     const live = new Set();
