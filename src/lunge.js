@@ -75,7 +75,7 @@ const LANCE_FS = /* glsl */`
     // second, counter-rotating octave and a slow domain warp so they never read as regular stripes
     float wq = n(vec2(sc * 0.35 - uT * 3.0, 17.0)) * 2.0;
     float twist = n(vec2(sc * 1.7 + lat * 6.5 + wq - uT * 11.0, 3.3)) * 0.62 + n(vec2(sc * 3.3 - lat * 9.0 - uT * 17.0, 9.1)) * 0.38;
-    float dark = uBz * smoothstep(0.48, 0.78, twist);
+    float dark = uBz * smoothstep(0.42, 0.64, twist);
     float core = tube(dd, 0.032, tc, sn, tS), body = tube(dd, 0.1, tc, sn, tS), haze = tube(dd, 0.3, tc, sn, tS);
     // crisp filaments writhing around the core (frost lightning), flickering on and off, depth-clipped like the rest
     float px = max(fwidth(lat), 1e-4), wf = max(0.011, px * 0.8), fil = 0.0, filR = 0.0;
@@ -90,6 +90,20 @@ const LANCE_FS = /* glsl */`
     }
     fil *= vis * (0.011 / wf) * smoothstep(0.25, 0.05, dd);
     filR *= vis * (0.011 / wf) * smoothstep(0.25, 0.05, dd);
+    // Berserk: two counter-wound ribbons of dark magic spiralling round the beam (a helix seen side-on: lateral offset =
+    // radius * sin(phase), in front when cos(phase) > 0). Where a ribbon passes in front it eats the beam's light (black
+    // smoke over the red), its edge glows deep crimson; radius, phase and density are noise-broken (never a clean coil).
+    float hel = 0.0, helF = 0.0;
+    for (int k = 0; k < 2; k++) {
+      float fk = float(k);
+      float ph = sc * 2.4 - uT * 13.0 + fk * 3.14159 + (n(vec2(sc * 0.7 - uT * 4.0, fk * 9.0 + 60.0)) - 0.5) * 2.4;
+      float rad = 0.17 + 0.09 * n(vec2(sc * 1.3 - uT * 2.0, fk * 5.0 + 70.0));
+      float wS = max(0.05, px * 1.2) * (0.7 + 0.6 * n(vec2(sc * 2.0, fk * 4.0 + 90.0)));
+      float ln = exp(-pow((lat - rad * sin(ph)) / wS, 2.0)) * (0.35 + 0.65 * n(vec2(sc * 3.0 - uT * 20.0, fk * 3.0 + 80.0)));
+      hel += ln; helF += ln * smoothstep(-0.1, 0.5, cos(ph));
+    }
+    float hv = uBz * smoothstep(-0.04, 0.12, tS - tc) * smoothstep(0.3, 0.9, sc) * smoothstep(0.45, 0.22, dd);
+    hel *= hv; helF = min(helF * hv, 1.0);
     float hitG = ball(uB, 0.26, ro, rd, tS) * uHit, hitC = ball(uB, 0.07, ro, rd, tS) * uHit;
     float srcG = ball(uA, 0.1, ro, rd, tS);
     float flick = 0.85 + 0.15 * sin(uT * 47.0) * sin(uT * 23.0);
@@ -97,16 +111,18 @@ const LANCE_FS = /* glsl */`
     if (uSharp > 0.5) {   // full resolution: the crisp parts
       col = uCCore * core * (0.7 + 0.45 * surge) * 0.85 + uCFil * fil * (0.5 + 0.5 * surge) * 0.8 * (1.0 - 0.6 * dark) + uCBody * body * 0.12 * (0.6 + 0.6 * surge) * (1.0 - 0.8 * dark)
           + uCCore * (hitC * 0.6 * flick + srcG * 0.3) + vec3(1.8, 0.03, 0.02) * filR * (0.6 + 0.5 * surge);
+      col = col * (1.0 - 0.8 * helF) + vec3(0.42, 0.0, 0.015) * (hel - helF * 0.6) * 0.5;
     } else {              // half resolution, diffused into the field: the luminous body and haze
       col = uCBody * body * (0.3 + 0.4 * surge) * (0.8 + 0.4 * shim) * (1.0 - 0.85 * dark) + mix(uCHaze, vec3(0.55, 0.01, 0.02), rdy * smoothstep(0.35, 0.75, shim)) * haze * (0.1 + 0.08 * surge) * (1.0 + 2.2 * uBz) * (1.0 - 0.9 * dark)
           + uCBody * hitG * 0.45 * flick + uCCore * hitC * 0.15 + uCBody * srcG * 0.25;
+      col = col * (1.0 - 0.7 * helF) + vec3(0.2, 0.0, 0.01) * hel * 0.35;
     }
     gl_FragColor = vec4(col * uI * ends * nearC, 0.0);   // purely additive in the field's premultiplied blend
   }`;
 
 const PAL = { core: [1.35, 2.2, 2.35], body: [0.16, 1.2, 1.35], haze: [0.04, 0.48, 0.56], fil: [1.0, 2.1, 2.3], light: 0x5ff4ff, vol: [0.32, 0.95, 1.0], bz: 0 };
 // Berserk: a red-hot core (green / blue kept low: never orange / yellow, never white), blood-red body, dark crimson haze
-const PAL_BZ = { core: [2.3, 0.16, 0.1], body: [1.25, 0.035, 0.03], haze: [0.3, 0.004, 0.012], fil: [2.1, 0.1, 0.07], light: 0xff2614, vol: [1.0, 0.05, 0.03], bz: 1 };
+const PAL_BZ = { core: [1.75, 0.07, 0.045], body: [1.15, 0.03, 0.025], haze: [0.3, 0.004, 0.012], fil: [1.6, 0.06, 0.045], light: 0xff2614, vol: [1.0, 0.05, 0.03], bz: 1 };
 
 export class FrostLance {
   constructor(scene, fieldScene, gp) {
