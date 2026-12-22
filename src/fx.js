@@ -408,18 +408,15 @@ export class FX {
           const fireK = 0;   // ectoplasm wisps / ember streaks off the arc removed: they read as velocity-stretched sticks; the buffed blade's fire (bladefire.js) carries the swing
           for (let i = 0; i < 18; i++) { const k = Math.random(), j = Math.min(b.pts.length - 2, Math.floor(k * (b.pts.length - 1))); const p = b.pts[j].clone().lerp(b.pts[j + 1], Math.random());
             this.gp.emit(p, v.clone().multiplyScalar(0.025).add(new THREE.Vector3((Math.random() - 0.5) * 0.3, Math.random() * 0.25, (Math.random() - 0.5) * 0.3)), 0.7 + Math.random() * 0.6, 10, 0.01 + Math.random() * 0.008); }
-          {   // Berserk ready: a deep-red smoky blood mist shed off the arc, lagging just behind the frost (an addition: the
-              // frost trail itself stays cyan) - fine dark-crimson motes (23.4) drifting in the curl field, a few darker droplets
-            const R = THEME.uReady.value;
-            for (let i = 0, n = Math.floor(R * dt * 14000 + Math.random()); i < n; i++) { const k = 0.25 + Math.random() * 0.75, j = Math.min(b.pts.length - 2, Math.floor(k * (b.pts.length - 1))); const p = b.pts[j].clone().lerp(b.pts[j + 1], Math.random()).addScaledVector(v, -0.012 - Math.random() * 0.012);
-              this.gp.emit(p, v.clone().multiplyScalar(0.04 + Math.random() * 0.05).add(new THREE.Vector3((Math.random() - 0.5) * 0.35, (Math.random() - 0.4) * 0.25, (Math.random() - 0.5) * 0.35)), 0.45 + Math.random() * 0.4, 23.4, 0.02 + Math.random() * 0.018); }
-            for (let i = 0, n = Math.floor(R * dt * 25 + Math.random()); i < n; i++) { const j = Math.min(b.pts.length - 2, Math.floor((0.5 + Math.random() * 0.5) * (b.pts.length - 1))); const p = b.pts[j].clone().lerp(b.pts[j + 1], Math.random());
-              this.gp.emit(p, v.clone().multiplyScalar(0.06).add(new THREE.Vector3((Math.random() - 0.5) * 0.8, Math.random() * 0.6, (Math.random() - 0.5) * 0.8)), 0.4 + Math.random() * 0.3, 3, 0.0025 + Math.random() * 0.002); }   // tiny dark droplets
-          }
-          {   // Berserk ready: a few faint deep-red embers left in the wake
-            const n = Math.floor(THEME.uReady.value * dt * 40 + Math.random());
-            for (let i = 0; i < n; i++) { const k = 0.45 + Math.random() * 0.55, j = Math.min(b.pts.length - 2, Math.floor(k * (b.pts.length - 1))); const p = b.pts[j].clone().lerp(b.pts[j + 1], Math.random());
-              this.gp.emit(p, v.clone().multiplyScalar(0.015).add(new THREE.Vector3((Math.random() - 0.5) * 0.3, 0.05 + Math.random() * 0.2, (Math.random() - 0.5) * 0.3)), 0.4 + Math.random() * 0.4, 14.25, 0.001 + Math.random() * 0.0009); }
+          {   // Berserk ready: deep-crimson blood STREAMS following the frost - very fine points (23.4, ~1-2 px) laid in a sheet
+              // just behind the arc between last frame and this one; the nested curl flow then rolls the sheet into ribbons
+            const R = THEME.uReady.value, N1 = b.pts.length - 1, vd = this._vd || (this._vd = new THREE.Vector3());
+            if (R > 0.01) for (let i = 0, n = Math.min(1400, Math.floor(R * dt * 60000 + Math.random())); i < n; i++) {
+              const u = 0.3 + Math.pow(Math.random(), 0.7) * 0.7, k = Math.min(N1 - 1e-3, u * N1), i0 = Math.floor(k), f = k - i0;
+              const p = b.pts[i0].clone().lerp(b.pts[i0 + 1], f).addScaledVector(v, -dt * u * (0.3 + Math.random() * 1.6));   // swept back over the last frame's arc: lagging the blade
+              vd.copy(v).multiplyScalar(0.035 + Math.random() * 0.02); vd.x += (Math.random() - 0.5) * 0.08; vd.y += (Math.random() - 0.5) * 0.08; vd.z += (Math.random() - 0.5) * 0.08;
+              this.gp.emit(p, vd, 0.6 + Math.random() * 0.4, 23.4, 0.0011 + Math.random() * 0.0009);
+            }
           }
           for (let i = 0; i < Math.round(14 * fireK); i++) { const k = 0.3 + Math.random() * 0.7, j = Math.min(b.pts.length - 2, Math.floor(k * (b.pts.length - 1))); const p = b.pts[j].clone().lerp(b.pts[j + 1], Math.random());
             this.gp.emit(p, v.clone().multiplyScalar(0.05).add(new THREE.Vector3((Math.random() - 0.5) * 0.25, 0.1 + Math.random() * 0.3, (Math.random() - 0.5) * 0.25)), 0.6 + Math.random() * 0.6, 13, 0.0015 + Math.random() * 0.0015); }

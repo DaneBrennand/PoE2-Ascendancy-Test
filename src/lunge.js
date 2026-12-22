@@ -290,11 +290,11 @@ export class LungeBeam {
     if (RD > 0.01) {   // Berserk ready: a deep-red smoky blood wake coiling along and behind the frost lance (an addition - the lance stays frost)
       const d = this.dir, Lv = Math.min(L, 45), e1 = this._e1 || (this._e1 = new THREE.Vector3()), e2 = this._e2 || (this._e2 = new THREE.Vector3());
       e1.set(-d.z, 0, d.x).normalize(); e2.crossVectors(d, e1); const sw = this.swirl = (this.swirl || 0) + dt * 6.0;
-      for (let i = 0, n = Math.floor(dt * 14000 * RD * this.I * Math.min(2, Math.max(0.6, Lv / 15)) + Math.random()); i < n; i++) {
-        const s = Math.pow(Math.random(), 1.3) * Lv, ang = s * 1.6 + sw + (i & 1) * Math.PI + R(0.5), r = 0.16 + Math.random() * 0.2, c = Math.cos(ang), sn = Math.sin(ang);
+      for (let i = 0, n = Math.min(2600, Math.floor(dt * 90000 * RD * this.I * Math.min(2, Math.max(0.6, Lv / 15)) + Math.random())); i < n; i++) {   // very fine points on two counter-wound coils; the nested flow pulls them into ribbons
+        const s = Math.pow(Math.random(), 1.2) * Lv, st = i & 1, ang = (st ? 1 : -1) * (s * 1.6 + sw) + st * Math.PI + R(0.25), r = 0.14 + Math.random() * 0.1, c = Math.cos(ang), sn = Math.sin(ang);
         const p = this._p.copy(this.from).addScaledVector(d, s).addScaledVector(e1, c * r).addScaledVector(e2, sn * r);
-        const v = this._u.copy(e1).multiplyScalar(-sn * 0.5).addScaledVector(e2, c * 0.5).addScaledVector(d, -0.3 - Math.random() * 0.5).addScaledVector(e1, c * 0.2).addScaledVector(e2, sn * 0.2);
-        this.gp.emit(p, v, 0.5 + Math.random() * 0.45, 23.4, 0.022 + Math.random() * 0.02);
+        const v = this._u.copy(e1).multiplyScalar(-sn).addScaledVector(e2, c).multiplyScalar((st ? 1 : -1) * 0.7).addScaledVector(d, -0.4 - Math.random() * 0.4).addScaledVector(e1, c * 0.25).addScaledVector(e2, sn * 0.25);
+        this.gp.emit(p, v, 0.6 + Math.random() * 0.4, 23.4, 0.0011 + Math.random() * 0.0009);
       }
     }
     const I = this.I, d = this.dir, from = this.from, Lv = Math.min(L, 45);
