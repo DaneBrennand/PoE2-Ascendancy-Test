@@ -572,3 +572,5 @@ UI
 - 🟡 Montante back mount rolled 1.0 rad / 3.5 cm off / lifted 2 cm: resting push-off gone, tunic overlap while moving <= ~2.8 cm. Known limitation (user 12:00: acceptable): brief 4-5 cm hilt / throat overlaps with trousers / hands / tunic flaps in hard moves near the fixed belt point; no blades or scabbards seen passing through thigh or torso in the run / sprint / turn / roll / flip / attack captures.
 - 🟡 (12:15) voices3 shipped live: global mid-scoop EQ, dropout fixes (+ PLAY.bat now launches with --autoplay-policy=no-user-gesture-required), FLAC voices, effort-only attack voices, human-only swing set (user's picks), bone/Berserk heavy swings restored, H04/H09 sources refused in the generator.
 - ❌ (12:18) Human-form World Splitter: add a white wind-blast shockwave on impact; replace its weird sounds with a big mega slice sound. (branch hsplit)
+- ❌ (12:20) De-transform from bone form back to human form. (branch detransform)
+- ❌ (12:20) When Berserk is ready, the cyan eyes turn into red lens flares with a cyan offset / blue-shift fringe. (branch eyes)
