@@ -574,3 +574,4 @@ UI
 - ❌ (12:18) Human-form World Splitter: add a white wind-blast shockwave on impact; replace its weird sounds with a big mega slice sound. (branch hsplit)
 - ❌ (12:20) De-transform from bone form back to human form. (branch detransform)
 - ❌ (12:20) When Berserk is ready, the cyan eyes turn into red lens flares with a cyan offset / blue-shift fringe. (branch eyes)
+- ❌ (12:21) Transforming into Berserk needs more oomph: a demonic scream plus a sinister explosive sound; currently flat. (branch bzsound)
