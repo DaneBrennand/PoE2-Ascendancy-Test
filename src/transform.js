@@ -28,6 +28,18 @@ const realAt = (src) => { let t = 0, s = 0; for (let i = 0; i < ASCEND_WARP.leng
   if (src <= t0) break; const e = Math.min(src, t1); t += (e - t0) / r; s = e; } void s; return t; };
 for (const S of ['dual', 'gs']) MOVES[S + '/ascend'] = { clip: 'ascend', warp: ASCEND_WARP, blendIn: 0.3, blendOut: 0.45, end: 1.5, ik: 'plant', skill: true,
   iframes: [0, 9], cancel: {} };   // locked: no cancels, untouchable while it happens
+// the way back (Revert, hold D-up / V in bone form): the same war cry from the roar on (arms flung wide, the power
+// leaving the body) into its recovery, slowed so the settle spans the reversal (~2.2 s)
+const REVERT_SRC0 = 0.72;
+for (const S of ['dual', 'gs']) MOVES[S + '/revert'] = { clip: 'ascend', t0: REVERT_SRC0, warp: [[0, 0.22], [1.0, 0.36], [1.25, 0.55]], blendIn: 0.45, blendOut: 0.5, end: 1.5, ik: 'plant', skill: true,
+  iframes: [0, 9], cancel: {} };
+// the reversal (real s from the press), the ascension's language run backwards and gentler: the bone body recedes from
+// the pelvis outward while the skin re-forms over it (extremities last), then the outfit and hair re-form (cooling ember
+// edges), then the weapons: bone blades withdraw tip -> grip while the human steel / scabbards re-form grip -> tip
+// Healing, as time running backwards: streams of blood spiral in out of the air and up off the floor and soak into the
+// bones where the flesh knits back (wet red first, then skin), ash and embers swirl in and re-weave the outfit and hair,
+// and last the human steel re-forms out of ash
+export const RV = { streams: [0.0, 1.15], skin: [0.35, 1.4], cloth: [0.8, 1.85], hair: [1.0, 1.9], heat: [0.4, 2.2], blade: [1.25, 1.95], wpn: [1.4, 2.25], END: 2.45 };
 // the clips live in their own small pack (tools/build_ascend_anim.py) so the main anims.bin is never touched
 export async function loadAscendClips(lib) {
   try {
@@ -47,6 +59,45 @@ export const TL = { glow: 0.2, ignite: [B0 - 1.3, B0 + 0.55], hair: [B0 - 1.1, B
   wpn: [B0 - 0.25, B0 + 0.65], blade: [B0 + 0.25, B0 + 1.15], END: realAt(1.5) };
 const GLOW_VS = 'varying vec3 vN; varying vec3 vV; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vN = normalize(mat3(modelMatrix) * normal); vV = cameraPosition - w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }';
 const GLOW_FS = 'uniform vec3 uCol; uniform float uI, uPow; varying vec3 vN; varying vec3 vV; void main(){ float mu = max(dot(normalize(vN), normalize(vV)), 0.0); gl_FragColor = vec4(uCol * pow(mu, uPow) * uI, 0.0); }';
+
+// Revert: the blood streams as real geometry - tapered tubes of wet dark blood (two twisting strands per stream)
+// following each stream's trail, so they read as continuous fluid ribbons rather than particles. One mesh, always
+// drawn (unused tubes collapse to zero-area triangles), so its program is compiled with the rest at load.
+const BS_MAX = 40, BS_TP = 22, BS_SIDES = 6;
+class BloodRibbons {
+  constructor(scene) {
+    const nv = BS_MAX * BS_TP * BS_SIDES, g = new THREE.BufferGeometry();
+    this.pos = new Float32Array(nv * 3); this.nrm = new Float32Array(nv * 3);
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('normal', new THREE.BufferAttribute(this.nrm, 3).setUsage(THREE.DynamicDrawUsage));
+    const idx = []; for (let t = 0; t < BS_MAX; t++) for (let i = 0; i < BS_TP - 1; i++) for (let k = 0; k < BS_SIDES; k++) {
+      const a = (t * BS_TP + i) * BS_SIDES + k, b = (t * BS_TP + i) * BS_SIDES + (k + 1) % BS_SIDES, c = a + BS_SIDES, d = b + BS_SIDES; idx.push(a, c, b, b, c, d); }
+    g.setIndex(idx);
+    this.mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x7a060c, roughness: 0.16, metalness: 0, emissive: 0x160102 }));
+    this.mesh.frustumCulled = false; this.mesh.castShadow = false; this.mesh.receiveShadow = false; this.mesh.userData.noVelocity = true; this.mesh.renderOrder = 2;
+    scene.add(this.mesh); this.dirty = true;
+  }
+  // tubes: [{ pts: Vector3[] (tail..head), r0, r1, ph, spin, off }]
+  update(tubes) {
+    const P = this.pos, N = this.nrm, up = new THREE.Vector3(0, 1, 0), tg = new THREE.Vector3(), n1 = new THREE.Vector3(), n2 = new THREE.Vector3(), c = new THREE.Vector3(), d = new THREE.Vector3();
+    if (!tubes.length && !this.dirty) return;
+    P.fill(0); N.fill(0);
+    for (let t = 0; t < Math.min(BS_MAX, tubes.length); t++) {
+      const T = tubes[t], pts = T.pts, n = pts.length; if (n < 2) continue;
+      for (let i = 0; i < BS_TP; i++) {
+        const j = Math.min(n - 1, Math.round(i * (n - 1) / (BS_TP - 1))), f = j / (n - 1);
+        tg.copy(pts[Math.min(n - 1, j + 1)]).sub(pts[Math.max(0, j - 1)]); if (tg.lengthSq() < 1e-10) tg.set(0, 1, 0); tg.normalize();
+        n1.crossVectors(tg, up); if (n1.lengthSq() < 1e-6) n1.set(1, 0, 0); n1.normalize(); n2.crossVectors(tg, n1);
+        const r = T.r0 + (T.r1 - T.r0) * Math.pow(f, 0.7) * (1 - Math.pow(f, 8) * 0.5);   // thin tail, swelling toward the head
+        const an = T.ph + f * T.spin, ox = Math.cos(an) * T.off, oy = Math.sin(an) * T.off;   // the strand twists about the stream's path
+        c.copy(pts[j]).addScaledVector(n1, ox).addScaledVector(n2, oy);
+        for (let k = 0; k < BS_SIDES; k++) { const a = k / BS_SIDES * 6.2832; d.copy(n1).multiplyScalar(Math.cos(a)).addScaledVector(n2, Math.sin(a));
+          const o = ((t * BS_TP + i) * BS_SIDES + k) * 3; P[o] = c.x + d.x * r; P[o + 1] = c.y + d.y * r; P[o + 2] = c.z + d.z * r; N[o] = d.x; N[o + 1] = d.y; N[o + 2] = d.z; }
+      }
+    }
+    const g = this.mesh.geometry; g.attributes.position.needsUpdate = true; g.attributes.normal.needsUpdate = true; this.dirty = tubes.length > 0;
+  }
+}
 
 export class Ascension {
   constructor({ scene, char, player, fx, blood, bz, spirit, world, input, rig, params }) {
@@ -111,7 +162,7 @@ export class Ascension {
     const mk = (pow) => new THREE.ShaderMaterial({ vertexShader: GLOW_VS, fragmentShader: GLOW_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uCol: { value: new THREE.Color(0.22, 2.05, 2.2) }, uI: { value: 0 }, uPow: { value: pow } } });
     const sg = new THREE.SphereGeometry(1, 16, 12);
     this.eyes = [0, 1].map(() => { const a = new THREE.Mesh(sg, mk(1.6)), b = new THREE.Mesh(sg, mk(3.0)); for (const m of [a, b]) { m.frustumCulled = false; m.userData.noVelocity = true; m.renderOrder = 6; scene.add(m); } a.scale.setScalar(0.012); b.scale.setScalar(0.0055); return { a, b, p: new THREE.Vector3() }; });
-    this.acc = {};
+    this.acc = {}; this.ribbons = new BloodRibbons(scene);
     // ---- starting form
     if (this.real) { if (player.human === undefined) player.human = true; char.setHuman(!!player.human); }
     else if (this.proxy) { player.human = true; this.setProxyHuman(true); }
@@ -192,7 +243,8 @@ export class Ascension {
     } this.eyeBurst = Math.max(0, this.eyeBurst - dt * 1.5);
     this.drops.update(dt, this.world, this.blood); this.chunks.update(dt, this.world, this.blood);
     // form crossfade for the bone-form ambience (spirit eyes, wisps, ghostfire) - nothing of it in human form
-    this.formK += ((P.human && !this.burst ? 0 : 1) - this.formK) * Math.min(1, dt * (this.active ? 0.9 : 3)); if (this.spirit) this.spirit.formK = this.formK;
+    this.formK += ((this.reverting || (P.human && !this.burst) ? 0 : 1) - this.formK) * Math.min(1, dt * (this.active ? 0.9 : this.reverting ? 1.8 : 3)); if (this.spirit) this.spirit.formK = this.formK;
+    if (this.reverting) { this.updateRevert(dt); return; }
     if (!this.active) {
       this.eyeI = Math.max(0, this.eyeI - dt * 1.5);
       TR.uTrWet.value = Math.max(0, TR.uTrWet.value - dt / TL.wetFade);
@@ -273,6 +325,114 @@ export class Ascension {
     this.eyeI = ss(TL.glow, TL.BURST, t) * 0.6 + (this.burst ? 0.4 : 0);
     this.updateEyes(dt);
     if (a.t >= (a.mv.end ?? a.clip.dur) - 0.02) this.finish();
+  }
+  // ---- Revert: bone form -> human (hold D-up / V). Not during Berserk (it must burn out / be calmed first).
+  canRevert() { const P = this.player, a = P.action; return this.real && !P.human && !this.active && !this.reverting && !(this.bz && this.bz.active) && !!P.clip('ascend', P.stance) && (!a || (a.mv.cancel && a.t >= (a.mv.cancel.attack ?? 9))); }
+  revert() {
+    if (!this.canRevert()) return false;
+    const P = this.player;
+    if (!P.startAction(P.stance + '/revert', { blendIn: 0.45, t0: REVERT_SRC0 })) return false;
+    this.reverting = true; this.t = 0; this.input.rumble(0.3, 0.3, 250);
+    const F = TR.uTrFront.value, ws = this.char.weaponSys;
+    // the human set comes back fully masked (everything 'burned'), over the bone body which is still whole
+    F.set(this.front(0, 1) + 0.05, this.front(1, 1) + 0.05, this.front(2, 1) + 0.05, this.front(2, 1) + 1.5); TR.uTrBrief.value = F.w - 0.03;
+    TR.uTrRig.value = 1.2; TR.uTrHeat.value = 0; TR.uTrCrack.value = 0; TR.uTrWet.value = 0; TR.uTrGlow.value = 1;
+    if (this.char.humanSet) this.char.humanSet.visible = true; for (const o of this.humanMeshes) o.visible = true;
+    if (this.char.hair && this.char.hair.reset) this.char.hair.reset();
+    if (ws) { ws.boneShow = true; ws.setHuman(true); }   // human steel + scabbards shown (masked: uTrRig), bone blades stay in hand
+    this.wDone = false; this.bDone = false;
+    const A = this.audio; if (A) { const follow = () => P.pos.clone().setY(P.pos.y + 1.0);
+      A.play('transform_whoosh', { follow, gain: 0.55 }); A.play('transform_bone', { follow, delay: 0.35, gain: 0.45 }); A.play('transform_burn', { follow, delay: 0.7, gain: 0.35 }); A.play('transform_bone', { follow, delay: 1.2, gain: 0.3 }); A.play('transform_splash', { follow, delay: 0.25, gain: 0.3 }); A.play('transform_splash', { follow, delay: 0.7, gain: 0.22 }); }
+    return true;
+  }
+  updateRevert(dt) {
+    const P = this.player, gp = this.fx.gp, a = P.action;
+    this.t += dt; const t = this.t, F = TR.uTrFront.value;
+    const k = (r) => ss(r[0], r[1], t);
+    const ps = 1 - k(RV.skin), pc = 1 - k(RV.cloth), ph = 1 - k(RV.hair);
+    F.z = this.front(2, ps) + (ps < 1 ? 0 : 0.05);
+    F.w = this.front(2, ps) - 0.012 + 1.5 * (1 - ss(0, 0.35, t)) - (ps <= 0 ? 0.06 : 0);   // the bone beyond the human's extent withdraws first, then behind the returning skin
+    F.x = this.front(0, pc) + (pc >= 1 ? 0.05 : 0); F.y = this.front(1, ph) + (ph >= 1 ? 0.05 : 0);
+    TR.uTrBrief.value = F.w - 0.03;
+    TR.uTrHeat.value = 0.4 * ss(RV.heat[0], RV.heat[0] + 0.3, t) * (1 - ss(1.2, RV.heat[1], t));   // the skin comes back seared and cools
+    const kw = Math.min(1, Math.max(0, (t - RV.wpn[0]) / (RV.wpn[1] - RV.wpn[0])));
+    TR.uTrRig.value = 1.2 - 1.28 * (kw * kw * (3 - 2 * kw) * 0.5 + kw * 0.5);   // human steel re-forms grip -> tip
+    const ws = this.char.weaponSys;
+    if (ws && !this.bDone && t >= RV.blade[0]) { this.bDone = true; ws.dematerialise(RV.blade[1] - RV.blade[0]); }
+    TR.uTrWet.value = 0.75 * ss(0.1, 0.45, t) * (1 - ss(1.2, 1.9, t));   // the bones run with the blood soaking into them
+    this.updateStreams(dt, t, F.z);
+    // the floor's blood is drawn back up (negative splats under / around the body while the streams rise from it)
+    if (this.blood && t < RV.streams[1] + 0.3) { const c = P.pos; for (let i = 0; i < 2; i++) { const ang = Math.random() * 6.283, r = Math.random() * 0.9;
+      this.blood.splat(c.x + Math.cos(ang) * r, c.z + Math.sin(ang) * r, 0.25 + Math.random() * 0.25, -0.02 * Math.min(1, dt * 60)); } }
+    // ash and embers swirl in and coalesce into the outfit / hair at their re-forming fronts, then into the steel
+    const w = new THREE.Vector3(), o = new THREE.Vector3(), tg = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+    ELEMENT.force = true;
+    const rg = TR.uTrRig.value;
+    for (const [L, th, rk, pk] of [[0, F.x, 1, pc], [1, F.y, 0.6, ph], [9, rg, 0.7, rg]]) {
+      const isR = L === 9; if (isR ? (rg > 1.15 || rg < -0.07) : (pk >= 1 || pk <= 0)) continue;
+      const band = isR ? this.samples[0].filter((s) => s.rigid && s.f >= th - 0.02 && s.f < th + 0.06) : this.samples[L].filter((s) => !s.rigid && s.f >= th - 0.04 && s.f < th + 0.02);
+      if (!band.length) continue;
+      const nE = this.rate('rve' + L, 110 * rk, dt), nA = this.rate('rva' + L, 45 * rk, dt);
+      for (let i = 0; i < nE + nA; i++) { const s = band[(Math.random() * band.length) | 0]; this.worldOf(s, tg); this.outward(tg, o);
+        // start out in the air around the point, curving in (a swirl about the body's vertical axis) to land on it
+        const life = 0.35 + Math.random() * 0.35, r = 0.25 + Math.random() * 0.55;
+        w.copy(o).applyAxisAngle(up, (Math.random() - 0.5) * 1.6).multiplyScalar(r).add(tg); w.y += (Math.random() - 0.4) * 0.3;
+        const k = 1.4 / (1 - Math.exp(-1.4 * life)), vin = tg.clone().sub(w).multiplyScalar(k / 1.0);
+        vin.addScaledVector(new THREE.Vector3().crossVectors(up, o).normalize(), 0.6 + Math.random() * 0.6);
+        if (i < nE) gp.emit(w, vin, life, 17, 0.0035 + Math.random() * 0.0035);   // embers / sparks of the re-weaving edge
+        else gp.emit(w, vin.multiplyScalar(0.8), life * 1.2, 20, 0.008 + Math.random() * 0.008);   // ash flakes drawn in
+      }
+    }
+    ELEMENT.force = null;
+    this.eyeI = Math.max(0, this.eyeI - dt * 1.5); this.lights(dt, 0.25 * (1 - ss(0.4, 1.8, t)), 0); this.updateEyes(dt);
+    const end = t >= RV.END && TR.uTrRig.value <= -0.07 && (!ws || !ws.revealing());
+    if (end || !a || !/\/revert$/.test(a.key)) this.finishRevert();
+  }
+  // blood streams: CPU heads on curling spiral paths drawn as wet tubes (BloodRibbons), accelerating in and soaking into
+  // the bone where the skin knits next (a sample near the skin front); arrived, the rest of the stream pours in after
+  updateStreams(dt, t, skinTh) {
+    const S = this.streams || (this.streams = []), gp = this.fx.gp, P = this.player, up = new THREE.Vector3(0, 1, 0);
+    if (t >= RV.streams[0] && t < RV.streams[1] && S.length < BS_MAX / 2) for (let n = this.rate('strm', 18, dt); n > 0; n--) {
+      const sk = this.samples[2]; if (!sk.length) break;
+      const near = sk.filter((s) => s.f >= skinTh - 0.12 && s.f < skinTh + 0.25), pick = near.length ? near : sk, tgt = pick[(Math.random() * pick.length) | 0];
+      const c = P.pos, floor = Math.random() < 0.4, ang = Math.random() * 6.283;
+      const p = floor ? new THREE.Vector3(c.x + Math.cos(ang) * (0.35 + Math.random() * 0.9), c.y + 0.01, c.z + Math.sin(ang) * (0.35 + Math.random() * 0.9))
+        : new THREE.Vector3(c.x + Math.cos(ang) * (1.3 + Math.random() * 1.4), c.y + 0.3 + Math.random() * 1.9, c.z + Math.sin(ang) * (1.3 + Math.random() * 1.4));
+      const sg = Math.random() < 0.5 ? -1 : 1, tan = new THREE.Vector3(-Math.sin(ang) * sg, floor ? 1.4 : (Math.random() - 0.5) * 0.6, Math.cos(ang) * sg).multiplyScalar(0.8 + Math.random() * 0.8);
+      S.push({ p, v: tan, s: tgt, age: 0, ph: Math.random() * 6.283, sg, pts: [p.clone()], drain: false, r: 0.013 + Math.random() * 0.012 });
+    }
+    const tg = new THREE.Vector3(), d = new THREE.Vector3(), sw = new THREE.Vector3(), a = new THREE.Vector3(), tubes = [];
+    for (let i = S.length - 1; i >= 0; i--) {
+      const st = S[i]; st.age += dt; this.worldOf(st.s, tg);
+      if (st.drain) {   // poured in: the trail drains into the soak point from its tail
+        st.pts[st.pts.length - 1].copy(tg); for (let k = Math.ceil(st.pts.length * dt * 7) + 1; k > 0 && st.pts.length > 1; k--) st.pts.shift();
+        if (st.pts.length < 2) { S.splice(i, 1); continue; }
+      } else {
+        d.copy(tg).sub(st.p); const dist = d.length(); d.divideScalar(Math.max(dist, 1e-4));
+        if (dist < 0.03 || st.age > 2.4) { st.drain = true; st.p.copy(tg); st.pts.push(tg.clone());
+          for (let k = 0; k < 3; k++) gp.emit(tg, new THREE.Vector3((Math.random() - 0.5) * 0.08, (Math.random() - 0.3) * 0.06, (Math.random() - 0.5) * 0.08), 0.2 + Math.random() * 0.15, 23, 0.006 + Math.random() * 0.004);   // a little wet bloom as it soaks in
+        } else {
+          const speed = 0.8 + 6.5 * st.age * st.age;   // drawn in ever faster
+          sw.crossVectors(up, d).normalize().multiplyScalar(Math.min(1.5, dist * 1.1) * st.sg);   // the spiral about the body
+          const wob = 0.45 * Math.min(1, dist); sw.x += Math.sin(st.age * 5.3 + st.ph) * wob; sw.y += Math.sin(st.age * 4.1 + st.ph * 1.7) * wob; sw.z += Math.cos(st.age * 4.7 + st.ph) * wob;
+          a.copy(d).multiplyScalar(speed).add(sw); st.v.lerp(a, Math.min(1, dt * (2.5 + st.age * 6))); st.p.addScaledVector(st.v, dt);
+          const last = st.pts[st.pts.length - 1]; if (last.distanceToSquared(st.p) > 0.0004) { st.pts.push(st.p.clone()); if (st.pts.length > 48) st.pts.shift(); } else last.copy(st.p);
+        }
+      }
+      // two twisting strands per stream (the tail end thin, the leading end fuller)
+      const r1 = st.r * (st.drain ? Math.max(0.3, st.pts.length / 40) : 1);
+      tubes.push({ pts: st.pts, r0: 0.003, r1, ph: st.ph, spin: 9 * st.sg, off: r1 * 0.75 }, { pts: st.pts, r0: 0.002, r1: r1 * 0.65, ph: st.ph + 3.14, spin: 9 * st.sg, off: r1 * 0.75 });
+      if (!st.drain && Math.random() < dt * 20) gp.emit(st.p, st.v.clone().multiplyScalar(0.1), 0.25 + Math.random() * 0.2, 23, 0.006 + Math.random() * 0.005);   // a fine wet spray off the leading end
+    }
+    this.ribbons.update(tubes);
+  }
+  finishRevert() {
+    if (!this.reverting) return;
+    this.reverting = false;
+    const ws = this.char.weaponSys; if (ws) { ws.boneShow = false; ws.endDematerialise(); }
+    this.char.setHuman(true); this.player.human = true;   // the bone set hides only now: its mask is already fully receded
+    TR.uTrFront.value.set(-1, -1, -1, 9); TR.uTrBrief.value = 9; TR.uTrRig.value = -1; TR.uTrHeat.value = 0; TR.uTrCrack.value = 0; TR.uTrWet.value = 0;
+    this.formK = 0; if (this.spirit) this.spirit.formK = 0; if (this.streams) this.streams.length = 0; this.ribbons.update([]);
   }
   doBurst() {
     this.burst = true; this.lastF[2] = -9;

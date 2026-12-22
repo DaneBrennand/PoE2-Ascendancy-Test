@@ -116,7 +116,7 @@ export class HUD {
       low: !!(C && C.hp < C.maxHp * 0.25 && !C.dead), pr: this.pr,
       inArena: !!this.inArena, debugOn: this.showDebug, iso: !!(this.rig && this.rig.mode === 'iso'),
       jumping: !!(a && /jump/.test(a.key)), buffed: !!(player.buffActive || (a && /buff/.test(a.key))), buffFrac: player.buffActive && player.buffMax ? player.buffT / player.buffMax : 0,
-      human: !!player.human, ascending: !!(a && /\/ascend$/.test(a.key)),   // human base form: D↑ / V is Ascend (transform.js), Berserk after
+      human: !!player.human, ascending: !!(a && /\/ascend$/.test(a.key)), revertHold: player.revertHold || 0,   // human base form: D↑ / V is Ascend (transform.js), Berserk after
     };
     this.frame.update(dt, st);
     const B = C && C.boss;

@@ -417,7 +417,8 @@ const LIGHTING = { sun: { color: 0xa8bcdc, intensity: 0.55, dir: new THREE.Vecto
 }
 const _sF = new THREE.Vector3(), _sR = new THREE.Vector3(), _sU = new THREE.Vector3(), _sP = new THREE.Vector3(), _sUp = new THREE.Vector3(0, 1, 0), _sX = new THREE.Vector3(1, 0, 0);
 const _fc = new THREE.Vector3(), _fcAt = new THREE.Vector3(); let _fcInit = false, _fcR = 6;
-let lunge = null, _lungeT = 0; let zone = 'hub'; let _ftAvg = 1 / 60, _drsT = 0, _drsUp = 0; const _lockW = new THREE.Vector3(); let _lockFor = null, _lockS = null; let _bzWas = false; const sunDir = LIGHTING.sun.dir.clone().normalize().multiplyScalar(SUN_DIST);
+let lunge = null, _lungeT = 0; let zone = 'hub'; let _ftAvg = 1 / 60, _drsT = 0, _drsUp = 0; const _lockW = new THREE.Vector3(); let _lockFor = null, _lockS = null; let _duT = 0, _duFired = true;   // D-up / V hold timer (Revert)
+let _bzWas = false; const sunDir = LIGHTING.sun.dir.clone().normalize().multiplyScalar(SUN_DIST);
 // ---- zones on one continuous map: the rules (test area vs boss fight) switch at the great doors' threshold
 // (applyZone). Lighting is NOT part of a zone (see LIGHTING above).
 function applyZone(z) {
@@ -562,10 +563,17 @@ function frame(now) {
   // A: Jump · X: Blade Buff (player actions from the moves branch; inert until player.jump / player.buff exist)
   if (!PH && input.pressed('jump') && typeof player.jump === 'function') player.jump();
   if (!PH && input.pressed('buff') && typeof player.buff === 'function') player.buff();
-  if (!PH && input.pressed('berserk') && canStart()) {
-    if (player.human) ascend.start();   // human form: Ascend (transform.js)
-    else if (bz.active || bz.ready) player.startAction(player.stance + (bz.active ? '/calm' : '/berserk'), { blendIn: 0.15 });
-  }
+  // D-up / V. Human: tap = Ascend. Bone form: tap = Berserk (fires on release when ready; calms at once while active),
+  // HOLD 0.5 s = Revert to human (transform.js; not during Berserk). The HUD D-up slot shows the hold as a filling ring.
+  if (!PH && !ascend.active && !ascend.reverting) {
+    const held = !!input.state.berserk;
+    if (input.pressed('berserk')) { _duT = 0; _duFired = false;
+      if (player.human) { _duFired = true; if (canStart()) ascend.start(); }   // human form: Ascend (transform.js)
+      else if (bz.active) { _duFired = true; if (canStart()) player.startAction(player.stance + '/calm', { blendIn: 0.15 }); } }
+    if (held && !_duFired && !player.human) { _duT += dt; if (_duT >= 0.5) { _duFired = true; ascend.revert(); } }
+    else if (!held && input.prev.berserk && !_duFired && !player.human) { _duFired = true; if (bz.ready && canStart()) player.startAction(player.stance + '/berserk', { blendIn: 0.15 }); }
+    player.revertHold = held && !_duFired && !player.human && !bz.active && _duT > 0.08 ? (_duT - 0.08) / 0.42 : 0;
+  } else player.revertHold = 0;
   // Berserk runs on a timer: when it burns out, the beast recedes by itself (power-down as soon as you're free to)
   if (!PH && bz.active && (bz.timer <= 0 || bz.broken) && (canStart() || bz.broken) && !combat.dead && !(player.action && /\/(calm|berserk)$/.test(player.action.key))) player.startAction(player.stance + '/calm', { blendIn: 0.2 });
   if (!PH) {
