@@ -33,7 +33,7 @@ export default async function (T) {
     for (let i = 0; i < 600 && !(a.charge && a.charge.released && a.impactDone); i++) await frame();
     M(`t${tier}_impact`);
     if (doPerf) { const r = await perf(1.0); await log('perf tier', tier, JSON.stringify(r)); }
-    else for (const t of times) { for (let i = 0; i < 400; i++) { const bt = blastT(); if (bt < 0 || bt >= t) break; await frame(); } G.photo.enter(); const ph = document.getElementById('photo'); if (ph) ph.style.display = 'none'; await frame(); await frame(); await cap(`${view}_t${tier}_${t.toFixed(2)}`); G.photo.exit(); await frame(); }
+    else for (const t of times) { for (let i = 0; i < 400; i++) { const bt = blastT(); if (bt < 0 || bt >= t) break; await frame(); } G.photo.enter(); const ph = document.getElementById('photo'); if (ph) ph.style.display = 'none'; if (view !== 'game' && view !== 'bone') { const B = G.fx.wind.pool.find((q) => q.on); if (B) { const Ph = G.photo, H = B.u.uH.value; Ph.target.copy(B.o).addScaledVector(B.f, Math.max(0.5, B.x - H * 0.3)).setY(B.gy + H * 0.45); Ph.dist = close ? 4.2 : 8.0; Ph.pitch = close ? 0.08 : 0.15; Ph.yaw = Math.atan2(B.side.x, B.side.z) + (close ? 0.35 : 0.2); Ph.updateCamera(); } } await frame(); await frame(); await cap(`${view}_t${tier}_${t.toFixed(2)}`); G.photo.exit(); await frame(); }
     await sleep(2.2);
   }
   await run(2, 'game', [0.12, 0.25, 0.45, 0.7]);
