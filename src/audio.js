@@ -72,6 +72,8 @@ export const SFX = {
   transform_scream: { gain: 0.8, max: 1, rev: 0.35, rv: 0 },
 };
 const MAX_VOICES = 56;
+const fin = (x, d) => (Number.isFinite(x) ? x : d);   // a NaN handed to an AudioParam throws and takes the whole call with it
+const finPos = (p) => !!p && Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z);
 
 // synthetic room impulse response: early reflections + a decorrelated stereo tail, highs dying faster than lows
 function makeIR(ctx, dur, pre, bright, seed) {
@@ -95,7 +97,8 @@ export class AudioEngine {
   constructor() {
     const AC = /[?&]noaudio\b/.test(location.search) ? null : (window.AudioContext || window.webkitAudioContext);   // ?noaudio: run silent
     this.ok = !!AC; this.buffers = {}; this.voices = []; this.loops = new Map(); this.followers = []; this._last = {};
-    this.volume = +(localStorage.getItem('bs_volume') ?? 0.8); this.muted = false;
+    this.volume = Math.max(0, Math.min(1, fin(parseFloat(localStorage.getItem('bs_volume') ?? '0.8'), 0.8))); this.muted = false; this.loaded = false;
+    this.stats = { plays: 0, drops: {}, stolen: 0, recent: [] };   // diagnostics (?audiolog overlay, tests)
     if (!this.ok) return;
     const ctx = this.ctx = new AC({ latencyHint: 'interactive', sampleRate: 48000 })   // = the files' rate: no resampling on decode;
     // master chain: glue compression, then a brick-wall-ish limiter
@@ -122,36 +125,53 @@ export class AudioEngine {
     this.vrev = this.rev.map((r) => { const c = ctx.createConvolver(); c.buffer = r.c.buffer; const g = ctx.createGain(); c.connect(g); g.connect(this.voiceComp); return { c, g }; });
     this.voiceRevIn = ctx.createGain(); this.voiceRevIn.gain.value = 0.55; for (const r of this.vrev) this.voiceRevIn.connect(r.c);
     this.setZone(0);
-    // browsers start audio suspended until a user gesture
-    const resume = () => { if (ctx.state !== 'running') ctx.resume().catch(() => {}); };
-    for (const e of ['pointerdown', 'keydown', 'touchstart', 'mousedown']) addEventListener(e, resume, { capture: true });
+    // Browsers start audio suspended until a user gesture, and can suspend / interrupt it again later: try to resume on
+    // every kind of input and whenever the page comes back (a gamepad is polled in update() - it fires no events)
+    const resume = () => { if (ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume().catch(() => {}); };
+    for (const e of ['pointerdown', 'pointerup', 'mousedown', 'click', 'keydown', 'keyup', 'touchstart', 'touchend', 'focus', 'pageshow']) addEventListener(e, resume, { capture: true });
+    for (const e of ['visibilitychange', 'pointerlockchange', 'fullscreenchange']) document.addEventListener(e, resume, { capture: true });
+    ctx.addEventListener('statechange', () => { console.info('audio: context', ctx.state); if (ctx.state !== 'running' && !document.hidden) resume(); });
     this._resume = resume;
+    this.debug = /[?&]audiolog\b/.test(location.search);
+    resume();
   }
-  // the sounds come packed in ~36 s Opus atlases (mono one-shots / stereo beds) that are fetched + decoded two at a time
-  // and sliced into per-sound buffers as each arrives (a dozen requests, small decode spikes, overlaps the whole load)
+  // the sounds come packed in ~36 s atlases (mono one-shots / stereo beds) that are fetched + decoded two at a time
+  // and sliced into per-sound buffers as each arrives (a dozen requests, small decode spikes, overlaps the whole load).
+  // A file that fails is retried; if it still fails only its own takes are missing.
   async load(base = 'assets/audio/') {
     if (!this.ok) return;
     const t0 = performance.now();
-    const man = await fetch(base + 'manifest.json').then((r) => r.json());
+    const retry = async (what, fn) => {
+      for (let i = 1; ; i++) {
+        try { return await fn(); } catch (e) { console.warn('audio:', what, 'failed, try', i, e); if (i >= 3) throw e; await new Promise((r) => setTimeout(r, 300 * i)); }
+      }
+    };
+    const get = async (url, cache) => { const r = await fetch(url, { cache }); if (!r.ok) throw new Error(`${r.status} ${url}`); return r; };
+    const man = await retry('manifest', async () => (await get(base + 'manifest.json', 'no-store')).json());
     const sr = this.ctx.sampleRate; let count = 0;
-    for (const name of Object.keys(man.sounds)) this.buffers[name] = new Array(man.sounds[name].length);
-    let next = 0;
+    const staged = {}; for (const [name, list] of Object.entries(man.sounds)) staged[name] = { takes: new Array(list.length), left: list.length };
+    let next = 0; this.failed = [];
     const worker = async () => {
       while (next < man.files.length) {
         const fi = next++;
-        const src = await fetch(base + man.files[fi]).then((r) => r.arrayBuffer()).then((ab) => this.ctx.decodeAudioData(ab));
+        let src = null;
+        try { src = await retry(man.files[fi], async () => this.ctx.decodeAudioData(await (await get(base + man.files[fi], 'no-cache')).arrayBuffer())); }
+        catch (e) { this.failed.push(man.files[fi]); }
         for (const [name, list] of Object.entries(man.sounds)) list.forEach(([f, off, dur], j) => {
           if (f !== fi) return;
-          const i0 = Math.round(off * sr), n = Math.max(1, Math.min(Math.round(dur * sr), src.length - i0));
-          const b = this.ctx.createBuffer(src.numberOfChannels, n, sr);
-          for (let c = 0; c < src.numberOfChannels; c++) b.copyToChannel(src.getChannelData(c).subarray(i0, i0 + n), c);
-          this.buffers[name][j] = b; count++;
+          const S = staged[name];
+          if (src) {
+            const i0 = Math.round(off * sr), n = Math.max(1, Math.min(Math.round(dur * sr), src.length - i0));
+            const b = this.ctx.createBuffer(src.numberOfChannels, n, sr);
+            for (let c = 0; c < src.numberOfChannels; c++) b.copyToChannel(src.getChannelData(c).subarray(i0, i0 + n), c);
+            S.takes[j] = b; count++;
+          }
+          if (--S.left === 0) this.buffers[name] = S.takes.filter(Boolean);   // published only when complete: play() never sees a hole
         });
       }
     };
     await Promise.all([worker(), worker()]);
-    for (const k of Object.keys(this.buffers)) this.buffers[k] = this.buffers[k].filter(Boolean);
-    this.loadMs = performance.now() - t0; this.count = count;
+    this.loadMs = performance.now() - t0; this.count = count; this.loaded = true;
   }
   setMuted(m) { this.muted = !!m; if (this.ok) this.master.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, 0.03); return this.muted; }
   toggleMute() { return this.setMuted(!this.muted); }
@@ -168,37 +188,58 @@ export class AudioEngine {
   set voiceGain(v) { this._voiceGain = Math.max(0, Math.min(2, v)); if (this.ok) this.voiceOut.gain.setTargetAtTime(this._voiceGain, this.ctx.currentTime, 0.03); }
   // pull sfx + ambience down for a moment under a huge impact (the impact itself rides the 'big' bus)
   duckFor(amount = 0.45, hold = 0.25, release = 0.8) {
-    if (!this.ok) return; const g = this.duck.gain, t = this.ctx.currentTime;
+    if (!this.ok) return; amount = Math.max(0, Math.min(0.9, fin(amount, 0.3))); hold = Math.max(0, fin(hold, 0.2)); release = Math.max(0.05, fin(release, 0.8)); const g = this.duck.gain, t = this.ctx.currentTime;
     g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(1 - amount, t + 0.02);
     g.setValueAtTime(1 - amount, t + 0.02 + hold); g.linearRampToValueAtTime(1, t + 0.02 + hold + release);
   }
   setListener(cam) {
     if (!this.ok) return; const L = this.ctx.listener, e = cam.matrixWorld.elements, t = this.ctx.currentTime;
     const p = [e[12], e[13], e[14]], f = [-e[8], -e[9], -e[10]], u = [e[4], e[5], e[6]];
+    if (![...p, ...f, ...u].every(Number.isFinite)) return;
     if (L.positionX) { L.positionX.setValueAtTime(p[0], t); L.positionY.setValueAtTime(p[1], t); L.positionZ.setValueAtTime(p[2], t);
       L.forwardX.setValueAtTime(f[0], t); L.forwardY.setValueAtTime(f[1], t); L.forwardZ.setValueAtTime(f[2], t); L.upX.setValueAtTime(u[0], t); L.upY.setValueAtTime(u[1], t); L.upZ.setValueAtTime(u[2], t); }
     else { L.setPosition(...p); L.setOrientation(...f, ...u); }
     this.lp = p;
   }
   has(name) { return !!(this.buffers[name] && this.buffers[name].length); }
+  // diagnostics: every play() call, dropped ones with the reason (repeats of the same line are counted, not listed)
+  _note(name, status) {
+    const st = this.stats, last = st.recent[st.recent.length - 1];
+    if (status === 'ok') st.plays++; else st.drops[status] = (st.drops[status] || 0) + 1;
+    if (last && status !== 'ok' && last.name === name && last.status === status) { last.n++; return; }
+    st.recent.push({ t: +(performance.now() / 1000).toFixed(2), name, status, n: 1 }); if (st.recent.length > 20) st.recent.shift();
+  }
   // one-shot or loop. opts: pos (Vector3-like), follow (Object3D | Vector3 | () => Vector3), gain, rate, delay, loop, fadeIn, var (variant index)
   play(name, opts = {}) {
-    if (!this.ok || !this.has(name)) return null;
-    const ctx = this.ctx; if (ctx.state !== 'running' && !opts.loop) return null;   // nothing queues up while suspended
+    if (!this.ok) return null;
+    if (!this.has(name)) { this._note(name, this.loaded ? 'no such sound' : 'not loaded yet'); return null; }
+    if (this.ctx.state !== 'running' && !opts.loop) { this._resume(); this._note(name, 'context ' + this.ctx.state); return null; }   // nothing queues up while suspended
+    try { const v = this._start(name, opts); this._note(name, 'ok'); return v; }
+    catch (e) { this._note(name, 'error'); if (!(this._errs || (this._errs = new Set())).has(name)) { this._errs.add(name); console.warn('audio: play failed', name, e); } return null; }
+  }
+  _start(name, opts) {
+    const ctx = this.ctx;
     const S = { ...DEF, ...(SFX[name] || {}) };
     const list = this.buffers[name];
     let vi = opts.var ?? Math.floor(Math.random() * list.length);
     if (list.length > 2 && vi === this._last[name]) vi = (vi + 1 + Math.floor(Math.random() * (list.length - 1))) % list.length;   // never the same take twice in a row
     this._last[name] = vi;
-    // voice limits: per sound, then global - steal the oldest
-    const same = this.voices.filter((v) => v.name === name && !v.loop);
-    if (!opts.loop && same.length >= S.max) same[0].stop(0.03);
     const isVoice = S.bus === 'voice';   // the character's voice is outside the foley's voice stealing, both ways
-    if (!isVoice && this.voices.length >= MAX_VOICES) { const o = this.voices.find((v) => !v.loop && v.bus !== 'voice'); if (o) o.stop(0.03); }
+    const t0 = ctx.currentTime + Math.max(0, fin(opts.delay, 0));
     const src = ctx.createBufferSource(); src.buffer = list[vi]; src.loop = !!opts.loop;
-    const rate = (opts.rate ?? 1) * (S.down ? 1 - Math.random() * (S.rv || 0) : 1 + (Math.random() * 2 - 1) * (S.rv || 0)); src.playbackRate.value = rate;   // weapons / hits only ever vary downward (heavier, never thinner)
-    const g = ctx.createGain(); const gain = (opts.gain ?? 1) * S.gain * (1 + (Math.random() * 2 - 1) * (S.gv || 0));
-    const t0 = ctx.currentTime + (opts.delay || 0);
+    const rate = fin(opts.rate, 1) * (S.down ? 1 - Math.random() * (S.rv || 0) : 1 + (Math.random() * 2 - 1) * (S.rv || 0)); src.playbackRate.value = rate;   // weapons / hits only ever vary downward (heavier, never thinner)
+    // voice limits, per sound then global, counted at the moment this one starts: sounds scheduled for later (delay) are
+    // never cancelled to make room, and one finished by then does not count
+    if (!opts.loop) {
+      const at = (v) => !v.loop && v.t0 <= t0 && v.t1 > t0;
+      const same = this.voices.filter((v) => v.name === name && at(v));
+      if (same.length >= S.max) { same[0].stop(0.03, t0); this.stats.stolen++; }
+      if (!isVoice) {
+        const busy = this.voices.filter((v) => v.bus !== 'voice' && (v.loop || at(v)));
+        if (busy.length >= MAX_VOICES) { let o = null; for (const v of busy) if (!v.loop && (!o || v.t1 < o.t1)) o = v; if (o) { o.stop(0.03, t0); this.stats.stolen++; } }   // the one closest to finished
+      }
+    }
+    const g = ctx.createGain(); const gain = fin(opts.gain, 1) * S.gain * (1 + (Math.random() * 2 - 1) * (S.gv || 0));
     if (opts.fadeIn) { g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(gain, t0 + opts.fadeIn); } else g.gain.value = gain;
     src.connect(g);
     let out = g, pan = null;
@@ -210,18 +251,18 @@ export class AudioEngine {
     out.connect(this.bus[opts.bus || S.bus]);
     const send = opts.rev ?? S.rev; let sg = null;
     if (send > 0) { sg = ctx.createGain(); sg.gain.value = send; out.connect(sg); sg.connect(isVoice ? this.voiceRevIn : this.revIn); }
-    const v = { name, bus: opts.bus || S.bus, src, g, pan, sg, loop: !!opts.loop, gain, follow: opts.follow || null, ended: false, t0 };
+    const v = { name, bus: opts.bus || S.bus, src, g, pan, sg, loop: !!opts.loop, gain, follow: opts.follow || null, ended: false, t0, t1: opts.loop ? Infinity : t0 + list[vi].duration / Math.max(0.05, rate) };
     if (this.log) { this.log.push(isVoice ? [+t0.toFixed(3), name, vi, 'voice', +rate.toFixed(4), +list[vi].duration.toFixed(3)] : [+t0.toFixed(3), name, vi]); if (this.log.length > 4000) this.log.shift(); }   // event log (tests): context time, sound, take
-    v.setPos = (p) => { if (!pan || !p) return; const t = ctx.currentTime; if (pan.positionX) { pan.positionX.setTargetAtTime(p.x, t, 0.02); pan.positionY.setTargetAtTime(p.y, t, 0.02); pan.positionZ.setTargetAtTime(p.z, t, 0.02); } else pan.setPosition(p.x, p.y, p.z); };
-    v.setGain = (x, tc = 0.08) => { v.gain = x * S.gain; g.gain.setTargetAtTime(v.gain, ctx.currentTime, tc); };
-    v.setRate = (r, tc = 0.1) => src.playbackRate.setTargetAtTime(r, ctx.currentTime, tc);
-    v.stop = (fade = 0.08) => {
-      if (v.ended) return; v.ended = true; const t = ctx.currentTime;
-      g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(g.gain.value, t); g.gain.linearRampToValueAtTime(0, t + fade);
+    v.setPos = (p) => { if (!pan || !finPos(p)) return; const t = ctx.currentTime; if (pan.positionX) { pan.positionX.setTargetAtTime(p.x, t, 0.02); pan.positionY.setTargetAtTime(p.y, t, 0.02); pan.positionZ.setTargetAtTime(p.z, t, 0.02); } else pan.setPosition(p.x, p.y, p.z); };
+    v.setGain = (x, tc = 0.08) => { v.gain = fin(x, 0) * S.gain; g.gain.setTargetAtTime(v.gain, ctx.currentTime, tc); };
+    v.setRate = (r, tc = 0.1) => src.playbackRate.setTargetAtTime(fin(r, 1), ctx.currentTime, tc);
+    v.stop = (fade = 0.08, when = 0) => {
+      if (v.ended) return; v.ended = true; const t = Math.max(ctx.currentTime, when);
+      g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(t > ctx.currentTime ? v.gain : g.gain.value, t); g.gain.linearRampToValueAtTime(0, t + fade);
       try { src.stop(t + fade + 0.02); } catch (e) {}
       this._drop(v);
     };
-    if (pan) { const p0 = this._fpos(opts.follow) || opts.pos; if (pan.positionX) { pan.positionX.value = p0.x; pan.positionY.value = p0.y; pan.positionZ.value = p0.z; } else pan.setPosition(p0.x, p0.y, p0.z); }
+    if (pan) { const f0 = this._fpos(opts.follow) || opts.pos, p0 = finPos(f0) ? f0 : { x: fin(this.lp && this.lp[0], 0), y: fin(this.lp && this.lp[1], 0), z: fin(this.lp && this.lp[2], 0) }; if (pan.positionX) { pan.positionX.value = p0.x; pan.positionY.value = p0.y; pan.positionZ.value = p0.z; } else pan.setPosition(p0.x, p0.y, p0.z); }
     src.onended = () => { v.ended = true; this._drop(v); try { g.disconnect(); if (pan) pan.disconnect(); if (sg) sg.disconnect(); } catch (e) {} };
     src.start(t0, opts.offset ?? (opts.loop ? Math.random() * list[vi].duration : 0));
     this.voices.push(v);
@@ -249,5 +290,42 @@ export class AudioEngine {
   update() {
     if (!this.ok) return;
     for (const v of this.voices) if (v.follow && v.pan) { const p = this._fpos(v.follow); if (p) v.setPos(p); }
+    this._health();
+    if (this.debug) this._overlay();
+  }
+  // once a frame: gamepad-only play never fires an input event, and a context can claim to be running while its clock
+  // has stopped (output device lost); say so on screen while there is no sound
+  _health() {
+    const ctx = this.ctx, now = performance.now();
+    if (ctx.state !== 'running') { const pads = navigator.getGamepads ? navigator.getGamepads() : []; for (const p of pads) if (p && p.buttons.some((b) => b.pressed)) { this._resume(); break; } }
+    if (now - (this._hT || 0) > 2000) {
+      if (this._hT && now - this._hT < 4000 && ctx.state === 'running' && ctx.currentTime === this._hC) { console.warn('audio: clock stalled, restarting the context'); this._note('(context)', 'clock stalled'); ctx.suspend().then(() => ctx.resume()).catch(() => {}); }
+      this._hT = now; this._hC = ctx.currentTime;
+    }
+    const why = this.loaded && !document.hidden && ctx.state !== 'running' ? 'Sound is paused - click or press a key' : '';
+    if (why !== (this._why || '')) {
+      this._why = why;
+      if (!this._hint) { const d = this._hint = document.createElement('div'); d.style.cssText = 'position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:45;padding:7px 16px;background:rgba(8,6,7,.7);border:1px solid rgba(200,180,170,.25);font:15px/1.2 Georgia,serif;color:#d9cfc8;pointer-events:none'; document.body.appendChild(d); }
+      this._hint.textContent = why; this._hint.style.display = why ? 'block' : 'none';
+    }
+  }
+  snapshot() {
+    const ctx = this.ctx, t = ctx.currentTime, per = {}; for (const k of Object.keys(this.bus)) per[k] = { playing: 0, scheduled: 0 };
+    for (const v of this.voices) { const b = per[v.bus]; if (b) b[v.t0 > t ? 'scheduled' : 'playing']++; }
+    const gains = { master: this.master.gain.value, duck: this.duck.gain.value, voiceOut: this.voiceOut.gain.value }; for (const k of Object.keys(this.bus)) gains[k] = this.bus[k].gain.value;
+    return { state: ctx.state, time: t, loaded: this.loaded, takes: this.count, failed: this.failed, volume: this.volume, muted: this.muted, gains, voices: per, loops: [...this.loops.keys()], stolen: this.stats.stolen, plays: this.stats.plays, drops: { ...this.stats.drops }, recent: this.stats.recent.slice() };
+  }
+  _overlay() {
+    const now = performance.now(); if (now - (this._oT || 0) < 200) return; this._oT = now;
+    if (!this._ov) { const d = this._ov = document.createElement('pre'); d.style.cssText = 'position:fixed;right:10px;top:10px;z-index:60;margin:0;padding:8px 10px;background:rgba(0,0,0,.78);color:#cfe8cf;font:11px/1.35 Consolas,monospace;pointer-events:none;white-space:pre'; document.body.appendChild(d); }
+    const s = this.snapshot(), takes = (p) => ['dual', 'dual_heavy', 'gs', 'gs_heavy'].map((k) => (this.buffers[p + k] || []).length).join('/');
+    this._ov.textContent = [
+      `audio ${s.state}  t ${s.time.toFixed(1)}  loaded ${s.loaded} takes ${s.takes} failed ${(s.failed || []).join(',') || '-'}`,
+      `${location.host}  swing takes: human ${takes('swk_')}  bone ${takes('sw_')}`,
+      `volume ${Math.round(s.volume * 100)}${s.muted ? '  MUTED (N)' : ''}  ` + Object.entries(s.gains).map(([k, v]) => `${k} ${v.toFixed(2)}`).join('  '),
+      'voices ' + Object.entries(s.voices).map(([k, v]) => `${k} ${v.playing}+${v.scheduled}`).join('  ') + `  loops ${s.loops.length}  stolen ${s.stolen}`,
+      `played ${s.plays}  dropped ${Object.entries(s.drops).map(([k, v]) => `${k}: ${v}`).join(', ') || '0'}`,
+      ...s.recent.map((r) => `${String(r.t).padStart(8)}  ${r.name}${r.n > 1 ? ' x' + r.n : ''}${r.status === 'ok' ? '' : '  DROPPED: ' + r.status}`),
+    ].join('\n');
   }
 }

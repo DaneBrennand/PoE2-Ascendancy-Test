@@ -26,7 +26,7 @@ const TF = [
 export function installAudioHooks(audio, g) {
   const { player, fx, combat, bz, world, hud, photo } = g;
   const A = audio, P = player, I = player.input;
-  const H = { act: null, sw: new Set(), feet: { L: { on: true }, R: { on: true } }, lock: null, help: false, dbg: false, lungeAct: null, last: {}, boss: null, zk: 0, air: 0, rift: new Map(), tf: null };
+  const H = { act: null, sw: new Set(), feet: { L: { on: true }, R: { on: true } }, lock: null, help: false, dbg: false, lungeAct: null, last: {}, boss: null, zk: 0, air: 0, rift: new Map(), tf: null, errs: new Set() };
   const once = (k, gap) => { const t = performance.now() / 1000; if (H.last[k] && t - H.last[k] < gap) return false; H.last[k] = t; return true; };
   const ppos = () => P.pos.clone().setY(P.pos.y + 1.0);
   const wrap = (obj, fn, after, before) => { if (!obj) return; const o = obj[fn]; if (typeof o !== 'function' || o.__sfx) return; const w = obj[fn] = function (...a) { if (before) before.apply(this, a); const r = o.apply(this, a); if (after) try { after.call(this, r, ...a); } catch (e) { console.warn('sfx', fn, e); } return r; }; w.__sfx = true; };
@@ -392,10 +392,14 @@ export function installAudioHooks(audio, g) {
     attachBoss, transformSequence, get boss() { return H.boss; },
     // call once per frame BEFORE main.js clears player.events
     update(dt, gdt, camera) {   // dt = real frame time, gdt = game time (0 while paused / photo mode)
-      camera.updateMatrixWorld(); A.setListener(camera); const show = hud.showDebug || hud.showHelp; vol.style.display = show ? 'flex' : 'none'; if (show) volumeUI();
-      try { updatePlayer(gdt); updateAmbience(dt); if (H.boss && H.boss.audioUpdate && g.arena && g.arena.active && gdt > 0) H.boss.audioUpdate(gdt); }
-      catch (e) { if (!H.err) { H.err = true; console.warn('audio hooks', e); } }
-      A.update();
+      // each part on its own: an error in one must not silence the others
+      const run = (tag, fn) => { try { fn(); } catch (e) { const k = tag + ': ' + (e && e.message); if (!H.errs.has(k)) { H.errs.add(k); console.warn('audio hooks', k, e); } } };
+      run('listener', () => { camera.updateMatrixWorld(); A.setListener(camera); });
+      run('volume', () => { const show = hud.showDebug || hud.showHelp; vol.style.display = show ? 'flex' : 'none'; if (show) volumeUI(); });
+      run('player', () => updatePlayer(gdt));
+      run('ambience', () => updateAmbience(dt));
+      run('boss', () => { if (H.boss && H.boss.audioUpdate && g.arena && g.arena.active && gdt > 0) H.boss.audioUpdate(gdt); });
+      run('engine', () => A.update());
     },
   };
 }
