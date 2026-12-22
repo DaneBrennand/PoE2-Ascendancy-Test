@@ -516,7 +516,7 @@ const combat = new Combat({ player, bz, hud, fx, world, input, scene, onReset: (
 combat.bloodHit = (p, dir, dmg) => { if (!bz.drops) return; for (let i = 0; i < 4 + dmg / 60; i++) bz.drops.fling(p.clone(), dir.clone().multiplyScalar(1.5 + Math.random() * 2).add(new THREE.Vector3((Math.random() - 0.5) * 2, Math.random() * 2, (Math.random() - 0.5) * 2)), 0.006); };
 const deathDrop = new DeathDrop({ weapons, world, combat, scene, audio });   // weapons fall from the hands on death
 let warp = null;   // DEBUG shortcut only (B / D-left): fade through black between the temple spawn and the sanctum entrance - the real route is on foot
-function startWarp() { if (warp || combat.dead) return; warp = { t: 0, to: zone === 'arena' ? 'hub' : 'arena', done: false }; }
+function startWarp() { if (warp || combat.dead) return; warp = { t: 0, to: zone === 'arena' ? 'hub' : 'arena', done: false }; if (audio.music) audio.music.stop(2.5, 'warp'); }   // the boss music fades out through the warp (the fight ends at the cut: boss.reset drops the fog wall)
 function updateWarp(dt) {
   if (!warp) return;
   warp.t += dt; const v = document.getElementById('veil');

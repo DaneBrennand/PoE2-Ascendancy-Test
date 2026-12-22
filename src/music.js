@@ -42,7 +42,7 @@ export class Music {
   start(fadeIn = 0.6, from = 0) {   // from: track seconds (tests: start just before the loop point)
     if (!this.ok) return; this.prefetch();
     if (this.state === 'playing') return;
-    if (this.cur) this._kill(this.cur, 0.05);
+    if (this.cur && !this.cur.dead) this._kill(this.cur, 1.5);   // (a playthrough still fading out keeps its own fade: the new one crossfades in over it)
     const ctx = this.A.ctx, g = ctx.createGain(); g.gain.value = 0; g.connect(this.duckG);
     this.cur = { g, srcs: [], pos: Math.max(0, Math.round(from * ctx.sampleRate)), t: 0, fadeIn, started: false };
     this.state = 'playing'; this._l('start'); this._pump();
@@ -52,9 +52,13 @@ export class Music {
     if (!this.ok || !this.cur || this.state !== 'playing') return; this.state = 'fading'; this._l('stop', fade, why);
     this._kill(this.cur, fade); const c = this.cur; setTimeout(() => { if (this.cur === c) { this.cur = null; this.state = 'idle'; this.dec.clear(); this._l('stopped'); } }, (fade + 0.3) * 1000);
   }
+  // equal-power fade (cosine) from the current level to silence, then the sources stop - never a hard cut
   _kill(c, fade) {
-    const t = this.A.ctx.currentTime, g = c.g.gain; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(0, t + fade);
-    for (const s of c.srcs) try { s.stop(t + fade + 0.05); } catch (e) {} c.dead = true;
+    const ctx = this.A.ctx, t = ctx.currentTime, g = c.g.gain, v0 = g.value; fade = Math.max(0.05, fade);
+    g.cancelScheduledValues(t); const n = 64, curve = new Float32Array(n); for (let i = 0; i < n; i++) curve[i] = v0 * Math.cos(i / (n - 1) * Math.PI / 2);
+    try { g.setValueCurveAtTime(curve, t + 0.005, fade); } catch (e) { g.setValueAtTime(v0, t); g.linearRampToValueAtTime(0, t + fade); }
+    for (const s of c.srcs) try { s.stop(t + fade + 0.1); } catch (e) {} c.dead = true; c.stopAt = t + fade + 0.1;
+    this._l('fade', v0.toFixed(2), '-> 0 over', fade);
   }
   // subtle dip under the biggest hits / phase changes only (AudioEngine.duckFor forwards the large ones)
   duck(amount, hold = 0.2, release = 1.0) {

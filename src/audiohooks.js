@@ -295,7 +295,7 @@ export function installAudioHooks(audio, g) {
     wrap(B, 'startBlink', () => A.play('blink_out', { follow: Bp }));
     wrap(B, 'ascendFx', () => { A.play('phase_ascend', { pos: Bp().clone() }); A.duckFor(0.55, 0.6, 1.5); });
     wrap(B, 'die', () => { A.play('boss_death', { follow: Bp }); A.duckFor(0.4, 1.0, 2.0); BS.dis = false; if (A.music) A.music.stop(3.5, 'boss felled'); });   // the music fades under the felled sting
-    wrap(B, 'reset', () => { BS.dis = false; BS.stage = -1; BS.fire = false; if (A.music) A.music.stop(0.8, 'reset'); });
+    wrap(B, 'reset', () => { BS.dis = false; BS.stage = -1; BS.fire = false; if (A.music) A.music.stop(2.5, 'reset'); });
     if (B.ground) wrap(B.ground, 'telegraph', (r, pos, rad, dur) => { if (pos) A.play('sigil', { pos: pos.clone(), rate: Math.max(0.7, Math.min(2.2, 1.0 / Math.max(0.2, dur || 1))) }); });
     if (B.beam) wrap(B.beam, 'set', null, (from, to) => { if (from && to) { BS.beam.from.copy(from); BS.beam.to.copy(to); } });
     const meta = (clip) => ((B.model.meta && B.model.meta.clips[clip]) || {}).hits || [];
