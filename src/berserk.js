@@ -316,7 +316,7 @@ export class Berserk {
     if (this.ready) return;
     this.meter = Math.min(1, (this.meter || 0) + 1 / this.SWINGS_NEEDED);
     this.swings = this.meter * this.SWINGS_NEEDED;
-    if (this.meter >= 1) { this.ready = true; this.readyBurst = 1; if (this.onReady) this.onReady(); }
+    if (this.meter >= 1 - 1e-6) { this.meter = Math.max(this.meter, 1); this.ready = true; this.readyBurst = 1; if (this.onReady) this.onReady(); }
   }
   addHit(power = 1) {
     if (!this.arenaRules) return;
@@ -324,7 +324,7 @@ export class Berserk {
     if (this.ready) return;
     this.meter = Math.min(1, (this.meter || 0) + 0.085 * power);
     this.swings = this.meter * this.SWINGS_NEEDED;
-    if (this.meter >= 1) { this.ready = true; this.readyBurst = 1; if (this.onReady) this.onReady(); }
+    if (this.meter >= 1 - 1e-6) { this.meter = Math.max(this.meter, 1); this.ready = true; this.readyBurst = 1; if (this.onReady) this.onReady(); }
   }
   // frac = damage as a fraction of max health
   takeDamage(frac) {
