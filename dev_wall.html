@@ -1,0 +1,22 @@
+<!doctype html><html><body style="margin:0;background:#000">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { SplitterFlame } from './src/splitterflame.js';
+const q = new URLSearchParams(location.search);
+const R = new THREE.WebGLRenderer({ antialias: true }); R.setSize(innerWidth, innerHeight); document.body.appendChild(R.domElement);
+R.toneMapping = THREE.ACESFilmicToneMapping;
+const S = new THREE.Scene(); S.background = new THREE.Color(0x050807);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshBasicMaterial({ color: 0x141a19 })); floor.rotation.x = -Math.PI / 2; S.add(floor);
+const cam = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.05, 200);
+const gltf = await new GLTFLoader().loadAsync('assets/beastshell.glb');
+const F = new SplitterFlame(S, null, cam, { root: gltf.scene });
+const w = { fwd: new THREE.Vector3(1, 0, 0) }; const side = new THREE.Vector3(0, 0, 1);
+for (let u = 0; u < 30; u += 0.32) F.lay({ p: new THREE.Vector3(u - 4, 0, 0), t: u * 0.014, life: 6, seed: Math.random() * 100, side, acc: 0, red: false }, w, u);
+const T = +(q.get('T') || 1.2);
+for (let t = 0; t <= T; t += 1 / 30) F.update(1 / 30, t);
+cam.position.set(+(q.get('cx') || 3), +(q.get('cy') || 2.2), +(q.get('cz') || 7)); cam.lookAt(+(q.get('lx') || 4), 1.0, 0);
+R.render(S, cam);
+window.DONE = { n: F.pts.length, arms: F.arms.pool.filter(a => a.live).length };
+</script></body></html>

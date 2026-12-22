@@ -1,0 +1,28 @@
+<!doctype html><html><body style="margin:0;background:#000">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { GhostArms } from './src/ghostarms.js';
+const q = new URLSearchParams(location.search);
+const R = new THREE.WebGLRenderer({ antialias: true }); R.setSize(innerWidth, innerHeight); document.body.appendChild(R.domElement);
+R.toneMapping = THREE.ACESFilmicToneMapping;
+const S = new THREE.Scene(); S.background = new THREE.Color(0x050807);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshBasicMaterial({ color: 0x101413 })); floor.rotation.x = -Math.PI / 2; S.add(floor);
+const cam = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.05, 100);
+const gltf = await new GLTFLoader().loadAsync('assets/beastshell.glb');
+const A = new GhostArms(S, null); A.build(gltf.scene);
+window.ARMS = A;
+const N = 0, times = (q.get('t') || '0.2,0.6,1.0,1.5,2.4').split(',').map(Number);
+const arms = times.map((t, i) => A.spawn(new THREE.Vector3((i - (times.length - 1) / 2) * 1.6, 0, 0), new THREE.Vector3(0, 0, 1), { scale: 1.6, mirror: i % 2 === 1, life: 3.0 }));
+arms.forEach((a, i) => { a.seed = 3 + i; a.rise = 0.4; a.claw = 1.6; a.burnDur = 1.0; a.life = 3.0; });
+cam.position.set(+(q.get('cx') || 0), +(q.get('cy') || 1.2), +(q.get('cz') || 5.5)); cam.lookAt(0, +(q.get('ly') || 0.8), 0);
+// set each arm's own time
+if (q.get('grip')) A.dbg = { grip: +q.get('grip') };
+A.time = 10; arms.forEach((a, i) => { a.t0 = A.time - times[i]; });
+A.update(0, cam);
+if (q.get('lift')) arms.forEach((a) => { a.g.position.y = +q.get('lift'); a.g.updateMatrixWorld(true); for (const m of [a.body, a.shell]) m.material.uniforms.uGround.value = -5; });
+if (q.get('rest')) arms.forEach((a) => { const U = a.body.material.uniforms.uB.value; const R = A.rig; for (let i = 0; i < 18; i++) U[i].copy(R.A); });
+R.render(S, cam);
+window.DONE = { tris: A.rig.tris, len: A.rig.len };
+</script></body></html>
