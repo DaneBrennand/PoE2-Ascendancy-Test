@@ -1,11 +1,12 @@
 # The Berserk ignition beat: a subtle wind-up that builds into the apex of the cast (bz_gather), then on the flash a short
-# concussive blast (bz_enter: boom, fire catching, sub, debris), hell opening under it (bz_hell: whump, tearing rift, sulphur
-# hiss and fire breath; bz_choir: a howling mass of souls) and a demonic scream on the voice bus (vo_bz_scream).
+# concussive blast (bz_enter: boom, fire catching, sub, debris), hell opening under it (bz_hell: whump, tearing rift, a dark
+# fire vent and breath; bz_choir: a howling mass of souls) a demonic scream on the voice bus (vo_bz_scream)
+# and the burning loop that follows (bz_burn). Dark and low-mid heavy on purpose: no noise hiss, no crackle, no fizz.
 # Real CC0 / CC BY recordings (assets/audio/CREDITS.md), rendered to their own lossless atlas (sfx_bz.flac); no other sound is
 # touched. Run from the repo root, after gen_voices.py:  python3 tools/audio/gen_bz.py
 import subprocess
 import numpy as np
-from scipy.signal import fftconvolve
+from scipy.signal import lfilter
 import gen_swings as S
 import gen_voices as V
 from gen_swings import SR, N, db, load, hp, lp, filt, nrm, fade, trim
@@ -23,6 +24,17 @@ def add(n, *layers):
     y = np.zeros(n)
     for x, at, g in layers: S.place(y, x, at, g)
     return y
+
+
+def dark(x, f=3600):
+    """nothing harsh: a steep low-pass, used last on every layer of the ignition (user: no treble hiss / crackle)"""
+    return lp(x, f, 6)
+
+
+def soft(x, knee=2.5):
+    """tame crackle: pull single spikes down to `knee` x the local (5 ms) level"""
+    w = N(0.005); e = np.sqrt(np.convolve(x ** 2, np.ones(w) / w, 'same')) + 1e-9
+    return np.clip(x, -knee * e, knee * e)
 
 
 def sub_drop(dur, f0=78.0, f1=32.0):
@@ -47,12 +59,11 @@ def bz_enter():
     body = nrm(lp(cut('chunky-explosion__*', 2.2, b=1.4), 3200))
     sub = nrm(lp(cut('issen_freesound/sub_boom__freesound_212768*', 1.5, b=0.9), 130))
     roar = nrm(lp(cut(K + 'ColossusSwing/fs260555*', 1.8, a=0.03, b=1.2), 3500))           # the fire catching
-    flare = cut('flare-ignition__ignition*', 0.9, a=0.01, b=0.4)
-    debris = nrm(hp(cut('issen_freesound/debris__freesound_567249*', 2.2, a=0.05, b=1.4), 350))
-    y = add(n, (hit, 0, 0), (fire, 0.004, -1), (body, 0, -2), (sub_drop(1.3), 0, -6), (sub, 0.01, -9), (roar, 0.03, -1), (flare, 0.0, -5), (debris, 0.16, -9))
+    hit, fire = soft(hit), soft(fire)
+    y = add(n, (hit, 0, 0), (fire, 0.004, -2), (body, 0, -2), (sub_drop(1.3), 0, -6), (sub, 0.01, -9), (roar, 0.03, -1))
     y = y + 0.7 * filt(y, [180, 2200], 'bandpass', 2)                                     # the blast itself, not only its sub
-    y = np.tanh(nrm(hp(y, 36, 2)) * 3.2) / np.tanh(3.2)                                   # dense, so it lands harder
-    return fade(y, 0.001, 0.7)
+    y = np.tanh(nrm(hp(y, 36, 2)) * 2.0) / np.tanh(2.0)                                   # dense, so it lands harder
+    return fade(dark(y, 3200), 0.001, 0.7)
 
 
 def vo_scream():
@@ -64,8 +75,9 @@ def vo_scream():
     giant = v(O + 'CREAHmn_GiantDeath_OS_01.ogg', -2.0, 1.8, a=0.03, b=0.7)
     roar = v(R % 3, -4.0, 1.2, b=0.4)
     y = V.add((V.growl(a, 37, 0.45), 0.0, 0), (low, 0.022, -3), (troll, 0.01, -4), (ogre, 0.018, -6), (giant, 0.0, -5), (roar, 0.0, -5))
-    y = V.grit(V.formant(y, 330, 0.9), 2.8)
-    return fade(lp(hp(y, 65, 2), 5200, 3), 0.008, 0.4)
+    y = nrm(V.formant(y, 330, 0.9))
+    y = dark(V.grit(y, 1.6), 2900) + 0.6 * dark(hp(y, 2900, 4), 4800)                     # rasp low down only; a clean, dull top
+    return fade(hp(y, 65, 2), 0.008, 0.4)
 
 
 # ---------------------------------------------------------------- hell opening (the same instant as the blast)
@@ -84,11 +96,22 @@ def drift(x, depth, hz, phase):
     return np.interp(pos, np.arange(len(x)), x)
 
 
-def room(x, dur, seed, lo=200, hi=4200):
-    """a long diffuse tail (decaying noise impulse)"""
-    g = np.random.default_rng(seed); t = np.arange(N(dur)) / SR
-    ir = lp(hp(g.standard_normal(len(t)) * np.exp(-t / (dur * 0.28)) * np.minimum(1, t / 0.03), lo, 2), hi, 2)
-    return fftconvolve(x, ir / np.sqrt((ir ** 2).sum()))[:len(x)]
+def room(x, dur, lo=200, hi=2600):
+    """a long tail from a feedback delay network (eight damped echoes feeding each other): no noise impulse, so no wash"""
+    d = [N(ms / 1000) for ms in (29.7, 37.1, 41.1, 43.7, 53.0, 59.9, 67.3, 73.1)]
+    H = np.array([[1.0]])
+    for _ in range(3): H = np.block([[H, H], [H, -H]])
+    H /= np.sqrt(8.0)
+    g = np.array([10 ** (-3 * k / N(dur)) for k in d])
+    k = np.exp(-2 * np.pi * hi / SR); step = min(d)
+    x = hp(x, lo, 2); buf = np.zeros((8, len(x) + max(d) + step)); zi = np.zeros((8, 1)); out = np.zeros(len(x))
+    for i in range(0, len(x), step):
+        m = min(step, len(x) - i); r = buf[:, i:i + m]
+        r2, zi = lfilter([1 - k], [1, -k], r, axis=1, zi=zi)
+        out[i:i + m] = r2[::2].sum(0) - r2[1::2].sum(0) * 0.6
+        fb = H @ (r2 * g[:, None]) + x[i:i + m]
+        for j in range(8): buf[j, i + d[j]:i + d[j] + m] += fb[j]
+    return out
 
 
 _choir = None
@@ -113,47 +136,56 @@ def choir():
         x = fade(x, float(g.uniform(0.12, 0.45)), len(x) / SR * 0.45)
         if far: x = lp(hp(x, 350, 2), 2600, 2)
         S.place(y, x, float(g.uniform(0.0, 1.0 if far else 0.45)), float(g.uniform(-15, -8) if far else g.uniform(-7, 0)))
-    y = 0.55 * nrm(y) + 0.9 * nrm(room(y, 2.2, 31))
+    y = 0.55 * nrm(y) + 0.9 * nrm(room(y, 2.2))
     t = np.arange(n) / SR
     env = np.minimum(1, (t / 0.3) ** 0.7 + 0.45) * np.clip((3.0 - t) / 1.7, 0, 1) ** 1.4                  # swells, gone by 3 s
-    _choir = fade(lp(hp(y * env, 130, 2), 5600, 2), 0.01, 0.2)
+    _choir = fade(dark(hp(y * env, 130, 2), 3000), 0.01, 0.2)
     return _choir
 
 
 def bz_hell():
-    n = N(2.9); t = np.arange(n) / SR; g = np.random.default_rng(13)
+    n = N(2.9)
     # the whump
     boom = nrm(lp(cut('150-combat-sound-effects__low_frequency_explosion_000*', 1.4, b=0.9), 260))
     deep = nrm(cut('horror-hit-soundpack-1__Very_Bassy_2*', 2.6, b=1.4))
-    # the rift: stone and earth tearing, dragged an octave down, with a ragged edge
+    # the rift: stone and earth tearing, dragged an octave down, kept to its weight
     tear = warp(trim(load('issen_freesound/debris__freesound_567249*'), 0.04)[:N(2.0)], -11.0, 0.8)
-    tear = nrm(lp(tear, 2400)); tear = V.growl(tear, 24, 0.7); tear = fade(tear[:N(2.4)], 0.02, 1.4)
+    tear = fade(nrm(lp(tear, 1100, 4))[:N(2.4)], 0.02, 1.4)
     rend = nrm(cut('horror-hit-soundpack-1__Mid_10*', 2.6, b=1.5))
-    # the hiss: steam and sulphur venting - noise with an unsteady pressure, fire catching in it
-    noise = lp(hp(g.standard_normal(n), 2600, 3), 9500, 2)
-    noise += 0.6 * filt(g.standard_normal(n), [1100, 2600], 'bandpass', 2)
-    flutter = 1 + 0.45 * nrm(lp(g.standard_normal(n), 14, 2))
-    hiss = nrm(noise * flutter * np.minimum(1, t / 0.07) * np.exp(-np.maximum(t - 0.3, 0) / 0.65))
-    hiss = fade(hiss, 0.003, 0.5)
-    spit = fade(nrm(hp(cut('flare-ignition__ignition*', 1.1, a=0.01, b=0.4), 900)), 0.01, 0.3)
+    # the venting: a real fire burst, dulled and dragged down (no synthetic hiss)
+    vent = warp(trim(load(K + 'MasterBurst/fs186932*'), 0.04)[N(0.6):N(2.6)], -5.0, 0.9)
+    vent = fade(nrm(soft(lp(vent, 2600, 4))), 0.05, 1.2)
     breath_ = warp(trim(load(K + 'TellBrute/fs135752*'), 0.05), -7.0, 0.55)
     breath_ = fade(nrm(lp(breath_, 3200))[:N(2.0)], 0.04, 1.0)
-    roar = nrm(lp(cut(K + 'ColossusSwing/fs244926*', 2.4, a=0.04, b=1.4), 3000))
-    y = add(n, (boom, 0, -1), (sub_drop(1.6, 62, 24), 0, -9), (deep, 0.0, -7), (tear, 0.03, 0), (rend, 0.0, -6), (hiss, 0.035, -2), (spit, 0.03, -7),
+    roar = nrm(lp(cut(K + 'ColossusSwing/fs244926*', 2.4, a=0.04, b=1.4), 2600, 4))
+    y = add(n, (boom, 0, -1), (sub_drop(1.6, 62, 24), 0, -9), (deep, 0.0, -7), (tear, 0.03, 0), (rend, 0.0, -6), (vent, 0.035, -2),
             (breath_, 0.08, 0), (roar, 0.05, -2))
-    y = y + 0.5 * filt(y, [300, 2500], 'bandpass', 2)
-    y = np.tanh(nrm(hp(y, 36, 2)) * 2.8) / np.tanh(2.8)
-    return fade(y, 0.001, 0.8)
+    y = y + 0.5 * filt(y, [150, 900], 'bandpass', 2)
+    y = np.tanh(nrm(hp(y, 36, 2)) * 1.6) / np.tanh(1.6)
+    return fade(dark(y, 3000), 0.001, 0.8)
 
 
 def bz_choir(): return choir()
 
 
+def bz_burn():
+    """the loop while Berserk burns: a low fire roar, no crackle"""
+    L, X = N(5.0), N(0.8)
+    x = trim(load(K + 'ColossusSwing/fs244926*'), 0.04)[N(0.5):]
+    x = np.tile(x, int(np.ceil((L + X) / len(x))) + 1)[:L + X]
+    x = soft(dark(hp(x, 45, 2), 1500), 2.2)
+    x = hp(x, 70, 2) + 2.0 * filt(x, [250, 1200], 'bandpass', 2)                                          # the body of the fire, not only rumble
+    for win in (0.25, 0.08):                                                                               # even it out
+        e = np.sqrt(np.convolve(x ** 2, np.ones(N(win)) / N(win), 'same')); x = x / (e + 0.15 * e.mean())
+    w = np.linspace(0, 1, X); y = x[:L].copy(); y[:X] = x[:X] * np.sqrt(w) + x[L:L + X] * np.sqrt(1 - w)
+    return nrm(dark(y, 2000))
+
+
 # name -> (recipe, loudness dB: loudest 100 ms, A-weighted)
 SETS = {'bz_gather': (bz_gather, -20), 'bz_enter': (bz_enter, -10.5), 'vo_bz_scream': (vo_scream, -11),
-        'bz_hell': (bz_hell, -11), 'bz_choir': (bz_choir, -14)}
+        'bz_hell': (bz_hell, -11), 'bz_choir': (bz_choir, -14), 'bz_burn': (bz_burn, -21)}
 
 if __name__ == '__main__':
     out = {}
-    for name, (fn, target) in SETS.items(): out[name] = [S.level(hp(fn(), 30, 2), target)]
+    for name, (fn, target) in SETS.items(): out[name] = [S.level(hp(fn(), 30, 2) if name != 'bz_burn' else fn(), target)]   # (filtering the loop would break its seam)
     S.write_atlas('sfx_bz.flac', out)
