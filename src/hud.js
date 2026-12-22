@@ -42,7 +42,7 @@ export class HUD {
       ['light', 'Light Attack', 'chain for combos'], ['heavy', 'Dashing Thrust', 'press again: 2nd thrust'],
       ['guard', 'Ready Stance', 'hold · move & turn'], ['skill', 'Sword Arts', 'hold'],
       ['dodge', 'Roll / Backstep', 'hold: sprint'], ['swap', 'Weapon Swap', ''], ['lock', 'Lock On', ''],
-      ['jump', 'Jump', ''], ['buff', 'Blade Buff', 'frost / flame'],
+      ['jump', 'Jump', ''], ['buff', 'War Cry / Nova', 'stamina / frost / blood'],
     ];
     let h = rows.map(([a, n, s]) => `<div class="row">${glyph(dev, a)}<span class="n">${n}</span>${s ? `<span class="s">${s}</span>` : ''}</div>`).join('');
     if (dev === 'kbm') h += `<div class="row">${glyph(dev, 'sprint')}<span class="n">Sprint</span></div><div class="row">${glyph(dev, 'walk')}<span class="n">Walk</span><span class="s">Caps: toggle</span></div>`;
@@ -65,7 +65,7 @@ export class HUD {
         <p>${L('jump')} Jump</p>
         <h3>Stances</h3>
         <p>${L('swap')} Weapon Swap: twin blades ↔ greatsword. Works mid-movement and between combo hits.</p>
-        <p>${L('buff')} Blade Buff: coat the blade in frost (bone form) / flame (Berserk)</p>
+        <p>${L('buff')} War Cry (human form: a force blast that quickens stamina recovery) / Nova (bone form: a frost ghostflame nova, Berserk: a blood-red nova)</p>
         <h3>Utility</h3>
         <p>${L('cam')} Camera: third-person / isometric${d === 'kbm' ? ' (or ↓)' : ''} — hold in isometric to zoom in / out</p>
         <p>${L('arena')} Warp: test area ⇄ Boss Sanctum${d === 'kbm' ? ' (or ←)' : ''}</p>
@@ -115,7 +115,7 @@ export class HUD {
       hp: C ? Math.max(0, C.hp / C.maxHp) : 1, hpGhost: C ? C.hpChip / C.maxHp : 1, stam: C ? Math.max(0, C.st) / C.maxSt : 1,
       low: !!(C && C.hp < C.maxHp * 0.25 && !C.dead), pr: this.pr,
       inArena: !!this.inArena, debugOn: this.showDebug, iso: !!(this.rig && this.rig.mode === 'iso'),
-      jumping: !!(a && /jump/.test(a.key)), buffed: !!(player.buffActive || (a && /buff/.test(a.key))), buffFrac: player.buffActive && player.buffMax ? player.buffT / player.buffMax : 0,
+      jumping: !!(a && /jump/.test(a.key)), buffed: !!(player.warcryT > 0 || (a && /buff/.test(a.key))), buffFrac: player.xFrac || 0, warcry: player.warcryT || 0,
       human: !!player.human, ascending: !!(a && /\/ascend$/.test(a.key)), revertHold: player.revertHold || 0,   // human base form: D↑ / V is Ascend (transform.js), Berserk after
     };
     this.frame.update(dt, st);

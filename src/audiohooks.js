@@ -62,6 +62,9 @@ export function installAudioHooks(audio, g) {
   wrap(fx, 'landDust', (r, pos) => { if (once('land', 0.25)) A.play(H.air > 0.35 ? 'land_heavy' : 'land', { pos: (pos || P.pos).clone() }); });
   wrap(fx, 'footstep', (r, pos) => { if (P.speed < 0.5 && pos && once('shuffle', 0.12)) A.play('foot_walk', { pos: pos.clone(), gain: 0.35 }); });   // standing re-plants
   const cx = fx.cx;
+  // X skill (xskill.js): one compact burst per form at the cast; the human War Cry = the shout (voice bus, cuts any line) + a low force whump
+  wrap(fx.xskill, 'nova', (r, pl, red) => A.play(red ? 'x_nova_bz' : 'x_nova', { follow: ppos }));
+  wrap(fx.xskill, 'warcry', () => { if (vox && !vox.ended) vox.stop(0.03); vox = A.play('x_warcry', { follow: ppos }); H.voxT = performance.now() / 1000; A.play('x_blast', { follow: ppos, delay: 0.03 }); });
   wrap(cx, 'wave', (w, pl, o = {}) => {
     if (o.quiet || !w || o.rend) return;   // the full-charge rend is part of the World Splitter impact (+ its own travelling loop)
     const m = w.slot && w.slot.m; A.play('wave_launch', m ? { pos: m.position.clone(), gain: Math.min(1.2, 0.7 + 0.25 * (o.power || 1)) } : { follow: ppos });
@@ -166,7 +169,7 @@ export function installAudioHooks(audio, g) {
     else if (/\/hswap$/.test(k)) { A.play('weapon_swap_gear', { follow: ppos }); voice('atk', { p: 0.15, gap: 3, gain: 0.5 }); }   // human form: hands go to the gear
     else if (/^(stop|stop_run|pivot)$/.test(k)) A.play('foot_scuff', { pos: P.pos.clone(), gain: k === 'pivot' ? 0.6 : 0.8 });
     else if (/transform|ascend/i.test(k) && !(g.transform && g.transform.ownsAudio)) transformSequence(a.mv && a.mv.dur ? Math.min(6, Math.max(2.5, a.mv.dur)) : 4.2);
-    else if (/buff/i.test(k)) { if (!human()) A.play(P.berserk ? 'buff_flame' : 'buff_frost', { follow: ppos }); else A.play('stance', { follow: ppos }); }
+    // (X / */buff: its sounds play on the cast itself - fx.xskill nova / warcry, wrapped below)
   }
   // effort on a dodge / roll / flip: now and then, softer than an attack
   const dodgeVoice = (k) => { if (/^(dodge_|side_)|bz_dash|bz_side/.test(k)) voice('atk', { p: 0.22, gap: 2.5, gain: 0.7 }); };
