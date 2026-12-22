@@ -101,7 +101,7 @@ const HG_GLSL = /* glsl */`
         float tl = (mod(tc, 4.0) < 0.5 ? 0.019 : 0.008) * R;
         float tick = sgBox((fract(ta) - 0.5) * 6.28318 * d / tickN, lw * 0.5, px) * (1.0 - smoothstep(tl - px, tl, abs(d - R * 0.95)));
         float swT = fract((ang - seed) / 6.28318), revT = smoothstep(0.0, 0.35, k) * 1.02;
-        tick *= step(swT, revT); float headT = sgBox(d - R * 0.95, R * 0.022, px) * exp(-abs(swT - revT) * 90.0) * step(revT, 1.0);
+        tick *= step(swT, revT); float headT = sgBox(d - R * 0.95, R * 0.01, px) * exp(-abs(swT - revT) * 160.0) * step(revT, 1.0) * 0.6;
         // the rune band
         float rb = R * 0.852, rs = R * 0.04;
         float rNc = floor(6.28318 * rb / (rs * 2.15)), ra = (ang + t * 0.08 + seed) / 6.28318 * rNc, rc = floor(ra);
@@ -109,7 +109,7 @@ const HG_GLSL = /* glsl */`
         float rd = mod(rc + floor(seed * 3.0), 9.0) < 0.5 ? abs(abs(rp.x) + abs(rp.y) - rs * 0.32) : sgRune(rp, rc + floor(seed * 17.0), rs);
         float rune = sgBox(rd, lw * 0.55, px) * step(abs(rp.y), rs * 1.5);
         float swR = fract((-ang + seed * 2.0) / 6.28318), revR = smoothstep(0.08, 0.6, k) * 1.02;
-        float headR = step(abs(rp.y), rs * 1.2) * exp(-abs(swR - revR) * 70.0) * step(revR, 1.0) * (0.25 + rune);
+        float headR = step(abs(rp.y), rs * 1.2) * exp(-abs(swR - revR) * 70.0) * step(revR, 1.0) * (0.05 + rune);
         rune *= step(swR, revR);
         float bandL = (sgBox(d - R * 0.905, lw * 0.7, px) + sgBox(d - R * 0.795, lw * 0.9, px)) * smoothstep(0.0, 0.12, k);
         // inner geometry
@@ -127,14 +127,14 @@ const HG_GLSL = /* glsl */`
         float fr = R * k;
         float front = sgBox(d - fr, lw * 1.3, px) * smoothstep(0.0, 0.04, k);
         float behind = step(d, fr) * exp(-(fr - d) / (R * 0.07));
-        float fill = step(d, fr) * (0.025 + 0.06 * k) * (0.5 + 0.5 * hgF(q * (3.0 / R) + seed - t * 0.4)) * (0.4 + 0.6 * rn);
+        float fill = step(d, fr) * (0.02 + 0.045 * k) * (0.5 + 0.5 * hgF(q * (3.0 / R) + seed - t * 0.4)) * (0.4 + 0.6 * rn);
         float glow = hgGlow(d - Rb, R * 0.022) * 0.45 * ap + hgGlow(d - fr, R * 0.03) * 0.5 * smoothstep(0.0, 0.04, k) + hgGlow(d - R * 0.795, R * 0.02) * 0.15 * revR;
         float lines = bnd * 1.3 + rings * 0.75 + (tick * 0.8 + rune + bandL * 0.8 + st1.x * 0.85 + st2.x * 0.85 + node + inner * 0.8 + core * 0.8) * wear + front * 1.1;
         float head = headT + headR * 0.8 + (st1.y + st2.y) * 1.5;
-        float hot = 0.6 + 0.4 * k + 0.7 * smoothstep(0.82, 1.0, k);                              // brightens toward the strike
-        float pk = post > 0.0 ? exp(-post / 0.05) * (1.0 + 1.5 * exp(-post / 0.025)) : 1.0;     // a last blaze, gone in ~0.15 s
+        float hot = 0.6 + 0.4 * k + 0.4 * smoothstep(0.82, 1.0, k);                              // brightens toward the strike
+        float pk = post > 0.0 ? exp(-post / 0.05) * (1.0 + 0.6 * exp(-post / 0.025)) : 1.0;     // a last blaze, gone in ~0.15 s (never a white-out)
         vec3 cLine = mix(vec3(1.3, 0.98, 0.56), vec3(1.85, 1.68, 1.36), smoothstep(0.55, 1.0, k) * 0.8 + 0.2 * rn);
-        E += (cLine * lines * flow + vec3(2.2, 1.9, 1.5) * head + vec3(0.95, 0.52, 0.16) * (glow + fill + behind * 0.22)) * hot * pk * B.z;
+        E += (cLine * lines * flow + vec3(2.2, 1.9, 1.5) * head + vec3(0.95, 0.52, 0.16) * (glow + fill + behind * 0.16)) * hot * pk * B.z;
       } else if (A.w < 2.5) {   // IMPACT BURN: a textured blast scar - fractured, charred ground (char_mask / char_normal):
                                 //  char darkest at the strike with an edge that breaks along the plates, fracture lines that
                                 //  glow white-gold at the instant of the strike and cool to dark red, then just char
@@ -186,8 +186,8 @@ const HG_GLSL = /* glsl */`
         float glow = hgGlow(sd, hw * 0.025) * 0.45 * ap + hgGlow(u - uf, hw * 0.05) * inside * 0.5 * step(0.001, f);
         float flow = 0.55 + 0.75 * smoothstep(0.5, 0.92, hgN(vec2(u * 1.3 - t * 6.0, av * 2.0 + seed)));
         float lines = bnd * 1.3 + rings * 0.75 + (rune + chev * 0.8) * wear + front * 1.1;
-        float hot = 0.6 + 0.4 * k + 0.7 * smoothstep(0.82, 1.0, k);
-        float pkf = post > 0.0 ? exp(-post / 0.05) * (1.0 + 1.5 * exp(-post / 0.025)) : 1.0;
+        float hot = 0.6 + 0.4 * k + 0.4 * smoothstep(0.82, 1.0, k);
+        float pkf = post > 0.0 ? exp(-post / 0.05) * (1.0 + 0.6 * exp(-post / 0.025)) : 1.0;
         vec3 cLine = mix(vec3(1.3, 0.98, 0.56), vec3(1.85, 1.68, 1.36), smoothstep(0.55, 1.0, k) * 0.8);
         E += (cLine * lines * flow + vec3(0.95, 0.52, 0.16) * (glow + fill + behind * 0.22)) * hot * pkf * B.z;
       } else if (A.w > 3.5) {   // SCORCHED CRATER (the grand slam) and SLASH MARKS (the blade cutting the floor)
