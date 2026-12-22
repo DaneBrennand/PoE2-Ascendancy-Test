@@ -54,7 +54,28 @@ function Send-Response($client) {
 $cands = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe", "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe",
   "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe")
 $exe = $cands | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
-$flags = @("--app=$url", "--user-data-dir=`"$BrowserProfile`"", '--start-maximized', '--ignore-gpu-blocklist', '--disable-features=Translate', '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required')
+# the window: 2560x1400 real pixels, centred, never maximised (same as tools/resetwin.ps1 in the source tree)
+$W = 2560; $H = 1400; $X = 0; $Y = 0
+try {
+  Add-Type -AssemblyName System.Windows.Forms
+  $log = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Width   # scaled units (this process is not DPI aware yet)
+  Add-Type -Namespace W32 -Name Dpi -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();'
+  [W32.Dpi]::SetProcessDPIAware() | Out-Null
+  $phys = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Width   # real pixels
+  $s = [Math]::Max(1.0, $phys / [double]$log)
+  $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea        # real pixels now
+  $pw = [Math]::Min(2560, $wa.Width); $ph = [Math]::Min(1400, $wa.Height)
+  $W = [int][Math]::Round($pw / $s); $H = [int][Math]::Round($ph / $s)
+  $X = [int][Math]::Round(($wa.X + ($wa.Width - $pw) / 2) / $s); $Y = [int][Math]::Round(($wa.Y + ($wa.Height - $ph) / 2) / $s)
+} catch { }
+try {
+  $pref = Join-Path $BrowserProfile 'Default\Preferences'
+  if ($BrowserProfile -and (Test-Path $pref)) { $j = [IO.File]::ReadAllText($pref)
+    $n = [regex]::Replace($j, '"app_window_placement":\{(?:[^{}]|\{[^{}]*\})*\}', '"app_window_placement":{}')
+    $n = [regex]::Replace($n, '"window_placement":\{[^{}]*\}', '"window_placement":{}')
+    if ($n -ne $j) { [IO.File]::WriteAllText($pref, $n, (New-Object Text.UTF8Encoding $false)) } }
+} catch { }
+$flags = @("--app=$url", "--user-data-dir=`"$BrowserProfile`"", "--window-size=$W,$H", "--window-position=$X,$Y", '--ignore-gpu-blocklist', '--disable-features=Translate', '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required')
 if ($NoBrowser) { $proc = $null; $exe = $null } elseif ($exe) { $proc = Start-Process -FilePath $exe -ArgumentList $flags -PassThru } else { Start-Process $url; $proc = $null }
 
 # ---- serve until the game window is gone (the profile's browser processes have all exited)
