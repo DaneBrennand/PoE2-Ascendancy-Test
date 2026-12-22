@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Corruption } from './corruption.js';
 import { THEME, GHOST_GLSL, themeColor, ghostK } from './theme.js';
 import { Vanilla, VANILLA } from './vanilla.js';
+import { WindBlast } from './windblast.js';
 
 // ---------------------------------------------------------------- swipe trail
 const TRAIL_VS = /* glsl */`
@@ -304,6 +305,7 @@ export class FX {
     this.cx = new Corruption(scene, camera, this);
     this.gp = null;   // GPU particles (set by main once the renderer exists)
     this.van = new Vanilla(scene, this);   // human (vanilla) form: plain physical attack effects
+    this.wind = new WindBlast(scene, this);   // human World Splitter: the white wind-blast shockwave
     this.tipLight = new THREE.PointLight(0xff1a0a, 0, 4, 2); scene.add(this.tipLight);   // flashes on the extreme tracers
     // crescent for wave slashes: local +X = travel direction (convex edge), local Y = along the blade
     { const seg = 40, A = 1.15; const pos = [], uv = [], idx = [];
@@ -448,6 +450,7 @@ export class FX {
     }
     this.cx.update(dt, player.world);
     this.van.update(dt, player.world);
+    this.wind.update(dt);
     this.parts.update(dt);
     // rings
     for (const w of this.waves) {

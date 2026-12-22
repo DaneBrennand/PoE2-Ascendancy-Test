@@ -144,6 +144,22 @@ CC0 1.0:
 - "Leather Stress 1 (Short)" by Crinkem (https://freesound.org/people/Crinkem/sounds/501015/).
 - "Fantasy weapons and apparel SFX library" (OpenGameArt, `fantasy-weapons-and-apparel-sfx-library`): belt-buckle-03, 05; knife-unsheathe-02, 03, 04; seax-sheathe-01, 03, 05; sheath-squeeze-01, 02, 03, 04, 05.
 
+## Human-form World Splitter "mega slice" (`sfx_hs.flac`, built by `tools/audio/gen_hsplit.py`)
+All edited (cut, enveloped, filtered, pitched down by fixed amounts, layered).
+
+CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/):
+- "Oculus Audio Pack 01" by Oculus VR, LLC (https://developers.meta.com/vr/downloads/package/oculus-audio-pack-1/): SWSH_Swoosh_OS_02.
+- "Swooshes (Bass)" by EminYILDIRIM (https://freesound.org/people/EminYILDIRIM/sounds/582083/), cut by the unsung-vale project: enemy_swing_1.
+
+CC0 1.0:
+- "samurai slash" by nekoninja (https://freesound.org/people/nekoninja/sounds/370204/).
+- "sword slash.wav" by ethanchase7744 (https://freesound.org/people/ethanchase7744/sounds/441666/).
+- "Big Swoosh" by Electroviolence (https://freesound.org/people/Electroviolence/sounds/234547/).
+- "impact-stone-heavy.wav" by kasparsj (Freesound 513694); "Collision" by qubodup (Freesound 812593); "Dramatic Hit" by qubodup (https://freesound.org/s/222517/).
+- Concrete smash by magnuswaker (https://freesound.org/people/magnuswaker/sounds/522099/), edited by CDDA CC-Sounds.
+- "Fall debris (crash)" by xkeril (Freesound 703248); "Smashed/demolished brick wall crumbling/caving in" by Squirrel_404 (https://freesound.org/s/829103/); "rockfall2a.wav" by AlanCat (https://freesound.org/s/389303/).
+- moogy73 "woosh" pack: woosh_low_long01 (https://freesound.org/s/425702/); "red whoosh gladiator 04.wav" by martian (https://freesound.org/people/martian/sounds/178886/).
+
 ## Not used (dropped)
 - Musical / tonal: bell-dingschimes, 4-metal-dingsrings, magic-spell-sfx, cure-magic, fantasy-magic-spell, spell-sounds, teleport-spell, earth-element-magic-spell, 3-dark-magic-spells, dark-ambiences, loopable-dungeon-ambience, ghost-breath, whistling 'wind' takes, Kenney interface ticks, all v1 synthesised drones / hums / stingers.
 - Sci-fi / designed: electricity-game-sound-pack, electricity-sound-effects-0, mech-stomp-step-sound, freeze-spell-0, ice-spells, fire-staff-sound-effects, explosions-4, explosion-0, explosion-8; thin knife swings (20-sword-sound-effects).
