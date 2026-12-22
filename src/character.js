@@ -339,6 +339,21 @@ export async function loadCharacter(renderer) {
     setW(dbl, (a) => a.fill(1));
     setW(opq, (a, n) => { for (const i of (meta.plates && meta.plates.plateVerts) || []) if (i < n) a[i] = 1; }); }
   const skeleton = skinned.skeleton;
+  // BeastShell leg bind fix: its meshes are modelled in the rig's A-pose (feet apart: ankles at x = +-0.20 m, thighs
+  // abducted ~6 deg) but were bound with the runtime skeleton bind (skeleton.json: straight legs, ankles at +-0.11), so
+  // every BeastShell leg vertex sat off its joints - the boots 10-11 cm OUTBOARD of the ankles (feet wider than the
+  // animation puts them, swinging about an off-centre ankle when the foot turns). The human was re-posed per joint from its
+  // own Maya A-pose bind and sits on the joints. The leg joints' inverse binds now come from the rig's A-pose bind (the
+  // Gladiator skinCluster bindPreMatrix, same PoE rig; the BeastShell boot verts match it to < 1 cm), so both forms
+  // deform identically. char.skeletonRT keeps the runtime-bind inverses for meshes re-posed into it (human.js).
+  const RT_INV = skeleton.boneInverses.map((m) => m.clone());
+  { const LEG = {"L_thigh_jntBnd":[0.10035,-0.99479,-0.01811,0.0,0.00182,-0.01801,0.99984,0.0,-0.99495,-0.10037,-0.0,-0.0,0.10888,0.99848,0.0,1.0],"L_knee_jntBnd":[0.0998,-0.9893,-0.10645,0.0,0.01068,-0.10591,0.99432,0.0,-0.99495,-0.10037,0.0,-0.0,0.15502,0.54107,-0.00833,1.0],"L_knee_attachment_jntBnd":[0.0998,-0.9893,-0.10645,0.0,0.01068,-0.10591,0.99432,0.0,-0.99495,-0.10037,0.0,-0.0,0.15502,0.54107,-0.00833,1.0],"L_ankle_jntBnd":[0.07422,-0.42367,0.90277,0.0,0.03841,0.90581,0.42194,0.0,-0.9965,0.00336,0.0835,0.0,0.20143,0.08106,-0.05782,1.0],"L_foot_jntBnd":[0.01124,0.00633,0.99992,-0.0,0.01007,0.99993,-0.00644,0.0,-0.99989,0.01014,0.01117,0.0,0.21157,0.02315,0.06558,1.0],"aux_L_foot_attachment":[0.9965,-0.00336,-0.0835,-0.0,0.0034,0.99999,0.0003,0.0,0.0835,-0.00058,0.99651,0.0,0.20947,0.00715,0.04111,1.0],"L_toe_jntBnd":[0.01124,0.00633,0.99992,0.0,0.01007,0.99993,-0.00644,-0.0,-0.99989,0.01014,0.01117,0.0,0.21258,0.02372,0.15557,1.0],"R_thigh_jntBnd":[0.10035,0.99479,0.01811,-0.0,0.00182,0.01801,-0.99984,-0.0,-0.99495,0.10037,0.0,-0.0,-0.10888,0.99848,0.0,1.0],"R_knee_jntBnd":[0.0998,0.9893,0.10645,-0.0,0.01068,0.10591,-0.99432,-0.0,-0.99495,0.10037,-0.0,-0.0,-0.15502,0.54107,-0.00833,1.0],"R_knee_attachment_jntBnd":[0.0998,0.9893,0.10645,-0.0,0.01068,0.10591,-0.99432,-0.0,-0.99495,0.10037,-0.0,-0.0,-0.15502,0.54107,-0.00833,1.0],"R_ankle_jntBnd":[0.07422,0.42367,-0.90277,-0.0,0.03841,-0.90581,-0.42194,-0.0,-0.9965,-0.00336,-0.0835,-0.0,-0.20143,0.08106,-0.05782,1.0],"R_foot_jntBnd":[0.01124,-0.00633,-0.99992,0.0,0.01007,-0.99993,0.00644,-0.0,-0.99989,-0.01014,-0.01117,-0.0,-0.21157,0.02315,0.06558,1.0],"aux_R_foot_attachment":[0.9965,0.00336,0.0835,0.0,-0.0034,0.99999,0.0003,0.0,-0.0835,-0.00058,0.99651,0.0,-0.20947,0.00715,0.04111,1.0],"R_toe_jntBnd":[0.00952,0.15017,-0.98861,-0.0,0.01171,-0.98861,-0.15006,-0.0,-0.99989,-0.01014,-0.01117,-0.0,-0.21258,0.02372,0.15557,1.0]};
+    const fixed = new Set(), _m = new THREE.Matrix4();
+    root.traverse((o) => { if (!o.isSkinnedMesh) return; const sk = o.skeleton;
+      for (const n in LEG) { const i = sk.bones.findIndex((b) => b.name === n); if (i < 0) continue; const ib = sk.boneInverses[i]; if (fixed.has(ib)) continue; fixed.add(ib);
+        ib.copy(_m.fromArray(LEG[n]).invert()); }
+      sk.computeBoneTexture && sk.boneTexture && (sk.boneTexture.needsUpdate = true); }); }
   const bones = meta.joints.map((n) => skeleton.bones.find((b) => b.name === n));
-  return { root, skeleton, bones, meta, weapons, materials: mats, makeWeaponMat: () => addDissolve(getMat('BeastEdge')) };
+  const skeletonRT = new THREE.Skeleton(skeleton.bones, RT_INV);
+  return { root, skeleton, skeletonRT, bones, meta, weapons, materials: mats, makeWeaponMat: () => addDissolve(getMat('BeastEdge')) };
 }

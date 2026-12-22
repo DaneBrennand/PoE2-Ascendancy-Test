@@ -131,7 +131,7 @@ function weaponMaterial(name, r, o = {}) {
 export async function loadHuman(char, renderer) {
   // scabbards / sheaths (tools/build_scabbards.py): authored in each weapon's attachment space, co-registered with the sword
   const [gltf, sgl] = await Promise.all([new GLTFLoader().loadAsync('assets/human/human.glb'), new GLTFLoader().loadAsync('assets/human/scabbards_00.glb')]);
-  const sk = char.skeleton;
+  const sk = char.skeletonRT || char.skeleton;   // (the human is re-posed into the runtime bind: character.js)
   let bsMesh = null; char.root.traverse((o) => { if (!bsMesh && o.isSkinnedMesh) bsMesh = o; });
   const parent = bsMesh.parent;
   // the BeastShell body meshes go into their own group so the whole set shows / hides in one switch, whatever the

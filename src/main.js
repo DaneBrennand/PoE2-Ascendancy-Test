@@ -76,11 +76,11 @@ const params = new URLSearchParams(location.search);
 const loading = document.getElementById('loading');
 window.__loadT = {}; const __t0 = performance.now();
 // what the load is doing now, shown under the loading bar (each mark = a stage finished -> name the next one)
-const LOAD_NEXT = { character: 'binding the animation library', anims: 'raising the sanctum', 'pre-boss': 'awakening the arbiter of divinity',
-  boss: 'kindling every shader', 'warm-start': 'decoding textures', textures: 'linking shader programs', compiled: 'rendering warm-up frames',
-  rendered: 'fitting the feet to the ground', feet: 'tuning the soundscape', audio: 'settling the first frames', done: 'enter' };
+const LOAD_NEXT = { character: 'loading animation library + clips', anims: 'building world, blood field, fx, player', 'pre-boss': 'loading boss model + ai',
+  boss: 'compiling shaders (scene materials)', 'warm-start': 'decoding + uploading textures', textures: 'linking shader programs (gpu driver)', compiled: 'rendering warm-up frames (post passes, shadows)',
+  rendered: 'baking foot-placement tables', feet: 'decoding audio atlases', audio: 'waiting for stable frame times', done: 'ready' };
 const setDetail = (s) => { const e = document.getElementById('load-detail'); if (e) e.textContent = s; };
-const mark = (k) => { window.__loadT[k] = Math.round(performance.now() - __t0); if (LOAD_NEXT[k]) setDetail(LOAD_NEXT[k]); };
+const mark = (k) => { window.__loadT[k] = Math.round(performance.now() - __t0); if (LOAD_NEXT[k]) { let t = LOAD_NEXT[k]; try { const i = renderer.info; if (['boss', 'warm-start', 'textures', 'compiled'].includes(k)) t += ` · ${i.programs.length} programs · ${i.memory.textures} textures`; } catch (e) {} setDetail(t); } };
 // any failure during load is shown on the loading screen (never a silent hang)
 addEventListener('error', (e) => { const el = document.getElementById('load-status'); if (el && document.getElementById('loading')) { el.style.textTransform = 'none'; el.textContent = 'Error: ' + (e.message || e.error); } });
 addEventListener('unhandledrejection', (e) => { const el = document.getElementById('load-status'); if (el && document.getElementById('loading')) { el.style.textTransform = 'none'; el.textContent = 'Error: ' + (e.reason && e.reason.message || e.reason); } });
@@ -412,7 +412,7 @@ addEventListener('resize', () => {
 });
 
 // ---------------------------------------------------------------- game
-setStatus('Loading'); setDetail('building the bodies: human and beast shell');
+setStatus('Loading'); setDetail('loading character meshes + skinning (beastshell, human)');
 const audio = new AudioEngine(); audio.music = new Music(audio); const audioReady = audio.load().catch((e) => console.warn('audio load failed', e));   // decoded alongside the rest of the load
 // every download starts now and overlaps: the animation library and the Arbiter stream in while the characters build
 const libReady = loadAnimLib(); const bossModelReady = BossModel.load(renderer); bossModelReady.catch(() => {});
