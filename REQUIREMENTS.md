@@ -734,3 +734,4 @@ UI
 - ❌ (20:00) World Splitter ghost arms: ~50% of current size, more numerous, spawning along the whole fissure path. (branch gsarms)
 - ❌ (20:01) Swing trail ribbons: thin + hard mesh cutoffs visible at angles — need voluminous, soft-edged (all borders + view-angle fade), large-scale perlin vertex/UV distortion that billows and breaks strands into wisps, closer to the reference. (branch ghostfx)
 - ❌ (20:02/20:03) Arms: one shared calm procedural grab/swipe animation (instances, phase-offset); rooted at the shoulder on the crack centre line; fade out toward the ground (no visible ground intersection). (branch gsarms)
+- ♾ (20:04) Ghostflame effects get dense fine-point particle streams flowing coherently ('caustic' converging filaments, motion-blurred) on top of the sprite/ribbon layers for volume; distance LOD fades the particle layer out at range, leaving the billboards. (branches ghostfx, gsarms)
