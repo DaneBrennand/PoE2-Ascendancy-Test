@@ -808,3 +808,7 @@ UI
 - 🟡 01:25 loading screen title renamed SOULTAKER (tab title too).
 - 🟡 01:34 hazard hit effects sat over the dummies' heads (hit point built from the dummy's chest-height pos + offset): burn hits now at the flames' height low on the target, claws where the hand rakes. Element hit effects: every landed hit in bone / Berserk form bursts ghostflame / red flame at the impact (tongues + flipbook licks + embers, sized by the hit; burn ticks a small flare) - corruption.js elementHit, a world hit listener in main.js. PC: bone + Berserk captures.
 - 🟡 01:44 title renamed SLAYER.
+
+## 23 Dec 01:48 (user) - lean distributable build
+- 🟡 Build/SlayerAscendancyDemo (tools/dist/build_dist.py): "Play SLAYER.bat" + README.txt + game/ (index.html, game.js = src + the three.js modules used, esbuild-bundled + minified, test harness cut; assets = only the 270 files the game fetches, recorded across a full play-through on the PC + logo size variants + licence texts; models / animation data / code stored gzip, served Content-Encoding gzip). 275 files, 99.7 MB (dev: src 1.7 MB + vendor 3.5 MB + 305 assets 121 MB + tools / maya / tests). Launcher: game/launch.ps1 - a PowerShell TCP server (no Python, no admin, loopback only) + Chrome / Edge app window with its own profile in %LOCALAPPDATA%, server exits when the window closes. Also Build/SlayerAscendancyDemo.zip.
+- ✅ PC check: every asset served == source data (the dev copies carry a C2PA provenance chunk the build doesn't), index / game.js 200, 404 for missing, headless GPU Chrome loads the build to READY.
