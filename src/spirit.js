@@ -47,17 +47,21 @@ export class Spirit {
     const bz = this.bz, gp = this.fx.gp;
     const bone = Math.max(0, 1 - bz.k * 1.6) * (this.formK ?? 1);   // formK: 0 in the human base form (transform.js), rises with the ascension
     this.head.updateWorldMatrix(true, false);
-    const ready = bz.readyK * bone;
+    bz.formK = this.formK ?? 1;
+    const ready = (bz.eyeK || 0) * bone;   // eyes: cyan -> red while Berserk is ready
+    // cyan and red are complements: a straight blend passes through white, so each fades on its own square
+    const rk = bz.eyeK || 0, a = (1 - rk) * (1 - rk), b = rk * rk;
     // ---- eyes
     const flick = 0.85 + 0.15 * Math.sin(this.t * 13.0) * Math.sin(this.t * 7.3 + 1.0);
     this.eyes.forEach((e, i) => {
       e.p.copy(this.eyeLocal[i]).applyMatrix4(this.head.matrixWorld);
       bz.boneEyes[i].copy(e.p);
       for (const m of [e.outer, e.inner]) { m.position.copy(e.p); m.visible = bone > 0.01; }
-      e.outer.material.uniforms.uI.value = 2.6 * bone * flick;
-      e.inner.material.uniforms.uI.value = 5.5 * bone * flick;   // HDR: blooms like a real light source, but stays cyan (9.0 clipped to a white-hot point, visible past the skull from behind)
-      // ready: the cores run hotter (the red flare itself comes from the lens pass, Berserk.eyeData)
-      e.inner.material.uniforms.uCol.value.setRGB(0.25 + 1.4 * ready, 1.5 - 0.5 * ready, 2.3 - 0.9 * ready);
+      e.outer.material.uniforms.uI.value = 2.6 * bone * flick * (1 - 0.3 * b);
+      e.outer.material.uniforms.uCol.value.setRGB(0.22 * a + 1.5 * b, 2.05 * a + 0.012 * b, 2.2 * a + 0.006 * b);
+      e.inner.material.uniforms.uI.value = 5.5 * bone * flick * (1 - 0.45 * b);   // HDR: blooms like a real light source, but stays cyan (9.0 clipped to a white-hot point, visible past the skull from behind)
+      // (the glint itself comes from the lens pass, Berserk.eyeData)
+      e.inner.material.uniforms.uCol.value.setRGB(0.25 * a + 1.7 * b, 1.5 * a + 0.025 * b, 2.3 * a + 0.012 * b);
       // head velocity (for the trailing lag), clamped: a pose snap or a tiny hitstop dt must never fling wisps/embers
       // into long streaks across the screen
       const v = e.prev && dt > 1e-4 ? e.p.clone().sub(e.prev).divideScalar(dt) : new THREE.Vector3(); e.prev = e.p.clone();
@@ -74,7 +78,7 @@ export class Spirit {
         for (let k = this.rate('rw' + i, 16 * ready, dt); k > 0; k--) {
           const vv = wispV(0.15); gp.emit(born(vv, 0.02), vv, 0.6 + Math.random() * 0.6, 15.25, 0.0012 + Math.random() * 0.0012);
         }
-        for (let k = this.rate('ew' + i, 15 * bone * (1 - 0.55 * ready), dt); k > 0; k--) {
+        for (let k = this.rate('ew' + i, 15 * bone * (1 - (bz.eyeK || 0)), dt); k > 0; k--) {
           const vv = wispV(0.15); gp.emit(born(vv, 0.02), vv, 0.6 + Math.random() * 0.6, 13.25, 0.0011 + Math.random() * 0.0011);
         }
         for (let k = this.rate('er' + i, 5 * ready, dt); k > 0; k--) {   // Berserk ready: a few smouldering red embers (14.25: deep red, never white-hot) rise from the sockets
@@ -86,6 +90,7 @@ export class Spirit {
     const mid = this.eyes[0].p.clone().add(this.eyes[1].p).multiplyScalar(0.5);
     const fwd = player.facingVec(new THREE.Vector3());
     this.eyeLight.position.copy(mid).addScaledVector(fwd, 0.08);
+    this.eyeLight.color.setHex(0x3cf2ff).multiplyScalar(a); this.eyeLight.color.r += 0.45 * b; this.eyeLight.color.g += 0.01 * b;   // (red light held low: the frost on the bones stays)
     this.eyeLight.intensity = 0.55 * bone * flick;   // a faint socket light only (it was blowing out the brow)   // lights the socket rims, cheekbones and brow
     this.glowData = this.eyes.map((e) => ({ p: e.p, I: bone * flick }));   // soft screen glow (main.js grade pass, depth-occluded)
     // ---- blades: ghostfire licking off the edges, a cold light on the steel, shadow mist sinking off them

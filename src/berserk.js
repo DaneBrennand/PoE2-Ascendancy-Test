@@ -225,7 +225,7 @@ export class Berserk {
     // unlock mechanic (demo tuning): swings in bone form build the rage; at SWINGS_NEEDED Berserk is unlocked (red eye
     // flare + red tracer threads), and Berserk itself burns for DURATION seconds then dissipates on its own
     this.SWINGS_NEEDED = 10; this.DURATION = 10; this.BREAK = 0.3; this.meter = 0; this.hurt = 0; this.broken = false;
-    this.swings = 0; this.ready = false; this.readyK = 0; this.readyBurst = 0; this.timer = 0; this.onReady = null;
+    this.swings = 0; this.ready = false; this.readyBurst = 0; this.eyeLin = 0; this.eyeK = 0; this.formK = 1; this.timer = 0; this.onReady = null;
     this.blood = null;   // BloodField (set by main)
     this.light = new THREE.PointLight(0xff1208, 0, 6, 2); scene.add(this.light);
     this.drips = [];   // (legacy)
@@ -316,7 +316,7 @@ export class Berserk {
     if (this.ready) return;
     this.meter = Math.min(1, (this.meter || 0) + 1 / this.SWINGS_NEEDED);
     this.swings = this.meter * this.SWINGS_NEEDED;
-    if (this.meter >= 1) { this.ready = true; this.readyBurst = 1; if (this.onReady) this.onReady(); }
+    if (this.meter >= 1 - 1e-6) { this.meter = Math.max(this.meter, 1); this.ready = true; this.readyBurst = 1; if (this.onReady) this.onReady(); }
   }
   addHit(power = 1) {
     if (!this.arenaRules) return;
@@ -324,7 +324,7 @@ export class Berserk {
     if (this.ready) return;
     this.meter = Math.min(1, (this.meter || 0) + 0.085 * power);
     this.swings = this.meter * this.SWINGS_NEEDED;
-    if (this.meter >= 1) { this.ready = true; this.readyBurst = 1; if (this.onReady) this.onReady(); }
+    if (this.meter >= 1 - 1e-6) { this.meter = Math.max(this.meter, 1); this.ready = true; this.readyBurst = 1; if (this.onReady) this.onReady(); }
   }
   // frac = damage as a fraction of max health
   takeDamage(frac) {
@@ -335,7 +335,7 @@ export class Berserk {
   }
   // death / reset: no effects, straight back to bone form
   reset() {
-    this.active = false; this.ready = false; this.meter = 0; this.swings = 0; this.timer = 0; this.hurt = 0; this.broken = false; this.redHold = 0;
+    this.active = false; this.ready = false; this.meter = 0; this.swings = 0; this.timer = 0; this.hurt = 0; this.broken = false; this.redHold = 0; this.eyeLin = 0; this.eyeK = 0;
     THEME.uThemeRed.value = 0; this.k = 0;
     const show = (n, v) => { const o = this.char.root.getObjectByName(n); if (o) o.visible = v; };
     for (const n of ['BerserkHelmet', 'BerserkGorget', 'BerserkVisor']) show(n, false);
@@ -386,9 +386,13 @@ export class Berserk {
     // pulse and the inflowing streams are red from the first moment of the cast)
     { const a = player.action; if (a && /\/berserk$/.test(a.key) && a.mv.transformAt) THEME.uThemeRed.value = Math.max(THEME.uThemeRed.value, 0.35 * THREE.MathUtils.smoothstep(a.t, a.mv.transformAt * 0.55, a.mv.transformAt)); }   // a red undertone builds into the thrust; full red lands with the transform
     if (this.active) { this.timer = Math.max(0, this.timer - dt); this.hurt = Math.max(0, this.hurt - dt * 0.015); }   // a clean streak slowly heals the break threshold
-    this.readyK += ((this.ready && !this.active ? 1 : 0) - this.readyK) * Math.min(1, dt * 3);
     this.readyBurst = Math.max(0, this.readyBurst - dt * 0.9);
-    THEME.uReady.value = this.readyK;
+    // eye colour: cyan <-> ready red, a 0.4 s ease. Consumed by activating: held red until the beast has taken over the
+    // eyes (no cyan blink in between), then dropped, so leaving Berserk returns straight to cyan.
+    const eyeTo = this.active ? (this.k < 0.7 ? this.eyeLin : 0) : (this.ready ? 1 : 0);
+    this.eyeLin = this.active && this.k >= 0.7 ? 0 : this.eyeLin + THREE.MathUtils.clamp(eyeTo - this.eyeLin, -dt / 0.4, dt / 0.4);
+    this.eyeK = THREE.MathUtils.smoothstep(this.eyeLin, 0, 1);
+    THEME.uReady.value = this.active ? 0 : this.eyeK * this.formK;   // red accents in the bone attacks: the same ease
     this.drops.update(dt, this.world, this.blood);   // always: falling drops finish even after Berserk ends
     for (const d of this.drips) {
       d.t -= dt;
@@ -415,8 +419,9 @@ export class Berserk {
         // screen-space lens flare per eye (main.js grade pass): occlusion comes from the depth buffer, so the head hides it
         const vis = THREE.MathUtils.smoothstep(facing, 0.05, 0.4);   // the glow is emitted forward: it narrows as the eyes turn away
         let I = this.k < 0.02 ? 0 : (this.k * (0.5 + 0.18 * Math.sin(this.t * 6 + e.side * 1.7)) + this.eyeBurst * 2.2) * vis;
-        // bone form, Berserk unlocked: an additional red flare in the skull's cyan eyes (pulsing; flares wide when it unlocks)
-        const Ir = (1 - this.k) * (this.readyK * (0.32 + 0.12 * Math.sin(this.t * 5.0 + e.side * 1.3)) + this.readyBurst * 1.4) * vis;
+        // bone form, Berserk ready: the skull's eyes turn red and throw a short lens glint (a slow breathing pulse; a
+        // brighter beat as it unlocks). formK: nothing in the human base form
+        const Ir = (1 - this.k) * this.formK * this.eyeK * (0.82 + 0.12 * Math.sin(this.t * 3.2) + this.readyBurst * 0.5) * vis;
         I += Ir;
         e.m.visible = false;
         e.m.position.copy(hp).addScaledVector(fwd, 0.12).addScaledVector(right, 0.034 * e.side).add(new THREE.Vector3(0, 0.035, 0));

@@ -33,11 +33,13 @@ export const SFX = {
   // big arts
   charge_start: { gain: 0.7, max: 1 }, charge_loop: { gain: 0.55, max: 1, rv: 0, gv: 0 }, tier1: { gain: 0.9, max: 1, rev: 0.35, bus: 'big', rv: 0 }, tier2: { gain: 1.0, max: 1, rev: 0.4, bus: 'big', rv: 0 },
   splitter_impact0: { gain: 1.0, max: 1, rev: 0.4, bus: 'big', rv: 0.02 }, splitter_impact1: { gain: 1.0, max: 1, rev: 0.45, bus: 'big', rv: 0.02 }, splitter_impact2: { gain: 1.0, max: 1, rev: 0.5, bus: 'big', rv: 0.02 },
+  // human form World Splitter: the big mega slice (steel cleave + deep whoosh / air rip into a stone crack, boom, debris and the wind blast's rush; tools/audio/gen_hsplit.py); fixed pitch
+  hsplit_impact0: { gain: 1.0, max: 1, rev: 0.35, bus: 'big', rv: 0, gv: 0.04 }, hsplit_impact1: { gain: 1.0, max: 1, rev: 0.4, bus: 'big', rv: 0, gv: 0.04 }, hsplit_impact2: { gain: 1.0, max: 1, rev: 0.45, bus: 'big', rv: 0, gv: 0.04 },
   ice_lance: { gain: 0.9, max: 2, rev: 0.35 }, ice_impact: { gain: 0.8, max: 3 },
   // player hurt / death
   hurt: { gain: 0.9, max: 3 }, hurt_heavy: { gain: 1.0, max: 2 }, burn_tick: { gain: 0.5, max: 3 }, player_death: { gain: 1.0, max: 1, bus: 'big' },
   // Berserk / bone form
-  bz_gather: { gain: 0.85, max: 1, rv: 0 }, bz_enter: { gain: 1.0, max: 1, bus: 'big', rev: 0.3, rv: 0 }, bz_exit: { gain: 0.85, max: 1, bus: 'big', rev: 0.35, rv: 0 },
+  bz_gather: { gain: 0.85, max: 1, rv: 0 }, bz_enter: { gain: 0.9, max: 1, bus: 'big', rev: 0.3, rv: 0 }, bz_hell: { gain: 1.0, max: 1, bus: 'big', rev: 0.3, rv: 0, gv: 0 }, bz_choir: { gain: 0.95, max: 1, bus: 'big', rev: 0.45, rv: 0, gv: 0 }, bz_exit: { gain: 0.85, max: 1, bus: 'big', rev: 0.35, rv: 0 },
   bz_heart: { gain: 0.55, max: 1, pos: false, rev: 0, rv: 0, gv: 0 }, bz_burn: { gain: 0.32, max: 1, rv: 0, gv: 0, rev: 0.1 }, bz_ready: { gain: 0.7, max: 1, rv: 0 },
   ghost_loop: { gain: 0.16, max: 1, rv: 0, gv: 0, rev: 0.15 }, flame_wall: { gain: 0.6, max: 1, rv: 0, gv: 0, ref: 8 },
   // the Arbiter

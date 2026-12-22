@@ -178,6 +178,7 @@ export class GPUParticles {
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
       uniforms: { uSharp: { value: 0 }, uThemeRed: THEME.uThemeRed, uReady: THEME.uReady, tPos: { value: null }, tVel: { value: null }, tAttr: { value: null }, uAspect: { value: 1 }, uTime: { value: 0 }, uPx: { value: 0.002 }, tDepth: { value: null }, uScreen: { value: new THREE.Vector2(1, 1) }, uNear: { value: 0.05 }, uFar: { value: 600 } },
       vertexShader: `uniform sampler2D tPos, tVel, tAttr; uniform float uAspect, uPx, uThemeRed, uSharp; attribute vec2 aRef;
+        uniform float uReady;
         ${GHOST_GLSL}
         varying vec4 vCol; varying vec2 vUv; varying float vKind; varying float vSeed; varying float vAge; varying float vAgeK;
         void main(){
@@ -204,7 +205,13 @@ export class GPUParticles {
           } else if (kind < 3.5) { // blood
             c = vec3(0.45, 0.0, 0.02) + vec3(0.4, 0.01, 0.02) * (1.0 - age); a = 0.85 * fadeOut; stretch = 0.05;
           } else if (kind < 4.5) { // dust / rock smoke: pale warm grey, billowing out and thinning (reads on a dark floor)
-            c = fract(kind) > 0.35 ? vec3(0.30, 0.245, 0.15) * (1.0 - 0.3 * age) : fract(kind) > 0.1 ? vec3(0.40, 0.64, 0.68) * (1.0 - 0.45 * age) : vec3(0.24, 0.225, 0.21) * (1.0 - 0.3 * age);   // 4.4: chaff / straw dust out of a struck training dummy   // 4.25: frost vapour off a frost-coated blade (pale bone-form cyan, sinks like dust) a = smoothstep(0.0, 0.08, age) * (1.0 - smoothstep(0.2, 1.0, age)) * 0.42; stretch = 0.3; size *= 1.0 + age * 1.2;   // velocity-stretched wisp, noise-eroded strand (never a puff) stretch = 0.02; size *= 0.8 + age * 1.6;
+            c = fract(kind) > 0.35 ? vec3(0.30, 0.245, 0.15) * (1.0 - 0.3 * age) : fract(kind) > 0.1 ? vec3(0.40, 0.64, 0.68) * (1.0 - 0.45 * age) : vec3(0.24, 0.225, 0.21) * (1.0 - 0.3 * age); a = smoothstep(0.0, 0.08, age) * (1.0 - smoothstep(0.2, 1.0, age)) * 0.42; stretch = 0.3; size *= 1.0 + age * 1.2;   // (alpha/stretch restored: a comment had swallowed them since 081de97)   // 4.4: chaff / straw dust out of a struck training dummy   // 4.25: frost vapour off a frost-coated blade (pale bone-form cyan, sinks like dust) a = smoothstep(0.0, 0.08, age) * (1.0 - smoothstep(0.2, 1.0, age)) * 0.42; stretch = 0.3; size *= 1.0 + age * 1.2;   // velocity-stretched wisp, noise-eroded strand (never a puff) stretch = 0.02; size *= 0.8 + age * 1.6;
+            if (fract(kind) > 0.02 && fract(kind) < 0.1) {   // the human World Splitter's wind blast (windblast.js): 4.03 stone dust rolled out along the floor, 4.07 pale air swept down the cut - soft noise-eroded wisps, low alpha, accumulating into a field
+              bool airS = fract(kind) > 0.05;
+              c = airS ? vec3(0.50, 0.515, 0.53) * (1.0 - 0.35 * age) : vec3(0.27, 0.25, 0.225) * (1.0 - 0.3 * age);
+              a = smoothstep(0.0, 0.06, age) * (1.0 - smoothstep(airS ? 0.2 : 0.35, 1.0, age)) * (airS ? 0.09 : 0.16);
+              stretch = airS ? 0.03 : 0.012; size *= airS ? 0.9 + age * 0.9 : 1.0 + age * 1.8;
+            }
           } else if (kind < 5.5) { c = vec3(0.0); a = 0.0; stretch = 0.0;
           } else if (kind > 22.5) { // blood mist (the ascension's gore burst): a fine arterial-red spray that billows, darkens and sinks
             c = mix(vec3(0.09, 0.003, 0.005), vec3(0.025, 0.002, 0.003), smoothstep(0.0, 0.35, age)); a = smoothstep(0.0, 0.05, age) * (1.0 - smoothstep(0.25, 1.0, age)) * 1.6;   // dark arterial, never a pink glow stretch = 0.02; size *= 0.8 + age * 1.2;
@@ -266,7 +273,7 @@ export class GPUParticles {
           vCol = kind > 22.5 ? vec4(c * a, a) : ((kind > 5.5 && kind < 9.5) || (kind > 16.5 && kind < 19.5) || (kind > 20.5 && kind < 21.5)) ? vec4(c * a, a * 0.06) : (kind > 15.5 && kind < 16.5) || kind > 19.5 ? vec4(c * a, a * mix(0.18, 0.8, smoothstep(0.45, 0.8, age))) : kind > 11.5 ? vec4(c * a, a * mix(0.22, 0.85, smoothstep(0.45, 0.8, age))) : kind > 10.5 ? vec4(c * a, a * 0.1) : vec4(c * a, a);   // filaments are (almost) purely additive
           if (kind > 3.1 && kind < 3.4) vCol.a *= 0.08;   // hot sparks add light (almost no occlusion)
           vKind = kind; vAgeK = age; vSeed = seed; vAge = age;
-          if ((kind < 2.5 || kind > 4.5) && kind < 13.5) vCol.rgb = ghostify(vCol.rgb, 1.0 - formRed);   // per-particle element (stamped at birth); kind 14/15 = always red   // bone form: ghostfire cyan (blood stays blood)
+          if ((kind < 2.5 || kind > 4.5) && kind < 13.5 && !(kind > 5.5 && kind < 9.5 && fract(seed * 37.7) < 0.3 * uReady)) vCol.rgb = ghostify(vCol.rgb, 1.0 - formRed);   // per-particle element (stamped at birth); kind 14/15 = always red   // bone form: ghostfire cyan (blood stays blood)
           float vl = length(V.xyz); vec3 vdir = vl > 0.05 ? V.xyz / vl : vec3(0.0, 1.0, 0.0);
           bool smoky = (kind > 9.5 && kind < 10.5) || (kind > 19.5 && kind < 20.5) || kind > 22.5;   // shadow smoke / ash: billowing noise-eroded puffs (Niagara-style smoke), not dots
           if (smoky) { size *= 3.2; vCol *= 0.16; }
