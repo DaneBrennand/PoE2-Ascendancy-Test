@@ -1,4 +1,4 @@
-// Bone form ambience: frost & chill, spirit and ghostfire.
+// Bone form ambience: ghostflame (cold fire), spirit and ectoplasm.
 //  - cyan ghostfire eyes burning inside the skull's sockets: soft volumetric glow spheres (depth-tested, the skull
 //    occludes them), a faint cyan light on the face, no lens flares
 //  - spirit wisps (ectoplasm, particle kind 13) streaming from the eyes and trailing behind the head as it moves
@@ -7,7 +7,7 @@
 // Everything fades out as the Berserk transformation takes over (bone = 1 - bz.k).
 import * as THREE from 'three';
 import { ghostArr, ghostHex } from './theme.js';
-const GHOST_LIGHT = ghostHex(0x3cf2ff);
+const GHOST_LIGHT = ghostHex(0x3cf2ff), EYE_O = ghostArr(0.22, 2.05, 2.2), EYE_I = ghostArr(0.25, 1.5, 2.3);   // socket glow on the GHOST palette
 
 const GLOW_VS = 'varying vec3 vN; varying vec3 vV; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vN = normalize(mat3(modelMatrix) * normal); vV = cameraPosition - w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }';
 // a ball of light seen through itself: brightness ~ optical depth through a sphere (thickest at the centre, zero at
@@ -60,10 +60,10 @@ export class Spirit {
       bz.boneEyes[i].copy(e.p);
       for (const m of [e.outer, e.inner]) { m.position.copy(e.p); m.visible = bone > 0.01; }
       e.outer.material.uniforms.uI.value = 2.6 * bone * flick * (1 - 0.3 * b);
-      e.outer.material.uniforms.uCol.value.setRGB(0.22 * a + 1.5 * b, 2.05 * a + 0.012 * b, 2.2 * a + 0.006 * b);
+      e.outer.material.uniforms.uCol.value.setRGB(EYE_O[0] * a + 1.5 * b, EYE_O[1] * a + 0.012 * b, EYE_O[2] * a + 0.006 * b);
       e.inner.material.uniforms.uI.value = 5.5 * bone * flick * (1 - 0.45 * b);   // HDR: blooms like a real light source, but stays cyan (9.0 clipped to a white-hot point, visible past the skull from behind)
       // (the glint itself comes from the lens pass, Berserk.eyeData)
-      e.inner.material.uniforms.uCol.value.setRGB(0.25 * a + 1.7 * b, 1.5 * a + 0.025 * b, 2.3 * a + 0.012 * b);
+      e.inner.material.uniforms.uCol.value.setRGB(EYE_I[0] * a + 1.7 * b, EYE_I[1] * a + 0.025 * b, EYE_I[2] * a + 0.012 * b);
       // head velocity (for the trailing lag), clamped: a pose snap or a tiny hitstop dt must never fling wisps/embers
       // into long streaks across the screen
       const v = e.prev && dt > 1e-4 ? e.p.clone().sub(e.prev).divideScalar(dt) : new THREE.Vector3(); e.prev = e.p.clone();

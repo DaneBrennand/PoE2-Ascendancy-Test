@@ -756,7 +756,7 @@ export class Corruption {
       if (big) for (let i = 0; i < Math.round(8 * P); i++) gp.emit(pos.clone().add(_w.set(rnd(0.15), rnd(0.15), rnd(0.15))), _u.set(rnd(), Math.random() * 0.6 + 0.3, rnd()).normalize().multiplyScalar(0.4 + Math.random() * 0.8).addScaledVector(n, 0.4), 0.4 + Math.random() * 0.4, 11.25, 0.004 + Math.random() * 0.003);   // a few slow embers
     } else {
       gp.flowBurst(pos, Math.round(2800 * P * k), 1.6 * P, 0.45, { radius: 0.12, size: 0.0026, kind: 19.25, per: 14, tail: 1.6 });                              // frost filaments curling out
-      gp.flowBurst(pos.clone().addScaledVector(n, 0.08), Math.round(700 * P * k), 1.0, 0.4, { dir: n, spread: 0.6, radius: 0.12, size: 0.0026, kind: 19.25, per: 12, tail: 1.4 });   // off the struck face
+      gp.flowBurst(pos.clone().addScaledVector(n, 0.08), Math.round(700 * P * k), 1.0, 0.4, { dir: n, spread: 0.6, radius: 0.12, size: 0.0026, kind: 19.25, per: 12, tail: 1.4 });   // ghostflame filaments off the struck face
       gp.flowBurst(pos.clone().addScaledVector(n, 0.1), Math.round(1400 * P * k), 0.7, 1.2, { dir: n, spread: 0.9, radius: 0.22, size: 0.032, kind: 20.4, per: 10, tail: 1.3, delay: 0.02 });   // ghostflame tongues licking up (fine points, 18:27)
       if (big) for (let i = 0; i < Math.round(10 * P); i++) gp.emit(pos.clone().add(_w.set(rnd(0.15), rnd(0.15), rnd(0.15))), _u.set(rnd(), Math.random() * 0.5, rnd()).normalize().multiplyScalar(0.3 + Math.random() * 0.6).addScaledVector(n, 0.3), 0.5 + Math.random() * 0.5, 21, 0.003 + Math.random() * 0.002);   // a few rime glints
     }

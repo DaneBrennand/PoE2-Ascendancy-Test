@@ -1,5 +1,5 @@
 // Two forms, two elements.
-//   Bone form (default): frost & chill, spirit and ghostfire - black shadow, cyan ghost light, ectoplasm.
+//   Bone form (default): GHOSTFLAME - cold fire (never frost/snow imagery, 18:27): black shadow, aqua-green ghost light, ectoplasm.
 //   Berserk form:        fire & red flesh - blood red, abyssal crimson, black.
 // Every effect is authored in the Berserk (red) palette; the shared uniform THEME.uThemeRed (0 = bone, 1 = berserk)
 // drives ghostify(), which re-lights red energy as aqua-green ghostflame (GHOST palette below) while black stays black and white-hot

@@ -254,24 +254,25 @@ export function addDissolve(material, opts = {}) {
           if (rvE < 0.0) discard;
           rvEdge = 1.0 - smoothstep(0.0, 0.045, rvE);
         }`)
-      // blade coat (bladebuff.js): frost = rime crystallising over the blade (white, dielectric, rough, glinting);
-      // flame = the steel glowing red-hot under the licking flames. Crystal pattern: domain-warped value-noise fbm + fine grain.
+      // blade coat (bladebuff.js): bone form = ghostflame (18:27: was white frost rime) - cold fire licking up the steel, the
+      // steel under it darkened like it is burning cold; flame = the steel glowing red-hot under the licking flames.
+      // Coverage pattern: domain-warped value-noise fbm + fine grain, scrolled UP the blade so it creeps like flame.
       .replace('#include <map_fragment>', `#include <map_fragment>
         vec3 preStain = diffuseColor.rgb;   // the steel before the Berserk stain (applied right after this chunk)
         float bladeK = smoothstep(0.08, 0.2, vObjPos.y) * uBuff;
-        vec3 rw = vObjPos * 9.0; vec3 rq = vObjPos * vec3(60.0, 24.0, 60.0) + (vec3(vnoise(rw), vnoise(rw + 7.1), vnoise(rw + 3.3)) - 0.5) * 2.2;
+        vec3 rw = vObjPos * 9.0 - vec3(0.0, uBuffTime * 0.9, 0.0); vec3 rq = vObjPos * vec3(60.0, 24.0, 60.0) - vec3(0.0, uBuffTime * 9.0, 0.0) + (vec3(vnoise(rw), vnoise(rw + 7.1), vnoise(rw + 3.3)) - 0.5) * 2.2;
         float rFine = vnoise(vObjPos * 190.0);
-        float rCov = bladeK * uBuffFrost * 0.62;   // patchy: crystals gather in drifts, bare steel shows between them
+        float rCov = bladeK * uBuffFrost * 0.62;   // patchy: cold-flame tongues creeping up, bare steel shows between them
         float rimeM = rCov > 0.001 ? smoothstep(1.02 - rCov * 0.9, 1.17 - rCov * 0.9, fbm3(rq) * 0.8 + rFine * 0.35) : 0.0;
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.66, 0.80, 0.84), rimeM * 0.85);`)
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.4, 0.5, 0.47), rimeM * 0.7);`)   // ghostflame-darkened steel (no white rime)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = mix(roughnessFactor, 0.62, rimeM);
+        roughnessFactor = mix(roughnessFactor, 0.5, rimeM * 0.6);
         // Berserk blade: the full red stain on a metal turns its specular into a red mirror (a flat 'neon' blade). Keep the
         // steel's own detail, darkened and tempered toward blood red, so engraving / edges / reflections stay readable.
         if (uBzW > 0.001) { float sl = dot(preStain, vec3(0.3, 0.55, 0.15));
           diffuseColor.rgb = mix(diffuseColor.rgb, preStain * vec3(0.5, 0.2, 0.19) + vec3(0.06, 0.0, 0.0) * sl, uBzW * 0.75); }`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
-        metalnessFactor = mix(metalnessFactor, 0.0, rimeM);`)
+        metalnessFactor = mix(metalnessFactor, metalnessFactor * 0.7, rimeM);`)
       .replace('#include <emissivemap_fragment>', plain ? `#include <emissivemap_fragment>
         float edgeT = 1.0 - smoothstep(0.0, uEdgeWidth, dEdge);
         totalEmissiveRadiance += uEdgeColor * edgeT * step(0.001, uDissolve) * 2.0;
@@ -290,9 +291,11 @@ export function addDissolve(material, opts = {}) {
         totalEmissiveRadiance += uEdgeColor * edgeT * step(0.001, uDissolve) * 4.0;
         totalEmissiveRadiance += uEdgeColor * rvEdge * 2.2;   // the materialising front: a thin hot seam (ghost cyan in bone form, below)
         totalEmissiveRadiance = ghostify(totalEmissiveRadiance, 1.0 - uThemeRed);   // bone form: cold cyan ghost light in the blades
-        {   // blade coat light: frost glints in the rime; flame heat (red, Berserk) crawling up the steel, strongest at grazing edges
-          float glint = pow(vnoise(vObjPos * 240.0 + vec3(0.0, uBuffTime * 0.35, 0.0)), 14.0);
-          totalEmissiveRadiance += ${gv(0.32, 0.86, 1.0)} * rimeM * (0.06 + glint * 3.0) * uBuffFrost;
+        {   // blade coat light: ghostflame (bone) / flame heat (red, Berserk) crawling up the steel, strongest at grazing edges
+          // (18:27: the bone coat's ice-white rime glints are gone - cold-fire tongues rising through the coat instead, GHOST palette)
+          float gfl = fbm3(vObjPos * vec3(26.0, 8.0, 26.0) - vec3(0.0, uBuffTime * 2.1, 0.0));
+          float gEdge = 1.0 - abs(dot(normalize(normal), normalize(vViewPosition)));
+          totalEmissiveRadiance += mix(${gv(0.04, 0.45, 0.52)}, ${gv(0.45, 1.25, 1.3)}, gfl * gfl) * (rimeM * (0.05 + 0.5 * gfl * gfl * gfl) + bladeK * 0.08 * gfl * gfl * gEdge * gEdge) * uBuffFrost;
           float heat = bladeK * (1.0 - uBuffFrost);
           if (heat > 0.001) {
             float fl = fbm3(vObjPos * vec3(22.0, 7.0, 22.0) - vec3(0.0, uBuffTime * 1.6, 0.0));

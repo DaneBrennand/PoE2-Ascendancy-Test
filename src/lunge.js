@@ -330,7 +330,7 @@ export class LungeBeam {
       const s = Math.pow(Math.random(), 1.6) * Lv; const j = this._j.set(R(), R(), R()).multiplyScalar(0.13);
       gp.emit(this._p.copy(from).addScaledVector(d, s).add(j), this._u.copy(d).multiplyScalar(22 + Math.random() * 16).addScaledVector(j, 3), 0.18 + Math.random() * 0.3, 19.25, 0.0024 + Math.random() * 0.0022);
     }
-    for (let k = 0, n = Math.floor(dt * 420 * I * Math.min(2, Math.max(0.6, Lv / 15)) + Math.random()); k < n; k++) {   // rime crystals shed off the lance, hanging in the air after it
+    for (let k = 0, n = Math.floor(dt * 420 * I * Math.min(2, Math.max(0.6, Lv / 15)) + Math.random()); k < n; k++) {   // ghost embers shed off the lance, drifting up after it (18:27: were rime crystals)
       const s = Math.random() * Lv; const j = this._j.set(R(), R(), R()).multiplyScalar(0.3);
       gp.emit(this._p.copy(from).addScaledVector(d, s).add(j), this._u.set(R(0.6), R(0.4) + 0.1, R(0.6)).addScaledVector(d, 1.2), 0.9 + Math.random() * 1.0, 21, 0.003 + Math.random() * 0.003);
     }

@@ -18,6 +18,7 @@ import { BloodDrops } from './berserk.js';
 import { ELEMENT, THEME, ghostArr, ghostHex } from './theme.js';
 import { Clip } from './anim.js';
 import { MOVES } from './moves.js';
+const FIRE_G = ghostArr(0.25, 0.95, 1.0);
 
 // ---- the animation: the PoE2 war cry (WarCry/warcry_{sword_sword,2hsword}_01, feet planted throughout), paced as the
 // transformation: a quick hunch, held in agony while the outfit burns (slow), the explosive rise into the roar at the
@@ -541,7 +542,7 @@ export class Ascension {
     this.fireLight.position.copy(c); this.fireLight.intensity = 12 * fire * fl;
     // the light follows the fire's colour: orange while the cloth burns, ghost cyan once the flames sit on the bared flesh
     const gk = ss(TL.ignite[0] + 0.35, TL.BURST - 0.25, this.t || 0) * 0.75;
-    this.fireLight.color.setRGB(1 + (0.25 - 1) * gk, 0.48 + (0.95 - 0.48) * gk, 0.16 + (1.0 - 0.16) * gk);
+    this.fireLight.color.setRGB(1 + (FIRE_G[0] - 1) * gk, 0.48 + (FIRE_G[1] - 0.48) * gk, 0.16 + (FIRE_G[2] - 0.16) * gk);   // bone: GHOST palette
     this.burstLight.position.copy(c).add(new THREE.Vector3(0, 0.25, 0)); this.burstLight.intensity = 3.5 * flash;   // local: lights the body and the floor around it, never the whole view
   }
   updateEyes(dt) {
@@ -560,7 +561,7 @@ export class Ascension {
       this.eyeData.push({ p: e.p.clone(), I: (I * 0.25 * (this.burst ? settle : 1) + this.eyeBurst * 0.42) * vis });
     }
     // the cyan sizzle explosion: ghostfire spitting and crackling out of both sockets on the burst, dying down over ~1 s
-    // (soft accumulated particles: ghostfire flipbook licks, ectoplasm wisps, frost glints - bone form's own eye cyan)
+    // (fine points: ghostfire licks, ectoplasm wisps, ghost embers - the GHOST palette)
     if (this.sizzleT !== undefined && this.sizzleT < 1.0) {
       this.sizzleT += dt; const k = Math.pow(Math.max(0, 1 - this.sizzleT / 1.0), 1.5), gp = this.fx.gp;
       const fwd = this.player.facingVec(new THREE.Vector3()), v = new THREE.Vector3();
