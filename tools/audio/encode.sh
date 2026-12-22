@@ -13,7 +13,7 @@ def flush(k):
     c = cur[k]
     if not c or not c['parts']: return
     i = len(files); tag = f'{k}{i}'; wavfile.write(f'/tmp/atlas_{tag}.wav', SR, np.concatenate(c['parts']))
-    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', f'/tmp/atlas_{tag}.wav', '-c:a', 'libopus', '-b:a', '96k' if k == 's' else '64k', '-vbr', 'on', '-compression_level', '10', '-application', 'audio', f'{OUT}/sfx_{tag}.ogg'], check=True)
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', f'/tmp/atlas_{tag}.wav', '-c:a', 'libopus', '-b:a', '256k' if k == 's' else '192k', '-vbr', 'on', '-compression_level', '10', '-application', 'audio', f'{OUT}/sfx_{tag}.ogg'], check=True)
     for ref in c['refs']: ref[0] = i
     files.append(f'sfx_{tag}.ogg'); cur[k] = None
 for name, n in man.items():

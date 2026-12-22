@@ -55,73 +55,84 @@ def fade(x, a=0.003, b=0.03):
 
 
 O = 'oculus_audio_pack_ccby4/'; K = 'kenney_cc0/rpg-audio/Audio/'; MO = 'freesound_misc_cc0/moogy73_woosh_pack/*'
-FW = '*apparel-sfx-library__'
+FW = '*apparel-sfx-library__'; SW = '20-sword-sound-effects-attacks-and-clashes__sword.%d.wav'
 AIR = [MO + 'woosh_medium_short_01.wav', O + 'SWSH_Swoosh_OS_01.ogg', O + 'SWSH_Swoosh_OS_05.ogg', MO + 'woosh_high_short_01.wav', O + 'SWSH_Swoosh_OS_06.ogg']
-# the "shwing": steel drawn across steel / leather edge (blade draws), only a short moving slice of each
-EDGE = [K + 'drawKnife1.ogg', K + 'drawKnife2.ogg', FW + 'knife-unsheathe-02.wav', 'kneel_freesound_cc0/SwordDraw/fs107589_unsheath_sword_wav.ogg']
 THUMP = [O + 'FGHTImpt_Kick_OS_%02d.ogg' % i for i in (1, 3, 5)]
+# the lead layer: a short bright steel transient (blade edge / draw), its ring cut off
+SLICE = [SW % 5, SW % 7, SW % 8, SW % 9, SW % 2, K + 'knifeSlice.ogg', K + 'knifeSlice2.ogg', K + 'drawKnife1.ogg', K + 'drawKnife2.ogg',
+         FW + 'knife-unsheathe-02.wav', FW + 'knife-unsheathe-04.wav', 'kneel_freesound_cc0/SwordDraw/fs107589_unsheath_sword_wav.ogg']
 
 
-def swell(x, at, rise, fall, n):
-    """a smooth pass with its middle at `at`: nothing impulsive (a sharp onset reads as a whip crack)"""
-    y = np.zeros(n); i0 = N(at) - envpk(x)
-    a, b = max(0, -i0), min(len(x), n - i0); y[i0 + a:i0 + b] = x[a:b]
-    e = np.sqrt(np.convolve(y ** 2, np.ones(N(0.025)) / N(0.025), 'same'))
-    y = y / (e + 0.25 * e.max() + 1e-9)                    # level out the recording's own spikes
-    t = np.arange(n) / SR - at
-    return nrm(y * np.exp(-np.where(t < 0, t / rise, t / fall) ** 2))
+def st_rms(x, w=0.02): return float(np.sqrt(np.convolve(x ** 2, np.ones(N(w)) / N(w), 'same').max()) + 1e-12)
+def lvl(x, ref, rel_db): return x * (ref / st_rms(x)) * db(rel_db)      # x sits rel_db under / over ref (20 ms peak RMS)
+
+
+def slice_(src, at, n, length, semis, glide=0.12):
+    x = load(src); k = envpk(hp(x, 2000)); x = x[max(0, k - N(0.035)):k + N(length * 1.5)]
+    r = 2 ** (semis / 12) * np.linspace(1 - glide / 2, 1 + glide, int(len(x) * 1.6)); pos = np.cumsum(r); pos = pos[pos < len(x) - 1]
+    y = hp(np.interp(pos, np.arange(len(x)), x), 2200, 3)
+    y = y + 0.6 * filt(y, [3500, 9000], 'bandpass', 2)                       # the edge
+    p = envpk(y); y = y[max(0, p - N(0.022)):p + N(length)]; p = min(p, N(0.022))
+    t = (np.arange(len(y)) - p) / SR
+    env = np.where(t < 0, np.clip(1 + t / 0.022, 0, 1) ** 2, np.exp(-np.maximum(t - 0.018, 0) / (length * 0.32)))   # quick but not a click; cut ring
+    out = np.zeros(n); i = N(at) - p; y = fade(y * env, 0.002, 0.02); m = min(len(y), n - i); out[i:i + m] = y[:m]
+    return out
 
 
 def air(v, at, rise, fall, n, semis):
     src = AIR[v % len(AIR)]; x = pitch(load(src), semis + (2.0 if 'SWSH' in src else 0.0))
-    return swell(lp(hp(x, 420, 2), 6500, 3), at, rise, fall, n)
-
-
-def shwing(v, at, dur, n, semis):
-    """steel edge: a slice of a blade draw, gliding up in pitch (the "-wing"), swelled in and out - no ring-out"""
-    x = trim(load(EDGE[v % len(EDGE)]), 0.2); p = envpk(x); x = x[max(0, p - N(0.07)):p + N(0.14)]
-    x = lp(hp(x, 2300, 4), 8500, 3)
-    r = 2 ** (semis / 12) * np.linspace(0.85, 1.2, int(len(x) * 1.3)); pos = np.cumsum(r); pos = pos[pos < len(x) - 1]
-    y = np.interp(pos, np.arange(len(x)), x)
-    y = y[:N(dur)]; w = np.ones(len(y)); a = int(len(y) * 0.35); w[:a] = np.sin(np.linspace(0, np.pi / 2, a)) ** 2; w[a:] = np.cos(np.linspace(0, np.pi / 2, len(y) - a)) ** 1.5
-    e = np.sqrt(np.convolve(y ** 2, np.ones(N(0.012)) / N(0.012), 'same'))
-    y = y / (e + 0.3 * e.max() + 1e-9) * w
-    out = np.zeros(n); i = N(at - dur * 0.4); m = min(len(y), n - i); out[i:i + m] = y[:m]
-    return nrm(out)
+    p = envpk(x); y = np.zeros(n); i0 = N(at) - p; a, b = max(0, -i0), min(len(x), n - i0); y[i0 + a:i0 + b] = x[a:b]
+    t = np.arange(n) / SR - at
+    return lp(hp(y * np.exp(-np.where(t < 0, t / rise, t / fall) ** 2), 450, 2), 11000, 2)
 
 
 def thump(v, at, n, tau):
     t = lp(load(THUMP[v % 3]), 130); return hp(burst(t, at + 0.012, 0.014, tau, n), 45, 2)
 
 
-def cut(v, at, length, rise, fall, air_semis, edge_dur, edge_db, edge_semis):
-    n = N(length); at += R(-0.004, 0.004)
-    y = air(v, at, rise, fall, n, air_semis + R(-0.8, 0.8)) + db(-5) * air(v + 2, at + 0.012, rise * 1.2, fall * 1.2, n, air_semis - 2 + R(-1, 1))
-    return y + db(edge_db) * shwing(v, at + 0.004, edge_dur, n, edge_semis + R(-1, 1))
+# HUMAN form only (the bone / Berserk forms keep the heavy sw_* sets of gen_rec.py). Per set: peak time the engine aligns to,
+# length, slice length, slice semitones, air rise / fall, air & thump level under the slice, second blade (delay, level)
+SW_CFG = {'swh_dual': (0.16, 0.34, 0.11, 0.0, 0.040, 0.050, -8, -8, (0.050, -5)),
+          'swh_dual_heavy': (0.22, 0.45, 0.14, -1.0, 0.055, 0.062, -7, -6, (0.062, -4)),
+          'swh_gs': (0.27, 0.52, 0.16, -2.5, 0.070, 0.075, -6, -5, None),
+          'swh_gs_heavy': (0.36, 0.66, 0.20, -3.5, 0.095, 0.095, -6, -4, (-0.045, -9))}
 
 
-def sw_dual(v):
-    pk = 0.16; L = 0.40
-    y = cut(v, pk, L, 0.078, 0.082, R(0, 1.5), 0.095, -3.5, 0) + db(-9) * cut(v + 1, pk + R(0.045, 0.065), L, 0.05, 0.055, R(1, 3), 0.07, -5, 2)
-    return y + db(-7.5) * thump(v, pk, N(L), 0.03)
+def candidate(name, c):
+    """candidate c = slice source c with its own air pass"""
+    pk, L, sl, semis, rise, fall, air_db, th_db, second = SW_CFG[name]; n = N(L)
+    s = slice_(SLICE[c], pk, n, sl, semis); ref = st_rms(s)
+    if second: s = s + db(second[1]) * slice_(SLICE[(c + 5) % len(SLICE)], pk + second[0], n, sl * 0.8, semis + 1.5)
+    y = s + lvl(air(c, pk - 0.008, rise, fall, n, R(-0.5, 0.5) + semis * 0.4), ref, air_db)
+    return y + lvl(thump(c, pk, n, 0.03 + rise * 0.3), ref, th_db)
 
 
-def sw_dual_heavy(v):
-    pk = 0.22; L = 0.52
-    y = cut(v + 1, pk, L, 0.105, 0.10, R(-1, 0.5), 0.12, -3, -1) + db(-6) * cut(v + 3, pk + R(0.055, 0.075), L, 0.06, 0.065, R(0, 2), 0.085, -4, 1)
-    return y + db(-5.5) * thump(v, pk, N(L), 0.04)
+def measure(x):
+    """numbers used to rank takes (they can't say what sounds good)"""
+    S = np.abs(np.fft.rfft(x)) ** 2; f = np.fft.rfftfreq(len(x), 1 / SR); E = lambda a, b: S[(f >= a) & (f < b)].sum()
+    h = hp(x, 2000); e = np.sqrt(np.convolve(h ** 2, np.ones(N(0.004)) / N(0.004), 'same')); k = int(e.argmax())
+    rise = 1000 * (k - np.nonzero(e > e[k] * 0.1)[0][0]) / SR
+    edge = st_rms(h) / st_rms(x)                                              # how much of the loudest moment is the edge
+    hb = np.sort(S[f > 2000])[::-1]; ring = hb[:12].sum() / hb.sum()         # narrow peaks = ringing / whistling
+    air_ratio = E(200, 2000) / (E(2000, 8000) + 1e-12)
+    bright = E(5000, 16000) / S.sum()
+    score = 3.0 * edge + 2.0 * min(bright / 0.3, 1) - 2.5 * ring - abs(np.log(air_ratio + 1e-9) - np.log(0.5)) * 0.6 - (1.0 if rise < 8 else 0) - (0.3 if rise > 60 else 0)
+    return dict(score=score, edge=edge, bright=bright, air=air_ratio, ring=ring, rise=rise)
 
 
-def sw_gs(v):
-    pk = 0.27; L = 0.62
-    y = cut(v, pk, L, 0.13, 0.125, R(-1.5, 0), 0.14, -3, -1)
-    return y + db(-5) * thump(v, pk, N(L), 0.045)
+# hand picks override the ranking (candidate numbers, e.g. {'swh_dual': [2, 5, 7]}) - for when takes are chosen by ear
+PICK = {}
 
 
-def sw_gs_heavy(v):
-    pk = 0.36; L = 0.80
-    y = cut(v + 2, pk, L, 0.17, 0.15, R(-2.5, -1), 0.17, -2.5, -2) + db(-10) * cut(v + 4, pk - 0.07, L, 0.09, 0.08, R(-4, -2), 0.10, -5, 0)
-    return y + db(-3.5) * thump(v, pk, N(L), 0.055)
+def curated(name, most=4, least=3):
+    global rng
+    cands = []
+    for c in range(len(SLICE)):
+        rng = np.random.default_rng(1000 * list(SW_CFG).index(name) + c); x = candidate(name, c); cands.append((c, x, measure(x)))
+    ranked = sorted(cands, key=lambda t: -t[2]['score'])
+    if name in PICK: keep = [t for t in cands if t[0] in PICK[name]]
+    else: keep = [t for i, t in enumerate(ranked[:most]) if i < least or t[2]['score'] > ranked[0][2]['score'] - 0.35]
+    return keep, cands
 
 
 # ---------------------------------------------------------------- human-form weapon swap: gear, leather, belt, scabbard
@@ -177,21 +188,55 @@ def gear_draw(v):   # short: the hilt creaks in the hand, the steel slides out o
     return fade(y, 0.004, 0.08)
 
 
-# name -> (recipe, variants, peak dBFS)
-SETS = {'sw_dual': (sw_dual, 6, -5.5), 'sw_dual_heavy': (sw_dual_heavy, 4, -4.8), 'sw_gs': (sw_gs, 5, -6.0), 'sw_gs_heavy': (sw_gs_heavy, 4, -5.5),
-        'weapon_swap_gear': (gear_shuffle, 4, -5.0), 'weapon_swap_sheathe': (gear_sheathe, 3, -4.0), 'weapon_swap_draw': (gear_draw, 3, -4.0)}
+def aweighted(x):
+    f = np.fft.rfftfreq(len(x), 1 / SR) ** 2
+    A = (12194 ** 2 * f ** 2) / ((f + 20.6 ** 2) * np.sqrt((f + 107.7 ** 2) * (f + 737.9 ** 2)) * (f + 12194 ** 2)) * 1.2589
+    return np.fft.irfft(np.fft.rfft(x) * A, len(x))
 
-if __name__ == '__main__':
+
+def loud(x):
+    y = np.pad(aweighted(x), (0, N(0.1))) ** 2; return 10 * np.log10(np.convolve(y, np.ones(N(0.1)) / N(0.1), 'valid').max() + 1e-12)
+
+
+def level(x, target, ceil=0.89):
+    """to the loudness target by gain alone (no limiter / clipper): a peaky take just ends a little quieter"""
+    x = x * db(target - loud(x)); pk = np.abs(x).max()
+    return x * min(1.0, ceil / pk)
+
+
+def write_atlas(fname, sounds):
+    """lossless atlas (FLAC 24 bit, 48 kHz): no second lossy generation on top of the sources"""
     OUT = 'assets/audio'; man = json.load(open(OUT + '/manifest.json'))
-    if 'sfx_sw.ogg' not in man['files']: man['files'].append('sfx_sw.ogg')
-    fi = man['files'].index('sfx_sw.ogg'); parts, pos = [], 0; gap = np.zeros(N(0.12))
-    for name, (fn, n, peak) in SETS.items():
+    old = fname.replace('.flac', '.ogg')
+    if old in man['files']: man['files'][man['files'].index(old)] = fname
+    if fname not in man['files']: man['files'].append(fname)
+    if os.path.exists(OUT + '/' + old): os.remove(OUT + '/' + old)
+    fi = man['files'].index(fname); parts, pos = [], 0; gap = np.zeros(N(0.12), np.float32)
+    for name, takes in sounds.items():
         man['sounds'][name] = []
-        for v in range(n):
-            x = fade(hp(fn(v), 40, 2), 0.004, 0.05)
-            x = (nrm(x) * db(peak)).astype(np.float32)
-            man['sounds'][name].append([fi, round(pos / SR, 5), round(len(x) / SR, 5)]); parts += [x, gap.astype(np.float32)]; pos += len(x) + len(gap)
-    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '1', '-i', '-', '-c:a', 'libopus', '-b:a', '96k', '-compression_level', '10', '-application', 'audio', OUT + '/sfx_sw.ogg'],
+        for x in takes:
+            x = x.astype(np.float32)
+            man['sounds'][name].append([fi, round(pos / SR, 5), round(len(x) / SR, 5)]); parts += [x, gap]; pos += len(x) + len(gap)
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(SR), '-ac', '1', '-i', '-', '-c:a', 'flac', '-sample_fmt', 's32', '-bits_per_raw_sample', '24', OUT + '/' + fname],
                    input=np.concatenate(parts).tobytes(), check=True)
     json.dump(man, open(OUT + '/manifest.json', 'w'), separators=(',', ':'))
-    print('sfx_sw.ogg', round(pos / SR, 2), 's')
+    print(fname, round(pos / SR, 2), 's', os.path.getsize(OUT + '/' + fname) // 1024, 'KB')
+
+
+SW_LOUD = {'swh_dual': -17, 'swh_dual_heavy': -16, 'swh_gs': -16.5, 'swh_gs_heavy': -16}
+# FROZEN takes (tools/audio/swing_takes.json): the earlier swings the user rates as H01-H19 (swk_*) and the swap gear, both in
+# the committed sfx_sw.ogg, which is never re-rendered; this file only points the manifest at them
+TABLE = 'tools/audio/swing_takes.json'
+
+if __name__ == '__main__':
+    out = {}
+    for name in SW_CFG:
+        keep, _ = curated(name)
+        out[name] = [level(fade(hp(x, 40, 2), 0.004, 0.04), SW_LOUD[name]) for c, x, m in keep]
+        print(name, 'keeps candidates', [c for c, x, m in keep])
+    write_atlas('sfx_swh.flac', out)
+    man = json.load(open('assets/audio/manifest.json')); frozen = json.load(open(TABLE))['frozen']
+    if 'sfx_sw.ogg' not in man['files']: man['files'].append('sfx_sw.ogg')
+    fi = man['files'].index('sfx_sw.ogg')
+    for name, ents in frozen.items(): man['sounds'][name] = [[fi, o, d] for o, d in ents]
+    json.dump(man, open('assets/audio/manifest.json', 'w'), separators=(',', ':'))

@@ -25,7 +25,7 @@ export default async function (T) {
   const tap = async (k, hold = 0.12) => { key(k); await sleep(hold); key(k, false); };
   const click = async (b, hold = 0.1) => { I.mouseBtn.add(b); I.mlatch.add(b); await sleep(hold); I.mouseBtn.delete(b); };
   // ---- voices per form: the same swing / action script for human, bone and Berserk; counts per section
-  const count = (from) => { const c = {}; for (const [, n] of A.log.slice(from)) if (n[0] !== '#' && /^(sw_|vo_|hurt|death|player_death)/.test(n)) c[n] = (c[n] || 0) + 1; return c; };
+  const count = (from) => { const c = {}; for (const [, n] of A.log.slice(from)) if (n[0] !== '#' && /^(sw_|swh_|swk_|vo_|hurt|death|player_death)/.test(n)) c[n] = (c[n] || 0) + 1; return c; };
   const script = async (tag) => {
     const from = A.log.length;
     for (let r = 0; r < 4; r++) { for (let i = 0; i < 4; i++) { M(tag + '_light'); await click(0); await sleep(0.55); } await sleep(1.6); }

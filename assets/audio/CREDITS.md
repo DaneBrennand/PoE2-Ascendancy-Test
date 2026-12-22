@@ -131,6 +131,10 @@ CC BY 4.0: "Oculus Audio Pack 01" by Oculus VR, LLC (https://developers.meta.com
 
 CC0 1.0: "Monster Snort, Breath.wav" by ecfike (https://freesound.org/people/ecfike/sounds/135752/); Kenney "RPG Audio" metalClick; "Fantasy weapons and apparel SFX library" (OpenGameArt) belt-buckle-03, 05.
 
+## Human slice-led swings (`sfx_swh.flac`, `tools/audio/gen_swings.py`)
+CC0: "20 sword sound effects" (StarNinjas, OpenGameArt): sword.2, 5, 7, 8, 9; Kenney "RPG Audio": knifeSlice, knifeSlice2, drawKnife1, drawKnife2; "Fantasy weapons and apparel SFX library": knife-unsheathe-02, 04; "unsheath_sword.wav" by Qat (https://freesound.org/people/Qat/sounds/107589/); moogy73 "woosh" pack. CC BY 4.0: Oculus Audio Pack 01 (SWSH_Swoosh_OS_01, 05, 06; FGHTImpt_Kick_OS_01, 03, 05). (Slice sources are the candidates; the kept takes use a subset.) Bone / Berserk swings are the v7 sets in the main atlas (credited above).
+Creature effort voices also use: Oculus CREAHmn_GiantEffort_OS_01, VOXEfrt_Male01Effort_OS_01.
+
 ## Basic weapon swings and human-form weapon swap (`sfx_sw.ogg`, built by `tools/audio/gen_swings.py`)
 All edited (cut, filtered, re-pitched, enveloped, layered).
 

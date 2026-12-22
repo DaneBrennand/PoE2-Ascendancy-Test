@@ -10,7 +10,9 @@ const V = () => new THREE.Vector3();
 // the Arbiter's walk / run plant times (clip seconds), measured from the clips' ankle heights
 const LOCO_STEPS = { walk_01: [0.95, 1.97], run_01: [0.45, 0.97] };
 // whoosh peak time (s, real time) per swing sample: the swing sound is started so its peak lands mid hit-window
-const PEAK = { sw_dual: 0.16, sw_dual_heavy: 0.22, sw_gs: 0.27, sw_gs_heavy: 0.36, boss_swing: 0.3, boss_thrust: 0.25 };
+// human-form swing sets: 'swh_' (slice-led) or 'swk_' (the earlier set, takes H01-H19). Bone / Berserk always use 'sw_'.
+const HUMAN_SW = 'swh_';
+const PEAK = { sw_dual: 0.16, sw_dual_heavy: 0.22, sw_gs: 0.27, sw_gs_heavy: 0.36, swh_dual: 0.16, swh_dual_heavy: 0.22, swh_gs: 0.27, swh_gs_heavy: 0.36, swk_dual: 0.16, swk_dual_heavy: 0.22, swk_gs: 0.27, swk_gs_heavy: 0.36, boss_swing: 0.3, boss_thrust: 0.25 };
 // the transformation timeline (s at duration 1 = 4.2 s; scaled to the transform action's length). The transform module
 // can call GAME.sfx.transformSequence(duration) itself, or audio.play('transform_*') per beat.
 const TF = [
@@ -117,10 +119,10 @@ export function installAudioHooks(audio, g) {
     if (L) { if (L.act && L.act !== H.lungeAct) { A.play('ice_lance', { follow: ppos }); A.play('wave_launch', { follow: ppos, gain: 0.5, rate: 0.9 }); } H.lungeAct = L.act; }
   }
   const swingName = (a) => {
-    const mv = a.mv, S = P.stance;
+    const mv = a.mv, S = P.stance, set = human() ? HUMAN_SW : 'sw_';
     if (/\/r_dash$/.test(a.key)) return null;   // its own streak sound
-    if (S === 'gs') return (mv.dmg || 1) >= 2.2 || mv.splitter ? 'sw_gs_heavy' : 'sw_gs';
-    return (mv.dmg || 1) >= 1.8 ? 'sw_dual_heavy' : 'sw_dual';
+    if (S === 'gs') return (mv.dmg || 1) >= 2.2 || mv.splitter ? set + 'gs_heavy' : set + 'gs';
+    return (mv.dmg || 1) >= 1.8 ? set + 'dual_heavy' : set + 'dual';
   };
   const buffLevel = () => {   // blade buff state from the moves branch (any of these, whichever exists)
     for (const v of [P.buffT, P.buffTime, P.buffK, P.weapons && P.weapons.buffK, P.weapons && P.weapons.buffT]) if (typeof v === 'number') return v > 0 ? 1 : 0;
