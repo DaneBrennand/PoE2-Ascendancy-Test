@@ -202,13 +202,12 @@ export class SplitterFlame {
     // its flipbook tongues: random positions around the point (points are 0.32 m apart: these overlap and scatter)
     q.tg = [];
     const nT = 3 + (Math.random() < 0.5 ? 1 : 0);   // a continuous curtain (cards overlap ~2x along the crack)
-    for (let i = 0; i < nT; i++) q.tg.push({ a: rnd(0.3), s: rnd(0.16), w: 0.55 + Math.random() * 0.5, h: 2.4 + Math.random() * 1.0, rate: 18 + Math.random() * 14, ph: Math.random() * 6.28, mir: Math.random() < 0.5 ? 1 : 0, lean: rnd(0.06), seed: Math.random(), dt: Math.random() * 0.08 });
+    for (let i = 0; i < nT; i++) q.tg.push({ a: rnd(0.3), s: rnd(0.16), w: 0.55 + Math.random() * 0.5, h: 1.9 + Math.random() * 0.8, rate: 18 + Math.random() * 14, ph: Math.random() * 6.28, mir: Math.random() < 0.5 ? 1 : 0, lean: rnd(0.06), seed: Math.random(), dt: Math.random() * 0.08 });
     // ghost arms claw up out of the wall, staggered along its first stretch
     const A = w.gsArms || (w.gsArms = { n: 0, next: 0.9 + Math.random() * 0.8, side: Math.random() < 0.5 ? 1 : -1 });
     if (u >= A.next) {   // along the whole path (20:00)
       A.next = u + 1.5 + Math.random() * 1.0; A.n++; if (Math.random() < 0.75) A.side = -A.side;
-      const off = A.side * (0.1 + Math.random() * 0.25);
-      const p = q.p.clone().addScaledVector(q.side, off);
+      const p = q.p.clone().addScaledVector(q.dir, rnd(0.3));   // rooted on the crack's centre line (jitter only along it)
       const yw = rnd(0.7); const f = q.side.clone().multiplyScalar(A.side); const c = Math.cos(yw), s = Math.sin(yw);
       const face = new THREE.Vector3(f.x * c - f.z * s, 0, f.x * s + f.z * c);
       this.arms.spawn(p, face, { scale: 1.6 + Math.random() * 0.6, mirror: Math.random() < 0.5, delay: 0.05 + Math.random() * 0.4 + u * 0.03,   // staggered: they claw up in a wave behind the opening cut
@@ -219,7 +218,9 @@ export class SplitterFlame {
   // stretch around the point, a randomised rate modulated by the moving clump noise - continuous, never a grid
   emit(q, env, clump, near, big, dt, budget) {
     const gp = this.gp; if (!gp || budget <= 0) return 0;
-    q.acc += dt * 260 * env * (0.25 + clump) * near * (0.4 + 1.2 * Math.random());
+    // distance LOD (20:04): dense streams near the camera (<= 7 m), thinning to none by 25 m where the flame cards carry it alone
+    const lod = 1 - Math.min(1, Math.max(0, ((q.d ?? 10) - 7) / 18)); if (lod <= 0) return 0;
+    q.acc += dt * 620 * env * (0.25 + clump) * lod * lod * (0.4 + 1.2 * Math.random());
     let n = Math.floor(q.acc); q.acc -= n; n = Math.min(n, budget);
     for (let k = 0; k < n; k++) {
       const s = rnd(0.24), a = (Math.random() - 0.5) * 0.5;
@@ -228,9 +229,9 @@ export class SplitterFlame {
       gp.emit(p.clone(), _w.set(rnd(0.25), up, rnd(0.25)).addScaledVector(q.side, -s * 0.8).clone(), (0.45 + Math.random() * 0.55) * (0.7 + 0.4 * clump), 20.4, (0.022 + Math.random() * 0.014) * big);
     }
     // wisps peeling off the tongue tops: single fine points released high in the flame (never clumped bursts)
-    if (Math.random() < dt * 60 * env * near * clump) { const p = q.p.clone().addScaledVector(q.dir, rnd(0.3)).addScaledVector(q.side, rnd(0.15)); p.y += (0.8 + Math.random() * 1.0) * (0.6 + 0.6 * clump);
+    if (Math.random() < dt * 60 * env * lod * clump) { const p = q.p.clone().addScaledVector(q.dir, rnd(0.3)).addScaledVector(q.side, rnd(0.15)); p.y += (0.8 + Math.random() * 1.0) * (0.6 + 0.6 * clump);
       gp.emit(p, new THREE.Vector3(rnd(0.3) + 0.2, 0.9 + Math.random() * 0.9, rnd(0.3)), 0.6 + Math.random() * 0.5, 20.45, 0.018 + Math.random() * 0.01); }
-    if (Math.random() < dt * 14 * env * near) gp.emit(q.p.clone().add(_w.set(rnd(0.25), 0.2 + Math.random() * 1.0, rnd(0.25))), new THREE.Vector3(rnd(0.5), 1.0 + Math.random() * 1.8, rnd(0.5)), 0.8 + Math.random() * 0.9, 21, 0.002 + Math.random() * 0.0025);
+    if (Math.random() < dt * 14 * env * lod) gp.emit(q.p.clone().add(_w.set(rnd(0.25), 0.2 + Math.random() * 1.0, rnd(0.25))), new THREE.Vector3(rnd(0.5), 1.0 + Math.random() * 1.8, rnd(0.5)), 0.8 + Math.random() * 0.9, 21, 0.002 + Math.random() * 0.0025);
     return n;
   }
   update(dt, T) {

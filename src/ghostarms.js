@@ -14,7 +14,7 @@ import { DISTORT_SCENE, DIST_DEPTH } from './fx.js';
 
 const v3 = (c, k = 1) => `vec3(${c.map((x) => (x * k).toFixed(4)).join(', ')})`;
 const NB = 18;   // rig joints
-const POOL = 40;   // (20:00: smaller arms along the whole fissure; the oldest is reused if they ever run out)
+const POOL = 40, NBUCKET = 48;   // (20:00: smaller arms along the whole fissure; the oldest is reused if they ever run out)
 
 const NOISE = /* glsl */`
   vec3 ga_h33(vec3 p){ p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx) * 2.0 - 1.0; }
@@ -62,7 +62,9 @@ const FS = /* glsl */`
     float d = vChain + (fl - 0.5) * 0.28 + (ch - 0.5) * 0.12 - front;
     if (d > 0.0) discard;
     float edge = (1.0 - smoothstep(0.0, 0.05, -d)) * smoothstep(0.0, 0.04, uBurn);
-    float gnd = smoothstep(0.0, 0.25, vW.y - uGround);   // born out of the flames at the floor
+    // fades out toward the floor over ~0.35 m (noise-broken): never a visible intersection line; rising = this line sliding up
+    float gnd = smoothstep(0.0, 0.38, vW.y - uGround + (ga_n(vec3(vW.xz * 6.0, uTime * 0.8 + uSeed)) - 0.5) * 0.14);
+    if (gnd <= 0.0) discard;
     vec3 deep = ${v3(GHOST.deep)}, mid = ${v3(GHOST.mid)}, hot = ${v3(GHOST.hot)}, core = ${v3(GHOST.core)};
     vec3 c; float a;
     if (uShell > 0.5) {
@@ -82,7 +84,7 @@ const FS = /* glsl */`
       a = body + F;
       c += mix(mid, hot, edge) * edge * 0.9;   // the burning edge
     }
-    c *= uFade * uInt * mix(0.55, 1.0, gnd) * (1.0 + edge * 0.5);
+    c *= uFade * uInt * gnd * gnd * (1.0 + edge * 0.5);
     gl_FragColor = vec4(c, 1.0);
   }`;
 
@@ -99,7 +101,7 @@ const DFS = '#include <packing>\n' + /* glsl */`
     vec3 V = normalize(cameraPosition - vW); float F = 1.0 - abs(dot(normalize(vN), V));
     vec3 q = vW * vec3(7.0, 4.0, 7.0) + vec3(uSeed, -uTime * 3.4, 0.0);
     vec2 rip = vec2(ga_n(q), ga_n(q + vec3(9.1, 3.3, 5.7))) - 0.5;
-    float m = (0.35 + 0.65 * F) * uFade * vis * 0.9;
+    float m = (0.35 + 0.65 * F) * uFade * vis * 0.9 * smoothstep(0.0, 0.4, vW.y - uGround);
     gl_FragColor = vec4(rip * 2.6 * m, m, 1.0);
   }`;
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _w = new THREE.Vector3();
@@ -247,44 +249,50 @@ export class GhostArms {
     if (!this.rig) return null;
     const a = this.pool.find((s) => !s.live) || this.pool.reduce((x, y) => (x.t0 < y.t0 ? x : y));
     Object.assign(a, { live: true, t0: this.time + delay, pos: pos.clone(), yaw: Math.atan2(face.x, face.z), scale, mirror, life,
-      seed: Math.random() * 100, rise: 0.3 + Math.random() * 0.2, claw: 1.2 + Math.random() * 0.8, per: 0.65 + Math.random() * 0.35,
-      lean0: Math.random() * 0.12, tiltZ: rnd(0.22), emitAcc: 0 });
+      seed: Math.random() * 100, rise: 0.35 + Math.random() * 0.15, claw: 1.4 + Math.random() * 0.6, speed: 0.85 + Math.random() * 0.3, ph0: Math.random(), emitAcc: 0, wInit: false });
     a.burnDur = Math.max(0.6, life - a.rise - a.claw);
     a.g.visible = false;
     for (const m of [a.body, a.shell]) { const u = m.material.uniforms; u.uSeed.value = a.seed; u.uScale.value = scale; u.uGround.value = pos.y; }
     return a;
   }
-  pose(a, t) {
-    const R = this.rig, s = a.seed, W = a.W;
-    const rise = ease(t / a.rise), cl = t - a.rise, burnT = Math.max(0, cl - a.claw) / a.burnDur;
-    const act = (1 - sm(0, 1, burnT) * 0.6);   // the flailing calms as it burns
-    const ph = Math.max(0, cl) / a.per * Math.PI * 2 + s;
-    const reach = 0.5 + 0.5 * Math.sin(ph);   // 1: reaching out (open, extended), 0: pulling in (clawed)
-    const wr = (k, f = 1) => nz(t * f + k, s + k) * act;
-    // root: up out of the ground, leaning into the claw, swaying, writhing
-    const lean = (a.lean0 + (cl > 0 ? 0.22 * reach * sm(0, 0.4, cl) : 0) + wr(1.1, 1.3) * 0.12) * (0.4 + 0.6 * rise);
-    const q = _q.setFromEuler(new THREE.Euler(lean * 0.8, wr(2.7, 0.9) * 0.35, a.tiltZ * 0.7 + wr(4.1, 1.1) * 0.12, 'YXZ'));   // (mostly upright: reaching up out of the fire)
+  // ---- ONE shared procedural claw cycle (user 20:02): slow, deliberate reach -> grab (fingers close) -> swipe / drag back ->
+  // release -> reach again, smooth easing, no jitter. Every arm plays it, offset only in phase / speed, so the pose is
+  // evaluated once per phase bucket per frame and shared by all arms in that bucket (instances of one animation).
+  cyclePose(ph) {
+    const R = this.rig, W = this._W || (this._W = Array.from({ length: NB }, () => new THREE.Matrix4()));
+    const e = (a, b, x) => sm(a, b, x);
+    // keys over the cycle: reach 0-0.4, grab 0.4-0.55, swipe back 0.55-0.85, release 0.85-1
+    const reach = e(0.0, 0.4, ph) * (1 - e(0.55, 0.85, ph));                     // 1 = extended forward
+    const grip = Math.max(e(0.4, 0.55, ph) * (1 - e(0.86, 1.0, ph)), 0);         // 1 = fingers closed
+    const sway = Math.sin(ph * Math.PI * 2) * 0.06;
+    const lean = 0.08 + 0.42 * reach - 0.1 * e(0.6, 0.85, ph) * (1 - e(0.9, 1.0, ph));
+    const q = _q.setFromEuler(new THREE.Euler(lean, sway, sway * 0.5, 'YXZ'));
     W[0].makeRotationFromQuaternion(q).multiply(R.A).multiply(R.L[0]);
     const rot = (i, ax, ang) => W[i].multiply(_m.makeRotationAxis(ax, ang));
-    rot(0, R.upperTw, wr(5.3) * 0.3);
-    let grip = cl > 0 ? (1 - reach) * sm(0, 0.3, cl) : 0.15 + 0.25 * (1 - rise);   // fingers clench as it pulls
-    if (this.dbg) grip = this.dbg.grip;
-    W[1].multiplyMatrices(W[0], R.L[1]); rot(1, R.elbow, -0.1 + 0.25 * (1 - rise) + 0.35 * (1 - reach) * sm(0, 0.3, cl) + wr(6.2, 1.6) * 0.18);
-    W[2].multiplyMatrices(W[1], R.L[2]); rot(2, R.wristAx, 0.05 + 0.35 * grip + wr(7.7, 2.0) * 0.22); rot(2, R.wristTw, wr(8.9, 1.4) * 0.35);
+    W[1].multiplyMatrices(W[0], R.L[1]); rot(1, R.elbow, 0.55 - 0.45 * reach + 0.15 * grip);
+    W[2].multiplyMatrices(W[1], R.L[2]); rot(2, R.wristAx, -0.15 * reach + 0.35 * grip);
     for (let d = 0; d < 5; d++) for (let k = 0; k < 3; k++) {
       const i = 3 + d * 3 + k, p = R.par[i];
       W[i].multiplyMatrices(W[p], R.L[i]);
-      const wave = Math.sin(ph - d * 0.35 - k * 0.2) * 0.5 + 0.5;   // fingers close in a ripple
-      const g = Math.min(1, grip * 0.8 + (cl > 0 ? (1 - wave) * 0.35 : 0)) * (d === 0 ? 0.6 : 1);
-      rot(i, R.curl[i], (k === 0 ? 0.9 : 1.15) * g + 0.12 + wr(9 + d + k, 2.6) * 0.12 - (1 - g) * 0.25 * (k === 0 ? 1 : 0));
-      if (k === 0 && d > 0) rot(i, R.spread[i], (d - 2.5) * 0.12 * (1 - g) * (1 + wr(11 + d) * 0.4));
+      const g = Math.min(1, grip * (1 + 0.08 * (4 - d))) * (d === 0 ? 0.6 : 1);   // the fingers close a touch before the thumb
+      rot(i, R.curl[i], (k === 0 ? 0.95 : 1.2) * g + 0.1 - (1 - g) * reach * 0.22 * (k === 0 ? 1 : 0));
+      if (k === 0 && d > 0) rot(i, R.spread[i], (d - 2.5) * 0.14 * (1 - g));
     }
+    const out = new Float32Array(NB * 16), jw = new Float32Array(NB * 3);
+    for (let i = 0; i < NB; i++) { _m.multiplyMatrices(W[i], R.S[i]).multiply(R.inv[i]).toArray(out, i * 16); _v.setFromMatrixPosition(W[i]).toArray(jw, i * 3); }
+    return { out, jw };
+  }
+  pose(a, t) {
+    const rise = ease(t / a.rise), cl = t - a.rise, burnT = Math.max(0, cl - a.claw) / a.burnDur;
+    const ph = (((Math.max(0, cl) * a.speed) / 1.5 + a.ph0) % 1 + 1) % 1;
+    const b = Math.round(ph * NBUCKET) % NBUCKET;
+    let P = this.cache.get(b); if (!P) { P = this.cyclePose(b / NBUCKET); this.cache.set(b, P); }
     const U = a.body.material.uniforms.uB.value;
-    for (let i = 0; i < NB; i++) { U[i].multiplyMatrices(W[i], R.S[i]).multiply(R.inv[i]); a.jw[i].setFromMatrixPosition(W[i]); }
+    for (let i = 0; i < NB; i++) { U[i].fromArray(P.out, i * 16); a.jw[i].fromArray(P.jw, i * 3); }
     return { rise, burnT };
   }
   update(dt, cam) {
-    this.time += dt; const T = this.time, gp = this.gp;
+    this.time += dt; const T = this.time, gp = this.gp; (this.cache || (this.cache = new Map())).clear();
     if (this.distGeo) { let any = false; for (const a of this.pool) { const on = a.live && a.g.visible; a.g.userData.dist.visible = on; any = any || (a.live && T >= a.t0); } this.distGeo.setDrawRange(0, any ? Infinity : 0); }
     for (const a of this.pool) {
       if (!a.live) continue;
@@ -293,7 +301,7 @@ export class GhostArms {
       const { rise, burnT } = this.pose(a, t);
       const sc = a.scale;
       // the root climbs out of the ground (shoulder stays buried), with a little heave
-      a.g.position.copy(a.pos); a.g.position.y += (-1.02 + 0.74 * rise + 0.03 * Math.sin(t * 3 + a.seed)) * this.rig.len * sc;
+      a.g.position.copy(a.pos); a.g.position.y += (-1.0 + 0.92 * rise) * this.rig.len * sc;   // shoulder ends just under the floor, on the crack's centre line
       a.g.rotation.set(0, a.yaw, 0); a.g.scale.set(a.mirror ? -sc : sc, sc, sc); a.g.visible = true;
       a.g.updateMatrixWorld(true);
       { const D = a.g.userData.dist; D.matrixAutoUpdate = false; D.matrix.copy(a.g.matrixWorld); }
@@ -309,7 +317,7 @@ export class GhostArms {
       gp.forceRed = false;
       const front = 1.05 - burnT * 1.25, M = a.g.matrixWorld, R = this.rig;
       // emission scales with the arm's size and its distance (the far arms along the path need far fewer points)
-      const dc = cam ? a.pos.distanceTo(cam.position) : 10, nearK = Math.min(1, 1.6 / (1 + dc / 12)) * (sc / 3.5) ** 2;
+      const dc = cam ? a.pos.distanceTo(cam.position) : 10, nearK = (1 - sm(7, 25, dc)) * (sc / 2.2);   // distance LOD: full streams <= 7 m, none by 25 m (the arm itself stays)
       a.emitAcc += dt * (burnT > 0 ? 1300 : 950) * fade * (0.5 + Math.random()) * nearK;
       let n = Math.floor(a.emitAcc); a.emitAcc -= n; n = Math.min(n, 200);
       const kz = Math.min(1.4, sc / 3);
@@ -319,7 +327,7 @@ export class GhostArms {
         else i = Math.random() < 0.35 ? (Math.random() * 3 | 0) : 3 + (Math.random() * 15 | 0);
         if (burnT > 0 && R.chainJ[i] > front + 0.05) continue;   // (nothing left up there)
         const c = R.kid[i]; const u = Math.random();
-        _v.copy(a.ww[i]); if (c >= 0) _v.lerp(a.ww[c], u); if (_v.y < a.pos.y + 0.05) continue;
+        _v.copy(a.ww[i]); if (c >= 0) _v.lerp(a.ww[c], u); if (_v.y < a.pos.y + 0.25 * Math.random()) continue;   // (none from the faded-out base)
         const av = new THREE.Vector3().copy(a.wv[i]); if (c >= 0) av.lerp(a.wv[c], u); av.multiplyScalar(0.8);
         const r = (i < 2 ? 0.06 : 0.025) * sc; _v.x += rnd(r); _v.y += rnd(r); _v.z += rnd(r);
         const q = Math.random();

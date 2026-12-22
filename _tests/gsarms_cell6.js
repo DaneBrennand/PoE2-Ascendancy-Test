@@ -37,6 +37,10 @@ export default async function (T) {
       await log('perf wall 0-2.5s', JSON.stringify(await perf(2.5)));
     } else {
       for (const t of [0.9, 1.6, 2.4]) { while (el() < t) await frame(); await shot('close_t' + t.toFixed(1), chest(1.2).addScaledVector(fwdV(), 4.5), 1.25, 4.2, 0.12); }
+      // low-angle close look at an arm's base (where it rises out of the crack)
+      { const A = G.fx.cx.splitFx.arms; const near = A.pool.filter((q) => q.live && A.time - q.t0 > q.rise + 0.2).sort((x, y) => x.pos.distanceTo(P.pos) - y.pos.distanceTo(P.pos))[0];
+        if (near) { G.photo.enter(); const ph = document.getElementById('photo'); if (ph) ph.style.display = 'none'; const Ph = G.photo; Ph.target.copy(near.pos).setY(near.pos.y + 0.35); Ph.dist = 2.0; Ph.pitch = 0.03; Ph.yaw = P.yaw + 1.5; Ph.updateCamera(); await frame(); await frame(); await frame(); await cap('armbase'); G.photo.exit(); await frame(); }
+        else await log('no arm for the base shot'); }
     }
     await sleep(4.5);
   };
