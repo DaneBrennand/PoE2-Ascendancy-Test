@@ -862,13 +862,15 @@ function frame(now) {
   // every renderer.render(scene) with autoUpdate on - the GTAO normal prepass and the motion-blur velocity pass each
   // redrew them. needsUpdate is cleared by three after the first scene render of the frame.
   if (!params.has('shadowall')) { renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true; }   // (?shadowall: old behaviour, A/B only)
-  blood.renderReflection([fx.gp.points]);
   updateLightPool(dt);
   if (--_sscsScan <= 0) { _sscsScan = 90; scanContactShadows(); }
+  // (perf2) the blood mirror renders inside the once-per-frame matrix/skinning lock below (it used to run before it: one
+  // whole-scene world-matrix walk + every skeleton's bone texture upload extra per frame). ?reflold: before the lock.
+  const reflIn = _mwOnce && !params.has('reflold') && !debugView.active; if (!reflIn) blood.renderReflection([fx.gp.points]);
   if (debugView.active) debugView.render();
   else if (_mwOnce) {   // (perf) see _skelLock: world matrices + skinning matrices once for all the composer's scene renders
     scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate = false; _skelLock = ++_skelFrame;
-    try { composer.render(); } finally { scene.matrixWorldAutoUpdate = true; _skelLock = 0; }
+    try { if (reflIn) blood.renderReflection([fx.gp.points]); composer.render(); } finally { scene.matrixWorldAutoUpdate = true; _skelLock = 0; }
   } else composer.render();
   if (window.__afterRender) window.__afterRender();   // autotest frame capture (inert otherwise)   // F4: material-ID / mesh-ID / normals / lighting / wireframe
 }
