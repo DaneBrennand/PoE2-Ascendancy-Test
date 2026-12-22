@@ -14,7 +14,7 @@ import { DISTORT_SCENE, DIST_DEPTH } from './fx.js';
 
 const v3 = (c, k = 1) => `vec3(${c.map((x) => (x * k).toFixed(4)).join(', ')})`;
 const NB = 18;   // rig joints
-const POOL = 10;
+const POOL = 40;   // (20:00: smaller arms along the whole fissure; the oldest is reused if they ever run out)
 
 const NOISE = /* glsl */`
   vec3 ga_h33(vec3 p){ p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx) * 2.0 - 1.0; }
@@ -308,7 +308,9 @@ export class GhostArms {
       // few flipbook licks, embers; while it burns away the emission gathers at the burn front
       gp.forceRed = false;
       const front = 1.05 - burnT * 1.25, M = a.g.matrixWorld, R = this.rig;
-      a.emitAcc += dt * (burnT > 0 ? 1300 : 950) * fade * (0.5 + Math.random());
+      // emission scales with the arm's size and its distance (the far arms along the path need far fewer points)
+      const dc = cam ? a.pos.distanceTo(cam.position) : 10, nearK = Math.min(1, 1.6 / (1 + dc / 12)) * (sc / 3.5) ** 2;
+      a.emitAcc += dt * (burnT > 0 ? 1300 : 950) * fade * (0.5 + Math.random()) * nearK;
       let n = Math.floor(a.emitAcc); a.emitAcc -= n; n = Math.min(n, 200);
       const kz = Math.min(1.4, sc / 3);
       for (let k = 0; k < n; k++) {

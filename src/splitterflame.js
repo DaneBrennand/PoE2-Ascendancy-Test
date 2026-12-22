@@ -205,13 +205,14 @@ export class SplitterFlame {
     for (let i = 0; i < nT; i++) q.tg.push({ a: rnd(0.3), s: rnd(0.16), w: 0.55 + Math.random() * 0.5, h: 2.4 + Math.random() * 1.0, rate: 18 + Math.random() * 14, ph: Math.random() * 6.28, mir: Math.random() < 0.5 ? 1 : 0, lean: rnd(0.06), seed: Math.random(), dt: Math.random() * 0.08 });
     // ghost arms claw up out of the wall, staggered along its first stretch
     const A = w.gsArms || (w.gsArms = { n: 0, next: 0.9 + Math.random() * 0.8, side: Math.random() < 0.5 ? 1 : -1 });
-    if (u >= A.next && u < 20 && A.n < 10) {
-      A.next = u + 1.2 + Math.random() * 1.1; A.n++; A.side = -A.side;
-      const off = A.side * (0.18 + Math.random() * 0.3);
+    if (u >= A.next) {   // along the whole path (20:00)
+      A.next = u + 1.5 + Math.random() * 1.0; A.n++; if (Math.random() < 0.75) A.side = -A.side;
+      const off = A.side * (0.1 + Math.random() * 0.25);
       const p = q.p.clone().addScaledVector(q.side, off);
       const yw = rnd(0.7); const f = q.side.clone().multiplyScalar(A.side); const c = Math.cos(yw), s = Math.sin(yw);
       const face = new THREE.Vector3(f.x * c - f.z * s, 0, f.x * s + f.z * c);
-      this.arms.spawn(p, face, { scale: 3.2 + Math.random() * 1.2, mirror: Math.random() < 0.5, delay: 0.05 + Math.random() * 0.45 + u * 0.012, life: 2.6 + Math.random() * 0.8 });
+      this.arms.spawn(p, face, { scale: 1.6 + Math.random() * 0.6, mirror: Math.random() < 0.5, delay: 0.05 + Math.random() * 0.4 + u * 0.03,   // staggered: they claw up in a wave behind the opening cut
+         life: 2.6 + Math.random() * 0.8 });
     }
   }
   // per-frame particle emission for one burning point (corruption.updateWall's bone branch): random positions over the
