@@ -1,10 +1,32 @@
 // Berserk afterimages (NieR-style): while moving fast, real posed copies of the character are left along the path.
 // Each copy is a frozen snapshot of the live skinned pose (bone matrices copied into its own skeleton, so it shares the
 // character's geometry at zero extra skinning cost), drawn as a flat blood-red silhouette that smears and warps along
-// the motion with noise and dissolves away like light.
+// the motion with organic 3D noise and erodes away in soft wisps.
 import * as THREE from 'three';
 
 const SLOTS = 10;
+
+// 3D simplex noise (Ashima / Gustavson, permutation polynomial: no visible period) + a tilted frame so no lattice
+// direction lines up with the world's horizontals
+const NOISE = /* glsl */ `
+  const mat3 GROT = mat3(0.00, 0.80, 0.60, -0.80, 0.36, -0.48, -0.60, -0.48, 0.64);
+  vec4 gperm(vec4 x){ return mod((x * 34.0 + 1.0) * x, 289.0); }
+  float gn(vec3 v){
+    vec3 i = floor(v + dot(v, vec3(1.0 / 3.0))), x0 = v - i + dot(i, vec3(1.0 / 6.0));
+    vec3 g = step(x0.yzx, x0.xyz), l = 1.0 - g, i1 = min(g, l.zxy), i2 = max(g, l.zxy);
+    vec3 x1 = x0 - i1 + 1.0 / 6.0, x2 = x0 - i2 + 1.0 / 3.0, x3 = x0 - 0.5;
+    i = mod(i, 289.0);
+    vec4 p = gperm(gperm(gperm(i.z + vec4(0.0, i1.z, i2.z, 1.0)) + i.y + vec4(0.0, i1.y, i2.y, 1.0)) + i.x + vec4(0.0, i1.x, i2.x, 1.0));
+    vec4 j = p - 49.0 * floor(p / 49.0), gx = floor(j / 7.0), gy = floor(j - 7.0 * gx);
+    vec4 x = (gx * 2.0 + 0.5) / 7.0 - 1.0, y = (gy * 2.0 + 0.5) / 7.0 - 1.0, h = 1.0 - abs(x) - abs(y);
+    vec4 b0 = vec4(x.xy, y.xy), b1 = vec4(x.zw, y.zw), sh = -step(h, vec4(0.0));
+    vec4 a0 = b0.xzyw + (floor(b0) * 2.0 + 1.0).xzyw * sh.xxyy, a1 = b1.xzyw + (floor(b1) * 2.0 + 1.0).xzyw * sh.zzww;
+    vec3 p0 = vec3(a0.xy, h.x), p1 = vec3(a0.zw, h.y), p2 = vec3(a1.xy, h.z), p3 = vec3(a1.zw, h.w);
+    vec4 nr = 1.79284291400159 - 0.85373472095314 * vec4(dot(p0, p0), dot(p1, p1), dot(p2, p2), dot(p3, p3));
+    vec4 m = max(0.6 - vec4(dot(x0, x0), dot(x1, x1), dot(x2, x2), dot(x3, x3)), 0.0); m *= m;
+    return 42.0 * dot(m * m, nr * vec4(dot(p0, x0), dot(p1, x1), dot(p2, x2), dot(p3, x3)));
+  }
+  vec3 gn3(vec3 p){ return vec3(gn(p), gn(p + vec3(31.4, 17.1, 5.7)), gn(p + vec3(8.3, 47.2, 23.9))); }`;
 
 export class Afterimages {
   constructor(char, scene) {
@@ -17,29 +39,36 @@ export class Afterimages {
       mat.onBeforeCompile = (sh) => {
         Object.assign(sh.uniforms, uni);
         sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
-          uniform float uTime, uSmear, uSeed; uniform vec3 uDir; varying vec3 vGP;
-          float gh(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-          float gn(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
-            return mix(mix(mix(gh(i), gh(i + vec3(1,0,0)), f.x), mix(gh(i + vec3(0,1,0)), gh(i + vec3(1,1,0)), f.x), f.y),
-                       mix(mix(gh(i + vec3(0,0,1)), gh(i + vec3(1,0,1)), f.x), mix(gh(i + vec3(0,1,1)), gh(i + vec3(1,1,1)), f.x), f.y), f.z); }`)
+          uniform float uTime, uSmear, uSeed; uniform vec3 uDir; varying vec3 vGP, vGN, vGV;
+          ${NOISE}`)
           .replace('#include <project_vertex>', `
           vec4 wpos = modelMatrix * vec4(transformed, 1.0);
-          // smear: horizontal bands of the silhouette slide back along the motion by different amounts, warping like light
-          float band = gn(vec3(wpos.y * 7.0, uSeed, uTime * 3.0));
-          wpos.xyz -= uDir * uSmear * (0.25 + 0.75 * band);
-          wpos.x += (gn(wpos.xyz * 4.0 + uTime * 2.0) - 0.5) * uSmear * 0.12;
+          // smear: every point of the silhouette trails back along the motion by its own smoothly varying amount (warped
+          // 3D simplex noise in a tilted frame: no bands, no repeats), with a slow organic drift across the motion
+          vec3 q = GROT * wpos.xyz + uSeed * vec3(7.13, 3.71, 5.29);
+          vec3 w = gn3(q * 0.9 + vec3(0.0, -uTime * 0.7, uTime * 0.3));
+          float amt = 0.78 * gn(q * 1.15 + w * 0.35 + uTime * 0.9) + 0.22 * gn(GROT * q * 2.3 + w * 0.5 - uTime * 1.3);
+          wpos.xyz -= uDir * uSmear * (0.6 + 0.5 * amt);
+          wpos.xyz += (w - uDir * dot(w, uDir)) * uSmear * 0.08;
           vGP = wpos.xyz;
           transformed = (inverse(modelMatrix) * wpos).xyz;
-          #include <project_vertex>`);
+          #include <project_vertex>
+          vGN = transformedNormal; vGV = -mvPosition.xyz;`);
         sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-          uniform float uFade, uTime, uSeed; varying vec3 vGP;
-          float gh(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }`)
+          uniform float uFade, uTime, uSeed; varying vec3 vGP, vGN, vGV;
+          ${NOISE}`)
           .replace('#include <opaque_fragment>', `
-          float scan = 0.75 + 0.25 * sin(vGP.y * 90.0 + uTime * 30.0);                       // faint light-interference bands
-          float dis = gh(floor(vGP * 38.0) + uSeed);                                         // dissolves into fragments as it fades
+          // dissolve: domain-warped fractal noise eats the copy away in soft wisps; grazing (silhouette) angles erode first
+          vec3 q = GROT * vGP + uSeed * vec3(3.17, 9.41, 1.93);
+          vec3 w = gn3(q * 2.0 + vec3(uTime * 0.8, -uTime * 1.3, 0.0));
+          vec3 r = q * 3.6 + w * 0.8 + vec3(0.0, -uTime * 1.6, uTime * 0.7);
+          float f = 0.66 * gn(r) + 0.25 * gn(GROT * r * 2.13) + 0.09 * gn(r.zxy * 4.37);
+          float n = clamp(0.5 + 0.75 * f, 0.0, 1.0);
           float life = clamp(uFade / 0.42, 0.0, 1.0);   // 1 = fresh, 0 = gone (dissolve driven by life, opacity by uFade)
-          float a = uFade * smoothstep(1.0 - life * 1.25, 1.0 - life * 1.25 + 0.2, dis) * scan;
-          if (a < 0.01) discard;
+          float edge = smoothstep(0.05, 0.65, abs(dot(normalize(vGN), normalize(vGV))));
+          float th = mix(1.0, -0.36, life);
+          float a = uFade * smoothstep(th, th + 0.62, n - (1.0 - edge) * 0.45) * (0.8 + 0.22 * w.x + 0.14 * f);
+          if (a < 0.006) discard;
           gl_FragColor = vec4(outgoingLight * 1.6, a);`);
       };
       // depth pre-pass with the identical (smeared) geometry: each afterimage then shades only its front-most surface,

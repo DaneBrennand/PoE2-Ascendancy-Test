@@ -87,6 +87,7 @@ const COMMON = /* glsl */`
     else if (kind > 3.5 && kind < 4.5) { sc = 0.9; ts = 0.4; amp = 1.0 + age * 1.4; drag = 2.6; off = vec3(21.1); extra = vec3(0.0, -0.4, 0.0); }   // dust: heavy, hugging the floor
     if (kind > 4.05 && kind < 4.1) { sc = 1.1; ts = 0.8; amp = 2.4 + age * 2.6; drag = 1.6; off = vec3(31.7); extra = vec3(0.0, 0.2, 0.0); }   // 4.07 wind: light, carried by a smooth curl flow into coherent swirling gusts
     else if (kind > 2.5 && kind < 3.5) { v += vec3(0.0, -9.8, 0.0) * dt; v *= exp(-(fract(kind) > 0.1 ? 1.1 : 0.4) * dt); return v; }   // blood; 3.25 hot metal spark (ballistic, a little air drag)
+    if (kind > 12.1 && kind < 12.5) { amp = 0.25; drag = 9.0; extra = vec3(0.0, 0.5, 0.0); }   // 12.25: a flame clinging to a burning surface (the Ascension's outfit): licks in place, never travels - only its embers drift
     if (kind > 8.5 && kind < 9.5) {   // liquid inflow: damped spring toward the nearest blade point, turbulence strongest far out
       vec3 to = nearestOnBlades(P.xyz) - P.xyz; float d = length(to);
       v += to * (14.0 / (0.25 + d)) * dt; amp += d * 2.0; drag += 6.0 / (0.3 + d);
@@ -216,7 +217,8 @@ export class GPUParticles {
             }
           } else if (kind < 5.5) { c = vec3(0.0); a = 0.0; stretch = 0.0;
           } else if (kind > 22.5) { // blood mist (the ascension's gore burst): a fine arterial-red spray that billows, darkens and sinks
-            c = mix(vec3(0.09, 0.003, 0.005), vec3(0.025, 0.002, 0.003), smoothstep(0.0, 0.35, age)); a = smoothstep(0.0, 0.05, age) * (1.0 - smoothstep(0.25, 1.0, age)) * 1.6;   // dark arterial, never a pink glow stretch = 0.02; size *= 0.8 + age * 1.2;
+            c = mix(vec3(0.09, 0.003, 0.005), vec3(0.025, 0.002, 0.003), smoothstep(0.0, 0.35, age)); if (fract(kind) > 0.1) c *= 0.3;   // 23.25: the revert's in-swirling blood mist - darker still (self-lit: it read as glowing crimson in a dark room)
+            a = smoothstep(0.0, 0.05, age) * (1.0 - smoothstep(0.25, 1.0, age)) * 1.6;   // dark arterial, never a pink glow stretch = 0.02; size *= 0.8 + age * 1.2;
           } else if (kind > 20.5) { // frost mote: ice-white glint cooling to glacial blue, twinkling
             float tw = 0.55 + 0.9 * fract(sin(seed * 63.1 + floor(age * 18.0 + seed * 5.0) * 7.3) * 4375.5);
             c = mix(vec3(2.7, 3.2, 3.3), vec3(0.25, 1.45, 1.6), smoothstep(0.0, 0.5, age)) * 0.24 * tw;   // bone-form cyan
