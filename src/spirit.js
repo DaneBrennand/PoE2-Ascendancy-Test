@@ -7,6 +7,7 @@
 // Everything fades out as the Berserk transformation takes over (bone = 1 - bz.k).
 import * as THREE from 'three';
 import { ghostArr, ghostHex } from './theme.js';
+import { GF } from './ghostflame.js';
 const GHOST_LIGHT = ghostHex(0x3cf2ff), EYE_O = ghostArr(0.22, 2.05, 2.2), EYE_I = ghostArr(0.25, 1.5, 2.3);   // socket glow on the GHOST palette
 
 const GLOW_VS = 'varying vec3 vN; varying vec3 vV; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vN = normalize(mat3(modelMatrix) * normal); vV = cameraPosition - w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }';
@@ -68,6 +69,7 @@ export class Spirit {
       // into long streaks across the screen
       const v = e.prev && dt > 1e-4 ? e.p.clone().sub(e.prev).divideScalar(dt) : new THREE.Vector3(); e.prev = e.p.clone();
       if (v.length() > 3) v.setLength(3);
+      const kf = 1 / (1 + v.length() / 1.2);   // fast head (roll / dash): eye streams shorter + sparser
       // wisps leave through the socket opening (not the skull): born at the rim, eased out along the face, then rise.
       // Each is born across the socket at a random sub-frame offset with a loose, mostly rising velocity, so they gather
       // into a soft rising veil; a tight fast forward jet strung them out into bright dotted streaks off the head.
@@ -80,8 +82,13 @@ export class Spirit {
         for (let k = this.rate('rw' + i, 16 * ready, dt); k > 0; k--) {
           const vv = wispV(0.15); gp.emit(born(vv, 0.02), vv, 0.6 + Math.random() * 0.6, 15.25, 0.0012 + Math.random() * 0.0012);
         }
-        for (let k = this.rate('ew' + i, 15 * bone * (1 - (bz.eyeK || 0)), dt); k > 0; k--) {
-          const vv = wispV(0.15); gp.emit(born(vv, 0.02), vv, 0.6 + Math.random() * 0.6, 13.25, 0.0011 + Math.random() * 0.0011);
+        for (let k = this.rate('ew' + i, 15 * bone * kf * (1 - (bz.eyeK || 0)), dt); k > 0; k--) {
+          const vv = wispV(0.15 * kf); gp.emit(born(vv, 0.02), vv, (0.6 + Math.random() * 0.6) * (0.35 + 0.65 * kf), 13.25, 0.0011 + Math.random() * 0.0011);   // (21:24: short-lived while the head moves fast)
+        }
+        for (let k = this.rate('gf' + i, 46 * bone * kf * (1 - (bz.eyeK || 0)), dt); k > 0; k--) {   // GHOSTFLAME (21:24): a short subtle glow stream off each socket (~10-25 cm), born just in front of
+          // the socket, drifting back / up off the head; shorter and dimmer while the head moves fast (never smeared across the body)
+          const vv = v.clone().multiplyScalar(-0.04).addScaledVector(out, -0.06 - Math.random() * 0.06).add(new THREE.Vector3((Math.random() - 0.5) * 0.05, 0.14 + Math.random() * 0.14, (Math.random() - 0.5) * 0.05));
+          GF.tongue(gp, born(vv, 0.01), vv, { n: 5, len: 0.02, life: (0.14 + Math.random() * 0.12) * (0.4 + 0.6 * kf), size: 0.001 + Math.random() * 0.0006, jitter: 0.02 });
         }
         for (let k = this.rate('er' + i, 5 * ready, dt); k > 0; k--) {   // Berserk ready: a few smouldering red embers (14.25: deep red, never white-hot) rise from the sockets
           const vv = v.clone().multiplyScalar(-0.1).addScaledVector(out, 0.06 + Math.random() * 0.08).add(new THREE.Vector3((Math.random() - 0.5) * 0.12, 0.12 + Math.random() * 0.16, (Math.random() - 0.5) * 0.12));

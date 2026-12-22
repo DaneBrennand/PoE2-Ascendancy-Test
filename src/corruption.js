@@ -3,6 +3,8 @@
 // Every material is created once up-front and every light is pooled: nothing here triggers shader recompiles.
 import * as THREE from 'three';
 import { themeShader, themeColor, THEME, elementRed, ELEMENT, ghostArr, ghostHex } from './theme.js';
+import { GF_GLSL, GF, GhostRibbons } from './ghostflame.js';
+import { DISTORT_SCENE } from './fx.js';   // (circular import: only read in the constructor, after fx.js has evaluated)
 const THEME_RED = () => elementRed();
 
 // AgX desaturates very bright reds toward pink/white, so corruption colours stay deep and saturated; bloom carries the glow
@@ -153,10 +155,28 @@ class Flares {
 }
 
 // ------------------------------------------------------------------ energy waves (crescents)
-const WAVE_FS = `uniform float uFade; uniform float uTime; uniform float uAlive[12]; varying vec2 vUv;
+const WAVE_FS = `uniform float uFade; uniform float uTime; uniform float uAlive[12]; uniform float uGF, uSeed; varying vec2 vUv; varying vec3 vWp;
   float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
   float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
+  ${GF_GLSL}
   void main(){
+    if (uGF > 0.5) {
+      // GHOSTFLAME crescent (bone-form Unleash / sword-art waves, 18:52): a roaring sheet of cold fire - tongues rooted
+      // along the leading edge stream back over the blade toward its trailing edge, curling and licking, ragged; the
+      // glow copy (uSeed 1, larger) adds a second, offset sheet of licks peeling off ahead of and around it
+      float fsx = clamp(vUv.x * 12.0 - 0.5, 0.0, 11.0); int j0 = int(floor(fsx)); int j1 = min(j0 + 1, 11);
+      float aliveG = mix(uAlive[j0], uAlive[j1], smoothstep(0.0, 1.0, fract(fsx)));
+      float alongG = pow(max(sin(3.14159 * vUv.x), 0.0), 0.55);
+      float y = (1.0 - vUv.y) * (0.95 + 0.5 * (1.0 - alongG)) - 0.04;
+      vec2 bc = gfFireS(vUv.x * 16.0 + uSeed * 37.0, max(y, 0.0), uTime * 1.25 + uSeed * 3.0, 0.0, 4.0);
+      bc *= smoothstep(0.0, 0.25, alongG) * smoothstep(0.0, 0.6, aliveG + (bc.x - 0.5) * 0.3);
+      float hG = bc.x;
+      vec3 fnr = normalize(cross(dFdx(vWp), dFdy(vWp))); float face = smoothstep(0.12, 0.55, abs(dot(fnr, normalize(cameraPosition - vWp))));   // grazing: the flat crescent fades (the ribbons carry it)
+      bc *= face;
+      vec3 c = gfColor(bc) * uFade * 0.5;
+      gl_FragColor = vec4(c, clamp(smoothstep(0.0, 0.7, hG) * 0.22 * uFade, 0.0, 1.0));
+      return;
+    }
     float along = pow(max(sin(3.14159 * vUv.x), 0.0), 0.7);
     float e = vUv.y;                                     // 1 = leading (convex) edge
     float flow = n2(vec2(vUv.x * 14.0 - uTime * 9.0, e * 5.0 + uTime * 3.0)) * 0.6 + n2(vec2(vUv.x * 33.0 + uTime * 6.0, e * 11.0)) * 0.4;
@@ -189,15 +209,15 @@ export class Corruption {
     }
     this.waveGeo = new THREE.BufferGeometry(); this.waveGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); this.waveGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); this.waveGeo.setIndex(idx);
     const wm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, side: THREE.DoubleSide,
-      uniforms: { uFade: { value: 0 }, uTime: { value: 0 }, uAlive: { value: new Array(12).fill(1) } },
-      vertexShader: `uniform float uTime; varying vec2 vUv;
+      uniforms: { uFade: { value: 0 }, uTime: { value: 0 }, uAlive: { value: new Array(12).fill(1) }, uGF: { value: 0 }, uSeed: { value: 0 } },
+      vertexShader: `uniform float uTime; varying vec2 vUv; varying vec3 vWp;
         float hh(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
         float nn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(hh(i),hh(i+vec2(1,0)),f.x),mix(hh(i+vec2(0,1)),hh(i+vec2(1,1)),f.x),f.y); }
         void main(){ vUv = uv; vec3 p = position;
           // the blade of energy churns: its surface ripples and its trailing edge tears back
           p.z += (nn(vec2(uv.x * 6.0, uTime * 5.0)) - 0.5) * 0.18 * (1.0 - uv.y * 0.5);
           p.x -= nn(vec2(uv.x * 9.0 + 3.0, uTime * 7.0)) * 0.12 * (1.0 - uv.y);
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }`, fragmentShader: WAVE_FS });
+          vWp = (modelMatrix * vec4(p, 1.0)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }`, fragmentShader: WAVE_FS });
     this.wavePool = [];
     for (let i = 0; i < 6; i++) {
       const m = new THREE.Mesh(this.waveGeo, wm.clone()); m.visible = false; m.frustumCulled = false; m.userData.noVelocity = true; scene.add(m);
@@ -206,6 +226,9 @@ export class Corruption {
       this.wavePool.push({ m, glow, light, live: false });
     }
     this.waves = [];
+    // GHOSTFLAME ribbons (the approved swing method, 20:27): 7 per wave slot streaming off the crescent's edge, 32 per nova ring
+    this.gfWave = new GhostRibbons(scene, { n: 6 * 7, cols: 36, life: 0.7, width: 0.15, rise: 0.5, billow: 0.9, intensity: 0.6, distortScene: DISTORT_SCENE });
+    this.gfNova = new GhostRibbons(scene, { n: 112, cols: 8, life: 1.0, width: 0.13, rise: 0.3, billow: 0.75, intensity: 1.5, distortScene: DISTORT_SCENE, soft: 0.1 });
     // slash marks at hit points (thin crescents that flash and fade)
     this.marks = [];
     for (let i = 0; i < 6; i++) { const m = new THREE.Mesh(this.waveGeo, wm.clone()); m.visible = false; m.frustumCulled = false; m.userData.noVelocity = true; scene.add(m); this.marks.push({ m, t: 1, dur: 1 }); }
@@ -213,7 +236,8 @@ export class Corruption {
     // bone form re-lights all of this as cyan ghostfire (theme.js); Berserk keeps the authored blood red
     for (const o of [this.bolts.mesh, ...this.shells.pool.map((p) => p.m), ...this.flares.pool.map((p) => p.m), ...this.wavePool.flatMap((p) => [p.m, p.glow]), ...this.marks.map((k) => k.m)]) themeShader(o.material);
     for (const pl of [...this.shells.pool, ...this.flares.pool]) { pl.el = { value: 0 }; pl.m.material.uniforms.uThemeRed = pl.el; }   // explosions keep the element they were born with
-    for (const sl of this.wavePool) { sl.el = { value: 0 }; sl.m.material.uniforms.uThemeRed = sl.el; sl.glow.material.uniforms.uThemeRed = sl.el; }   // per-blade element (set at launch, before any compile matters: the object is fixed from here on)
+    for (const sl of this.wavePool) { sl.el = { value: 0 }; sl.m.material.uniforms.uThemeRed = sl.el; sl.glow.material.uniforms.uThemeRed = sl.el; }
+    for (const sl of this.wavePool) { sl.gf = { value: 0 }; sl.m.material.uniforms.uGF = sl.gf; sl.glow.material.uniforms.uGF = sl.gf; sl.glow.material.uniforms.uSeed.value = 1; }   // ghostflame look: bone-form travelling waves only (never the World Splitter's ground waves: gsarms owns those)   // per-blade element (set at launch, before any compile matters: the object is fixed from here on)
   }
 
   // ---- travelling energy wave released along the blade swing
@@ -235,6 +259,8 @@ export class Corruption {
     w.p0 = m.position.clone().addScaledVector(fwd, -0.5);   // the blade's impact point (where the rend's scar starts)
     slot.w = w; this.waves.push(w);
     slot.el.value = w.red ? 1 : 0;   // the blade keeps the element it was launched in
+    w.gf = !w.red && !groundRun && !rend; slot.gf.value = 0;   // (20:40) the crisp crescent blade stays as the core (its own shader); the ghostflame is layered on it
+    { const si = this.wavePool.indexOf(slot); for (let j = 0; j < 7; j++) this.gfWave.cut(si * 7 + j); }
     if (groundRun) this.startCut(w);
     if (!quiet) { this.fx.flashLight(m.position, 0xff3a18, 10 * power, 6, 0.18); this.fx.addShake(0.08 * power); }
     for (let i = 0; i < (quiet ? 2 : 6); i++) this.boltAlong(w, 0.3);
@@ -488,8 +514,8 @@ export class Corruption {
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aUE', new THREE.Float32BufferAttribute(au, 2)); g.setIndex(idx);
       const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide,
         blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
-        uniforms: { uFade: { value: 0 }, uTime: { value: 0 }, uR: { value: 1 }, uThick: { value: 1 }, uAlive: { value: new Array(48).fill(1) } },
-        vertexShader: `uniform float uTime, uR, uThick; attribute vec2 aUE; varying vec2 vUv;
+        uniforms: { uFade: { value: 0 }, uTime: { value: 0 }, uR: { value: 1 }, uThick: { value: 1 }, uAlive: { value: new Array(48).fill(1) }, uGF: { value: 0 }, uGH: { value: 1.2 }, uGY: { value: -0.93 }, uPer: { value: 96 } },
+        vertexShader: `uniform float uTime, uR, uThick, uGF, uGH, uGY; attribute vec2 aUE; varying vec2 vUv;
           float hh(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
           float nn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(hh(i),hh(i+vec2(1,0)),f.x),mix(hh(i+vec2(0,1)),hh(i+vec2(1,1)),f.x),f.y); }
           void main(){
@@ -498,11 +524,30 @@ export class Corruption {
             float tearN = nn(cs * 4.0 + vec2(uTime * 7.0, 3.0));          // the trailing edge tears back, the body churns
             float r = uR - (1.0 - e) * uThick * (1.0 + tearN * 0.45);
             float y = (nn(cs * 6.0 + vec2(uTime * 5.0, 9.0)) - 0.5) * 0.22 * (1.0 - e * 0.5) + (1.0 - e) * (1.0 - e) * 0.18;
+            if (uGF > 0.5) {   // GHOSTFLAME: the ring stands up as a burning wall of fire on the floor - rows climb from the ground (e 0)
+              // to the flame tips (e 1), leaning out a little with the expansion and swaying with a slow wind
+              float sway = (nn(cs * 3.0 + vec2(uTime * 1.3, 4.0)) - 0.5);
+              r = uR - 0.1 + e * (0.22 + 0.2 * sway) * uGH; y = uGY + e * uGH;
+            }
             gl_Position = projectionMatrix * modelViewMatrix * vec4(sin(a) * r, y, cos(a) * r, 1.0); }`,
-        fragmentShader: `uniform float uFade, uTime; uniform float uAlive[48]; varying vec2 vUv;
+        fragmentShader: `uniform float uFade, uTime, uGF, uPer; uniform float uAlive[48]; varying vec2 vUv;
           float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
           float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
+          ${GF_GLSL}
           void main(){
+            if (uGF > 0.5) {
+              // GHOSTFLAME nova (bone: the Ascension's nova + the X skill's small nova, 18:52): a ring OF FIRE - upright licking
+              // tongues all round (periodic: no seam), a hot solid root burning along the floor, tips breaking into licks
+              float fsg = vUv.x * 48.0; int g0 = int(floor(fsg)); float alg = 1.0;
+              for (int i = 0; i < 48; i++) { if (i == g0) alg = mix(uAlive[i], uAlive[i == 47 ? 0 : i + 1], smoothstep(0.0, 1.0, fract(fsg))); }
+              float per = uPer;   // tongues round the ring (even; set per nova at launch)
+              vec2 bc = gfFireS(vUv.x * per, vUv.y, uTime * 1.35, per, 4.0);
+              bc *= smoothstep(0.0, 0.6, alg + (bc.x - 0.5) * 0.3) * (1.0 - smoothstep(0.85, 1.0, vUv.y));
+              float hN = bc.x;
+              vec3 c = gfColor(bc) * uFade * 0.9;
+              gl_FragColor = vec4(c, clamp(smoothstep(0.0, 0.7, hN) * 0.25 * uFade, 0.0, 1.0));
+              return;
+            }
             float e = vUv.y; vec2 cs = vec2(cos(vUv.x * 6.2831853), sin(vUv.x * 6.2831853));   // periodic: no seam
             float flow = n2(cs * 9.0 + vec2(-uTime * 9.0, e * 5.0 + uTime * 3.0)) * 0.6 + n2(cs * 21.0 + vec2(uTime * 6.0, e * 11.0)) * 0.4;
             float body = smoothstep(0.0, 0.55, e) * (0.35 + flow * 0.9);
@@ -539,7 +584,9 @@ export class Corruption {
     const S = { c: center.clone(), g: groundY, R: 0.6, speed: 17, Rmax: 22, t: 0, player, alive, hit: new Set(), lastBurst: -9, red: el.value > 0.5,
       mesh, mini: !!mini, thick: 1, dens: 1, dmg: 165, push: 8, xp: 1, ...(mini || {}) };
     S.red = el.value > 0.5;
+    { const U = mesh.material.uniforms; U.uGF.value = 0; U.uPer.value = S.mini ? 56 : 120; }   // (20:39) the defined blade ring stays the core; ghostflame ribbons are layered on it (ringStep)
     if (mini) this.miniS = S; else this.novaS = S;
+    for (let j = 0; j < (S.mini ? 48 : 64); j++) this.gfNova.cut((S.mini ? 0 : 48) + j);
     mesh.position.copy(center); mesh.visible = true;
     return S;
   }
@@ -551,7 +598,8 @@ export class Corruption {
     n.t += dt; const R0 = n.R; n.R += n.speed * dt * (1 - 0.35 * n.R / n.Rmax);   // decelerates slightly as it spreads
     const k = n.R / n.Rmax, fade = Math.pow(Math.max(0, 1 - k), 1.3);
     const gp = this.fx.gp;
-    { const U = n.mesh.material.uniforms; U.uR.value = n.R; U.uThick.value = (0.35 + 0.65 * (1 - k)) * n.thick; U.uFade.value = fade; U.uTime.value = this.time; }
+    { const U = n.mesh.material.uniforms; U.uR.value = n.R; U.uThick.value = (0.35 + 0.65 * (1 - k)) * n.thick; U.uFade.value = n.red ? fade : Math.min(1, n.t / 0.06) * Math.pow(Math.max(0, 1 - k), 0.8); U.uTime.value = this.time;
+      U.uGY.value = n.g - n.c.y + 0.01; U.uGH.value = (n.mini ? 0.75 : 1.5) * (0.45 + 0.55 * Math.pow(Math.max(0, 1 - k), 0.6)) * (0.6 + 0.4 * Math.min(1, n.t / 0.12)); }
     if (gp) gp.forceRed = n.red;
     const per = Math.max(1, Math.round((7 * fade + 2) * (n.red ? 1 : 0.55) * n.dens));   // (ghost streaks re-light ~3.5x brighter than red: fewer, so the band reads the same)   // streaks riding and trailing the blade   // a dense band of bright streaks: thick at launch, thinning as it spreads
     for (let i = 0; i < 48; i++) {
@@ -563,7 +611,15 @@ export class Corruption {
         continue;
       }
       if (!gp) continue;
-      for (let j = 0; j < per; j++) {
+      if (!n.red && (i & 1) === 0) {   // dense caustic stream points riding the ring (distance LOD)
+        _v.set(n.c.x + Math.sin(a) * n.R, n.g + 0.3, n.c.z + Math.cos(a) * n.R);
+        const lod = 1 - THREE.MathUtils.smoothstep(this.camera.position.distanceTo(_v), 6, 22);
+        if (lod > 0.01) for (let q = 0, nq = Math.min(160, Math.floor(dt * 5200 * lod * fade * n.dens + Math.random())); q < nq; q++) {   // dense caustic stream points riding the ring
+          const aj = a + (Math.random() - 0.5) * (Math.PI * 2 / 24), rj = n.R - Math.random() * 0.35;
+          gp.emit(_w.set(n.c.x + Math.sin(aj) * rj, n.g + 0.05 + Math.random() * 0.5, n.c.z + Math.cos(aj) * rj), _u.set(Math.sin(aj) * n.speed * 0.12, 0.35, Math.cos(aj) * n.speed * 0.12), 0.5 + Math.random() * 0.5, 20.85, 0.0011 + Math.random() * 0.0008);
+        }
+      }
+      if (n.red) for (let j = 0; j < per; j++) {
         // spread through this sector and through the band the front swept this frame (continuous, no gaps or rings of dots)
         const aj = a + ((Math.random() - 0.5) / 48) * Math.PI * 2, rj = n.R - Math.random() * (0.3 + 0.8 * (1 - k)) * n.thick;   // spread through the blade's body
         const dir = new THREE.Vector3(Math.sin(aj), 0, Math.cos(aj));
@@ -593,6 +649,21 @@ export class Corruption {
         if (Math.random() < 0.5 * fade * dt * 60) gp.emit(p.clone().add(new THREE.Vector3(rnd(0.3), rnd(0.5) - 0.3, rnd(0.3))), new THREE.Vector3(Math.sin(a), 0.2, Math.cos(a)).multiplyScalar(n.speed * 0.35), 0.7 + Math.random() * 0.6, 21, 0.004 + Math.random() * 0.003);
       }
     }
+    if (!n.red) {   // GHOSTFLAME ring of fire: upright licking flame tongues standing all round the expanding ring (each a camera-facing
+      // ribbon around a vertical spine, rebuilt every frame: root at the floor, age growing up the tongue so it billows, curls and
+      // burns away at its tip), two staggered rows (radius / height / phase) for depth; soft against the floor
+      const NT = n.mini ? 48 : 64, base = n.mini ? 0 : 48, kk = Math.min(1, n.R / n.Rmax), W = Math.pow(Math.max(0, 1 - kk), 0.6) * Math.min(1, n.t / 0.06);
+      const H0 = (n.mini ? 0.75 : 1.25) * (0.55 + 0.45 * (1 - kk));
+      for (let j = 0; j < NT; j++) {
+        const row = j & 1, aa = (j + 0.5 * row + 0.35 * Math.sin(j * 2.7)) / NT * Math.PI * 2 + 0.05 * Math.sin(n.t * 1.3 + j);
+        const al = n.alive[Math.floor(((aa / (Math.PI * 2)) % 1 + 1) % 1 * 48)]; if (al <= 0) { this.gfNova.cut(base + j); continue; }
+        const rr = n.R - (row ? 0.35 : 0.08) * (n.mini ? 0.7 : 1), hgt = H0 * (0.6 + 0.5 * (0.5 + 0.5 * Math.sin(j * 1.9 + n.t * 2.3))) * (row ? 0.75 : 1);
+        const pts = [], ages = [], arcs = [];
+        for (let q = 0; q < 8; q++) { const u = q / 7;
+          pts.push(new THREE.Vector3(n.c.x + Math.sin(aa) * (rr + u * 0.12 * hgt), n.g + 0.02 + u * hgt, n.c.z + Math.cos(aa) * (rr + u * 0.12 * hgt))); ages.push(0.04 + 0.5 * u); arcs.push(j * 3.1 + u * hgt * 2.0 - n.t * 2.0); }
+        this.gfNova.setStrip(base + j, pts, ages, arcs, W);
+      }
+    }
     if (world) for (const d of world.dummies) {
       if (n.hit.has(d)) continue;
       const dist = Math.hypot(d.pos.x - n.c.x, d.pos.z - n.c.z);
@@ -607,7 +678,7 @@ export class Corruption {
       }
     }
     if (gp) gp.forceRed = null;
-    if (k >= 1 || n.alive.every((x) => x <= 0)) { if (n.mini) this.miniS = null; else this.novaS = null; n.mesh.visible = false; }
+    if (k >= 1 || n.alive.every((x) => x <= 0)) { if (n.mini) this.miniS = null; else this.novaS = null; n.mesh.visible = false; for (let j = 0; j < (n.mini ? 48 : 64); j++) this.gfNova.cut((n.mini ? 0 : 48) + j); }
   }
   // the small (X) nova striking something: a tight burst of fine crackle points in its element, nothing round or soft
   miniHitFx(pos, red, fade) {
@@ -802,6 +873,7 @@ export class Corruption {
 
   update(dt, world) {
     this.updateNova(dt, world);
+    this.gfWave.update(dt); this.gfNova.update(dt);
     this.time += dt;
     const gpF = this.fx.gp;
     for (const w of [...this.waves]) {
@@ -813,8 +885,31 @@ export class Corruption {
       m.material.uniforms.uFade.value = fade; m.material.uniforms.uTime.value = this.time;
       w.slot.glow.material.uniforms.uFade.value = fade * 0.35; w.slot.glow.material.uniforms.uTime.value = this.time + 3.1;
       themeColor(0xff1a08, w.slot.light.color, w.red); w.slot.light.position.copy(m.position); w.slot.light.intensity = (8 + Math.random() * 1.5) * w.power * fade; w.slot.light.distance = Math.min(9, 4.5 * sc);   // a contained glow round the blade (was 22-32 over 10 x scale m: lit / fogged the whole view)
-      if (Math.random() < 0.8) this.boltAlong(w);
-      if (this.fx.gp) for (let i = 0, nS = Math.floor(dt * 1500 + Math.random()); i < nS; i++) {   // the blade sheds a soft stream right behind it that dissipates within ~0.3 s (per second, not per frame: 70 a frame at 110 fps hung thousands of specks along the whole flight path)
+      if (Math.random() < (w.gf ? 0.25 : 0.8)) this.boltAlong(w);
+      if (w.gf) {   // GHOSTFLAME ribbons streaming off the crescent's leading edge + the dense caustic stream layer (distance LOD)
+        const si = this.wavePool.indexOf(w.slot);
+        for (let j = 0; j < 7; j++) { const a = -0.95 + 1.9 * j / 6 + Math.sin(this.time * 1.7 + j * 2.3) * 0.05, r0 = 0.62 + 0.1 * Math.sin(this.time * 2.3 + j);   // off the trailing edge
+          const p = _v.set(Math.cos(a) * r0, Math.sin(a), 0).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position);
+          this.gfWave.push(si * 7 + j, p, fade * Math.pow(Math.max(0, Math.cos(a * 1.2)), 0.5)); }
+        const gp = this.fx.gp, lod = 1 - THREE.MathUtils.smoothstep(this.camera.position.distanceTo(m.position), 6, 22);
+        if (gp && lod > 0.01) for (let i = 0, n = Math.min(1800, Math.floor(dt * 45000 * lod * fade + Math.random())); i < n; i++) {
+          const a = rnd(1.1), r0 = 0.45 + Math.random() * 0.4; const p = _v.set(Math.cos(a) * r0, Math.sin(a), rnd(0.04)).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position).addScaledVector(w.vel, -dt * Math.random());
+          gp.emit(p, _w.copy(w.vel).multiplyScalar(0.03).add(_u.set(rnd(0.05), 0.2, rnd(0.05))), 0.6 + Math.random() * 0.6, 20.85, 0.0011 + Math.random() * 0.0008);
+        }
+      }
+      if (w.gf && this.fx.gp) {   // GHOSTFLAME: licks torn off the burning crescent - coherent strands from the leading edge, left
+        // behind as it flies and rising (kind 20.6), embers flicking out of it
+        for (let i = 0, n = Math.floor(dt * 900 * fade + Math.random()); i < n; i++) {
+          const a = rnd(1.15), r0 = 0.72 + Math.random() * 0.3; const p = _v.set(Math.cos(a) * r0, Math.sin(a), rnd(0.1)).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position).addScaledVector(w.vel, -dt * Math.random());
+          const v = _w.copy(w.vel).multiplyScalar(0.06 + Math.random() * 0.08).add(_u.set(rnd(0.5), 0.6 + Math.random() * 1.0, rnd(0.5)));
+          GF.tongue(this.fx.gp, p, v, { n: 8, len: 0.08, life: 0.35 + Math.random() * 0.3, size: 0.0022 + Math.random() * 0.0012 });
+        }
+        for (let i = 0, n = Math.floor(dt * 160 * fade + Math.random()); i < n; i++) {
+          const a = rnd(1.15); const p = _v.set(Math.cos(a), Math.sin(a), rnd(0.1)).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position);
+          GF.ember(this.fx.gp, p, _w.copy(w.vel).multiplyScalar(0.1).add(_u.set(rnd(1.2), 0.5 + Math.random() * 1.5, rnd(1.2))), 0.9, 0.0016);
+        }
+      }
+      if (this.fx.gp && !w.gf) for (let i = 0, nS = Math.floor(dt * 1500 + Math.random()); i < nS; i++) {   // the blade sheds a soft stream right behind it that dissipates within ~0.3 s (per second, not per frame: 70 a frame at 110 fps hung thousands of specks along the whole flight path)
         const a = rnd(1.1); const p = _v.set(Math.cos(a) * (0.85 + Math.random() * 0.15), Math.sin(a), rnd(0.08)).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position).clone();
         const v = w.vel.clone().multiplyScalar(0.05 + Math.random() * 0.08).add(new THREE.Vector3(rnd(0.3), rnd(0.3) + 0.15, rnd(0.3)));
         this.fx.gp.emit(p, v, 0.15 + Math.random() * 0.2, 6, 0.004 + Math.random() * 0.003);
