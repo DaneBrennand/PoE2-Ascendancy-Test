@@ -111,7 +111,10 @@ const TRAIL_FS = TRAIL_SHAPE + 'uniform float uThemeRed, uReady, uHuman;' + GHOS
     float rl = exp(-pow((u - (0.935 - age * 0.05)) / rw, 2.0)) * s.x * (1.0 - smoothstep(0.35, 0.85, age));
     float rb = exp(-pow((u - 0.8 + warp * 0.12) / 0.055, 2.0)) * smoothstep(0.3, 0.65, st) * s.x * (1.0 - smoothstep(0.2, 0.75, age));
     float rm = clamp(rl * 1.3 + rb, 0.0, 1.0) * R;
-    outc = mix(outc, vec3(1.5, 0.018, 0.012) * min(uIntensity, 1.2), rm) + vec3(0.45, 0.004, 0.006) * g * (1.0 - gc) * R;
+    // deep blood / crimson (17:10: darker, deeper): the thin tracer a touch hotter than the broad streak, both well below
+    // the old 1.5 red-hot; G / B kept near zero so it never drifts orange or pink
+    vec3 deepR = mix(vec3(0.42, 0.0, 0.014), vec3(0.85, 0.008, 0.02), clamp(rl * 1.3 / max(rl * 1.3 + rb, 1e-4), 0.0, 1.0));
+    outc = mix(outc, deepR * min(uIntensity, 1.2), rm) + vec3(0.16, 0.0, 0.005) * g * (1.0 - gc) * R;
     cov = max(cov, rm * 0.75);
     gl_FragColor = vec4(outc, cov);   // premultiplied
   }`;

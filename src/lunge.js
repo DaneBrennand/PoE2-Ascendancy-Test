@@ -110,10 +110,18 @@ const LANCE_FS = /* glsl */`
     vec3 col;
     if (uSharp > 0.5) {   // full resolution: the crisp parts
       col = uCCore * core * (0.7 + 0.45 * surge) * 0.85 + uCFil * fil * (0.5 + 0.5 * surge) * 0.8 * (1.0 - 0.6 * dark) + uCBody * body * 0.12 * (0.6 + 0.6 * surge) * (1.0 - 0.8 * dark)
-          + uCCore * (hitC * 0.6 * flick + srcG * 0.3) + vec3(1.8, 0.03, 0.02) * filR * (0.6 + 0.5 * surge);
+          + uCCore * (hitC * 0.6 * flick + srcG * 0.3);
+      // Berserk ready (bone form): the blade tracer's deep-red treatment in the lance - a thin deep-red line running just
+      // inside the core's edge, broken red streaks further out, and two of the writhing filaments; all REPLACE the cyan
+      // where they run (cyan + red adds up to white)
+      float rwB = max(0.009, px * 0.9);
+      float rlB = exp(-pow((lat - 0.045) / rwB, 2.0)) * (0.55 + 0.45 * surge);
+      float rbB = exp(-pow((lat + 0.085 + (n(vec2(sc * 1.1 - uT * 9.0, 31.0)) - 0.5) * 0.05) / 0.022, 2.0)) * smoothstep(0.5, 0.75, n(vec2(sc * 0.9 - uT * 18.0, 37.0)));
+      float rmB = clamp((rlB * 1.2 + rbB + filR) * vis * smoothstep(0.3, 0.1, dd), 0.0, 1.0) * rdy;
+      col = mix(col, mix(vec3(0.5, 0.0, 0.016), vec3(0.95, 0.008, 0.022), clamp(rlB + filR, 0.0, 1.0)) * (0.8 + 0.3 * surge), rmB);
       col = col * (1.0 - 0.95 * helF) + vec3(0.7, 0.0, 0.02) * max(hel - helF, 0.0) * 0.7;   // in front: black smoke over the beam; behind: its crimson glow
     } else {              // half resolution, diffused into the field: the luminous body and haze
-      col = uCBody * body * (0.3 + 0.4 * surge) * (0.8 + 0.4 * shim) * (1.0 - 0.85 * dark) + mix(uCHaze, vec3(0.55, 0.01, 0.02), rdy * smoothstep(0.35, 0.75, shim)) * haze * (0.1 + 0.08 * surge) * (1.0 + 1.4 * uBz) * (1.0 - 0.9 * dark)
+      col = uCBody * body * (0.3 + 0.4 * surge) * (0.8 + 0.4 * shim) * (1.0 - 0.85 * dark) + mix(uCHaze, vec3(0.3, 0.0, 0.012), rdy * smoothstep(0.35, 0.75, shim)) * haze * (0.1 + 0.08 * surge) * (1.0 + 1.4 * uBz) * (1.0 - 0.9 * dark)
           + uCBody * hitG * 0.45 * flick + uCCore * hitC * 0.15 + uCBody * srcG * 0.25;
       col = col * (1.0 - 0.9 * helF) + vec3(0.25, 0.0, 0.01) * max(hel - helF, 0.0) * 0.4;
     }

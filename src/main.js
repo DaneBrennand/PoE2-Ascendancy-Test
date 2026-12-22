@@ -346,7 +346,7 @@ const gradePass = new ShaderPass({ uniforms: { ...filmUniforms, uThemeRed: { val
       vec2 off = vec2(1.0, -0.55) * clamp(s * 0.07, 0.0055, 0.01);
       float fr = readyLine(d - off, L * 0.8, t) * 0.6 + readyLine(d + off * vec2(1.6, 0.8), L * 0.45, t) * 0.22;
       fr *= 1.0 - smoothstep(0.04, 0.4, red);
-      return (vec3(1.0, 0.035, 0.02) * red + vec3(0.0, 0.62, 0.95) * fr) * e.w * vis; }
+      return (vec3(0.78, 0.006, 0.018) * red + vec3(0.0, 0.62, 0.95) * fr) * e.w * vis; }   // (17:10: deeper crimson, as the tracers)
     vec3 eyeLens(vec4 e){ float vis = eyeVis(e); return uEyeReady > 0.001 ? mix(eyeFlare(e, vis), eyeReady(e, vis), uEyeReady) : eyeFlare(e, vis); }
     // the moment Berserk becomes ready: a big anamorphic streak from the eyes (3-5x the glint), then gone. It is laid
     // OVER the frame (not added), so it can never sum with the cyan into white. Occlusion: a visible eye throws the whole

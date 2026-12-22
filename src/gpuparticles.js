@@ -446,7 +446,7 @@ export class GPUParticles {
               c = mix(vec3(3.0, 3.2, 3.8), vec3(2.6, 1.6, 0.45), smoothstep(0.0, 0.45, vAge)) * 1.4; }
             if (vKind > 13.5 && vKind < 14.5 && fract(vKind) > 0.1) {   // 14.25: a smouldering eye / blade ember (bone form, Berserk ready): deep blood red, never white-hot, a slow glow instead of a strobing twinkle
               tw = 0.8 + 0.2 * sin(vSeed * 91.0 + vAge * 9.0);
-              c = mix(vec3(1.15, 0.06, 0.03), vec3(0.42, 0.0, 0.012), smoothstep(0.0, 0.8, vAge)) * 0.7; }
+              c = mix(vec3(0.8, 0.01, 0.02), vec3(0.3, 0.0, 0.01), smoothstep(0.0, 0.8, vAge)) * 0.7; }   // (17:10: deeper crimson, matching the tracers)
             if (vKind > 21.5 && fract(vKind) > 0.1) {   // 22.25: a ghostflame ember (the Ascension's burning outfit): pale spectral blue-white cooling to deep ghost cyan
               c = mix(vec3(1.9, 2.7, 3.0), vec3(0.04, 0.55, 0.62), smoothstep(0.0, 0.6, vAge)) * 0.9; }
             gl_FragColor = vec4(c * f * tw * soft * vEnergy, 0.0); return;
