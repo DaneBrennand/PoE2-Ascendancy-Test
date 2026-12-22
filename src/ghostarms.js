@@ -17,6 +17,7 @@ const NB = 18;   // rig joints
 const POOL = 72;
 // the shared clip: [time, lean, swipe, twist, elbow, wrist, roll, grip] (cyclic, CLIP_LEN s)
 const CLIP_LEN = 10;
+const NAMP = [0.22, 0.38, 0.3, 0.4, 0.34, 0.42];   // per-arm noise amplitudes: lean, swipe, twist, elbow, wrist, roll
 const CLIP = [
   [0.0, 0.05, 0.0, 0.0, 0.3, -0.1, 0.0, 0.15],    // reaching up
   [1.2, 0.18, 0.12, 0.1, 0.15, -0.25, 0.2, 0.0],   // full reach, hand open
@@ -270,8 +271,17 @@ export class GhostArms {
     if (!this.rig) return null;
     const a = this.pool.find((s) => !s.live) || this.pool.reduce((x, y) => (x.t0 < y.t0 ? x : y));
     Object.assign(a, { live: true, t0: this.time + delay, pos: pos.clone(), yaw: Math.atan2(face.x, face.z), scale, mirror, life,
-      seed: Math.random() * 100, rise: 0.4, claw: 6 + Math.random() * 3, speed: 0.9 + Math.random() * 0.2, ph0: Math.random(), emitAcc: 0, wInit: false,
+      seed: Math.random() * 100, rise: 0.4, claw: 6 + Math.random() * 3, speed: 0.8 + Math.random() * 0.4, ph0: Math.random(),
+      nz: Array.from({ length: 18 }, (_, i) => (i % 3 === 0 ? 0.35 + Math.random() * 0.9 : Math.random() * 6.283)),
+      fr: Array.from({ length: 20 }, (_, i) => (i % 2 === 0 ? 2.2 + Math.random() * 5.5 : Math.random() * 6.283)), emitAcc: 0, wInit: false,
       tiltX: rnd(0.18), tiltZ: rnd(0.18) });
+    { // start time: the candidate farthest (around the loop) from every live arm's current clip time
+      const taus = this.pool.filter((o) => o.live && o !== a && o.ph0 !== undefined).map((o) => ((((this.time - o.t0) * o.speed + o.ph0 * CLIP_LEN) % CLIP_LEN) + CLIP_LEN) % CLIP_LEN);
+      let best = Math.random(), bd = -1;
+      if (taus.length) for (let c = 0; c < 12; c++) { const ph = Math.random(), tc = ((delay * a.speed + ph * CLIP_LEN) % CLIP_LEN);
+        let md = 1e9; for (const x of taus) { const d = Math.abs(x + delay - tc); md = Math.min(md, Math.min(d % CLIP_LEN, CLIP_LEN - (d % CLIP_LEN))); }
+        if (md > bd) { bd = md; best = ph; } }
+      a.ph0 = best; }
     a.burnDur = 1.2 + Math.random() * 0.6; a.life = a.rise + a.claw + a.burnDur;   // rise 0.4 s -> loop 6-9 s -> disintegrate 1.2-1.8 s
     a.g.visible = false;
     for (const m of [a.body, a.shell]) { const u = m.material.uniforms; u.uSeed.value = a.seed; u.uScale.value = scale; u.uGround.value = pos.y; }
@@ -283,7 +293,7 @@ export class GhostArms {
   // action); every finger and the thumb flex on their own noise timing with the odd quick twitch. All joints limited.
   // Every arm plays this same clip from a random start time (+-10% speed): the pose is a function of clip time only, so it
   // is evaluated once per 1/30 s bucket per frame and shared by every arm in that bucket.
-  clipParams(tau) {
+  clipParams(tau, A) {
     const K = CLIP, n = K.length, T = CLIP_LEN; tau = ((tau % T) + T) % T;
     let i = 0; while (i < n - 1 && K[i + 1][0] <= tau) i++;
     const k0 = K[(i - 1 + n) % n], k1 = K[i], k2 = K[(i + 1) % n], k3 = K[(i + 2) % n];
@@ -294,15 +304,19 @@ export class GhostArms {
     const w = (2 * Math.PI) / T, ns = (a, b, c) => Math.sin(w * a * tau + b) * c;   // periodic noise (the loop stays seamless)
     out[0] += ns(3, 0.4, 0.06) + ns(7, 2.1, 0.03); out[1] += ns(2, 1.3, 0.08) + ns(5, 0.2, 0.04); out[2] += ns(4, 2.8, 0.07);
     out[3] += ns(3, 1.7, 0.1) + ns(9, 0.9, 0.04); out[4] += ns(5, 0.5, 0.08); out[5] += ns(4, 1.1, 0.1);
+    if (A) {   // this arm's own slow noise layer (own seeds / rates, aperiodic): no two arms ever move alike
+      const t = A.tn, z = A.nz;
+      for (let j = 0; j < 6; j++) out[j] += (Math.sin(t * z[j * 3] + z[j * 3 + 1]) * 0.6 + Math.sin(t * z[j * 3] * 2.31 + z[j * 3 + 2]) * 0.4) * NAMP[j];
+    }
     const tw = (t0, wd) => { let d = tau - t0; d -= Math.round(d / T) * T; return Math.exp(-(d / wd) * (d / wd)); };   // twitches
     const tA = tw(7.55, 0.07), tB = tw(8.45, 0.06), tC = tw(3.0, 0.05);
     out[3] += tA * 0.35 - tB * 0.2; out[4] += tA * 0.3 + tC * 0.25; out[1] += tB * 0.18;
     return out;   // lean, swipe, twist, elbow, wrist, roll, grip
   }
-  clipPose(tau) {
+  clipPose(tau, A) {
     const R = this.rig, W = this._W || (this._W = Array.from({ length: NB }, () => new THREE.Matrix4()));
     const c = (x, a, b) => Math.min(b, Math.max(a, x));
-    const P = this.clipParams(tau), Pw = this.clipParams(tau - 0.14), Pf = this.clipParams(tau - 0.24);   // wrist / fingers lag
+    const P = this.clipParams(tau, A); A.tn -= 0.14; const Pw = this.clipParams(tau - 0.14, A); A.tn -= 0.1; const Pf = this.clipParams(tau - 0.24, A); A.tn += 0.24;   // wrist / fingers lag
     const lean = c(P[0], -0.2, 0.75), swipe = c(P[1], -0.7, 0.7), twist = c(P[2], -0.5, 0.5);
     const q = _q.setFromEuler(new THREE.Euler(lean, twist, swipe, 'YXZ'));
     W[0].makeRotationFromQuaternion(q).multiply(R.A).multiply(R.L[0]);
@@ -313,8 +327,9 @@ export class GhostArms {
     const T = CLIP_LEN, w = (2 * Math.PI) / T;
     for (let d = 0; d < 5; d++) {
       // each digit flexes on its own timing (periodic noise at its own frequencies) + its own twitch
-      const fn = Math.sin(w * (5 + d * 2) * tau + d * 1.7) * 0.22 + Math.sin(w * (11 + d * 3) * tau + d * 0.6) * 0.12;
-      let d2 = tau - ((d * 1.93 + 0.7) % T); d2 -= Math.round(d2 / T) * T; const twc = Math.exp(-(d2 / 0.06) * (d2 / 0.06)) * 0.5;
+      const fr = A.fr, ft = A.tn;   // per-arm, per-finger timing: own rates and phases (nothing shared between fingers or arms)
+      const fn = Math.sin(ft * fr[d * 4] + fr[d * 4 + 1]) * 0.22 + Math.sin(ft * fr[d * 4 + 2] + fr[d * 4 + 3]) * 0.12;
+      let d2 = (ft + fr[d * 4 + 1] * 3.1) % 4.7 - 2.35; const twc = Math.exp(-(d2 / 0.06) * (d2 / 0.06)) * 0.5;   // a twitch every ~4.7 s at its own moment
       const g = c(Pf[6] + fn + twc, -0.15, 1.1) * (d === 0 ? 0.65 : 1);
       for (let k = 0; k < 3; k++) {
         const i = 3 + d * 3 + k, p = R.par[i];
@@ -329,15 +344,16 @@ export class GhostArms {
   }
   pose(a, t) {
     const rise = ease(t / a.rise), cl = t - a.rise, burnT = Math.max(0, cl - a.claw) / a.burnDur;
-    const tau = (((t * a.speed + a.ph0 * CLIP_LEN) % CLIP_LEN) + CLIP_LEN) % CLIP_LEN;
-    const b = Math.round(tau * 30) % (CLIP_LEN * 30);
-    let P = this.cache.get(b); if (!P) { P = this.clipPose(b / 30); this.cache.set(b, P); }
+    const tw = Math.sin(t * (0.3 + a.nz[0] * 0.6) + a.nz[1]) * 1.6 + Math.sin(t * (0.9 + a.nz[3]) + a.nz[4]) * 0.5;   // its own time warp through the clip (pace varies ~+-60%)
+    const tau = (((t * a.speed + a.ph0 * CLIP_LEN + tw) % CLIP_LEN) + CLIP_LEN) % CLIP_LEN;
+    a.tn = t + a.seed;   // (20:31: evaluated per arm - no shared pose buckets, so no two arms can ever match)
+    const P = this.clipPose(tau, a);
     const U = a.body.material.uniforms.uB.value;
     for (let i = 0; i < NB; i++) { U[i].fromArray(P.out, i * 16); a.jw[i].fromArray(P.jw, i * 3); }
     return { rise, burnT };
   }
   update(dt, cam) {
-    this.time += dt; const T = this.time, gp = this.gp; (this.cache || (this.cache = new Map())).clear();
+    this.time += dt; const T = this.time, gp = this.gp;
     if (this.distGeo) { let any = false; for (const a of this.pool) { const on = a.live && a.g.visible; a.g.userData.dist.visible = on; any = any || (a.live && T >= a.t0); } this.distGeo.setDrawRange(0, any ? Infinity : 0); }
     for (const a of this.pool) {
       if (!a.live) continue;
