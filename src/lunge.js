@@ -96,15 +96,15 @@ const LANCE_FS = /* glsl */`
     float hel = 0.0, helF = 0.0;
     for (int k = 0; k < 2; k++) {
       float fk = float(k);
-      float ph = sc * 2.4 - uT * 13.0 + fk * 3.14159 + (n(vec2(sc * 0.7 - uT * 4.0, fk * 9.0 + 60.0)) - 0.5) * 2.4;
+      float ph = sc * 1.7 - uT * 11.0 + fk * 3.14159 + (n(vec2(sc * 0.5 - uT * 3.0, fk * 9.0 + 60.0)) - 0.5) * 1.3;
       float rad = 0.17 + 0.09 * n(vec2(sc * 1.3 - uT * 2.0, fk * 5.0 + 70.0));
       float wS = max(0.075, px * 1.5) * (0.7 + 0.6 * n(vec2(sc * 2.0, fk * 4.0 + 90.0)));
-      float ln = exp(-pow((lat - rad * sin(ph)) / wS, 2.0)) * (0.35 + 0.65 * n(vec2(sc * 3.0 - uT * 20.0, fk * 3.0 + 80.0)));
+      float ln = exp(-pow((lat - rad * sin(ph)) / wS, 2.0)) * (0.6 + 0.4 * n(vec2(sc * 3.0 - uT * 20.0, fk * 3.0 + 80.0)));
       hel += ln; helF += ln * smoothstep(-0.1, 0.5, cos(ph));
     }
     float hv = uBz * smoothstep(-0.04, 0.12, tS - tc) * smoothstep(0.3, 0.9, sc) * smoothstep(0.45, 0.22, dd);
     hel *= hv; helF = min(helF * hv, 1.0);
-    float hitG = ball(uB, 0.26, ro, rd, tS) * uHit, hitC = ball(uB, 0.07, ro, rd, tS) * uHit;
+    float hitG = ball(uB, 0.26, ro, rd, tS) * uHit, hitC = ball(uB, 0.07, ro, rd, tS) * uHit * (1.0 - 0.55 * uBz);   // (Berserk: the strike point never blooms to white)
     float srcG = ball(uA, 0.1, ro, rd, tS);
     float flick = 0.85 + 0.15 * sin(uT * 47.0) * sin(uT * 23.0);
     vec3 col;
@@ -113,7 +113,7 @@ const LANCE_FS = /* glsl */`
           + uCCore * (hitC * 0.6 * flick + srcG * 0.3) + vec3(1.8, 0.03, 0.02) * filR * (0.6 + 0.5 * surge);
       col = col * (1.0 - 0.95 * helF) + vec3(0.7, 0.0, 0.02) * max(hel - helF, 0.0) * 0.7;   // in front: black smoke over the beam; behind: its crimson glow
     } else {              // half resolution, diffused into the field: the luminous body and haze
-      col = uCBody * body * (0.3 + 0.4 * surge) * (0.8 + 0.4 * shim) * (1.0 - 0.85 * dark) + mix(uCHaze, vec3(0.55, 0.01, 0.02), rdy * smoothstep(0.35, 0.75, shim)) * haze * (0.1 + 0.08 * surge) * (1.0 + 2.2 * uBz) * (1.0 - 0.9 * dark)
+      col = uCBody * body * (0.3 + 0.4 * surge) * (0.8 + 0.4 * shim) * (1.0 - 0.85 * dark) + mix(uCHaze, vec3(0.55, 0.01, 0.02), rdy * smoothstep(0.35, 0.75, shim)) * haze * (0.1 + 0.08 * surge) * (1.0 + 1.4 * uBz) * (1.0 - 0.9 * dark)
           + uCBody * hitG * 0.45 * flick + uCCore * hitC * 0.15 + uCBody * srcG * 0.25;
       col = col * (1.0 - 0.9 * helF) + vec3(0.25, 0.0, 0.01) * max(hel - helF, 0.0) * 0.4;
     }
