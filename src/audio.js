@@ -74,10 +74,11 @@ const MAX_VOICES = 56;
 const fin = (x, d) => (Number.isFinite(x) ? x : d);   // a NaN handed to an AudioParam throws and takes the whole call with it
 const finPos = (p) => !!p && Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z);
 
-// the mix tone (user: more bass and low-mid, less high-mid "trebly" edge, keep the sharp top). The voice gets half as much.
+// the global mix tone (user: a gentle mid scoop, punchier, less high-mid / treble-heavy): low end up, the low-mid body
+// kept, a wide cut through the mids / high-mids, the top left as it is. The voice gets about half.
 export const MIX_EQ = {
-  fx: [['lowshelf', 120, 2.0], ['peaking', 320, 2.5, 0.8], ['peaking', 3200, -4.0, 0.9], ['highshelf', 9000, 0.5]], trim: -2.0,
-  voice: [['lowshelf', 120, 1.0], ['peaking', 320, 1.2, 0.8], ['peaking', 3200, -2.0, 0.9], ['highshelf', 9000, 0]], voiceTrim: -1.0,
+  fx: [['lowshelf', 130, 2.5], ['peaking', 230, 1.0, 0.9], ['peaking', 1900, -4.5, 0.6]], trim: -1.5,
+  voice: [['lowshelf', 130, 1.2], ['peaking', 230, 0.5, 0.9], ['peaking', 1900, -2.2, 0.6]], voiceTrim: -0.8,
 };
 function ceilingCurve(knee, max) {
   const n = 4097, c = new Float32Array(n);
