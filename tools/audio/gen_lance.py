@@ -84,12 +84,12 @@ def lance_fire():
     crack = hp(load('*thunder_crack__freesound_616992*'), 1800, 2); crack = fade(crack[onset(crack) - N(0.004):][:N(0.35)], 0.004, 0.25)
     ice = hp(load('freesound_misc_cc0/ice/fs342546*'), 2500, 2); o = onset(ice); ice = fade(ice[max(0, o - N(0.004)):o + N(0.4)], 0.004, 0.3)
     body = lp(load(K + 'MasterBurst/fs750251*'), 3500); body = fade(from_on(body)[:N(0.7)], 0.001, 0.5)
-    sub = lp(load('issen_freesound/sub_boom__freesound_212768*'), 140); sub = fade(from_on(sub, 0.1)[:N(0.9)], 0.002, 0.6)
+    sub = lp(load('issen_freesound/sub_boom__freesound_212768*'), 140); sub = fade(from_on(sub, 0.1)[:N(0.7)], 0.002, 0.5)
     # the beam roaring: flare ignition rush + fire whoosh, bright but not glassy, held ~0.3 s then tailing with the lance
     fl = load('*flare-ignition__ignition*'); fl = hp(from_on(fl)[:N(1.0)], 250, 2); fl = filt(fl, 7500, 'lowpass', 2)
     fw = load(K + 'ColossusSwing/fs244926*'); fw = hp(from_on(fw)[:N(1.0)], 150, 2)
-    roar = fit(nrm(fl), 1.0) + 0.6 * fit(nrm(fw), 1.0); roar = nrm(roar) * shape(len(roar), [(0, 0), (0.03, 1), (0.2, 0.85), (0.36, 0.3), (0.6, 0.06), (0.9, 0)])
-    y = at_onset(crack, IG, n, -4) + at_onset(ice, IG + 0.004, n, -12) + at_onset(body, IG, n, -2) + at(sub_drop(0.8, 90, 34, 0.09), IG, n, -3) \
+    roar = fit(nrm(fl), 1.0) + 0.6 * fit(nrm(fw), 1.0); roar = nrm(roar) * shape(len(roar), [(0, 0), (0.03, 1), (0.2, 0.85), (0.32, 0.3), (0.5, 0.05), (0.75, 0)])
+    y = at_onset(crack, IG, n, -4) + at_onset(ice, IG + 0.004, n, -12) + at_onset(body, IG, n, -2) + at(sub_drop(0.65, 90, 34, 0.09), IG, n, -3) \
         + at_onset(sub, IG, n, -7) + at(roar, IG + 0.015, n, -3)
     return finish(y, pre, 2.0, -8)
 
@@ -100,16 +100,16 @@ def lance_fire_bz():
     pre = at(ch, IG - len(ch) / SR, n, -1) + at(ch2, IG - len(ch2) / SR, n, -7)
     blast = lp(load(K + 'MasterBoltSmall/fs855898*'), 4000); blast = fade(from_on(blast)[:N(0.9)], 0.001, 0.6)
     boom = lp(load(K + 'MasterBurst/fs750251*'), 2200); boom = fade(from_on(boom)[:N(0.8)], 0.001, 0.5)
-    sub = lp(load('issen_freesound/sub_boom__freesound_212768*'), 130); sub = fade(from_on(sub, 0.1)[:N(1.1)], 0.002, 0.7)
+    sub = lp(load('issen_freesound/sub_boom__freesound_212768*'), 130); sub = fade(from_on(sub, 0.1)[:N(0.9)], 0.002, 0.6)
     # the demonic growl: a beast roar dragged down, low-passed - the beam's voice, held through the sustain
     gr = load(RPG + 'creature_roar_03.ogg'); gr = pitch(from_on(gr), -6); gr = fit(lp(hp(gr, 70, 2), 2600), 0.95)
-    gr = nrm(gr) * shape(len(gr), [(0, 0), (0.04, 1), (0.24, 0.85), (0.42, 0.3), (0.7, 0.05), (0.95, 0)])
+    gr = nrm(gr) * shape(len(gr), [(0, 0), (0.04, 1), (0.22, 0.85), (0.38, 0.3), (0.6, 0.05), (0.85, 0)])
     # crackling dark energy: the fire's crackle band (real fire), gated with the sustain
     cr = load('*fire-crackling__fire-1.wav'); cr = hp(cr[N(1.0):N(2.0)], 2200, 2); cr = fit(lp(cr, 7000), 1.0)
     cr = nrm(cr) * shape(len(cr), [(0, 0), (0.02, 1), (0.25, 0.7), (0.42, 0.2), (0.7, 0)])
     fw = load(K + 'ColossusSwing/fs244926*'); fw = fit(lp(hp(from_on(fw), 90, 2), 3000), 1.0)
-    fw = nrm(fw) * shape(len(fw), [(0, 0), (0.03, 1), (0.24, 0.85), (0.42, 0.3), (0.75, 0)])
-    y = at_onset(blast, IG, n, -2) + at_onset(boom, IG, n, -3) + at(sub_drop(1.0, 75, 28, 0.12), IG, n, -1) + at_onset(sub, IG, n, -5) \
+    fw = nrm(fw) * shape(len(fw), [(0, 0), (0.03, 1), (0.22, 0.85), (0.38, 0.3), (0.65, 0)])
+    y = at_onset(blast, IG, n, -2) + at_onset(boom, IG, n, -3) + at(sub_drop(0.85, 75, 28, 0.12), IG, n, -1) + at_onset(sub, IG, n, -5) \
         + at(gr, IG + 0.02, n, -3) + at(cr, IG + 0.01, n, -8) + at(fw, IG + 0.01, n, -5)
     return finish(y, pre, 2.6, -7)
 
