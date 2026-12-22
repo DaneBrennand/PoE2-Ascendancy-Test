@@ -17,12 +17,14 @@ export default async function (T) {
   const fwdV = () => new THREE.Vector3(Math.sin(P.yaw), 0, Math.cos(P.yaw));
   const run = async (pass) => {
     tp(d0.x - 8, d0.z, Math.PI / 2, 0.75, 5, 0.2); await sleep(0.8);
+    P.splitCd = 0;   // (cooldown: each pass starts fresh)
     hold = true; P.startAction('gs/splitter', { btn: 'heavy' }); const a = P.action;
     for (let i = 0; i < 300 && !(a.charge && a.charge.tier >= 2); i++) await sleep(0.05);
     await sleep(0.1); hold = false;
     for (let i = 0; i < 900 && !(a.charge && a.charge.released && a.impactDone); i++) await frame();
     const t0 = performance.now(); const el = () => (performance.now() - t0) / 1000;
     await log(pass, 'impact; tier', a.charge.tier);
+    if (pass === 'A') { const cd = P.splitCd; const again = P.startAction('gs/splitter', { btn: 'heavy' }); await log('cooldown after impact', cd.toFixed(2), 'max', P.splitCdMax.toFixed(2), 'restart refused', !again); }
     if (pass === 'A') {   // atlas framing at several times (each shot freezes the game for a few frames)
       for (let i = 0; i < 6; i++) await frame();
       await shot('cell6_a_imp', chest(0.6).addScaledVector(fwdV(), 4.0), 1.5, 8.0, 0.3);
@@ -55,6 +57,17 @@ export default async function (T) {
     const step = () => new Promise((r) => { window.__fixedDt = 1 / 60; window.__afterRender = () => { window.__fixedDt = 0; window.__afterRender = null; r(); }; });
     for (let fr = 1; fr <= 270; fr++) { await step(); if (fr >= 30 && fr % 30 === 0) await cap('arms5_t' + (fr / 60).toFixed(1)); }
     window.__fixedDt = undefined; for (const a of arms) a.claw = 0.1; await sleep(2.5); }
+  // F: one arm growing out of the floor, frame-exact every 0.1 s, then the hand opening / closing close up (photo camera)
+  { const A = G.fx.cx.splitFx.arms; tp(d0.x - 8, d0.z, Math.PI / 2, 0.0, 3.0, 0.08); await sleep(0.8);
+    const f = fwdV(); const p = P.pos.clone().addScaledVector(f, 3.4).addScaledVector(new THREE.Vector3(f.z, 0, -f.x), -1.3); p.y = G.world.groundAt(p.x, p.z, p.y + 2).y;
+    window.__fixedDt = 0; await frame();
+    const a = A.spawn(p, f.clone().negate(), { scale: 2.0 }); a.claw = 30; a.life = 40; a.tiltX = a.tiltZ = 0;
+    const step = () => new Promise((r) => { window.__fixedDt = 1 / 60; window.__afterRender = () => { window.__fixedDt = 0; window.__afterRender = null; r(); }; });
+    for (let fr = 1; fr <= 84; fr++) { await step(); if (fr % 6 === 0) { await cap('emerge_t' + (fr / 60).toFixed(1)); } }
+    window.__fixedDt = undefined;
+    for (const g of [0, 0.35, 0.7, 1.0]) { A.dbg = { grip: g }; await frame(); await frame();
+      const h = a.ww[2]; G.photo.enter(); const ph2 = document.getElementById('photo'); if (ph2) ph2.style.display = 'none'; G.photo.target.copy(h).setY(h.y + 0.15); G.photo.dist = 1.1; G.photo.pitch = 0.05; G.photo.yaw = Math.atan2(f.x, f.z) + Math.PI + 1.2; G.photo.updateCamera(); await frame(); await frame(); await cap('hand_grip' + g); G.photo.exit(); await frame(); }
+    A.dbg = null; a.claw = 0.1; await sleep(2.5); }
   P.input.down = origDown;
   await log('perf idle', JSON.stringify(await perf(1.5)), 'wallPts', G.fx.cx.splitFx.pts.length, 'armsLive', G.fx.cx.splitFx.arms.active, 'hidden', document.hidden);
   await sleep(3); await log('perf idle2', JSON.stringify(await perf(1.5)));
