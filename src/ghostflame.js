@@ -118,7 +118,7 @@ const RIB_VS = /* glsl */`
     gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); vScr = gl_Position.xyw;
   }`;
 const RIB_FS = '#include <packing>\n' + GHOST_GLSL + GF_GLSL + /* glsl */`
-  uniform float uTime, uIntensity, uDist, uSoft; uniform sampler2D tTDepth; uniform float uTNear, uTFar; varying float vAge, vSide, vTail, vW, vArc, vFace, vK; varying vec3 vScr;
+  uniform float uTime, uIntensity, uDist, uSoft, uRed; uniform sampler2D tTDepth; uniform float uTNear, uTFar; varying float vAge, vSide, vTail, vW, vArc, vFace, vK; varying vec3 vScr;
   void main(){
     // soft fade against the scene depth: nothing ever visibly cuts into the floor / walls / bodies
     vec2 suv = vScr.xy / vScr.z * 0.5 + 0.5;
@@ -142,7 +142,7 @@ const RIB_FS = '#include <packing>\n' + GHOST_GLSL + GF_GLSL + /* glsl */`
     if (uDist > 0.5) {   // the heat-shimmer twin (distortion pass): rg = refraction offset, b = mask
       vec2 fc = gl_FragCoord.xy * 0.05; vec2 rip = vec2(gfN(fc + vec2(0.0, -uTime * 5.0), 0.0) - 0.5, gfN(fc * 1.13 + vec2(7.3, -uTime * 6.1), 0.0) - 0.5);
       float m = clamp(body * 1.3 + spine, 0.0, 1.0); gl_FragColor = vec4(rip * 2.2 * m, m, 1.0); return; }
-    gl_FragColor = vec4(ghostify(col, 1.0), body * 0.06);
+    gl_FragColor = vec4(ghostify(col, 1.0 - uRed), body * 0.06);   // uRed 1: the Berserk twin (the authored red ramp as is)
   }`;
 export class GhostRibbons {
   // n ribbons x cols samples; life (s); width / rise (m); billow (x the swing's); intensity
@@ -154,7 +154,7 @@ export class GhostRibbons {
     for (let k = 0; k < n; k++) for (let c = 0; c < cols; c++) for (let r = 0; r < this.RW; r++) { const v = (k * cols + c) * this.RW + r; side[v] = -1 + 2 * r / (this.RW - 1); kk[v] = k; }
     for (let k = 0; k < n; k++) for (let c = 0; c < cols - 1; c++) for (let r = 0; r < this.RW - 1; r++) { const a = (k * cols + c) * this.RW + r, b = a + 1, d = a + this.RW, e = d + 1; idx.push(a, d, b, b, d, e); }
     g.setAttribute('aSide', new THREE.BufferAttribute(side, 1)); g.setAttribute('aK', new THREE.BufferAttribute(kk, 1)); g.setIndex(idx);
-    this.U = { uTime: { value: 0 }, uRise: { value: rise }, uWidth: { value: width }, uBillow: { value: billow }, uIntensity: { value: intensity }, uDist: { value: 0 }, uSoft: { value: soft }, ...GF_DEPTH };
+    this.U = { uTime: { value: 0 }, uRise: { value: rise }, uWidth: { value: width }, uBillow: { value: billow }, uIntensity: { value: intensity }, uDist: { value: 0 }, uSoft: { value: soft }, uRed: { value: 0 }, ...GF_DEPTH };
     this.mat = new THREE.ShaderMaterial({ vertexShader: RIB_VS, fragmentShader: RIB_FS, uniforms: this.U, transparent: true, depthWrite: false, side: THREE.DoubleSide,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
     this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.userData.noVelocity = true; this.geo = g; scene.add(this.mesh);

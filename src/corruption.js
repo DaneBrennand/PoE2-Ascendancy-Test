@@ -228,7 +228,10 @@ export class Corruption {
     this.waves = [];
     // GHOSTFLAME ribbons (the approved swing method, 20:27): 7 per wave slot streaming off the crescent's edge, 32 per nova ring
     this.gfWave = new GhostRibbons(scene, { n: 6 * 7, cols: 36, life: 0.7, width: 0.24, rise: 0.55, billow: 1.0, intensity: 1.5, distortScene: DISTORT_SCENE });
-    this.gfNova = new GhostRibbons(scene, { n: 104, cols: 24, life: 0.42, width: 0.32, rise: 0.5, billow: 1.3, intensity: 1.3, distortScene: DISTORT_SCENE, soft: 0.12 });
+    this.gfNova = new GhostRibbons(scene, { n: 60, cols: 24, life: 0.42, width: 0.32, rise: 0.5, billow: 1.3, intensity: 1.3, distortScene: DISTORT_SCENE, soft: 0.12 });
+    // the X skill's small nova (xnova2): its own set of the same ribbons (same program) scaled to its ~6.5 m reach / ~0.65 s flight;
+    // uRed (set per cast) keeps the Berserk twin in the authored red ramp instead of the ghost re-light
+    this.gfMini = new GhostRibbons(scene, { n: 40, cols: 20, life: 0.36, width: 0.24, rise: 0.4, billow: 1.15, intensity: 1.35, distortScene: DISTORT_SCENE, soft: 0.1 });
     // slash marks at hit points (thin crescents that flash and fade)
     this.marks = [];
     for (let i = 0; i < 6; i++) { const m = new THREE.Mesh(this.waveGeo, wm.clone()); m.visible = false; m.frustumCulled = false; m.userData.noVelocity = true; scene.add(m); this.marks.push({ m, t: 1, dur: 1 }); }
@@ -586,7 +589,7 @@ export class Corruption {
     S.red = el.value > 0.5;
     { const U = mesh.material.uniforms; U.uGF.value = 0; U.uPer.value = S.mini ? 56 : 120; }   // (20:39) the defined blade ring stays the core; ghostflame ribbons are layered on it (ringStep)
     if (mini) this.miniS = S; else this.novaS = S;
-    for (let j = 0; j < (S.mini ? 44 : 60); j++) this.gfNova.cut((S.mini ? 0 : 44) + j);
+    { const RB = S.mini ? this.gfMini : this.gfNova; for (let j = 0; j < RB.n; j++) RB.cut(j); if (S.mini) RB.U.uRed.value = S.red ? 1 : 0; }
     mesh.position.copy(center); mesh.visible = true;
     return S;
   }
@@ -624,7 +627,7 @@ export class Corruption {
       }
       if (Math.random() < 0.4 * fade) gp.emit(p.clone().add(new THREE.Vector3(rnd(0.15), rnd(0.25), rnd(0.15))), new THREE.Vector3(Math.sin(a), 0.15, Math.cos(a)).multiplyScalar(n.speed * 0.7), 0.3 + Math.random() * 0.3, 7, 0.0018 + Math.random() * 0.001);
       if (!n.mini && Math.random() < 0.3 * fade) gp.emit(p.clone().add(new THREE.Vector3(rnd(0.3), rnd(0.4), rnd(0.3))).addScaledVector(new THREE.Vector3(Math.sin(a), 0, Math.cos(a)), -0.6), new THREE.Vector3(Math.sin(a), 0.1, Math.cos(a)).multiplyScalar(1.2), 0.9 + Math.random() * 0.6, 10, 0.014 + Math.random() * 0.012);
-      if (!n.red) {   // ghostflame / frost nova mist (user 13:56: never puffballs): dense clusters of tiny low-alpha motes laid in noise-
+      if (!n.red || n.mini) {   // ghostflame / frost nova mist (user 13:56: never puffballs): dense clusters of tiny low-alpha motes laid in noise-
         // broken streams behind the front (a drifting angular noise picks where the filaments are and leaves gaps between them);
         // the curl field (kind 20.45) then rolls each cluster outward into streaks and sheets along the floor
         const ns = n.ns || (n.ns = [Math.random() * 6.28, Math.random() * 6.28, Math.random() * 6.28]);
@@ -636,12 +639,13 @@ export class Corruption {
           const cy = n.g + 0.04 + Math.pow(Math.random(), 2.2) * 0.75, cx = n.c.x + dir.x * rj, cz = n.c.z + dir.z * rj;
           const vb = dir.clone().multiplyScalar(n.speed * (0.18 + 0.28 * st)).add(new THREE.Vector3(0, 0.1 + Math.random() * 0.35, 0)), life = 0.9 + Math.random() * 0.8;
           for (let m = 0, M = 5 + ((Math.random() * 5) | 0); m < M; m++)   // one cluster: tiny motes sharing a velocity, a few cm apart
-            gp.emit(new THREE.Vector3(cx + rnd(0.07), cy + rnd(0.035), cz + rnd(0.07)), vb.clone().add(new THREE.Vector3(rnd(0.25), rnd(0.1), rnd(0.25))), life * (0.85 + Math.random() * 0.3), 20.45, 0.0035 + Math.random() * 0.003);
+            gp.emit(new THREE.Vector3(cx + rnd(0.07), cy + rnd(0.035), cz + rnd(0.07)), vb.clone().add(new THREE.Vector3(rnd(0.25), rnd(0.1), rnd(0.25))), life * (0.85 + Math.random() * 0.3), n.red ? GF.TONGUE : 20.45, n.red ? 0.0022 + Math.random() * 0.0014 : 0.0035 + Math.random() * 0.003);
         }
-        if (Math.random() < 0.5 * fade * dt * 60) gp.emit(p.clone().add(new THREE.Vector3(rnd(0.3), rnd(0.5) - 0.3, rnd(0.3))), new THREE.Vector3(Math.sin(a), 0.2, Math.cos(a)).multiplyScalar(n.speed * 0.35), 0.7 + Math.random() * 0.6, 21, 0.004 + Math.random() * 0.003);
+        if (Math.random() < 0.5 * fade * dt * 60) gp.emit(p.clone().add(new THREE.Vector3(rnd(0.3), rnd(0.5) - 0.3, rnd(0.3))), new THREE.Vector3(Math.sin(a), 0.2, Math.cos(a)).multiplyScalar(n.speed * 0.35), 0.7 + Math.random() * 0.6, n.red ? GF.EMBER : 21, n.red ? 0.0016 : 0.004 + Math.random() * 0.003);
+        if (n.mini && Math.random() < 0.06 * fade * dt * 60) GF.ember(gp, _v.set(p.x + rnd(0.25), n.g + 0.1 + Math.random() * 0.6, p.z + rnd(0.25)), _u.set(Math.sin(a) * n.speed * 0.15 + rnd(0.4), 1.2 + Math.random() * 1.6, Math.cos(a) * n.speed * 0.15 + rnd(0.4)), 0.8, 0.0016);   // (xnova2) sparse embers flicking up off the rim
       }
     }
-    if (!n.red && gp) {   // dense caustic fine-point streams flowing off the rim (random over the whole circumference): they inherit part of the
+    if ((!n.red || n.mini) && gp) {   // dense caustic fine-point streams flowing off the rim (random over the whole circumference): they inherit part of the
       // rim's outward speed (drag slows them, so they fall behind = the wake), rise with buoyancy and ride the large-scale curl flow
       const lod = 1 - THREE.MathUtils.smoothstep(this.camera.position.distanceTo(n.c), 8, 26), fd = Math.pow(Math.max(0, 1 - n.R / n.Rmax), 0.5);
       for (let q = 0, nq = Math.min(3000, Math.floor(dt * 110000 * lod * fd * n.dens * (n.mini ? 0.8 : 1.3) + Math.random())); q < nq; q++) {
@@ -650,16 +654,16 @@ export class Corruption {
         gp.emit(_w.set(n.c.x + Math.sin(aj) * rj, n.g + 0.05 + Math.pow(Math.random(), 1.5) * 0.7, n.c.z + Math.cos(aj) * rj), _u.set(Math.sin(aj) * sp, 0.4 + Math.random() * 0.6, Math.cos(aj) * sp), 0.45 + Math.random() * 0.45, 20.85, 0.0011 + Math.random() * 0.0008);
       }
     }
-    if (!n.red) {   // GHOSTFLAME WAKE (21:45): the rim sheds a broad continuous sheet of flame streaming back toward the centre and up -
+    if (!n.red || n.mini) {   // GHOSTFLAME WAKE (21:45) (xnova2: the X nova's red twin too, in the red ramp: gfMini uRed): the rim sheds a broad continuous sheet of flame streaming back toward the centre and up -
       // each ribbon's spine rides the rim (its own angle, slowly wandering; random over the whole circumference), so its history is
       // the wake behind the expanding ring; it drifts up (buoyancy) and billows / breaks into wisps as it ages; soft on the floor
-      const NT = n.mini ? 44 : 60, base = n.mini ? 0 : 44, kk = Math.min(1, n.R / n.Rmax), W = Math.pow(Math.max(0, 1 - kk), 0.5) * Math.min(1, n.t / 0.05);
+      const RB = n.mini ? this.gfMini : this.gfNova, NT = RB.n, kk = Math.min(1, n.R / n.Rmax), W = Math.pow(Math.max(0, 1 - kk), 0.5) * Math.min(1, n.t / 0.05);
       const ang = n.gfAng || (n.gfAng = Array.from({ length: NT }, () => [Math.random() * Math.PI * 2, (Math.random() - 0.5) * 0.25, Math.random()]));
       for (let j = 0; j < NT; j++) {
         const A = ang[j], aa = A[0] + A[1] * n.t;
-        const al = n.alive[Math.floor(((aa / (Math.PI * 2)) % 1 + 1) % 1 * 48)]; if (al <= 0) { this.gfNova.cut(base + j); continue; }
+        const al = n.alive[Math.floor(((aa / (Math.PI * 2)) % 1 + 1) % 1 * 48)]; if (al <= 0) { RB.cut(j); continue; }
         const rr = n.R - 0.1 - 0.25 * A[2], hh = n.g + (0.12 + 0.35 * A[2]) * (n.mini ? 0.7 : 1);
-        this.gfNova.push(base + j, _v.set(n.c.x + Math.sin(aa) * rr, hh, n.c.z + Math.cos(aa) * rr), W, _w.set(0, 0.7 + 0.5 * A[2], 0));
+        RB.push(j, _v.set(n.c.x + Math.sin(aa) * rr, hh, n.c.z + Math.cos(aa) * rr), W, _w.set(0, 0.7 + 0.5 * A[2], 0));
       }
     }
     if (world) for (const d of world.dummies) {
@@ -676,7 +680,35 @@ export class Corruption {
       }
     }
     if (gp) gp.forceRed = null;
-    if (k >= 1 || n.alive.every((x) => x <= 0)) { if (n.mini) this.miniS = null; else this.novaS = null; n.mesh.visible = false; for (let j = 0; j < (n.mini ? 44 : 60); j++) this.gfNova.cut((n.mini ? 0 : 44) + j); }
+    if (k >= 1 || n.alive.every((x) => x <= 0)) { if (n.mini) this.miniS = null; else this.novaS = null; n.mesh.visible = false; { const RB = n.mini ? this.gfMini : this.gfNova; for (let j = 0; j < RB.n; j++) RB.cut(j); } }
+  }
+  // (xnova2) the X skill's small nova launch: the Ascension / Berserk nova()'s layers scaled to its ~6.5 m reach - burst spokes outrunning
+  // the ring, outflow threads off the body, the fine mist / shadow shed, a lit floor + lens flash (moderate: gameplay skill, no slow-mo)
+  miniBurst(center, g, red, player) {
+    const gp = this.fx.gp; const g0 = g + 0.95;
+    const fc = themeColor(0xff3020, this._fc || (this._fc = new THREE.Color()), red), lum = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    const lk = Math.min(1, lum(new THREE.Color(0xff3020)) / Math.max(1e-3, lum(fc)));
+    this.fx.flashLight(center.clone().setY(g0 + 0.5), 0xff3020, 18 * lk, 10, 0.4);
+    this.fx.post.flash = Math.max(this.fx.post.flash || 0, 0.12); this.fx.post.burst = { p: center.clone().setY(g0), I: Math.max(this.fx.post.burst ? this.fx.post.burst.I : 0, 0.45) };
+    this.fx.post.ca = Math.max(this.fx.post.ca, 0.35); this.fx.post.pulse = Math.max(this.fx.post.pulse, 0.45);
+    if (!gp) return;
+    for (let k = 0; k < 34; k++) {   // spokes: thin motion-stretched streaks fired in every direction, slightly faster than the ring
+      const a = (k / 34) * Math.PI * 2 + rnd(0.06); const dir = _u.set(Math.sin(a), 0, Math.cos(a)); const lift = rnd(0.3);
+      for (let i = 0, N = 5 + ((Math.random() * 4) | 0); i < N; i++) {
+        const r0 = 0.2 + Math.random() * 0.8;
+        gp.emit(_v.set(center.x + dir.x * r0, g0 + lift * r0 * 0.5 + rnd(0.05), center.z + dir.z * r0), _w.copy(dir).multiplyScalar(13 + Math.random() * 5).setY(lift * 4), 0.14 + Math.random() * 0.1, 8, 0.0016 + Math.random() * 0.001);
+      }
+    }
+    for (let t = 0; t < 8; t++) {   // outflow threads curving off the body
+      const d = new THREE.Vector3(rnd(), rnd() * 0.5 + 0.15, rnd()).normalize(); const Rr = 1.4 + Math.random() * 1.6;
+      const p0 = center.clone().setY(g0).add(new THREE.Vector3(rnd(0.2), rnd(0.4), rnd(0.2)));
+      const p2 = p0.clone().addScaledVector(d, Rr), mid = p0.clone().lerp(p2, 0.5).add(new THREE.Vector3(rnd(0.6), rnd(0.3), rnd(0.6)));
+      const at = (u) => { const a = p0.clone().lerp(mid, u), c = mid.clone().lerp(p2, u); return a.lerp(c, u); };
+      for (let i = 0; i < 10; i++) { const u = Math.random() * 0.35; const p = at(u), q = at(u + 0.04);
+        gp.emit(p.add(new THREE.Vector3(rnd(0.03), rnd(0.03), rnd(0.03))), q.sub(p).normalize().multiplyScalar(Rr * (1.6 + Math.random() * 1.2) * (1 - u)), 0.4 + Math.random() * 0.3, 8, 0.0016 + Math.random() * 0.001); }
+    }
+    if (!red) gp.flowBurst(center.clone().setY(g0), 520, 1.6, 0.9, { radius: 0.3, size: 0.0035, kind: 20.45, per: 10 });   // fine frost mist shed off the body
+    else gp.flowBurst(center.clone().setY(g0), 160, 1.8, 0.8, { radius: 0.3, size: 0.006, kind: 10, per: 12 });   // abyssal shadow shed
   }
   // the small (X) nova striking something: a tight burst of fine crackle points in its element, nothing round or soft
   miniHitFx(pos, red, fade) {
@@ -871,7 +903,7 @@ export class Corruption {
 
   update(dt, world) {
     this.updateNova(dt, world);
-    this.gfWave.update(dt); this.gfNova.update(dt);
+    this.gfWave.update(dt); this.gfNova.update(dt); this.gfMini.update(dt);
     this.time += dt;
     const gpF = this.fx.gp;
     for (const w of [...this.waves]) {
