@@ -857,3 +857,11 @@ _tests/boss2_obs.js). Problems found -> fixes:
 - 🟡 Sanctum floor inlay: the rune band was noise blocks (read as a gold "ladder"): now engraved glyphs with lozenges
   and border hairlines (same radii/layout).
 - 🟡 A charging telegraph can no longer be evicted from the 16 ground-mark slots by scars / slash marks.
+- 🟡 Interrupted attacks (knockdown / phase change / death) take their unfinished sigils with them (no sigil that fills
+  and then nothing happens).
+- 🟡 Crater rim fire (shader): thin bright burning filaments instead of soft orange smudges.
+- ✅ PC checks (boss2_obs / boss2_perf, RTX): shader programs 174 -> 174 through every attack (no compiles in the fight);
+  frame time through thrust/sweep/swoop/heaven/ire/grand: avg 8.3-8.8 ms vs 8.4-8.6 ms on the live build, p95 ~10 ms,
+  grand max 12-14 ms (one 47 ms frame seen once before the emitters stopped allocating; not seen again in 2 grand runs).
+  Before/after sheets: /tmp/out/boss2/cmp_swoop.png, cmp_heaven.png, cmp_grand.png, cmp_sigil_lab.png.
+
