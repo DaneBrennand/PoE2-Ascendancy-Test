@@ -88,7 +88,7 @@ Status: ✅ done and verified in the live build · 🟡 done, not yet verified /
 - 🟡 Berserk dual form: the 1H swords become a base greatsword in each hand. They materialise on transform, dissolve back on exit, and have longer reach. (22:31, unverified)
 - 🟡 NieR-style afterimages: lingering copies that shift, distort, blur and smear along your path after fast movement.
   - Translucent, not solid: the newest is ~40% opacity, fading as they fall further behind, one clean layer each with no self-overlap. (22:28, unverified)
-- 🟡 Berserk performance must be good (reported slow 22:09). The particle sim now evaluates curl once per particle; still needs profiling in the user's browser.
+- 🟡 Berserk performance must be good (reported slow 22:09). Profiled on the user's PC 22 Dec (branch perf, see the 12:23 entry): Berserk attack chains 23.8 -> 16.4 ms avg at 1440p.
 
 ## Process
 - 🟡 Browser crash on load (22:14): the scorch and particle shaders were reduced to a fraction of their compiled size. Unverified.
@@ -608,3 +608,21 @@ UI
 - ❌ (13:20) "Ghostflame nova": a cyan/frost version of the Berserk nova fired at the peak impact of the human → bone transformation. (branch detransform2/ghostnova)
 - 🟡 (13:12) Berserk ignition radial blur burst shipped (radialburst.js, after grade, 8 dithered taps from half-res, 60 ms attack / ~0.65 s ease-out, 0.18 ms while active, 0 at rest). Tune: radialPass.burst(1, 0.65) in main.js.
 - ❌ (13:26) Stronger per-object/per-vertex motion blur on fast attacks and player movement (currently too tight). (branch mblur2)
+
+## 22 Dec 12:23 (user) - performance pass (branch perf)
+"Performance is a bit iffy, especially in Berserk mode; find the most aggressive performance inhibitors and adjust."
+- 🟡 Profiler on the user's PC (RTX 4070 Ti Super, 2601x1415 canvas ~ 1440p, vsync off): GPU time per composer pass / shadow / sims
+  (EXT_disjoint_timer_query_webgl2), CPU per system, draw calls, programs, JS allocation rate. Tests: _tests/perf_lib.js + perf_a (human),
+  perf_b (bone / Berserk-ready / Berserk / World Splitter), perf_c (Sanctum, boss fight, death), perf_d (fine breakdown + correctness checks), perf_ab (A/B stills), perf_h (hitches without profiler).
+- 🟡 Top costs found and fixed (no visual change intended; A/B stills match):
+  1. Shadow maps (8192 moon + key spot) were re-rendered 3x a frame (every renderer.render(scene) with autoUpdate: main pass, GTAO normal prepass, motion-blur velocity pass) -> once per frame (1.7 -> 0.55 ms GPU).
+  2. GTAO (16-sample AO + 16-tap denoise) at full 1440p was the most expensive pass (~6 ms) -> AO + denoise at half resolution, full-res depth/normal prepass kept, joint-bilateral upsample against full-res depth (~6 -> ~2.4 ms). ?aofull = old path.
+  3. Skirt/plate cloth sim + per-vertex layering ran ~7-11 ms CPU a frame and allocated ~100 MB/s, also in the HUMAN form where the BeastShell is hidden -> skipped while hidden (restarts from the authored pose on reveal); leg-armour tests, world collision (prefiltered to the solids near the hips: 251 -> a few) and layering skinning rewritten allocation-free (exact same results, checked numerically) -> ~2-4 ms in bone/Berserk.
+  4. Berserk fire volume ray-march (72 steps, full res, ~2.8 ms) -> half-res march into an emission/transmittance buffer + joint-bilateral full-res composite (~1.0 ms).
+  5. Camera collision ray tested all ~17k world triangles every frame (~1 ms CPU + garbage) -> static triangle grid, identical hits (400/400 random rays match).
+  6. JS garbage 120-175 MB/s -> 35-55 MB/s (fewer GC pauses).
+  7. GTAO / shared depth buffer fell to CSS resolution after any window resize (gtao.setSize(css px) after composer.setSize) -> fixed.
+- 🟡 Result, master vs perf on the PC (avg frame ms): human idle 16.1 -> 11.1, human attacks 17.0 -> 11.0, ascension 19.4 -> 13.7, bone attacks 17.3 -> 11.6,
+  Berserk-ready attacks 17.9 -> 11.9, Berserk transform 21.9 -> 14.6, Berserk idle 21.0 -> 15.0, Berserk attack chains 23.8 -> 16.4, World Splitter 24.1 -> 15.7,
+  Sanctum 18.1 -> 12.4, boss fight 22.4 -> 13.2, death + weapon drop 31.3 -> 14.5. No new shader programs (163/164 before and after).
+- ❌ Not done (next candidates): moon shadow static/dynamic caching (~0.4 ms), blood mirror reflection (~2 ms CPU in Berserk: full second scene render), merging the SSCS depth prepass with the GTAO prepass, skirt plate collision (~1-2 ms in Berserk), motion-blur velocity pass allocations (motionblur.js left to the mblur2 branch).
