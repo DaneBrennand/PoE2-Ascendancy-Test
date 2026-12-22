@@ -58,12 +58,12 @@
   #loading .orn{position:relative;width:min(88vw,1080px);height:2px;margin:18px auto 28px;
     background:linear-gradient(90deg,transparent,rgba(201,143,149,.55) 22%,#e0404c 50%,rgba(201,143,149,.55) 78%,transparent);
     box-shadow:0 0 14px 1px rgba(208,48,63,.55)}
-  #loading .sub{font-family:var(--serif);font-weight:600;font-size:clamp(20px,2.3vw,34px);letter-spacing:.01em;color:#d9c3c6;text-shadow:0 1px 0 #000}
-  #loading .game{font-family:var(--caps);font-weight:700;font-size:clamp(26px,3vw,46px);letter-spacing:.6em;margin:0 0 10px .6em;text-transform:uppercase;color:#e6d3d5;text-shadow:0 1px 0 #000,0 0 22px rgba(0,0,0,.6)}
+  #loading .sub{font-family:var(--serif);font-weight:600;font-size:clamp(20px,2.3vw,34px);letter-spacing:.01em;color:#d9c3c6;text-shadow:0 0 10px rgba(0,0,0,.85),0 0 22px rgba(0,0,0,.55)}
+  #loading .game{font-family:var(--caps);font-weight:400;font-size:clamp(26px,3vw,46px);letter-spacing:.32em;margin:0 0 10px .32em;text-transform:uppercase;color:#e6d3d5;text-shadow:0 0 10px rgba(0,0,0,.85),0 0 22px rgba(0,0,0,.55)}
   #loading .sub i{font-style:italic;font-weight:500}
-  #loading .sub em{font-style:normal;color:#d35a63;text-shadow:0 0 18px rgba(200,40,55,.45)}
-  #loading .status{margin-top:46px;font-family:var(--caps);font-size:14px;letter-spacing:.42em;color:#8d6a6e;text-transform:lowercase}
-  #loading .detail{margin-top:14px;min-height:1.4em;font-family:var(--caps);font-size:12px;letter-spacing:.32em;color:#6e5256;text-transform:lowercase;transition:opacity .3s ease}
+  #loading .sub em{font-style:normal;color:#d35a63;text-shadow:0 0 10px rgba(0,0,0,.85),0 0 18px rgba(200,40,55,.45)}
+  #loading .status{margin-top:46px;font-family:var(--caps);font-size:14px;letter-spacing:.42em;color:#8d6a6e;text-transform:lowercase;text-shadow:0 0 8px rgba(0,0,0,.9)}
+  #loading .detail{margin-top:14px;min-height:1.4em;font-family:var(--caps);font-size:12px;letter-spacing:.32em;color:#6e5256;text-transform:lowercase;transition:opacity .3s ease;text-shadow:0 0 8px rgba(0,0,0,.9)}
   #loading .bar{width:260px;height:1px;margin:14px auto 0;background:rgba(200,120,130,.15);position:relative;overflow:hidden}
   #loading .bar::after{content:'';position:absolute;inset:0;width:40%;background:linear-gradient(90deg,transparent,#c2343f,transparent);animation:sweep 1.8s ease-in-out infinite}
   @keyframes sweep{from{transform:translateX(-100%)}to{transform:translateX(250%)}}

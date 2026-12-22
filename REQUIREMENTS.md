@@ -695,4 +695,5 @@ UI
 - (17:49 note) User: the red afterimage glitch seems to appear after lots of weapon switching and varied attacks, then dodge spam — accumulated state suspected. (branch streaks)
 - ❌ (17:51) Fine-point particles: no grid/repeated-line structure (continuous random emission, smooth flow noise), soft anti-aliased gaussian points (no hard pixels), and velocity-based motion blur per particle (energy-conserving soft streaks). (branch ready3)
 - (17:53) Stopgap: the 23.4 red blood-mist motes (cotton balls) on bone swings/beam disabled in the build until ready3's fine-point streams land.
-- 🟡 (18:02) Opening screen: S O U L S L A Y E R (bold, letter-spaced) on its own line, then 'Secret Duelist Ascendancy - Concept Vertical Slice' with 'Secret' in red and 'Concept Vertical Slice' in italics; tab title updated.
+- 🟡 (18:02/18:04) Opening screen: S O U L S L A Y E R (regular weight, tighter spacing .32em) on its own line, then 'Secret Duelist Ascendancy - Concept Vertical Slice' with 'Secret' in red and 'Concept Vertical Slice' in italics; tab title updated.
+- 🟡 (18:04) All opening-screen text has a 0-distance blurred drop shadow (soft dark glow).
