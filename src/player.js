@@ -878,7 +878,8 @@ export class Player {
       });
     }
     // Berserk: every swing releases its own wave slice, from the blade that is actually swinging
-    if (this.berserk && !this.human && !mv.waves && !mv.wave && !mv.splitter && !mv.chop && mv.hits && !BZ_LANCE.has(a.key)) {   // (twin-blade Lunging Strike + greatsword running heavy: their red beam is the release - lunge.js)
+    // (22:06) bone form: the running light attack of both stances (*/sprint_attack) releases one the same way
+    if ((this.berserk || /\/sprint_attack$/.test(a.key)) && !this.human && !mv.waves && !mv.wave && !mv.splitter && !mv.chop && mv.hits && !BZ_LANCE.has(a.key)) {   // (twin-blade Lunging Strike + greatsword running heavy: their red beam is the release - lunge.js)
       a.bzWaves = a.bzWaves || new Set();
       mv.hits.forEach((h, i) => {
         const t = h[0] + (h[1] - h[0]) * 0.45;

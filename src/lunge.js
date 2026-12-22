@@ -182,7 +182,8 @@ const BZ_FLASH = new THREE.Vector3(0.6, 0.02, 0.015);       // Berserk: blood re
 // value = the ignition (move time): FIRE for the 'engage' thrusts; the dash_skill first swing ignites as its blades come through to the front (PC trace bzfix_beam_2: tip reach crosses 0 at ~0.46 / 0.48, peaks 0.53 / 0.59).
 export const BZ_LANCE = new Map([['dual/leap', 0.62], ['gs/sprint_heavy', 0.62], ['dual/sprint_heavy', 0.62], ['dual/dash_skill', 0.47], ['gs/dash_skill', 0.49]]);
 export const lanceFire = (player, a) => (player.berserk && BZ_LANCE.get(a.key)) || 0.62;   // move-time ignition of this move's beam
-export const lanceMove = (player, a) => !!a && !player.human && (player.berserk ? BZ_LANCE.has(a.key) : /\/leap$/.test(a.key));
+// (22:06) bone form: Lunging Strike and the running heavy of both stances (*/sprint_heavy) fire the (ghostflame) lance
+export const lanceMove = (player, a) => !!a && !player.human && (player.berserk ? BZ_LANCE.has(a.key) : /\/(leap|sprint_heavy)$/.test(a.key));
 export class LungeBeam {
   constructor(scene, gp, fieldScene = null) {
     this.beam = new FrostLance(scene, fieldScene, gp); this.gp = gp;
