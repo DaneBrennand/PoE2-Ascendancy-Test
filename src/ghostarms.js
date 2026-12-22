@@ -264,6 +264,7 @@ export class GhostArms {
         else i = 2 + (Math.random() * 16 | 0);
         _v.copy(a.jw[i]).applyMatrix4(M); if (_v.y < a.pos.y) continue;
         _v.x += rnd(0.05 * sc); _v.y += rnd(0.05 * sc); _v.z += rnd(0.05 * sc);
+        if (burnT > 0 && Math.random() < 0.05) { gp.emit(_v.clone(), _w.set(rnd(0.2), 0.5 + Math.random() * 0.8, rnd(0.2)).clone(), 0.45 + Math.random() * 0.35, 12, (0.008 + Math.random() * 0.006) * Math.min(1.4, sc / 3)); continue; }   // flipbook flame licks off the burn edge (ghost-lit fluid-sim fire)
         if (Math.random() < 0.82) gp.emit(_v.clone(), _w.set(rnd(0.3), 0.7 + Math.random() * 1.4, rnd(0.3)).clone(), 0.35 + Math.random() * 0.45, 20.4, 0.022 + Math.random() * 0.012);
         else gp.emit(_v.clone(), _w.set(rnd(0.6), 0.6 + Math.random() * 1.6, rnd(0.6)).clone(), 0.7 + Math.random() * 0.8, 21, 0.002 + Math.random() * 0.002);
       }

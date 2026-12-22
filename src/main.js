@@ -452,7 +452,7 @@ const ascend = new Ascension({ scene, char, player, fx, blood, bz, spirit, world
 player.onSwing = () => { if (!player.human) bz.addSwing(); }; hud.bz = bz; hud.rig = rig;
 bz.onReady = () => { player.input.rumble(0.8, 0.5, 260); };   // no banner: the eyes, embers and red tracers say it
 const ghosts = new Afterimages(char, scene, skirt.layering);   // (static authored positions: the live ones are re-solved per frame)
-fx.cx.splitFx = new SplitterFlame(scene, fx.gp, camera, char);   // bone World Splitter: ghostflame wall + ghost arms
+fx.cx.splitFx = new SplitterFlame(scene, fxScene, fx.gp, camera, char);   // bone World Splitter: ghostflame wall + ghost arms
 const scorch = new ScorchField(); fx.cx.scorchField = scorch; loadCharTextures(); scorch.gp = fx.gp; scorch.world = world; scorch.cam = camera;   // rising embers / smoke off a fresh burn
 const bladeBuff = new BladeBuff(fx, weapons); bladeBuff.scorch = scorch; player.bladeBuff = bladeBuff;   // (old Blade Buff: kept, never started - X is xskill.js now)
 const xskill = new XSkill(fx); fx.xskill = xskill; player.xSkill = xskill;   // X (pad X / key R): human War Cry / bone + Berserk small nova
