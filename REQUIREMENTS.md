@@ -667,3 +667,4 @@ UI
 - 🟡 (15:30, detransform2) Revert blood: smooth dark spiral tubes with a wet red edge (PC strip OK). The droplet/mist field around them is denser and wider. The grey ash flecks drawn in were velocity-stretched into straight grey streaks; they are now soft motes (kind 4.015).
 - ✅ (15:53) User: "the transformation looks good, I'm happy with this, call this done for now." (detransform2 closed)
 - ❌ (15:54) Warping back to the test area mid-boss must reset the boss and end the fog wall (fog currently stays stuck at the doorway) and stop the music; re-entering starts a fresh encounter. (branch bossintro)
+- ❌ (15:55) Boss music must fade out (never hard-cut) on defeat and on skipping/warping back to the test area. (branch bossintro)
