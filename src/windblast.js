@@ -154,13 +154,13 @@ export class WindBlast {
       const live = 1 - B.t / B.life, spd = (B.x - x0) / dt, H = u.uH.value, Rc = H * 0.78, amax = Math.asin(Math.min(1, 0.5 * H / Rc));
       // a dense field of fine wind motes shed along the crescent's edge; the particle sim's curl flow carries them into
       // swirling gusts streaming behind the wave (soft, shimmering, fading - no stretched streaks)
-      B.emitE += dt * (900 + 500 * B.k) * live;
+      B.emitE += dt * (1500 + 800 * B.k) * live;
       while (B.emitE >= 1) {
         B.emitE -= 1;
         const a = (Math.random() * 1.9 - 0.95) * amax, ex = B.x - Rc + Math.cos(a) * Rc, ey = H * 0.5 + Math.sin(a) * Rc;
         const p = B.o.clone().addScaledVector(B.f, ex - Math.random() * 0.5).addScaledVector(B.side, rnd(0.25)).setY(B.gy + Math.max(0.04, ey));
         const v = B.f.clone().multiplyScalar(spd * (0.25 + Math.random() * 0.35)).addScaledVector(B.side, rnd(0.8)).setY(Math.sin(a) * 0.8 + rnd(0.4));
-        gp.emit(p, v, 0.45 + Math.random() * 0.55, 4.07, 0.012 + Math.random() * 0.014);
+        gp.emit(p, v, 0.45 + Math.random() * 0.6, 4.07, 0.007 + Math.random() * 0.009);
       }
       // a soft turbulent wake of air and dust curling behind it, and dust + grit kicked up beneath its foot
       B.emitT += dt * (90 + 60 * B.k) * live;
