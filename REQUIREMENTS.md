@@ -737,3 +737,4 @@ UI
 - ♾ (20:04) Ghostflame effects get dense fine-point particle streams flowing coherently ('caustic' converging filaments, motion-blurred) on top of the sprite/ribbon layers for volume; distance LOD fades the particle layer out at range, leaving the billboards. (branches ghostfx, gsarms)
 - ❌ (20:07) Arms: elbow bend (not over-extended), looping calm swipe/flail/claw cycle with random start phase, random rotation along the path, linger ~3–5 s before burning away, staggered. (branch gsarms)
 - ❌ (20:14) Arms still rigid: per-finger random flex/contract + twitches; one longer shared loop (~8–12 s) cycling grab/claw/swipe/idle/twitch phases, random start offsets per arm; relaxed organic arm with more elbow/shoulder bend and reach. (branch gsarms)
+- ❌ (20:15) Arms stay longer (~6–9 s) and disintegrate when they go: patchy burn front with fine particles emitted from the arm surface (embers/ash drifting up), glowing edge — crumbling, not just fading. (branch gsarms)
