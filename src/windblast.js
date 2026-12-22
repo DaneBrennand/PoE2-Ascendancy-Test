@@ -18,7 +18,6 @@ import * as THREE from 'three';
 import { DISTORT_SCENE, DIST_DEPTH } from './fx.js';
 
 const rnd = (a = 1) => (Math.random() * 2 - 1) * a;
-const _c = new THREE.Vector3();
 const SNOISE = /* glsl */`
   vec3 wbP(vec3 x){ return mod(((x * 34.0) + 1.0) * x, 289.0); }
   float snoise(vec2 v){   // 2D simplex noise (Ashima / Gustavson)
@@ -163,7 +162,7 @@ export class WindBlast {
       // so the points form continuous trailing streams; the curl / perlin flow then bends and curls those streams in
       // the wake. Each source's output breathes with its own phase, so density varies along every filament.
       if (!B.src) B.src = Array.from({ length: 56 }, (_, n) => ({ a: ((n + Math.random()) / 56) * 1.9 - 0.95, ph: Math.random() * 6.28, wf: 3 + Math.random() * 5, w: 0.5 + Math.random(), sd: rnd(0.5), acc: 0 }));
-      const total = (2000 + 1000 * B.k) * live * dt, p = new THREE.Vector3(), v = new THREE.Vector3(), j = new THREE.Vector3();
+      const total = (12000 + 6000 * B.k) * live * dt, p = new THREE.Vector3(), v = new THREE.Vector3(), j = new THREE.Vector3();
       for (const S of B.src) {
         S.acc += total / 56 * S.w * Math.max(0, 0.35 + 0.65 * Math.sin(S.ph + B.t * 9.0) + 0.3 * Math.sin(S.ph * 2.3 + B.t * 23.0));
         // each source wanders slowly along the edge, so its streakline undulates instead of ruling a straight ray
@@ -174,9 +173,9 @@ export class WindBlast {
           S.acc -= 1;
           const back = Math.random() * Math.max(0.02, B.x - x0);   // spread along this frame's stretch of travel: no frame-rate beads
           p.copy(B.o).addScaledVector(B.f, ex - back - 0.04).addScaledVector(B.side, rnd(0.08)).setY(B.gy + Math.max(0.04, ey + rnd(0.06)));
-          // a tight cluster of ~6 points sharing one velocity: they ride the flow together as a short soft filament
-          j.set(rnd(0.12), rnd(0.08), rnd(0.12)).add(v); const lf = 0.45 + Math.random() * 0.5;
-          for (let q = 0; q < 6; q++) gp.emit(_c.set(p.x + rnd(0.035), p.y + rnd(0.025), p.z + rnd(0.035)), j.clone().addScaledVector(B.f, rnd(0.08)), lf * (0.9 + Math.random() * 0.2), 4.07, 0.01 + Math.random() * 0.008);
+          // one faint soft point; the sources' streaklines (neighbours sharing nearly one velocity) form the streams.
+          // (tight multi-point clumps were tried: they summed into bright snowflake motes)
+          gp.emit(p, j.set(rnd(0.12), rnd(0.1), rnd(0.12)).add(v), 0.45 + Math.random() * 0.5, 4.07, 0.009 + Math.random() * 0.008);
         }
       }
       // dust + grit kicked up beneath its foot and rolled along the floor in its wake: clustered fine grains, not puffs
