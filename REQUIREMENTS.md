@@ -755,3 +755,4 @@ UI
 - 🟡 (21:56) Load screen uses the user's revised PoE2 logo (with smoke), pre-resampled 1100/880 px + full-res, pixel-snapped.
 - ❌ (22:02) World Splitter arms: reuse the BeastShell's real arm bones + authored skin weights (fingers bend at real knuckles; drop the custom rebind); emergence = eased hand growing out of the crack with a materialising ghostflame reveal, not an abrupt vertical slide. (branch gsarms)
 - ❌ (22:04) World Splitter cooldown ≈ lifetime of its wall/arms (resets when the previous one has faded), shown on the HUD. (branch gsarms)
+- ❌ (22:06) Bone form running attacks: light (sprint_attack) sends a wave slice, heavy (sprint_heavy) fires the beam — both dual and greatsword (as Berserk already does). (branch bzfix2)
