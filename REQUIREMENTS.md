@@ -694,3 +694,4 @@ UI
 - ❌ (17:46) Beams (bone + Berserk, all beam moves): energy fades in along the blade grip→tip, then the beam shoots from the tip — no beam just starting at the tip. (branch ready3)
 - (17:49 note) User: the red afterimage glitch seems to appear after lots of weapon switching and varied attacks, then dodge spam — accumulated state suspected. (branch streaks)
 - ❌ (17:51) Fine-point particles: no grid/repeated-line structure (continuous random emission, smooth flow noise), soft anti-aliased gaussian points (no hard pixels), and velocity-based motion blur per particle (energy-conserving soft streaks). (branch ready3)
+- (17:53) Stopgap: the 23.4 red blood-mist motes (cotton balls) on bone swings/beam disabled in the build until ready3's fine-point streams land.

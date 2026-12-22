@@ -410,7 +410,7 @@ export class FX {
             this.gp.emit(p, v.clone().multiplyScalar(0.025).add(new THREE.Vector3((Math.random() - 0.5) * 0.3, Math.random() * 0.25, (Math.random() - 0.5) * 0.3)), 0.7 + Math.random() * 0.6, 10, 0.01 + Math.random() * 0.008); }
           {   // Berserk ready: a deep-red smoky blood mist shed off the arc, lagging just behind the frost (an addition: the
               // frost trail itself stays cyan) - fine dark-crimson motes (23.4) drifting in the curl field, a few darker droplets
-            const R = THEME.uReady.value;
+            const R = 0;   // (17:53 user: these read as red cotton-ball splashes - disabled until the fine-point stream version lands)
             for (let i = 0, n = Math.floor(R * dt * 14000 + Math.random()); i < n; i++) { const k = 0.25 + Math.random() * 0.75, j = Math.min(b.pts.length - 2, Math.floor(k * (b.pts.length - 1))); const p = b.pts[j].clone().lerp(b.pts[j + 1], Math.random()).addScaledVector(v, -0.012 - Math.random() * 0.012);
               this.gp.emit(p, v.clone().multiplyScalar(0.04 + Math.random() * 0.05).add(new THREE.Vector3((Math.random() - 0.5) * 0.35, (Math.random() - 0.4) * 0.25, (Math.random() - 0.5) * 0.35)), 0.45 + Math.random() * 0.4, 23.4, 0.02 + Math.random() * 0.018); }
             for (let i = 0, n = Math.floor(R * dt * 25 + Math.random()); i < n; i++) { const j = Math.min(b.pts.length - 2, Math.floor((0.5 + Math.random() * 0.5) * (b.pts.length - 1))); const p = b.pts[j].clone().lerp(b.pts[j + 1], Math.random());
