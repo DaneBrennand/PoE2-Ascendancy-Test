@@ -70,7 +70,7 @@ const TRAIL_GF = GF_GLSL + /* glsl */`
     // varying per filament so the old end frays into wisps; concentrated on the outer half of the blade
     float back = max(uArcNow - vArc, 0.0);
     float wv = (gfF(vec2(vArc * 0.9, u * 0.7 + uTime * 0.25), 0.0) - 0.5) * 3.2;
-    vec2 b1 = gfFireS(u * 4.2 + wv * (1.0 + back * 0.7) + vArc * 0.35, back / 2.4, uTime * 1.3, 0.0, 5.0);   // softer filaments: smoky fire, not electric
+    vec2 b1 = gfFireS(u * 4.2 + wv * (1.0 + back * 0.7) + vArc * 0.9, back / 2.4, uTime * 1.3, 0.0, 5.0);   // softer filaments: smoky fire, not electric
     float m1 = smoothstep(0.3, 0.75, u) * (1.0 - smoothstep(1.02, 1.22, u + wv * 0.05));
     // licks curling up off the cutting edge, fixed in the world along the arc
     vec2 b2 = gfFire(vArc * 3.5 + 2.0, max(tipD + 0.03, 0.0) / 0.25, uTime * 1.6 + 4.0, 0.0);

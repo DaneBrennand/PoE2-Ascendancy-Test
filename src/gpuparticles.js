@@ -308,7 +308,7 @@ export class GPUParticles {
           vec3 p0 = P.xyz, p1 = round ? P.xyz - vdir * 1e-4 : P.xyz - vdir * max(vl * stretch, size * 3.0);
           if (kind > 4.02 && kind < 4.1) p1 = P.xyz - vdir * min(vl * 0.006, size * 2.0);   // 4.03 / 4.07 blast dust + wind: fine soft points, at most a tiny symmetric smear (no head / tail, no tadpoles)
           if ((kind > 20.35 && kind < 20.5) || (kind > 20.5 && kind < 21.5) || (kind > 4.2 && kind < 4.3)) { float ml = min(vl * 0.014, 0.08); p0 = P.xyz + vdir * ml * 0.5; p1 = P.xyz - vdir * ml * 0.5; }   // ghostflame tongues / wisps / embers (18:27): a short symmetric velocity smear - flame licks, not round motes
-          if (kind > 20.55 && kind < 20.95) { float ml = min(vl * (fract(kind) > 0.7 ? 0.012 : 0.018), 0.06); p0 = P.xyz + vdir * ml * 0.5; p1 = P.xyz - vdir * ml * 0.5; }   // tongues: a symmetric motion-blur streak along the lick (embers: a short glint)
+          if (kind > 20.55 && kind < 20.95) { float ml = min(vl * (fract(kind) > 0.7 ? 0.012 : 0.008), 0.025); p0 = P.xyz + vdir * ml * 0.5; p1 = P.xyz - vdir * ml * 0.5; }   // tongues: a symmetric motion-blur streak along the lick (embers: a short glint)
           bool fine = kind > 23.35 && kind < 23.5;   // 23.4 / 23.45 fine-point streams: velocity motion blur - a SYMMETRIC soft streak of velocity x shutter (1/60 s x 0.6, clamped), gaussian cross-section
           if (fine) { float ml = min(vl * 0.02, 0.18); p0 = P.xyz + vdir * ml * 0.5; p1 = P.xyz - vdir * ml * 0.5; }   // (18:14: stronger blur - shutter 1.2 x 1/60 s like the scene's object blur, clamped 18 cm)
           vec4 c0 = projectionMatrix * modelViewMatrix * vec4(p0, 1.0), c1 = projectionMatrix * modelViewMatrix * vec4(p1, 1.0);
