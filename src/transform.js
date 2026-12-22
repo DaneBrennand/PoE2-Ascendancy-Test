@@ -279,15 +279,21 @@ export class Ascension {
     // hidden only once every sample of them has burned (the mask has already removed them: no visible change)
     if (this.burst && this.keepHumanWeapons && TR.uTrRig.value >= 1.15) { this.keepHumanWeapons = false; if (this.char.weaponSys) this.char.weaponSys.setHuman(false); }
     ELEMENT.force = true;   // real fire: hellfire ramp (orange-white cores, deep red bodies, smoke)
+    const headY = this.J.neck.getWorldPosition(this._hy || (this._hy = new THREE.Vector3())).y + 0.3, hipP = this.J.hip.getWorldPosition(this._hp || (this._hp = new THREE.Vector3()));
     for (const L of [0, 1]) {
       const th = L === 0 ? F.x : F.y, rg = TR.uTrRig.value; if (th < -0.5 && rg < -0.5) continue;
       const tb = TR.uTrBrief.value, band = this.samples[L].filter((s) => { if (s.rigid) return rg > -0.5 && s.f >= rg && s.f < rg + 0.08; if (th < -0.5) return false; const t2 = s.bk > 0 ? th + (Math.min(th, tb) - th) * s.bk : th; return s.f >= t2 && s.f < t2 + 0.06; });   // samples on the glowing rim
       if (!band.length) continue;
-      const k = L === 1 ? 0.7 : 1, nF = this.rate('fl' + L, 150 * k, dt), nE = this.rate('em' + L, 70 * k, dt), nS = this.rate('sm' + L, 26 * k, dt), nA = this.rate('as' + L, 30 * k, dt);
+      const k = L === 1 ? 0.7 : 1, nF = this.rate('fl' + L, 260 * k, dt), nE = this.rate('em' + L, 70 * k, dt), nS = this.rate('sm' + L, 26 * k, dt), nA = this.rate('as' + L, 30 * k, dt);
       for (let i = 0; i < nF + nE + nS + nA; i++) {
-        const s = band[(Math.random() * band.length) | 0]; this.worldOf(s, w); this.outward(w, o);
-        if (i < nF) gp.emit(w.clone().addScaledVector(o, 0.015), o.clone().multiplyScalar(0.12).add(new THREE.Vector3(0, 0.35 + Math.random() * 0.35, 0)), 0.38 + Math.random() * 0.3, 12, 0.0045 + Math.random() * 0.0045);     // flipbook flame licks (18-36 cm tongues up the front)
-        else if (i < nF + nE) gp.emit(w.clone().addScaledVector(o, 0.01), o.clone().multiplyScalar(0.05 + Math.random() * 0.1).add(new THREE.Vector3((Math.random() - 0.5) * 0.08, 0.08 + Math.random() * 0.18, (Math.random() - 0.5) * 0.08)), 0.25 + Math.random() * 0.35, 17, 0.0035 + Math.random() * 0.0035);   // embers: soft glowing motes clinging to the body (no streaks)
+        const s = band[(Math.random() * band.length) | 0]; this.worldOf(s, w);
+        // flames only from the burning outfit / hair ON the body (user 13:54: flames appeared metres up in the air): anything
+        // sampled off the body (a stale / stowed rigid piece) is skipped, and the steel / scabbards only smoulder (embers, smoke)
+        if (w.y > headY + 0.35 || Math.hypot(w.x - hipP.x, w.z - hipP.z) > 1.1) { this.flRej = (this.flRej || 0) + 1; continue; }
+        this.outward(w, o);
+        if (i < nF && s.rigid) continue;
+        if (i < nF) gp.emit(w.clone().addScaledVector(o, 0.012), o.clone().multiplyScalar(0.03).add(new THREE.Vector3(0, 0.08, 0)), 0.16 + Math.random() * 0.14, 12.25, 0.004 + Math.random() * 0.004);     // flame licks stuck to the burning cloth (short-lived, they stay on the front as it moves; user 13:54)
+        else if (i < nF + nE) gp.emit(w.clone().addScaledVector(o, 0.015), o.clone().multiplyScalar(0.15 + Math.random() * 0.3).add(new THREE.Vector3((Math.random() - 0.5) * 0.2, 0.35 + Math.random() * 0.6, (Math.random() - 0.5) * 0.2)), 0.6 + Math.random() * 0.7, 17, 0.003 + Math.random() * 0.003);   // embers: the only thing that leaves the fire - glowing motes rising and drifting off the burning edges
         else if (i < nF + nE + nS) gp.emit(w, o.clone().multiplyScalar(0.2).add(new THREE.Vector3(0, 0.45 + Math.random() * 0.3, 0)), 1.4 + Math.random() * 1.2, 10, 0.03 + Math.random() * 0.03);   // smoke
         else gp.emit(w, o.clone().multiplyScalar(0.3).add(new THREE.Vector3((Math.random() - 0.5) * 0.3, 0.3 + Math.random() * 0.4, (Math.random() - 0.5) * 0.3)), 1.5 + Math.random() * 1.0, 20, 0.012 + Math.random() * 0.012);   // ash (smouldering)
       }
@@ -340,7 +346,7 @@ export class Ascension {
     const F = TR.uTrFront.value, ws = this.char.weaponSys;
     // the human set comes back fully masked (everything 'burned'), over the bone body which is still whole
     F.set(this.front(0, 1) + 0.05, this.front(1, 1) + 0.05, this.front(2, 1) + 0.05, this.front(2, 1) + 1.5); TR.uTrBrief.value = F.w - 0.03;
-    TR.uTrRig.value = 1.2; TR.uTrHeat.value = 0; TR.uTrCrack.value = 0; TR.uTrWet.value = 0; TR.uTrGlow.value = 0.1;   // healing, not burning: the re-weaving edges only smoulder faintly
+    TR.uTrRig.value = 1.2; TR.uTrHeat.value = 0; TR.uTrCrack.value = 0; TR.uTrWet.value = 0; TR.uTrGlow.value = 0;   // healing, not burning: no ember rim / fire glow at all on the re-weaving edges (user 13:14)
     if (this.char.humanSet) this.char.humanSet.visible = true; for (const o of this.humanMeshes) o.visible = true;
     if (this.char.hair && this.char.hair.reset) this.char.hair.reset();
     if (ws) { ws.boneShow = true; ws.setHuman(true); }   // human steel + scabbards shown (masked: uTrRig), bone blades stay in hand
@@ -383,8 +389,8 @@ export class Ascension {
         w.copy(o).applyAxisAngle(up, (Math.random() - 0.5) * 1.6).multiplyScalar(r).add(tg); w.y += (Math.random() - 0.4) * 0.3;
         const k = 1.4 / (1 - Math.exp(-1.4 * life)), vin = tg.clone().sub(w).multiplyScalar(k / 1.0);
         vin.addScaledVector(new THREE.Vector3().crossVectors(up, o).normalize(), 0.6 + Math.random() * 0.6);
-        if (i < nE) gp.emit(w, vin, life, 17, 0.0035 + Math.random() * 0.0035);   // embers / sparks of the re-weaving edge
-        else gp.emit(w, vin.multiplyScalar(0.8), life * 1.2, 20, 0.008 + Math.random() * 0.008);   // ash flakes drawn in
+        if (i < nE) gp.emit(w, vin, life, 4, 0.003 + Math.random() * 0.003);   // fine grey ash flecks (no embers: healing, not burning)
+        else gp.emit(w, vin.multiplyScalar(0.8), life * 1.2, 10, 0.007 + Math.random() * 0.007);   // dark ash drawn in (soft near-black puffs)
       }
     }
     ELEMENT.force = null;
@@ -415,9 +421,9 @@ export class Ascension {
         for (let m = 0; m < 4; m++) { const ub = Math.max(0, st.u - Math.random() * 0.25); this.spiralAt(st, ub, tg, sp0); this.spiralAt(st, Math.min(1, ub + 0.04), tg, sp1);
           const vel = sp1.sub(sp0).multiplyScalar(1 / (0.04 * st.dur)).multiplyScalar(0.55), jit = 0.05 * (1 - ub);
           sp0.x += (Math.random() - 0.5) * jit * 2; sp0.y += (Math.random() - 0.5) * jit * 2; sp0.z += (Math.random() - 0.5) * jit * 2;
-          gp.emit(sp0, vel, 0.12 + Math.random() * 0.12, 23, m < 2 ? 0.009 + Math.random() * 0.007 : 0.0035 + Math.random() * 0.0025); }
+          gp.emit(sp0, vel, 0.12 + Math.random() * 0.12, 23.25, m < 2 ? 0.009 + Math.random() * 0.007 : 0.0035 + Math.random() * 0.0025); }
         if (st.u >= 1) { st.drain = true;
-          for (let m = 0; m < 3; m++) gp.emit(tg, new THREE.Vector3((Math.random() - 0.5) * 0.06, (Math.random() - 0.3) * 0.05, (Math.random() - 0.5) * 0.06), 0.2 + Math.random() * 0.15, 23, 0.006 + Math.random() * 0.004); }   // a little wet bloom as it soaks in
+          for (let m = 0; m < 3; m++) gp.emit(tg, new THREE.Vector3((Math.random() - 0.5) * 0.06, (Math.random() - 0.3) * 0.05, (Math.random() - 0.5) * 0.06), 0.2 + Math.random() * 0.15, 23.25, 0.006 + Math.random() * 0.004); }   // a little wet bloom as it soaks in
       }
       // the stream's body: sampled straight off its own spiral (exact and smooth - no polyline, no kinks), tail .. head
       { const uH = st.drain ? 1 : st.u, uT = st.drain ? st.uT : Math.max(0, st.u - 0.32), NP = 30; if (!st.pts.length) for (let m = 0; m < NP; m++) st.pts.push(new THREE.Vector3());
@@ -459,6 +465,7 @@ export class Ascension {
     // Same mesh and programs as the Berserk one (compiled at load); its element is stamped ghost at launch.
     if (this.fx.cx && this.fx.cx.nova) { const tr = THEME.uThemeRed.value, ef = ELEMENT.force; THEME.uThemeRed.value = 0; ELEMENT.force = false;
       try { this.fx.cx.nova(this.player.pos.clone().setY(this.player.pos.y + 1.0), this.player); } finally { THEME.uThemeRed.value = tr; ELEMENT.force = ef; } }
+    if (window.GAME && window.GAME.radialBurst) window.GAME.radialBurst(1, 0.65);   // the same screen-edge radial burst / shock ring the Berserk ignition fires with its nova (compiled at load)
     TR.uTrWet.value = 1;
     // blood hits the floor around the feet: a pool under the body and smears flung outward
     const c = this.player.pos, g = this.world.groundAt(c.x, c.z, c.y + 0.5).y;

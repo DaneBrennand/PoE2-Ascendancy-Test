@@ -78,6 +78,7 @@ const COMMON = /* glsl */`
     else if (kind > 15.5) { sc = 1.3; ts = 0.9; amp = 1.3 + age * 2.2; drag = 2.2; off = vec3(12.3); extra = vec3(0.0, 2.3 * (0.4 + age), 0.0); }   // righteous fire (flipbook flame: coherent sway, the sprite carries the licking)
     else if ((kind > 12.5 && kind < 13.5) || kind > 14.5) { sc = 1.05; ts = 0.45; amp = 2.0 + age * 2.4; drag = 1.5; off = vec3(7.7); extra = vec3(0.0, 0.7 + age * 0.6, 0.0); }   // ectoplasm / spirit wisp: slow, curling, lingering
     else if (kind > 11.5 && kind < 12.5) { sc = 1.4; ts = 0.9; amp = 1.5 + age * 2.4; drag = 2.4; off = vec3(3.3); extra = vec3(0.0, 3.2 * (0.4 + age), 0.0); }   // flipbook flame (hellfire / ghostfire)
+    if (kind > 12.1 && kind < 12.5) { amp = 0.25; drag = 9.0; extra = vec3(0.0, 0.5, 0.0); }   // 12.25: a flame clinging to a burning surface (the Ascension's outfit): licks in place, never travels - only its embers drift
     else if (kind > 10.5) { sc = 1.7; ts = 1.1; amp = 3.0 + age * 4.0; drag = 2.6; off = vec3(3.3); extra = vec3(0.0, 4.5 * (0.4 + age), 0.0); }   // flame
     else if (kind > 9.5)  { sc = 1.6; ts = 0.4; amp = 1.6; drag = 2.2; off = vec3(9.0); extra = vec3(0.0, 0.2, 0.0); }                     // abyssal shadow
     else if (kind > 8.5)  { sc = 1.4; ts = 0.8; amp = 2.5; drag = 2.4; }                                                                    // drawn to blades
@@ -214,7 +215,7 @@ export class GPUParticles {
             }
           } else if (kind < 5.5) { c = vec3(0.0); a = 0.0; stretch = 0.0;
           } else if (kind > 22.5) { // blood mist (the ascension's gore burst): a fine arterial-red spray that billows, darkens and sinks
-            c = mix(vec3(0.09, 0.003, 0.005), vec3(0.025, 0.002, 0.003), smoothstep(0.0, 0.35, age)); a = smoothstep(0.0, 0.05, age) * (1.0 - smoothstep(0.25, 1.0, age)) * 1.6;   // dark arterial, never a pink glow stretch = 0.02; size *= 0.8 + age * 1.2;
+            c = mix(vec3(0.09, 0.003, 0.005), vec3(0.025, 0.002, 0.003), smoothstep(0.0, 0.35, age)); if (fract(kind) > 0.1) c *= 0.3;   // 23.25: the revert's in-swirling blood mist - darker still (self-lit: it read as glowing crimson in a dark room) a = smoothstep(0.0, 0.05, age) * (1.0 - smoothstep(0.25, 1.0, age)) * 1.6;   // dark arterial, never a pink glow stretch = 0.02; size *= 0.8 + age * 1.2;
           } else if (kind > 20.5) { // frost mote: ice-white glint cooling to glacial blue, twinkling
             float tw = 0.55 + 0.9 * fract(sin(seed * 63.1 + floor(age * 18.0 + seed * 5.0) * 7.3) * 4375.5);
             c = mix(vec3(2.7, 3.2, 3.3), vec3(0.25, 1.45, 1.6), smoothstep(0.0, 0.5, age)) * 0.24 * tw;   // bone-form cyan
