@@ -112,7 +112,7 @@ export class HUD {
     const st = {
       dev, stance: player.stance, bz: !!bz.active, bzReady: !!(bz.ready && !bz.active), bzMeter: bz.meter || 0, bzTimer: bz.active ? bz.timer / bz.DURATION : 0,
       mod: !!player.modifier, ready: !!(a && (a.mv.stanceHold || a.mv.toStance)),
-      hp: C ? Math.max(0, C.hp / C.maxHp) : 1, hpGhost: C ? C.hpChip / C.maxHp : 1, stun: C ? Math.min(1, C.stun) : 0, stunFlash: C ? C.stunFlash : 0,
+      hp: C ? Math.max(0, C.hp / C.maxHp) : 1, hpGhost: C ? C.hpChip / C.maxHp : 1, stun: C ? Math.min(1, C.stun) : 0, stunFlash: C ? C.stunFlash : 0, notchFlash: bz.notchFlash || 0,
       low: !!(C && C.hp < C.maxHp * 0.25 && !C.dead), pr: this.pr,
       inArena: !!this.inArena, debugOn: this.showDebug, iso: !!(this.rig && this.rig.mode === 'iso'),
       jumping: !!(a && /jump/.test(a.key)), buffed: !!(player.warcryT > 0 || (a && /buff/.test(a.key))), buffFrac: player.xFrac || 0, splitFrac: player.splitCd > 0 ? player.splitCd / player.splitCdMax : 0, warcry: player.warcryT || 0,

@@ -373,10 +373,11 @@ export class PlayerHUD {
     // bars: Berserk meter (bottom, red: builds with landed hits, lights up when ready, drains with the timer while
     // active) and stun (top, yellow: builds as you are hit, ebbs away; full = a heavy stun, the bar flashes)
     const bb = this.hpBar.material.uniforms, sb = this.stBar.material.uniforms;
-    const bzF = st.human ? 0 : st.bz ? Math.max(0, st.bzTimer) : st.bzReady ? 1 : Math.min(1, st.bzMeter);
+    const bzF = st.bz ? Math.max(0, st.bzTimer) : st.bzReady ? 1 : Math.min(1, st.bzMeter);
     if (bzF < (this.bzGhost ?? 0)) { this.bzGhostT = (this.bzGhostT || 0) + dt; if (this.bzGhostT > 0.5) this.bzGhost = Math.max(bzF, this.bzGhost - dt * 0.9); } else { this.bzGhost = bzF; this.bzGhostT = 0; }
     bb.fill.value = bzF; bb.ghost.value = st.bz ? bzF : this.bzGhost; bb.time.value = this.t;
     bb.low.value += ((st.bz ? 0.6 : st.bzReady ? 0.35 + 0.35 * pulse : 0) + this.readyFlash - bb.low.value) * Math.min(1, dt * 6);
+    bb.low.value = Math.max(bb.low.value, (st.notchFlash || 0) * 1.4);   // a notch knocked off by a hit: the bar flares
     if (st.stun < (this.stGhost ?? 0)) { this.stGhostT += dt; if (this.stGhostT > 0.35) this.stGhost = Math.max(st.stun, this.stGhost - dt * 0.6); } else { this.stGhost = st.stun; this.stGhostT = 0; }
     sb.fill.value = st.stun; sb.ghost.value = this.stGhost; sb.time.value = this.t; sb.low.value = st.stunFlash * 1.5;
     if (st.stunFlash > 0.9) { this.stGhost = 1; this.stGhostT = -0.3; }   // the moment it fills: the whole bar flashes, then drains

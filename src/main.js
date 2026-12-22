@@ -530,7 +530,7 @@ fx.surf = bz.surf; fx.bz = bz;
 const bladeFire = new BladeFire(weapons, fx.gp); fx.bladeFire = bladeFire; fxScene.add(...bladeFire.meshes);   // fire bound to the blades (forms' own fire + Blade Buff API)
 const spirit = new Spirit(scene, char, fx, weapons, bz);   // bone form: ghostfire eyes, spirit wisps, blade ghostfire
 const ascend = new Ascension({ scene, char, player, fx, blood, bz, spirit, world, input, rig, params });   // human base form -> the bone Ascendancy (D↑ / V while human)
-player.onSwing = () => { if (!player.human) bz.addSwing(); }; hud.bz = bz; hud.rig = rig;
+player.onSwing = () => { bz.addSwing(player.human ? 1.3 : 1); };   // (10:28) the human form builds Berserk too, a little faster hud.bz = bz; hud.rig = rig;
 bz.onReady = () => { player.input.rumble(0.8, 0.5, 260); };   // no banner: the eyes, embers and red tracers say it
 const ghosts = new Afterimages(char, scene, skirt.layering);   // (static authored positions: the live ones are re-solved per frame)
 fx.cx.splitFx = new SplitterFlame(scene, fxScene, fx.gp, camera, char);   // bone World Splitter: ghostflame wall + ghost arms
@@ -712,9 +712,23 @@ function frame(now) {
   if (!PH && input.pressed('mblur')) { mblur.enabled = !mblur.enabled; hud.toast(mblur.enabled ? 'Motion blur on' : 'Motion blur off'); }
   if (!PH && input.pressed('slow')) { slow = slow === 1 ? 0.25 : 1; hud.toast(slow < 1 ? 'Slow motion' : 'Normal speed'); }
   const canStart = () => !player.action || (player.action.mv.cancel && player.action.t >= (player.action.mv.cancel.attack ?? 9));
-  // Berserk: entering it restores you to full health; while it burns it slowly drains you (never below 1 HP itself)
+  // Berserk: entering it restores you to full health; while it burns it drains you (enemies can't touch your health,
+  // only your notches - combat.js). (user 23 Dec 10:25) If it burns you down you are thrown out of everything: back
+  // to the human form with 1 HP - back out (D-up) before that.
   if (bz.active && !_bzWas) { combat.hp = combat.maxHp; combat.hpChip = combat.maxHp; }
-  if (bz.active && !combat.dead && !PH) combat.hp = Math.max(Math.min(combat.hp, 1), combat.hp - combat.maxHp * 0.015 * dt * slow);
+  if (bz.active && !combat.dead && !PH) {
+    combat.hp -= combat.maxHp * 0.015 * dt * slow;
+    if (combat.hp <= 0) {
+      const c = player.pos.clone(); c.y += 1.0;
+      // (10:27) thrown out through the same re-forming as bone -> human (transform.js revert: the blood drawn up from the
+      // floor and woven back into skin, outfit and steel); an instant swap only if the revert can't play
+      fx.cx.nova(c, player);   // (red: still the beast's)
+      bz.reset(); player.berserk = false; player.action = null;
+      combat.hp = 1; combat.hpChip = 1; combat.es = 0; combat.hurtT = 0;
+      fx.addShake(0.6); fx.hitstop = Math.max(fx.hitstop, 0.12); input.rumble(1, 1, 400); radialPass.burst(0.8, 0.5);
+      if (!ascend.revert()) ascend.reset();
+    }
+  }
   _bzWas = bz.active;
   bz.arenaRules = arena.active;   // hit-based Berserk only in the Sanctum; swing-based in the test area
   if (!PH && input.pressed('warp')) startWarp();
