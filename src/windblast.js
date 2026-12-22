@@ -68,7 +68,7 @@ const GROUND_SHAPE = /* glsl */`
   vec2 shape(out float streakOut){
     vec2 p = vL.xz; float r = length(p), th = atan(p.y, p.x);
     float Rf = frontR(th), d = r / max(Rf, 1e-3);
-    float ang = smoothstep(-0.45, 0.55, cos(th));                              // the blast is thrown forward; behind fades away
+    float ang = smoothstep(-0.1, 0.75, cos(th));                              // the blast is thrown forward; behind fades away
     // streaks stretched along the flow (low radial, high tangential frequency), dragged outward, domain-warped
     vec2 q = vec2(r * 0.55 - uT * 5.0, th * max(r, 0.6) * 2.4 + uSeed);
     q += vec2(snoise(q * 0.45 + 3.1), snoise(q * 0.45 - 7.7)) * 0.7;
@@ -87,22 +87,22 @@ const WALL_SHAPE = /* glsl */`
     float top = 0.35 + 0.65 * (snoise(vec2(th * 4.0 - uSeed, uT * 2.4)) * 0.5 + 0.5);   // ragged, torn top edge
     float vert = smoothstep(0.0, 0.06, v) * (1.0 - smoothstep(top * 0.35, top, v));
     float dens = vert * smoothstep(0.15, 0.95, st) * ang;
-    return vec2(dens * 0.26, vert * ang * (0.5 + 0.5 * st)) * lifeFade(); }`;
+    return vec2(dens * 0.18, vert * ang * (0.5 + 0.5 * st)) * lifeFade(); }`;
 const CRES_SHAPE = /* glsl */`
   vec2 shape(out float streakOut){
     // the blade's swept arc: about the shoulder (uReach back, 1.5 m up from the contact), flying on down the cut
     vec2 P0 = vec2(-uReach * 0.62 + uTravel, 1.5);
     vec2 rel = vL.xy - P0; float Rc = length(vec2(uReach * 0.62, 1.5)) * (1.0 + 0.25 * uT / uLife);
     float rr = length(rel), phi = atan(rel.x, rel.y);                         // 0 = straight up, increasing toward the cut
-    float phiC = atan(uReach * 0.62, -1.5), s = clamp((phi - 0.35) / (phiC - 0.35), 0.0, 1.0);
-    float inArc = smoothstep(0.0, 0.08, (phi - 0.35) / (phiC - 0.35)) * (1.0 - smoothstep(0.92, 1.0, (phi - 0.35) / (phiC - 0.35)));
+    float phiC = atan(uReach * 0.62, -1.5), s = clamp((phi - 0.8) / (phiC - 0.8), 0.0, 1.0);
+    float inArc = smoothstep(0.0, 0.08, (phi - 0.8) / (phiC - 0.8)) * (1.0 - smoothstep(0.92, 1.0, (phi - 0.8) / (phiC - 0.8)));
     float w = (0.05 + 0.17 * pow(sin(3.14159 * s), 0.8)) * (0.7 + 0.3 * uK);    // crescent: thick in the middle, tapering to points
     float dd = rr - Rc; float prof = exp(-pow(dd / (dd > 0.0 ? w * 0.45 : w), 2.0));   // crisp leading edge, soft trailing side
     vec2 q = vec2(s * 16.0 - uT * 26.0 + uSeed, dd * 5.0); q += vec2(snoise(q * 0.5 + 2.2), snoise(q * 0.5 - 5.1)) * 0.6;
     float st = fbm3(q) * 0.5 + 0.5; streakOut = st;
     float tear = smoothstep(0.35 + 0.55 * smoothstep(0.1, 0.6, uT / uLife), 0.95, st + 0.2);   // tears apart as it flies
     float k = 1.0 - smoothstep(0.0, 1.0, uT / uLife);
-    return vec2(prof * inArc * tear * k * 0.22, prof * inArc * (0.5 + 0.5 * st) * k) * smoothstep(0.0, 0.02, uT); }`;
+    return vec2(prof * inArc * tear * k * 0.13, prof * inArc * (0.5 + 0.5 * st) * k) * smoothstep(0.0, 0.02, uT); }`;
 
 const VIS_FS = (shape) => /* glsl */`${SNOISE}
   varying vec3 vL; varying vec2 vDir; varying vec2 vUv;
@@ -120,7 +120,7 @@ const DIST_FS = (shape) => '#include <packing>\n' + /* glsl */`${SNOISE}
     float vis = clamp((perspectiveDepthToViewZ(gl_FragCoord.z, uNear, uFar) - perspectiveDepthToViewZ(sd, uNear, uFar)) / 0.08 + 1.0, 0.0, 1.0);
     float st; vec2 s = shape(st); float m = s.y * vis * uDist;
     vec2 rip = vec2(snoise(vL.xz * 5.0 + vL.y * 3.0 + uT * 9.0), snoise(vL.zy * 5.5 - vL.x * 2.0 - uT * 8.0));
-    gl_FragColor = vec4((vDir * 1.6 + rip * 0.6) * m, m, 1.0); }`;   // rg: screen offset (pushed outward + shimmer), b: mask
+    gl_FragColor = vec4((vDir * 1.4 + rip * 0.35) * m, m, 1.0); }`;   // rg: screen offset (pushed outward + shimmer), b: mask
 
 function uniforms() {
   return { uT: { value: 0 }, uLife: { value: 1 }, uRad: { value: 0.01 }, uRmax: { value: 5 }, uCres: { value: new THREE.Vector3(-3, 8, 4) }, uSeed: { value: 0 }, uK: { value: 1 }, uH: { value: 1.5 }, uReach: { value: 2 },
@@ -166,8 +166,8 @@ export class WindBlast {
     const f = fwd.clone().setY(0).normalize(), gy = world ? world.groundAt(contact.x, contact.z, contact.y + 0.5).y : contact.y;
     B.on = true; B.t = 0; B.k = k; B.gy = gy; B.o = new THREE.Vector3(contact.x, gy, contact.z); B.f = f; B.side = new THREE.Vector3(-f.z, 0, f.x);
     B.rmax = [5.0, 7.5, 11.0][k]; B.life = [0.8, 0.95, 1.15][k]; B.reach = Math.max(1.3, reach || 1.5); B.emitT = 0;
-    u.uLife.value = B.life; u.uSeed.value = Math.random() * 50; u.uK.value = [0.7, 0.85, 1.0][k]; u.uH.value = [0.7, 1.0, 1.4][k];
-    u.uReach.value = B.reach; u.uAlpha.value = [0.42, 0.5, 0.58][k]; u.uDist.value = [1.6, 2.2, 2.8][k];
+    u.uLife.value = B.life; u.uSeed.value = Math.random() * 50; u.uK.value = [0.7, 0.85, 1.0][k]; u.uH.value = [0.55, 0.8, 1.1][k];
+    u.uReach.value = B.reach; u.uAlpha.value = [0.42, 0.5, 0.58][k]; u.uDist.value = [0.8, 1.05, 1.3][k];
     // orientation: local +x = the cut, +z = its right side, y up
     const yaw = Math.atan2(-f.z, f.x);
     for (const m of B.meshes()) { m.position.set(B.o.x, gy, B.o.z); m.rotation.set(0, yaw, 0); m.updateMatrixWorld(); }
