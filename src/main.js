@@ -530,7 +530,7 @@ fx.surf = bz.surf; fx.bz = bz;
 const bladeFire = new BladeFire(weapons, fx.gp); fx.bladeFire = bladeFire; fxScene.add(...bladeFire.meshes);   // fire bound to the blades (forms' own fire + Blade Buff API)
 const spirit = new Spirit(scene, char, fx, weapons, bz);   // bone form: ghostfire eyes, spirit wisps, blade ghostfire
 const ascend = new Ascension({ scene, char, player, fx, blood, bz, spirit, world, input, rig, params });   // human base form -> the bone Ascendancy (D↑ / V while human)
-player.onSwing = () => { bz.addSwing(player.human ? 1.3 : 1); };   // (10:28) the human form builds Berserk too, a little faster hud.bz = bz; hud.rig = rig;
+player.onSwing = () => { bz.addSwing(player.human ? 1.3 : 1); }; /* (10:28) the human form builds Berserk too, a little faster */ hud.bz = bz; hud.rig = rig;
 bz.onReady = () => { player.input.rumble(0.8, 0.5, 260); };   // no banner: the eyes, embers and red tracers say it
 const ghosts = new Afterimages(char, scene, skirt.layering);   // (static authored positions: the live ones are re-solved per frame)
 fx.cx.splitFx = new SplitterFlame(scene, fxScene, fx.gp, camera, char);   // bone World Splitter: ghostflame wall + ghost arms
@@ -723,7 +723,7 @@ function frame(now) {
       // (10:27) thrown out through the same re-forming as bone -> human (transform.js revert: the blood drawn up from the
       // floor and woven back into skin, outfit and steel); an instant swap only if the revert can't play
       fx.cx.nova(c, player);   // (red: still the beast's)
-      bz.reset(); player.berserk = false; player.action = null;
+      bz.reset(); bz.meter = 0; bz.swings = 0; player.berserk = false; player.action = null;   // burnt out: an empty meter
       combat.hp = 1; combat.hpChip = 1; combat.es = 0; combat.hurtT = 0;
       fx.addShake(0.6); fx.hitstop = Math.max(fx.hitstop, 0.12); input.rumble(1, 1, 400); radialPass.burst(0.8, 0.5);
       if (!ascend.revert()) ascend.reset();

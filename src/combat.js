@@ -50,7 +50,8 @@ export class Combat {
     world.hitListeners.push((d, dmg, pos, kind) => {
       if (this.dead) return;
       const p = kind === 'melee' ? 1 : kind === 'impact' || kind === 'slash' || kind === 'wave' ? 0.7 : kind === 'burn' || kind === 'claw' ? 0.1 : 0.35;   // (the Splitter wall / arm ticks build Berserk only a little)
-      bz.addHit(p * (d.isBoss ? 1 : 0.8) * (player.human ? BZ_HUMAN : 1));   // (user 10:28) human form builds it a little faster
+      if (bz.arenaRules && !d.isBoss) return;   // (user 10:41) in the Sanctum only blows on the boss build it
+      bz.addHit(p * (player.human ? BZ_HUMAN : 1));   // (user 10:28) human form builds it a little faster
       // (user 23 Dec 10:25: no lifesteal in Berserk - the old landed-hit heal is gone)
     });
   }
