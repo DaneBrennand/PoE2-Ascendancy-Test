@@ -609,7 +609,7 @@ UI
 - ❌ (13:14) Revert blood swirl too angular/janky: smoother, darker, faster, with soft blood particles and droplets swirling in too. (branch detransform2)
 - ❌ (13:20) "Ghostflame nova": a cyan/frost version of the Berserk nova fired at the peak impact of the human → bone transformation. (branch detransform2/ghostnova)
 - 🟡 (13:12) Berserk ignition radial blur burst shipped (radialburst.js, after grade, 8 dithered taps from half-res, 60 ms attack / ~0.65 s ease-out, 0.18 ms while active, 0 at rest). Tune: radialPass.burst(1, 0.65) in main.js.
-- ❌ (13:26) Stronger per-object/per-vertex motion blur on fast attacks and player movement (currently too tight). (branch mblur2)
+- 🟡 (13:26) Stronger per-object/per-vertex motion blur on fast attacks and player movement (currently too tight). (branch mblur2) Done: see the mblur2 entry above; PC stills only, live motion not watched.
 - 🟡 (13:30) Isometric camera less top-down: pitch 0.88 rad (~50°) -> 0.68 rad (~39°).
 - 🟡 (13:32) Isometric zoom: pad R3 click toggles close (12.5 m) / wide (21 m) in isometric view (R3 stays lock-on in third-person); PC: hold C (or Arrow-Down) 0.35 s in isometric toggles the zoom; a tap still switches camera modes (now on release).
 - 🟡 (13:34) Removed the swing-gust wind/dust streaks from ordinary human-form swings (they showed as silly zigzag streaks once dust was re-enabled). Wind particles only on the big blast / wind-slash attacks, redone as dense perlin-driven shimmering wind fields. (branch hsplit2)
@@ -618,7 +618,7 @@ UI
 - ❌ (13:38) Ice (ghostflame) nova and Berserk nova need a more defined edge: a crisp advancing shock front with distortion and particles bunched at the edge, noise-broken. (branch detransform2/ghostnova)
 - ❌ (13:38) Bone-form nova / ice nova (and the ghostflame nova) need a more defined edge to the expanding front; Berserk nova is fine. (branch detransform2/ghostnova)
 - ❌ (13:38) Ghostflame/ice nova must be the Berserk nova (same defined edge/front - the Berserk nova is fine) re-coloured cyan, plus extra frosty mist. (branch detransform2/ghostnova)
-- ❌ (13:26/13:47) Motion blur: a GENERAL increase of object/per-vertex motion blur (everything a bit more; fast actions naturally get more) - not a fast-only boost. (branch mblur2)
+- 🟡 (13:26/13:47) Motion blur: a GENERAL increase of object/per-vertex motion blur (everything a bit more; fast actions naturally get more) - not a fast-only boost. (branch mblur2) Done: see the mblur2 entry above; PC stills only, live motion not watched.
 - ❌ (13:54) Ascension: stray flames appear high up in the air - flames must only come from the burning clothes (on the body). (branch detransform2)
 - ❌ (13:54) Burn flames must not travel: flames stay on the burning cloth; only embers drift away. (branch detransform2)
 - ❌ (13:56) Frost nova mist is puffballs (too large, too spaced, not random). Rebuild as dense clusters of small particles grouped by perlin/curl noise into streams and fields. GENERAL RULE: never puffball particles; dense clusters of small particles forming larger fields. (branch detransform2)
