@@ -614,3 +614,4 @@ UI
 - 🟡 (13:34) Removed the swing-gust wind/dust streaks from ordinary human-form swings (they showed as silly zigzag streaks once dust was re-enabled). Wind particles only on the big blast / wind-slash attacks, redone as dense perlin-driven shimmering wind fields. (branch hsplit2)
 - ❌ (13:36) Berserk transform sound has harsh treble hiss/crackle - remove the fizz, keep it dark and heavy. (branch bzsound3)
 - ❌ (13:36) Berserk-ready indicator: one-shot big red anamorphic lens-flare flash from the eyes at the moment it becomes ready, then back to the normal ready eye flare. (branch eyes2)
+- ❌ (13:38) Ice (ghostflame) nova and Berserk nova need a more defined edge: a crisp advancing shock front with distortion and particles bunched at the edge, noise-broken. (branch detransform2/ghostnova)
