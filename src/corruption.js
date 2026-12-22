@@ -228,7 +228,7 @@ export class Corruption {
     this.waves = [];
     // GHOSTFLAME ribbons (the approved swing method, 20:27): 7 per wave slot streaming off the crescent's edge, 32 per nova ring
     this.gfWave = new GhostRibbons(scene, { n: 6 * 7, cols: 36, life: 0.7, width: 0.15, rise: 0.5, billow: 0.9, intensity: 0.6, distortScene: DISTORT_SCENE });
-    this.gfNova = new GhostRibbons(scene, { n: 112, cols: 8, life: 1.0, width: 0.13, rise: 0.3, billow: 0.75, intensity: 1.5, distortScene: DISTORT_SCENE, soft: 0.1 });
+    this.gfNova = new GhostRibbons(scene, { n: 176, cols: 8, life: 1.0, width: 0.2, rise: 0.35, billow: 0.85, intensity: 1.8, distortScene: DISTORT_SCENE, soft: 0.1 });
     // slash marks at hit points (thin crescents that flash and fade)
     this.marks = [];
     for (let i = 0; i < 6; i++) { const m = new THREE.Mesh(this.waveGeo, wm.clone()); m.visible = false; m.frustumCulled = false; m.userData.noVelocity = true; scene.add(m); this.marks.push({ m, t: 1, dur: 1 }); }
@@ -586,7 +586,7 @@ export class Corruption {
     S.red = el.value > 0.5;
     { const U = mesh.material.uniforms; U.uGF.value = 0; U.uPer.value = S.mini ? 56 : 120; }   // (20:39) the defined blade ring stays the core; ghostflame ribbons are layered on it (ringStep)
     if (mini) this.miniS = S; else this.novaS = S;
-    for (let j = 0; j < (S.mini ? 48 : 64); j++) this.gfNova.cut((S.mini ? 0 : 48) + j);
+    for (let j = 0; j < (S.mini ? 72 : 104); j++) this.gfNova.cut((S.mini ? 0 : 72) + j);
     mesh.position.copy(center); mesh.visible = true;
     return S;
   }
@@ -652,8 +652,8 @@ export class Corruption {
     if (!n.red) {   // GHOSTFLAME ring of fire: upright licking flame tongues standing all round the expanding ring (each a camera-facing
       // ribbon around a vertical spine, rebuilt every frame: root at the floor, age growing up the tongue so it billows, curls and
       // burns away at its tip), two staggered rows (radius / height / phase) for depth; soft against the floor
-      const NT = n.mini ? 48 : 64, base = n.mini ? 0 : 48, kk = Math.min(1, n.R / n.Rmax), W = Math.pow(Math.max(0, 1 - kk), 0.6) * Math.min(1, n.t / 0.06);
-      const H0 = (n.mini ? 0.75 : 1.25) * (0.55 + 0.45 * (1 - kk));
+      const NT = n.mini ? 72 : 104, base = n.mini ? 0 : 72, kk = Math.min(1, n.R / n.Rmax), W = Math.pow(Math.max(0, 1 - kk), 0.4) * Math.min(1, n.t / 0.06);
+      const H0 = (n.mini ? 1.0 : 1.5) * (0.6 + 0.4 * (1 - kk));
       for (let j = 0; j < NT; j++) {
         const row = j & 1, aa = (j + 0.5 * row + 0.35 * Math.sin(j * 2.7)) / NT * Math.PI * 2 + 0.05 * Math.sin(n.t * 1.3 + j);
         const al = n.alive[Math.floor(((aa / (Math.PI * 2)) % 1 + 1) % 1 * 48)]; if (al <= 0) { this.gfNova.cut(base + j); continue; }
@@ -678,7 +678,7 @@ export class Corruption {
       }
     }
     if (gp) gp.forceRed = null;
-    if (k >= 1 || n.alive.every((x) => x <= 0)) { if (n.mini) this.miniS = null; else this.novaS = null; n.mesh.visible = false; for (let j = 0; j < (n.mini ? 48 : 64); j++) this.gfNova.cut((n.mini ? 0 : 48) + j); }
+    if (k >= 1 || n.alive.every((x) => x <= 0)) { if (n.mini) this.miniS = null; else this.novaS = null; n.mesh.visible = false; for (let j = 0; j < (n.mini ? 72 : 104); j++) this.gfNova.cut((n.mini ? 0 : 72) + j); }
   }
   // the small (X) nova striking something: a tight burst of fine crackle points in its element, nothing round or soft
   miniHitFx(pos, red, fade) {
