@@ -141,10 +141,10 @@ export class Vanilla {
       f.lastChip += 0.45;
       const q = new THREE.Vector3().copy(f.o).addScaledVector(f.fwd, f.lastChip);
       this.debris.burst(q, Math.round((2 + 2 * f.tier) * K + Math.random() * 2), { speed: 1.2, up: 2.5 + 1.2 * f.tier, size: (0.05 + 0.03 * f.tier) * K, ring: f.hw * 0.6, groundY: f.gy, heat: 0, life: 3.5 });
-      for (let i = 0; i < Math.round(9 * K); i++) {
-        const s = rnd(1), sp = 0.3 + Math.random() * 0.8;
-        this.dust(q.clone().addScaledVector(f.side, s * f.hw).setY(f.gy + 0.04 + Math.random() * 0.1),
-          f.side.clone().multiplyScalar(Math.sign(s) * sp).addScaledVector(f.fwd, 0.2 + Math.random() * 0.4).add(_w.set(0, 0.1 + Math.random() * 0.35, 0)), 0.7 + Math.random() * 0.7, (0.035 + Math.random() * 0.04) * (0.7 + 0.3 * K));
+      for (let i = 0; i < Math.round(9 * K); i++) {   // dust spilling out: clusters of fine grains (4.03), never single big wisps
+        const s = rnd(1), sp = 0.3 + Math.random() * 0.8, c = q.clone().addScaledVector(f.side, s * f.hw).setY(f.gy + 0.04 + Math.random() * 0.1);
+        const v = f.side.clone().multiplyScalar(Math.sign(s) * sp).addScaledVector(f.fwd, 0.2 + Math.random() * 0.4).add(_w.set(0, 0.1 + Math.random() * 0.35, 0)), life = 0.7 + Math.random() * 0.7;
+        for (let g = 0; g < 12; g++) if (this.gp) this.gp.emit(c.clone().add(_w.set(rnd(0.1), rnd(0.05), rnd(0.1))), v.clone().add(_w.set(rnd(0.12), rnd(0.08), rnd(0.12))), life * (0.8 + Math.random() * 0.4), 4.03, (0.008 + Math.random() * 0.008) * (0.7 + 0.3 * K));
       }
     }
     for (const dm of W.dummies) {

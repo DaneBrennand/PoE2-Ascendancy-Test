@@ -8,7 +8,10 @@
 //     gradients, a razor leading edge, only a very broad soft thinning of the wake as it fades.
 //   - refraction: the wave writes into the slash-distortion height field (DISTORT_SCENE, main.js), so the world bends
 //     across the sheet (pushed forward + shimmer)
-//   - secondary: stone dust and grit kicked up beneath it where it passes
+//   - the body is mostly refraction (strong at the edge, falling off behind) with a thin compressed-air edge highlight and
+//     smooth flow-noise speed lines streaming back; a dense field of fine shimmering wind motes is shed off the edge and
+//     carried behind it by the particle sim's curl flow (user 13:34: perlin-like gusts, no zigzag sticks),
+//     a soft turbulent wake of air / dust curls behind it, and dust + grit kick up beneath its foot (user 13:15)
 // Programs: 2 materials (visible + refraction) ; the meshes always exist (drawRange
 // 0 while idle), so the load-time compile + prewarm discovery cover them - nothing compiles during play. Loop-free.
 import * as THREE from 'three';
@@ -57,12 +60,20 @@ const CRES_SHAPE = /* glsl */`
     float w = (0.1 + 0.3 * pow(sin(3.14159 * clamp(s * 0.9 + 0.05, 0.0, 1.0)), 0.7)) * (0.75 + 0.25 * uK) * (1.0 + 0.6 * uT / uLife);
     float dd = rr - Rc * (1.0 + 0.02 * snoise(vec2(s * 1.5 + uSeed, uT * 1.5)));   // a smooth, barely wandering edge
     float prof = dd > 0.0 ? exp(-pow(dd / (w * 0.12), 2.0)) : exp(-pow(dd / (w * 1.5), 2.0));   // razor-crisp leading face, smooth wake behind
-    // no streak lines inside it: only a very broad, soft thinning of the trailing wake as it fades
-    float broad = snoise(vec2(s * 1.6 + uSeed, uT * 0.8)) * 0.5 + 0.5; streakOut = 0.5 + 0.5 * prof;
+    // violent moving AIR, not a shaded surface (user 13:15): the body is almost all refraction; what is drawn is a thin
+    // compressed-air edge highlight plus faint speed lines streaming back from it along the travel direction. The speed
+    // lines are smooth flow noise (simplex, fine across the arc, long along the travel, flowing backwards) - no squiggles
     float k = uT / uLife;
-    float wake = 1.0 - smoothstep(0.0, 1.0, k) * (dd < 0.0 ? 0.5 + 0.5 * broad : 0.0);
+    float behind = max(-dd, 0.0);
+    float lines = snoise(vec2(s * 9.0 + uSeed, behind * 0.3 + uT * 2.0)) * 0.5 + 0.5;
+    lines = smoothstep(0.2, 1.0, lines) * (snoise(vec2(s * 5.0 - uSeed, behind * 0.25 - uT * 1.5)) * 0.35 + 0.65);
+    float trail = exp(-behind / (0.6 + 1.2 * uK)) * step(dd, 0.0);           // the streaming wake, falling off behind the edge
+    float hi = exp(-pow(dd / (w * 0.09), 2.0));                                 // the compressed-air edge
     float fade = smoothstep(0.0, 0.03, uT) * (1.0 - smoothstep(0.45, 1.0, k));
-    return vec2(prof * inArc * wake * 0.38, prof * inArc) * fade; }`;
+    streakOut = 0.55 + 0.45 * hi;
+    float vis = hi * 0.42 + prof * 0.012;                                      // only the thin compressed-air edge is drawn; the body is refraction
+    float bend = hi * 1.0 + prof * 0.7 + trail * (0.4 + 0.2 * lines);         // refraction: strongest at the edge, the wake shimmering behind
+    return vec2(vis, bend) * inArc * fade; }`;
 
 const VIS_FS = (shape) => /* glsl */`${SNOISE}
   varying vec3 vL; varying vec2 vDir; varying vec2 vUv;
@@ -78,8 +89,13 @@ const DIST_FS = (shape) => '#include <packing>\n' + /* glsl */`${SNOISE}
   void main(){
     float sd = texture2D(tDepth, gl_FragCoord.xy / uScreen).r;               // hidden behind something nearer: no bend
     float vis = clamp((perspectiveDepthToViewZ(gl_FragCoord.z, uNear, uFar) - perspectiveDepthToViewZ(sd, uNear, uFar)) / 0.08 + 1.0, 0.0, 1.0);
-    float st; vec2 s = shape(st); float m = s.y * vis * uDist;
-    gl_FragColor = vec4(vDir * 1.5 * m, m, 1.0); }`;   // rg: screen offset (pushed forward, smooth and coherent), b: mask
+    float st; vec2 s = shape(st); float m = min(s.y, 1.6) * vis * uDist;
+    // heat haze: a smooth domain-warped simplex offset field in wave-relative coordinates, streaming back off the edge,
+    // on top of the coherent forward push - the world behind the sheet wobbles like air under pressure
+    vec2 q = vec2((vL.x - uTravel) * 3.2 + uT * 6.0, vL.y * 3.6) + uSeed;
+    vec2 wq = q + vec2(snoise(q * 0.5 + 3.1), snoise(q * 0.5 - 7.7)) * 0.6;
+    vec2 hz = vec2(snoise(wq), snoise(wq + 19.3)) * 0.7 + vec2(snoise(wq * 2.3 + 5.0), snoise(wq * 2.3 - 2.0)) * 0.3;
+    gl_FragColor = vec4((vDir * 0.9 + hz * 0.32) * m, m, 1.0); }`;   // a fine, gentle haze: a few pixels of shimmer, never a melting glass sheet   // rg: screen offset (forward push + haze), b: mask
 
 function uniforms() {
   return { uT: { value: 0 }, uLife: { value: 1 }, uCres: { value: new THREE.Vector3(-1, 8, 4) }, uSeed: { value: 0 }, uK: { value: 1 }, uH: { value: 3 },
@@ -122,7 +138,7 @@ export class WindBlast {
     B.on = true; B.t = 0; B.k = k; B.gy = gy; B.o = new THREE.Vector3(contact.x, gy, contact.z); B.f = f; B.side = new THREE.Vector3(-f.z, 0, f.x); B.world = world;
     B.range = [6, 9, 13][k]; B.life = [0.8, 0.95, 1.15][k]; B.emitT = 0; B.emitE = 0; B.x = 0;
     u.uLife.value = B.life; u.uSeed.value = Math.random() * 50; u.uK.value = [0.7, 0.85, 1.0][k]; u.uH.value = [2.4, 3.3, 4.6][k];
-    u.uAlpha.value = [0.5, 0.58, 0.66][k]; u.uDist.value = [0.9, 1.15, 1.4][k];
+    u.uAlpha.value = [0.85, 0.95, 1.0][k]; u.uDist.value = [2.0, 2.6, 3.2][k];
     // the sheet spans from just behind the contact to past the wave's full run, and up over its crest
     const H = u.uH.value; u.uCres.value.set(-H * 0.4, B.range + H * 0.4, H * 1.08);
     // orientation: local +x = the cut, y up
@@ -141,13 +157,40 @@ export class WindBlast {
       const x0 = B.x; B.x = B.range * e; u.uT.value = B.t; u.uTravel.value = B.x;
       const gp = this.fx.gp; if (!gp || dt <= 0) continue;
       const live = 1 - B.t / B.life, spd = (B.x - x0) / dt, H = u.uH.value, Rc = H * 0.78, amax = Math.asin(Math.min(1, 0.5 * H / Rc));
-      // dust + grit kicked up beneath the wave where its foot passes (a secondary reaction on the floor)
-      B.emitT += dt * (80 + 50 * B.k) * live;
+      // wind (user 14:05: no big single motes - "sperms"): MANY tiny faint points released continuously from a set of
+      // fixed source points along the crescent's edge. As the edge surges forward each source lays down a streakline,
+      // so the points form continuous trailing streams; the curl / perlin flow then bends and curls those streams in
+      // the wake. Each source's output breathes with its own phase, so density varies along every filament.
+      if (!B.src) B.src = Array.from({ length: 56 }, (_, n) => ({ a: ((n + Math.random()) / 56) * 1.9 - 0.95, ph: Math.random() * 6.28, wf: 3 + Math.random() * 5, w: 0.5 + Math.random(), sd: rnd(0.5), acc: 0 }));
+      const total = (12000 + 6000 * B.k) * live * dt, p = new THREE.Vector3(), v = new THREE.Vector3(), j = new THREE.Vector3();
+      for (const S of B.src) {
+        S.acc += total / 56 * S.w * Math.max(0, 0.35 + 0.65 * Math.sin(S.ph + B.t * 9.0) + 0.3 * Math.sin(S.ph * 2.3 + B.t * 23.0));
+        // each source wanders slowly along the edge, so its streakline undulates instead of ruling a straight ray
+        const a = Math.max(-0.97, Math.min(0.97, S.a + 0.09 * Math.sin(S.ph * 1.7 + B.t * S.wf) + 0.05 * Math.sin(S.ph * 3.1 + B.t * S.wf * 2.3))) * amax;
+        const ex = B.x - Rc + Math.cos(a) * Rc, ey = H * 0.5 + Math.sin(a) * Rc;
+        v.copy(B.f).multiplyScalar(spd * 0.22).addScaledVector(B.side, S.sd + 0.4 * Math.sin(S.ph + B.t * S.wf * 0.7)).setY(Math.sin(a) * 0.15 + 0.12 * Math.sin(S.ph * 0.6 + B.t * S.wf));   // (no upward bias: the air streams back, it doesn't rise into a glitter cloud)
+        while (S.acc >= 1) {
+          S.acc -= 1;
+          const back = Math.random() * Math.max(0.02, B.x - x0);   // spread along this frame's stretch of travel: no frame-rate beads
+          p.copy(B.o).addScaledVector(B.f, ex - back - 0.04).addScaledVector(B.side, rnd(0.08)).setY(B.gy + Math.max(0.04, ey + rnd(0.06)));
+          // one faint soft point; the sources' streaklines (neighbours sharing nearly one velocity) form the streams.
+          // (tight multi-point clumps were tried: they summed into bright snowflake motes)
+          gp.emit(p, j.set(rnd(0.12), rnd(0.1), rnd(0.12)).add(v), 0.45 + Math.random() * 0.5, 4.07, 0.009 + Math.random() * 0.008);
+        }
+      }
+      // dust + grit kicked up beneath its foot and rolled along the floor in its wake: clustered fine grains, not puffs
+      const c = new THREE.Vector3();
+      B.emitT += dt * (70 + 45 * B.k) * live;   // clusters per second (x ~14 grains each)
       while (B.emitT >= 1) {
         B.emitT -= 1;
-        const p = B.o.clone().addScaledVector(B.f, x0 + Math.random() * (B.x - x0) - 0.2).addScaledVector(B.side, (Math.random() - 0.5) * (0.6 + 0.3 * B.k)).setY(B.gy + 0.03 + Math.random() * 0.1);
-        const v = B.f.clone().multiplyScalar(spd * (0.15 + Math.random() * 0.25)).addScaledVector(B.side, rnd(1.4)).setY(0.4 + Math.random() * (1.0 + 0.4 * B.k));
-        gp.emit(p, v, 0.6 + Math.random() * 0.6, 4.03, 0.03 + Math.random() * 0.03);
+        const low = Math.random() < 0.7, h = low ? 0.03 + Math.random() * 0.12 : Math.random() * H * 0.5;
+        c.copy(B.o).addScaledVector(B.f, x0 + Math.random() * (B.x - x0) - 0.3 - Math.random() * 0.6).addScaledVector(B.side, (Math.random() - 0.5) * (0.5 + 0.3 * B.k)).setY(B.gy + h);
+        v.copy(B.f).multiplyScalar(spd * (0.1 + Math.random() * 0.25)).addScaledVector(B.side, rnd(1.6)).setY((low ? 0.5 : 0.1) + Math.random() * (0.9 + 0.3 * B.k));
+        const n = 10 + (Math.random() * 10 | 0), r = 0.06 + Math.random() * 0.12, life = 0.6 + Math.random() * 0.7;
+        for (let q = 0; q < n; q++) {
+          p.set(c.x + rnd(r), c.y + rnd(r * 0.6), c.z + rnd(r));
+          gp.emit(p, v.clone().add(new THREE.Vector3(rnd(0.15), rnd(0.1), rnd(0.15))), life * (0.8 + Math.random() * 0.4), 4.03, 0.007 + Math.random() * 0.008);
+        }
       }
     }
   }
