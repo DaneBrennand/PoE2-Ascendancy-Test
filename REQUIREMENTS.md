@@ -608,3 +608,4 @@ UI
 - ❌ (13:20) "Ghostflame nova": a cyan/frost version of the Berserk nova fired at the peak impact of the human → bone transformation. (branch detransform2/ghostnova)
 - 🟡 (13:12) Berserk ignition radial blur burst shipped (radialburst.js, after grade, 8 dithered taps from half-res, 60 ms attack / ~0.65 s ease-out, 0.18 ms while active, 0 at rest). Tune: radialPass.burst(1, 0.65) in main.js.
 - ❌ (13:26) Stronger per-object/per-vertex motion blur on fast attacks and player movement (currently too tight). (branch mblur2)
+- 🟡 (13:30) Isometric camera less top-down: pitch 0.88 rad (~50°) -> 0.68 rad (~39°).
