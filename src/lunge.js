@@ -17,7 +17,6 @@
 // tendrils spiralling around the axis, embers and crackle shed off it; its detonation burns (red) instead of freezing.
 import * as THREE from 'three';
 import { THEME, ghostArr, ghostHex } from './theme.js';
-import { GF_GLSL, GF } from './ghostflame.js';
 
 const FIRE = 0.62, PEAK = 0.7, HOLD = 0.78, OUT = 0.9, CHARGE = 0.27, LAUNCH = 0.07;   // CHARGE (move time, ~0.2 s): the energy gathering along the blades; LAUNCH (s): the lance shooting out from the tip   // move time (s): ignite just before the stab lands, hold through it
 const REACH = 160, RADIUS = 0.42, DMG = 85;   // thick: both blades drive one lance; reach is effectively unlimited (stops only on a foe or solid geometry)
@@ -43,7 +42,6 @@ const LANCE_FS = /* glsl */`
   varying vec3 vW;
   float h(vec2 p){ return fract(sin(dot(p, vec2(12.9, 78.2))) * 43758.5); }
   float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1,0)), f.x), mix(h(i + vec2(0,1)), h(i + vec2(1,1)), f.x), f.y); }
-  ${GF_GLSL}
   float erf1(float x){ float x2 = x * x, a = 0.147; return sign(x) * sqrt(1.0 - exp(-x2 * (1.2732395 + a * x2) / (1.0 + a * x2))); }
   // path integral of a gaussian tube of width s along the ray, between the camera (t = 0) and the scene surface (tS)
   float tube(float dd, float s, float tc, float sn, float tS){
@@ -107,27 +105,15 @@ const LANCE_FS = /* glsl */`
     float hitG = ball(uB, 0.26, ro, rd, tS) * uHit, hitC = ball(uB, 0.07, ro, rd, tS) * uHit * (1.0 - 0.55 * uBz);   // (Berserk: the strike point never blooms to white)
     float srcG = 0.0;   // (no glow ball at the source: the lance grows out of the blade)
     float flick = 0.85 + 0.15 * sin(uT * 47.0) * sin(uT * 23.0);
-    // GHOSTFLAME (bone, 18:52): the lance is a stream of cold fire - tongues licking out from the core on both sides and
-    // streaming back down the beam (seen side-on: the lateral offset is the flame's height), depth-clipped like the tubes
-    float gfv = (1.0 - uBz) * smoothstep(-0.04, 0.12, tS - tc) * smoothstep(0.1, 0.6, sc);
-    float fl = 0.0;
-    if (gfv > 0.001) {
-      float side = step(0.0, lat);
-      float fy = abs(lat) / (0.36 + 0.1 * n(vec2(sc * 0.4 - uT * 3.0, 5.0)));
-      vec2 fb = gfFire(sc * 3.2 + uT * 10.0 + side * 23.0, fy, uT * 2.2 + side * 1.7, 0.0) * gfv;
-      fl = fb.x * 0.5 + fb.y * 0.9;
-    }
     vec3 col;
     if (uSharp > 0.5) {   // full resolution: the crisp parts
       col = uCCore * core * (0.7 + 0.45 * surge) * 0.85 + uCFil * fil * (0.5 + 0.5 * surge) * 0.8 * (1.0 - 0.6 * dark) + uCBody * body * 0.12 * (0.6 + 0.6 * surge) * (1.0 - 0.8 * dark)
           + uCCore * (hitC * 0.6 * flick + srcG * 0.3);
       col = col * (1.0 - 0.95 * helF) + vec3(0.7, 0.0, 0.02) * max(hel - helF, 0.0) * 0.7;   // in front: black smoke over the beam; behind: its crimson glow
-      col += (mix(uCHaze * 2.2, uCBody, smoothstep(0.1, 0.55, fl)) + uCCore * 0.5 * smoothstep(0.75, 1.2, fl)) * fl * 0.75;   // ghostflame licks (crisp)
     } else {              // half resolution, diffused into the field: the luminous body and haze
       col = uCBody * body * (0.3 + 0.4 * surge) * (0.8 + 0.4 * shim) * (1.0 - 0.85 * dark) + uCHaze * haze * (0.1 + 0.08 * surge) * (1.0 + 1.4 * uBz) * (1.0 - 0.9 * dark)
           + uCBody * hitG * 0.45 * flick + uCCore * hitC * 0.15 + uCBody * srcG * 0.25;
       col = col * (1.0 - 0.9 * helF) + vec3(0.25, 0.0, 0.01) * max(hel - helF, 0.0) * 0.4;
-      col += uCBody * fl * 0.22;   // ghostflame body glow (soft)
     }
     gl_FragColor = vec4(col * uI * ends * nearC, 0.0);   // purely additive in the field's premultiplied blend
   }`;
@@ -277,12 +263,7 @@ export class LungeBeam {
         const u = Math.max(0, pr * (1 - Math.pow(Math.random(), 1.8) * 0.9)), j = this._j.set(R(), R(), R()).multiplyScalar(0.018);
         const p = this._p.copy(base).addScaledVector(bd, u * len).add(j);
         const v = this._u.copy(bd).multiplyScalar(1.2 + 3.5 * u).addScaledVector(j, 6).addScaledVector(bv, 0.9);
-        if (player.berserk || Math.random() < 0.45) gp.emit(p, v, 0.1 + Math.random() * 0.16, kind, 0.0011 + Math.random() * 0.0008);   // (bone: fewer - the ghostflame licks below carry the build-up)
-      }
-      if (!player.berserk) for (let i = 0, n = Math.floor(dt * 900 * (0.35 + 0.65 * pr) + Math.random()); i < n; i++) {   // GHOSTFLAME (18:52): cold fire licking up the blade as the charge runs grip -> tip
-        const u = Math.max(0.05, pr * (1 - Math.pow(Math.random(), 1.5) * 0.95)), p = this._p.copy(base).addScaledVector(bd, u * len).add(this._j.set(R(), R(), R()).multiplyScalar(0.015));
-        const v = this._u.copy(bd).multiplyScalar(0.6 + 1.8 * u).addScaledVector(bv, 0.92).add(this._j.set(R(0.35), 0.5 + Math.random() * 0.8, R(0.35)));
-        GF.tongue(gp, p, v, { n: 6, len: 0.05, life: 0.18 + Math.random() * 0.14, size: 0.0016 + Math.random() * 0.001 });
+        gp.emit(p, v, 0.1 + Math.random() * 0.16, kind, 0.0011 + Math.random() * 0.0008);
       }
     }
   }
@@ -348,18 +329,6 @@ export class LungeBeam {
     for (let k = 0, n = Math.floor(dt * 2600 * I * Math.min(2, Math.max(0.6, Lv / 15)) + Math.random()); k < n; k++) {   // dense, biased toward the hands
       const s = Math.pow(Math.random(), 1.6) * Lv; const j = this._j.set(R(), R(), R()).multiplyScalar(0.13);
       gp.emit(this._p.copy(from).addScaledVector(d, s).add(j), this._u.copy(d).multiplyScalar(22 + Math.random() * 16).addScaledVector(j, 3), 0.18 + Math.random() * 0.3, 19.25, 0.0024 + Math.random() * 0.0022);
-    }
-    {   // GHOSTFLAME (18:52): licking tongues spiralling round the lance (two counter-wound coils, swirling outward and
-      // streaming back toward the hands) - the shader's flame sheet gets torn into rising licks here
-      const e1 = this._e1 || (this._e1 = new THREE.Vector3()), e2 = this._e2 || (this._e2 = new THREE.Vector3());
-      e1.set(-d.z, 0, d.x).normalize(); e2.crossVectors(d, e1); const sw = this.gswirl = (this.gswirl || 0) + dt * 7.0;
-      for (let k = 0, n = Math.floor(dt * 1100 * I * Math.min(2, Math.max(0.6, Lv / 15)) + Math.random()); k < n; k++) {
-        const s = Math.pow(Math.random(), 1.4) * Lv, st = k & 1, ang = (st ? 1 : -1) * (s * 2.2 - sw) + st * Math.PI + R(0.4), r = 0.06 + Math.random() * 0.14, c = Math.cos(ang), sn = Math.sin(ang);
-        const p = this._p.copy(from).addScaledVector(d, s).addScaledVector(e1, c * r).addScaledVector(e2, sn * r);
-        const v = this._u.copy(e1).multiplyScalar(-sn).addScaledVector(e2, c).multiplyScalar((st ? 1 : -1) * 1.4).addScaledVector(e1, c * 1.1).addScaledVector(e2, sn * 1.1).addScaledVector(d, -1.5 - Math.random() * 1.5);
-        v.y += 0.6;
-        GF.tongue(gp, p, v, { n: 7, len: 0.08, life: 0.22 + Math.random() * 0.2, size: 0.0022 + Math.random() * 0.0012 });
-      }
     }
     for (let k = 0, n = Math.floor(dt * 420 * I * Math.min(2, Math.max(0.6, Lv / 15)) + Math.random()); k < n; k++) {   // ghost embers shed off the lance, drifting up after it (18:27: were rime crystals)
       const s = Math.random() * Lv; const j = this._j.set(R(), R(), R()).multiplyScalar(0.3);
