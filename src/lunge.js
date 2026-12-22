@@ -177,7 +177,11 @@ const BZ_FLASH = new THREE.Vector3(0.6, 0.02, 0.015);       // Berserk: blood re
 // the beam fires on Lunging Strike in bone form (either stance) and, in Berserk, on the twin blades' Lunging Strike
 // (17:42) Berserk greatsword: its running heavy attack (gs/sprint_heavy, the same forward thrust on the 'engage' clip) fires the
 // red beam too, instead of its wave slice
-export const BZ_LANCE = new Set(['dual/leap', 'gs/sprint_heavy']);
+// (20:29) Berserk: the FIRST R2 (heavy) swing of both stances (*/dash_skill, segment 1 - it had no release) and the twin
+// blades' running heavy (dual/sprint_heavy, the same 'engage' thrust as gs/sprint_heavy, replacing its wave slice) fire it too.
+// value = the ignition (move time): FIRE for the 'engage' thrusts; the dash_skill first swing ignites as its blades come through to the front (PC trace bzfix_beam_2: tip reach crosses 0 at ~0.46 / 0.48, peaks 0.53 / 0.59).
+export const BZ_LANCE = new Map([['dual/leap', 0.62], ['gs/sprint_heavy', 0.62], ['dual/sprint_heavy', 0.62], ['dual/dash_skill', 0.47], ['gs/dash_skill', 0.49]]);
+export const lanceFire = (player, a) => (player.berserk && BZ_LANCE.get(a.key)) || 0.62;   // move-time ignition of this move's beam
 export const lanceMove = (player, a) => !!a && !player.human && (player.berserk ? BZ_LANCE.has(a.key) : /\/leap$/.test(a.key));
 export class LungeBeam {
   constructor(scene, gp, fieldScene = null) {
@@ -189,14 +193,15 @@ export class LungeBeam {
   update(player, dt, time) {
     this.gfr.update(dt);
     const a = player.action;
-    const live = lanceMove(player, a) && a.t >= FIRE && a.t < OUT;   // human form: a plain lunge (physical thrust trail only)
+    const lt = a ? a.t - lanceFire(player, a) + FIRE : 0;   // move time re-based so FIRE is this move's ignition
+    const live = lanceMove(player, a) && lt >= FIRE && lt < OUT;   // human form: a plain lunge (physical thrust trail only)
     if (live && this.act !== a) {   // ignition: lock the aim to where the stab points
       this.act = a; this.hit = new Set(); this.dir.copy(player.facingVec()).setY(0).normalize(); this.aim = null; this.blasted = false;
       this.bz = !!player.berserk; this.beam.setForm(this.bz); this.grow = 0;
       player.fx.addShake(0.3); player.fx.post.flash = Math.max(player.fx.post.flash || 0, 0.04); player.input.rumble(0.5, 0.8, 260);
     }
     this.charge(player, a, dt);
-    const want = live ? (a.t < PEAK ? THREE.MathUtils.smoothstep(a.t, FIRE, PEAK) : 1 - THREE.MathUtils.smoothstep(a.t, HOLD, OUT)) : 0;
+    const want = live ? (lt < PEAK ? THREE.MathUtils.smoothstep(lt, FIRE, PEAK) : 1 - THREE.MathUtils.smoothstep(lt, HOLD, OUT)) : 0;
     this.I += (want - this.I) * Math.min(1, dt * (want > this.I ? 30 : 24));
     if (this.I < 0.003) { this.I = 0; this.beam.set(this.from, this.from, 0, time); if (!live) this.act = null; return; }
     // origin: just ahead of the blade tips (both blades thrust together), following the lunge; eased so it never jitters
@@ -281,8 +286,9 @@ export class LungeBeam {
   // the charge: before the release the beam's energy gathers ALONG each blade, a front of fine points (frost cyan / Berserk
   // red) travelling grip -> tip over ~0.2 s and streaming off toward the tip, where the lance then launches
   charge(player, a, dt) {
-    const gp = this.gp; if (!gp || dt <= 0 || !lanceMove(player, a) || a.t < FIRE - CHARGE || a.t > FIRE + 0.03) return;
-    const pr = Math.min(1, (a.t - (FIRE - CHARGE)) / CHARGE), kind = player.berserk ? 23.4 : 23.45, bd = this._bd;
+    const gp = this.gp; if (!gp || dt <= 0 || !lanceMove(player, a)) return;
+    const lt = a.t - lanceFire(player, a) + FIRE; if (lt < FIRE - CHARGE || lt > FIRE + 0.03) return;
+    const pr = Math.min(1, (lt - (FIRE - CHARGE)) / CHARGE), kind = player.berserk ? 23.4 : 23.45, bd = this._bd;
     if (!player.berserk) player.weapons.bladeSamples(2).forEach((b, j) => { if (j < 2) this.gfr.push(j, b.pts[1], 0.4 + 0.6 * pr); });   // GHOSTFLAME ribbons trailing the blade tips through the build-up
     for (const b of player.weapons.bladeSamples(2)) {
       const base = b.pts[0], tip = b.pts[1]; bd.subVectors(tip, base); const len = bd.length(); if (len < 1e-3) continue; bd.divideScalar(len);
