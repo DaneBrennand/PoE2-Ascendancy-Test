@@ -1,16 +1,16 @@
 # SLAYER - Secret Duelist Ascendancy (Concept Vertical Slice) - launcher
 # A tiny local web server (plain TCP: no admin rights, no URL ACL, no Python) serves the game folder to Chrome / Edge,
 # opened as an app window. Everything is local; nothing is downloaded. The server stops when the game window closes.
-param([int]$Port = 0, [switch]$NoBrowser, [int]$Seconds = 0)   # (-NoBrowser -Port n -Seconds n: serve only, for automated checks)
+param([int]$UsePort = 0, [switch]$NoBrowser, [int]$Seconds = 0)   # (-NoBrowser -UsePort n -Seconds n: serve only, for automated checks)
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Windows.Forms
+try { Add-Type -AssemblyName System.Windows.Forms } catch { }
 $Root = $PSScriptRoot   # (this script lives in the game folder it serves)
 $BrowserProfile = Join-Path $env:LOCALAPPDATA 'SlayerAscendancyDemo\browser'   # browser profile (keeps its shader cache between runs)
 New-Item -ItemType Directory -Force -Path $BrowserProfile | Out-Null
 
 # ---- a free port on 127.0.0.1
-$listener = $null; $port = 0
-$ports = if ($Port) { @($Port) } else { 8790..8810 }
+$listener = $null; $port = 0   # (PowerShell names are case-insensitive: the parameter is UsePort, not Port)
+$ports = if ($UsePort) { @($UsePort) } else { 8790..8810 }
 foreach ($p in $ports) {
   try { $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $p); $listener.Start(); $port = $p; break }
   catch { $listener = $null }
