@@ -175,9 +175,10 @@ export class BloodField {
     const r = this.renderer, cam = this.camera, rc = this.reflCam;
     cam.updateMatrixWorld();
     // mirrored virtual camera (same approach as three's Reflector), with an oblique near plane = the ground plane
-    const camPos = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld);
-    const look = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.getWorldQuaternion(new THREE.Quaternion())).add(camPos);
-    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.getWorldQuaternion(new THREE.Quaternion()));
+    const T = this._rt || (this._rt = { v: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], q: new THREE.Quaternion(), pl: new THREE.Plane(), c: new THREE.Vector4(), k: new THREE.Vector4(), vis: [] });   // (perf2: no per-frame allocations)
+    const camPos = T.v[0].setFromMatrixPosition(cam.matrixWorld);
+    const look = T.v[1].set(0, 0, -1).applyQuaternion(cam.getWorldQuaternion(T.q)).add(camPos);
+    const up = T.v[2].set(0, 1, 0).applyQuaternion(T.q);
     const py = this.planeY || 0;   // the floor the blood lies on (temple level / sanctum level)
     rc.position.set(camPos.x, 2 * py - camPos.y, camPos.z);
     rc.up.set(up.x, -up.y, up.z);
@@ -185,19 +186,19 @@ export class BloodField {
     rc.near = cam.near; rc.far = cam.far; rc.fov = cam.fov; rc.aspect = cam.aspect; rc.updateProjectionMatrix();
     rc.updateMatrixWorld(); rc.matrixWorldInverse.copy(rc.matrixWorld).invert();
     BLOOD.uReflMat.value.copy(this.bias).multiply(rc.projectionMatrix).multiply(rc.matrixWorldInverse);
-    const cp = new THREE.Plane(new THREE.Vector3(0, 1, 0), -py - 0.002).applyMatrix4(rc.matrixWorldInverse);
-    const clip = new THREE.Vector4(cp.normal.x, cp.normal.y, cp.normal.z, cp.constant);
-    const P = rc.projectionMatrix.elements; const q = new THREE.Vector4(
+    const cp = T.pl.set(T.v[3].set(0, 1, 0), -py - 0.002).applyMatrix4(rc.matrixWorldInverse);
+    const clip = T.c.set(cp.normal.x, cp.normal.y, cp.normal.z, cp.constant);
+    const P = rc.projectionMatrix.elements; const q = T.k.set(
       (Math.sign(clip.x) + P[8]) / P[0], (Math.sign(clip.y) + P[9]) / P[5], -1.0, (1.0 + P[10]) / P[14]);
     clip.multiplyScalar(2.0 / clip.dot(q));
     P[2] = clip.x; P[6] = clip.y; P[10] = clip.z + 1.0; P[14] = clip.w;
-    const vis = hide.map((o) => o.visible); hide.forEach((o) => { o.visible = false; });
+    const vis = T.vis; vis.length = 0; for (const o of hide) { vis.push(o.visible); o.visible = false; }
     const prevRT = r.getRenderTarget(), prevAuto = r.shadowMap.autoUpdate;
     r.shadowMap.autoUpdate = false;
     BLOOD.uReflOn.value = 0;                     // no recursive reflections
     r.setRenderTarget(this.reflRT); r.clear(); r.render(this.scene, rc);
     r.setRenderTarget(prevRT); r.shadowMap.autoUpdate = prevAuto;
-    hide.forEach((o, i) => { o.visible = vis[i]; });
+    for (let i = 0; i < hide.length; i++) hide[i].visible = vis[i];
     BLOOD.uReflOn.value = 1;
   }
 }
