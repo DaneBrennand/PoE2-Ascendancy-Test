@@ -692,3 +692,4 @@ UI
 - ❌ (17:42) Berserk greatsword running attack fires the red Berserk beam instead of the wave. (branch ready3, separate commit)
 - ❌ (17:42) Berserk greatsword running (forward-thrust) attack fires the red Berserk beam instead of the wave. (branch ready3)
 - ❌ (17:46) Beams (bone + Berserk, all beam moves): energy fades in along the blade grip→tip, then the beam shoots from the tip — no beam just starting at the tip. (branch ready3)
+- (17:49 note) User: the red afterimage glitch seems to appear after lots of weapon switching and varied attacks, then dodge spam — accumulated state suspected. (branch streaks)
