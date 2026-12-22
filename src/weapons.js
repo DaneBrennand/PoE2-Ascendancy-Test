@@ -55,7 +55,7 @@ export class Weapons {
       // (user 00:31: was too high, hilt clipping the head / neck, guard angled off the back) Montante laid FLAT on the back:
       // blade flat facing backward, hilt over the right shoulder, tip down toward the left hip (tilt from vertical, rad);
       // grip point dropped below the neck base, offset to the right and out behind the back (m)
-      backTilt: 0.5, backDrop: -0.07, backSide: 0.11, backOut: 0.15,   // (00:52: 0.27 sat at the buttocks; 01:00: 0.04 still low - scabbard up on the shoulder blades)
+      backTilt: 0.5, backDrop: -0.07, backSide: 0.11, backOut: 0.25,   // (00:52: 0.27 sat at the buttocks; 01:00: 0.04 still low - scabbard up on the shoulder blades)
       hipRoll: Math.PI,   // (user 10:18: the hip scabbards read upside down) turned 180 deg about the blade axis, sword re-seated with it
       R1: { pivot: 0.13 * HS, com: 0.45 * HS, out: 0.91 * HS, freq: 1.5, zeta: 0.42, ka: 0.45, kal: 0.25, twist: 0.3, max: 0.21, lim: [0.21, 0.02, 0.17, 0.07], hardMax: 0.45, rad: 0.03, samples: swordPts },
       L1: { pivot: 0.13 * HS, com: 0.45 * HS, out: 0.925 * HS, freq: 1.5, zeta: 0.42, ka: 0.45, kal: 0.25, twist: 0.3, max: 0.21, lim: [0.21, 0.02, 0.17, 0.07], hardMax: 0.45, rad: 0.03, samples: swordPts },
