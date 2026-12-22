@@ -163,7 +163,9 @@ export class Arbiter {
     // his glow light sits in FRONT of him and above (was inside the chest: inner faces at ~0 distance gave crunchy
     // artifacts), so it falls down across his front
     this.light.position.copy(this.target.pos); this.light.position.x += Math.sin(this.yaw) * 1.2; this.light.position.z += Math.cos(this.yaw) * 1.2; this.light.position.y += 1.5;
-    this.light.intensity = 2.5 + 4 * this.wrath;
+    // dying: his glow fades out with the body (it used to stay on, a light left hanging over the floor where he fell)
+    const live = this.gone ? 0 : this.state === 'dead' ? Math.max(0, 1 - this.deathT / 4.5) : 1;
+    this.light.intensity = (2.5 + 4 * this.wrath) * live * live;
   }
   // ------------------------------------------------------------------ intro
   intro() {
@@ -631,6 +633,7 @@ export class Arbiter {
   die() {
     this.dropMarks();
     this.state = 'dead'; this.act = null; this.ireS = null; this.storm = []; this.fireOn = false; this.deathT = 0;
+    this.beam.set(this.pos, this.pos, 0.1, 0, this.t);   // a Divine Ire cut short by his death goes out with him (its lights included)
     this.model.play('death_bwd_01', { fade: 0.25 });
     this.fx.post.slow = 1.6; this.fx.post.flash = 0.15; this.fx.addShake(0.6);
     const i = this.world.dummies.indexOf(this.target); if (i >= 0) this.world.dummies.splice(i, 1);
@@ -644,7 +647,7 @@ export class Arbiter {
     if (this.deathT > 3.0 && this.arena.fog && this.arena.fog.blocking) this.arena.fog.dissolve();   // as he crumbles, the fog wall thins away: the way out is open
     if (this.deathT > 2.6 && this.deathT < 7) for (let i = 0; i < 6; i++) { const p = this.target.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 2.2, (Math.random() - 0.5) * 1.6)); this.gp.emit(p, new THREE.Vector3((Math.random() - 0.5), 2 + Math.random() * 3, (Math.random() - 0.5)), 2 + Math.random() * 2, 17, 0.008); }
     this.arena.U.uCorrupt.value = Math.max(0, this.arena.U.uCorrupt.value - dt * 0.15);
-    if (this.deathT > 7) { this.gone = true; this.model.root.visible = false; this.engaged = false; }
+    if (this.deathT > 7) { this.gone = true; this.model.root.visible = false; this.engaged = false; this.light.intensity = 0; }
   }
   // ------------------------------------------------------------------ every frame dressing
   ambient(dt) {
