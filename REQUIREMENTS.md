@@ -727,3 +727,4 @@ UI
 - ❌ (18:52, image ghostflame_target_atlas.png — user's paint-over of the bone atlas) Match the paint-over per effect (ignore its colours; keep the locked palette): everything reads as GHOSTFLAME — licking flame tongues, wispy flowing fire, embers. (branch ghostfx)
 - ❌ (18:52) Bone World Splitter: a wall of ghostflame along the fissure + ghostly arms clawing up from the ground along it (bone-form arm mesh split into its own piece, basic rig + flailing animation), which burn away and disappear after a time. (branch gsarms)
 - ❌ (18:53) Idle blades: only subtle ghostflame; flare up with ghostflames during attacks/swings, easing back after. Berserk-ready red layer stays as is on top. (branch ghostfx)
+- (18:53) Override cell 10: idle blades only SUBTLE ghostflame; blades flare up with ghostflames during attacks/swings; at idle mostly only the glowing eyes carry effects. Berserk-ready red streams unchanged, layered on top. (branch ghostfx)
