@@ -74,7 +74,7 @@ export function installAudioHooks(audio, g) {
   }
   // Berserk: the transform (enter / leave) and the unlock
   wrap(bz, 'toggle', (on) => {
-    if (on) { A.play('bz_enter', { follow: ppos }); A.play('bz_hell', { follow: ppos }); A.play('bz_choir', { follow: ppos }); voice('scream', { cut: true, form: 'bz', delay: 0.03 }); A.duckFor(0.75, 1.3, 1.4); for (let i = 0; i < 3; i++) A.play('blood', { pos: P.pos.clone(), delay: 0.35 + i * 0.12 }); }
+    if (on) { A.play('bz_enter', { follow: ppos }); /* bz_hell muted 13:58: its synthesised sulphur hiss read as TV static - bzsound3 replaces it */ A.play('bz_choir', { follow: ppos }); voice('scream', { cut: true, form: 'bz', delay: 0.03 }); A.duckFor(0.75, 1.3, 1.4); for (let i = 0; i < 3; i++) A.play('blood', { pos: P.pos.clone(), delay: 0.35 + i * 0.12 }); }
     else { A.play('bz_exit', { follow: ppos }); A.duckFor(0.3, 0.2, 0.8); }
   }, function () { if (!this.active) H.last.mark = performance.now() / 1000; });   // entering: the blast covers the nova's ground cracks (no crater / scorch fizz on top)
   { const r0 = bz.onReady; bz.onReady = (...a) => { A.play('bz_ready', { follow: ppos }); if (r0) return r0(...a); }; }
