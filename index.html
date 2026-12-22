@@ -53,6 +53,7 @@
   #loading .sub{font-family:var(--serif);font-weight:600;font-size:clamp(20px,2.3vw,34px);letter-spacing:.01em;color:#d9c3c6;text-shadow:0 1px 0 #000}
   #loading .sub em{font-style:normal;color:#d35a63;text-shadow:0 0 18px rgba(200,40,55,.45)}
   #loading .status{margin-top:46px;font-family:var(--caps);font-size:14px;letter-spacing:.42em;color:#8d6a6e;text-transform:lowercase}
+  #loading .detail{margin-top:14px;min-height:1.4em;font-family:var(--caps);font-size:12px;letter-spacing:.32em;color:#6e5256;text-transform:lowercase;transition:opacity .3s ease}
   #loading .bar{width:260px;height:1px;margin:14px auto 0;background:rgba(200,120,130,.15);position:relative;overflow:hidden}
   #loading .bar::after{content:'';position:absolute;inset:0;width:40%;background:linear-gradient(90deg,transparent,#c2343f,transparent);animation:sweep 1.8s ease-in-out infinite}
   @keyframes sweep{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
@@ -151,6 +152,7 @@
     <div class="sub">Soulslayer <span class="dash">-</span> Duelist <em>Ascendancy</em> Prototype</div>
     <div class="status" id="load-status">Loading</div>
     <div class="bar"></div>
+    <div class="detail" id="load-detail">summoning the ascendant</div>
   </div>
 </div>
 <div id="hud"></div>

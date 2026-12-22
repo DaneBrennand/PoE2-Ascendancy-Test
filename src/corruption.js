@@ -500,7 +500,10 @@ export class Corruption {
             float body = smoothstep(0.0, 0.55, e) * (0.35 + flow * 0.9);
             float edge = smoothstep(0.78, 1.0, e);
             float tear = smoothstep(0.25, 0.5, flow + e * 0.5);
-            vec3 c = vec3(0.9, 0.0, 0.07) * body + vec3(1.6, 0.02, 0.12) * edge * (0.8 + flow * 0.6) + vec3(1.9, 0.3, 0.25) * pow(edge, 6.0);
+            // ghost (the Ascension's ghostflame nova): ghostify lifts red into cyan ~3.5x brighter, which washed the body out into a pale
+            // sheet with no edge - so the ghost body is dimmed far more than its front: the same defined edge as the Berserk one
+            float gk = 1.0 - uThemeRed;
+            vec3 c = vec3(0.9, 0.0, 0.07) * body * mix(1.0, 0.16, gk) + vec3(1.6, 0.02, 0.12) * edge * (0.8 + flow * 0.6) * mix(1.0, 0.42, gk) + vec3(1.9, 0.3, 0.25) * pow(edge, 6.0) * mix(1.0, 0.6, gk);
             float fs = vUv.x * 48.0; int i0 = int(floor(fs)); float al = 1.0;
             for (int i = 0; i < 48; i++) { if (i == i0) al = mix(uAlive[i], uAlive[i == 47 ? 0 : i + 1], smoothstep(0.0, 1.0, fract(fs))); }
             float m = smoothstep(0.0, 0.6, al + (flow - 0.5) * 0.35);
@@ -529,7 +532,7 @@ export class Corruption {
     const gp = this.fx.gp;
     { const U = this.novaMesh.material.uniforms; U.uR.value = n.R; U.uThick.value = 0.35 + 0.65 * (1 - k); U.uFade.value = fade; U.uTime.value = this.time; }
     if (gp) gp.forceRed = n.red;
-    const per = Math.max(1, Math.round(7 * fade + 2));   // streaks riding and trailing the blade   // a dense band of bright streaks: thick at launch, thinning as it spreads
+    const per = Math.max(1, Math.round((7 * fade + 2) * (n.red ? 1 : 0.55)));   // (ghost streaks re-light ~3.5x brighter than red: fewer, so the band reads the same)   // streaks riding and trailing the blade   // a dense band of bright streaks: thick at launch, thinning as it spreads
     for (let i = 0; i < 48; i++) {
       if (n.alive[i] <= 0) continue;
       const a = (i + 0.5) / 48 * Math.PI * 2; const p = new THREE.Vector3(n.c.x + Math.sin(a) * n.R, n.c.y, n.c.z + Math.cos(a) * n.R);
@@ -552,6 +555,22 @@ export class Corruption {
       }
       if (Math.random() < 0.4 * fade) gp.emit(p.clone().add(new THREE.Vector3(rnd(0.15), rnd(0.25), rnd(0.15))), new THREE.Vector3(Math.sin(a), 0.15, Math.cos(a)).multiplyScalar(n.speed * 0.7), 0.3 + Math.random() * 0.3, 7, 0.0018 + Math.random() * 0.001);
       if (Math.random() < 0.3 * fade) gp.emit(p.clone().add(new THREE.Vector3(rnd(0.3), rnd(0.4), rnd(0.3))).addScaledVector(new THREE.Vector3(Math.sin(a), 0, Math.cos(a)), -0.6), new THREE.Vector3(Math.sin(a), 0.1, Math.cos(a)).multiplyScalar(1.2), 0.9 + Math.random() * 0.6, 10, 0.014 + Math.random() * 0.012);
+      if (!n.red) {   // ghostflame / frost nova mist (user 13:56: never puffballs): dense clusters of tiny low-alpha motes laid in noise-
+        // broken streams behind the front (a drifting angular noise picks where the filaments are and leaves gaps between them);
+        // the curl field (kind 20.45) then rolls each cluster outward into streaks and sheets along the floor
+        const ns = n.ns || (n.ns = [Math.random() * 6.28, Math.random() * 6.28, Math.random() * 6.28]);
+        const sn = (x) => 0.5 + 0.5 * Math.sin(x * 9 + ns[0] + Math.sin(x * 4 + ns[1] + n.t * 0.9) * 1.8) * (0.6 + 0.4 * Math.sin(x * 23 + ns[2] - n.t * 1.7));
+        const cl = (1.4 * fade + 0.35) * dt * 60;
+        for (let j = cl + Math.random(); j >= 1; j--) {
+          const aj = a + ((Math.random() - 0.5) / 48) * Math.PI * 2, st = sn(aj); if (Math.random() > st * st * 1.6) continue;   // filaments and gaps
+          const rj = n.R - 0.15 - Math.pow(Math.random(), 1.5) * (0.5 + 1.6 * (1 - k)), dir = new THREE.Vector3(Math.sin(aj), 0, Math.cos(aj));
+          const cy = n.g + 0.04 + Math.pow(Math.random(), 2.2) * 0.75, cx = n.c.x + dir.x * rj, cz = n.c.z + dir.z * rj;
+          const vb = dir.clone().multiplyScalar(n.speed * (0.18 + 0.28 * st)).add(new THREE.Vector3(0, 0.1 + Math.random() * 0.35, 0)), life = 0.9 + Math.random() * 0.8;
+          for (let m = 0, M = 5 + ((Math.random() * 5) | 0); m < M; m++)   // one cluster: tiny motes sharing a velocity, a few cm apart
+            gp.emit(new THREE.Vector3(cx + rnd(0.07), cy + rnd(0.035), cz + rnd(0.07)), vb.clone().add(new THREE.Vector3(rnd(0.25), rnd(0.1), rnd(0.25))), life * (0.85 + Math.random() * 0.3), 20.45, 0.0035 + Math.random() * 0.003);
+        }
+        if (Math.random() < 0.5 * fade * dt * 60) gp.emit(p.clone().add(new THREE.Vector3(rnd(0.3), rnd(0.5) - 0.3, rnd(0.3))), new THREE.Vector3(Math.sin(a), 0.2, Math.cos(a)).multiplyScalar(n.speed * 0.35), 0.7 + Math.random() * 0.6, 21, 0.004 + Math.random() * 0.003);
+      }
     }
     if (world) for (const d of world.dummies) {
       if (n.hit.has(d)) continue;
@@ -606,7 +625,8 @@ export class Corruption {
       }
     }
     gp.flowBurst(center.clone().setY(g + 0.95), 900, 7.5, 0.6, { ring: true, radius: 0.35, size: 0.0018, kind: 7, per: 16, tail: 2.0 });   // expanding ring of crackle
-    gp.flowBurst(center, 420, 2.6, 1.0, { radius: 0.3, size: 0.006, kind: 10, per: 12 });   // abyssal shadow shed off the body
+    if (this.novaS && !this.novaS.red) gp.flowBurst(center, 1400, 2.2, 1.1, { radius: 0.3, size: 0.0035, kind: 20.45, per: 10 });   // ghostflame: a fine frost mist shed off the body (the shadow smoke re-lit cyan read as pale puffballs, PC 15:25)
+    else gp.flowBurst(center, 420, 2.6, 1.0, { radius: 0.3, size: 0.006, kind: 10, per: 12 });   // abyssal shadow shed off the body
   }
   // ---- energy drawn onto the blades: coherent streams launched from around the weapon, each aimed so it lands on a
   // point along a blade at the end of its life (they converge and clump as they travel), plus a dense shroud of motes
@@ -645,7 +665,11 @@ export class Corruption {
       const v = new THREE.Vector3(Math.cos(ang), 0.1 + Math.random() * 0.25, Math.sin(ang)).multiplyScalar((4 + Math.random() * 3) * P);
       gp.emit(center.clone().add(new THREE.Vector3(Math.cos(ang) * 0.3, rnd(0.3), Math.sin(ang) * 0.3)), v, 1.4 + Math.random() * 0.8, 5, 0.35 + Math.random() * 0.25);
     }
-    this.fx.flashLight(center.clone().setY(center.y + 0.8), 0xff3020, 160 * P, 22 * P, 0.6);   // bright light flash
+    // bright light flash; re-lit cyan it is ~2.4x the luminance of the red one (washed the whole arena cyan at the ghostflame
+    // nova, PC 15:25), so a ghost flash is scaled back to the Berserk flash's luminance
+    const fc = themeColor(0xff3020, this._fc || (this._fc = new THREE.Color()), gp && gp.forceRed != null ? gp.forceRed : null), lum = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    const lk = Math.min(1, lum(new THREE.Color(0xff3020)) / Math.max(1e-3, lum(fc)));
+    this.fx.flashLight(center.clone().setY(center.y + 0.8), 0xff3020, Math.min(160 * P, 40) * lk, 22 * P, 0.6);   // (flashLight caps at 40: scale after the cap)
     this.fx.post.flash = Math.max(this.fx.post.flash || 0, 0.35);   // a punch, not a white-out (1.0 washed the screen ~75 % white for ~0.3 s and hid the cut opening under the blade)
     this.fx.addShake(0.4 * P); this.fx.hitstop = Math.max(this.fx.hitstop, 0.1);
     this.fx.post.ca = Math.max(this.fx.post.ca, 1.0 * P); this.fx.post.pulse = Math.max(this.fx.post.pulse, 1.0);

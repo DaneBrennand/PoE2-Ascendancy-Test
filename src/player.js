@@ -166,7 +166,12 @@ export class Player {
     if ((mv.stop || mv.pivot || mv.matchFeet) && !opts.t0) {   // enter the clip on the matching foot
       opts = { ...opts, t0: this.bestMatch(clip, this.footMetric(this.P.last), 0, 0.3) * clip.dur };
     }
-    const dir = opts.dir ? opts.dir.clone().setY(0).normalize() : this.facingVec();
+    // no direction given: an evasive move still travels its own way (a backstep / back dash goes BACK, a side dash goes
+    // to its side) - before, every caller that left dir out (tests, chained moves) sent a backstep forwards and a side
+    // dash forwards while its strafe clip stepped sideways (a crab-slide)
+    let dir;
+    if (opts.dir) dir = opts.dir.clone().setY(0).normalize();
+    else { const f = this.facingVec(); dir = mv.sideStep ? (key.endsWith('l') ? new THREE.Vector3(f.z, 0, -f.x) : new THREE.Vector3(-f.z, 0, f.x)) : mv.backstep ? f.negate() : f; }
     this.action = { key, mv, clip, t: opts.t0 || 0, el: 0, dir, btn: opts.btn || null, travelP: (mv.travel || []).map(() => 0), hitDone: new Set(),
       seg: 0, queued: false, charge: mv.charge ? { time: 0, tier: 0, released: false, done: false } : null, impactDone: false, landDone: false };
     if (opts.faceDir) this.yaw = Math.atan2(dir.x, dir.z);
@@ -1172,6 +1177,7 @@ export class Player {
     const ct = a ? Math.min(a.t, a.clip.dur) : 0;
     // movement dir in world for stride warp
     const mdir = (a && a.mv.legs) ? this.tmpv[2].set(this.locoVel.x, 0, this.locoVel.z) : this.tmpv[2].set(this.vel.x, 0, this.vel.z); const msp = mdir.length(); if (msp > 1e-3) mdir.divideScalar(msp);
+    { const rp = this.group.position; if (this._rp && dt > 0) { const sp = Math.hypot(rp.x - this._rp.x, rp.z - this._rp.z) / dt; this.rootSpd = damp(this.rootSpd ?? 0, Math.min(sp, 60), 25, dt); } (this._rp || (this._rp = new THREE.Vector3())).copy(rp); }   // body travel speed (attack bursts move the root directly)
     const hipW = worldPos(b.hip, new THREE.Vector3());
     const restK = (!a || a.mv.upperOnly) ? 1 - smooth(0.05, 0.6, this.locoMoveW ?? 0) : 0;
     this.idleNarrowW = damp(this.idleNarrowW ?? 0, this.debug.ik === false ? 0 : restK, 12, dt);
@@ -1282,7 +1288,17 @@ export class Player {
       F.swingW = damp(F.swingW ?? 0, contact > 0.5 ? 0 : 1, contact > 0.5 ? 30 : 7, dt);   // eases in over the early swing (no pop at lift-off)
       // planter (the animated foot: ankle->ball vector and ball height, for the heel-roll / toe-off pivot)
       (F.animV || (F.animV = new THREE.Vector3())).subVectors(toeA0, animAnk[side]); F.toeH = toeH0; F.animHNow = animH;
+      (F.dbgA || (F.dbgA = new THREE.Vector3())).copy(tgt);   // (tests: the animated foot target before the plant)
       this.updatePlanter(F, tgt, contact, dt, side);
+      // leash: a foot that is NOT planted (a re-placing / chasing step in flight, a plant blending out) never trails the
+      // animated foot by more than 14 cm horizontally - the eased step paths and blend-outs fell 30-75 cm behind a fast
+      // authored lunge stride (Lacerate / light step-ins / evade follow-ups) and the foot read as stuck behind the body.
+      // A planted foot is never moved here (no slide): it re-steps at 15-20 cm instead (updatePlanter). The jump crouch's
+      // lifting foot and the planted landing keep their own handling.
+      if (!F.lock && F.w > 0 && !(a && a.mv.jump && !a.air) && !(a && a.mv.landing && a.t < (a.mv.holdTo ?? 0))) {
+        const dx = F.pos.x - tgt.x, dz = F.pos.z - tgt.z, d = Math.hypot(dx, dz), L = 0.14;
+        if (d > L) { const k = L / d; F.pos.x = tgt.x + dx * k; F.pos.z = tgt.z + dz * k; }   // (step paths are re-evaluated each frame from their own start, so the clamp stays continuous)
+      }
       // swing clearance: the authored walk drags the ball of the foot along the ground for the first ~0.2 s of its swing
       // (toe joint at ~2 cm = the sole touching while it travels forward) - read as the feet skating. Once a foot has left
       // its plant, its ball is kept at least ~2 cm clear of the ground (the whole foot is raised; nothing at touchdown,
@@ -1485,13 +1501,35 @@ export class Player {
   updatePlanter(F, desired, contact, dt, side) {
     const other = this.feet[side === 'L' ? 'R' : 'L'];
     const ankleQ = new THREE.Quaternion(); this.b[side].ankle.getWorldQuaternion(ankleQ);
-    if (this.planterW < 0.02) { F.yawHold = false; F.qcW = 0; F.lock = false; F.phase = null; F.rstep = null; F.step = null; F.pos.copy(desired); F.quat.copy(ankleQ); F.w = 0; return; }
+    if (this.planterW < 0.02) { F._pa && F._pa.copy(desired); F._pr && F._pr.copy(this.group.position); F.clipMove = false; F.yawHold = false; F.qcW = 0; F.lock = false; F.phase = null; F.rstep = null; F.step = null; F.pos.copy(desired); F.quat.copy(ankleQ); F.w = 0; return; }
+    // the CLIP itself moving the foot (a recovery / skid / re-set step authored in place, the lunge's own stride): its foot
+    // speed in the world, and relative to the body root, both high -> the foot is the animation's, not the ground's. The plant
+    // lets go at once (an in-flight chase step included - a chasing step fell up to ~0.8 m behind a fast authored step) and
+    // re-plants from where the foot is shown once the clip foot settles (< 0.6 m/s). A clip foot gliding WITH the body
+    // (in-place clip on root travel) is not this: that keeps the plant + chase steps below.
+    if (dt > 1e-4) {
+      const pa = F._pa || (F._pa = desired.clone()), rp = this.group.position, pr = F._pr || (F._pr = rp.clone());
+      const vax = (desired.x - pa.x) / dt, vaz = (desired.z - pa.z) / dt, vrx = (rp.x - pr.x) / dt, vrz = (rp.z - pr.z) / dt;
+      pa.copy(desired); pr.copy(rp);
+      F.vA = damp(F.vA ?? 0, Math.min(30, Math.hypot(vax, vaz)), 30, dt); F.vRel = damp(F.vRel ?? 0, Math.min(30, Math.hypot(vax - vrx, vaz - vrz)), 30, dt);
+      const la0 = this.action, exempt = this.planterMode === 'loco' || (la0 && la0.mv.jump && !la0.air) || (la0 && la0.mv.landing && this.landLockT !== undefined && this.time - this.landLockT < 0.6);
+      F.clipMove = !exempt && (F.clipMove ? F.vA > 0.6 : (F.vA > 1.4 && F.vRel > 1.0));
+    }
+    // standing planter, body bursting forward (see below): let go before anything else - an in-flight step included
+    if (this.planterMode !== 'loco') {
+      const ba = this.action; let burst = (this.rootSpd ?? 0) > 4.5;   // ...and a fast authored burst is let go a moment before it starts (the speed reading lags)
+      if (!burst && ba && ba.mv.travel) for (const [t0, t1, m] of ba.mv.travel) if (m / Math.max(1e-3, t1 - t0) > 2.5 && ba.t > t0 - 0.06 && ba.t < t1 + 0.02) { burst = true; break; }
+      if (burst && !(ba && ba.mv.landing) && !(ba && ba.mv.jump)) {
+        F.lock = false; F.step = null; F.phase = null; F.w = Math.max(0, F.w - dt * 25); F.pos.lerp(desired, 1 - Math.exp(-dt * 30)); F.quat.slerp(ankleQ, 1 - Math.exp(-dt * 30)); return;
+      }
+    }
+    if (F.clipMove) { F.lock = false; F.step = null; F.phase = null; F.w = Math.max(0, F.w - dt * 25); F.pos.lerp(desired, 1 - Math.exp(-dt * 30)); F.quat.slerp(ankleQ, 1 - Math.exp(-dt * 30)); return; }
     if (F.step) {
       F.step.t += dt / F.step.dur;
       // a real lifted step: the foot leaves the ground before it travels and arrives above its spot before it sets down
       // (lift-off and touchdown are vertical - no scuff across the floor at either end)
-      const t = Math.min(1, F.step.t), th = Math.min(1, Math.max(0, (t - 0.18) / 0.67)), e = th * th * (3 - 2 * th);
-      if (t < 0.6) F.step.to.copy(desired);   // the landing spot is fixed for the last part (it sets down on a still point, not a moving one)
+      const t = Math.min(1, F.step.t), th = F.step.chase ? Math.min(1, t / 0.85) : Math.min(1, Math.max(0, (t - 0.18) / 0.67)), e = th * th * (3 - 2 * th);
+      if (t < (F.step.chase ? 0.85 : 0.6)) F.step.to.copy(desired);   // (a chasing step follows the moving target almost to touchdown)   // the landing spot is fixed for the last part (it sets down on a still point, not a moving one)
       F.pos.lerpVectors(F.step.from, F.step.to, e); F.pos.y += Math.sin(Math.PI * t) * F.step.h;
       F.quat.slerpQuaternions(F.step.q0, ankleQ, e);
       F.w = 1;
@@ -1628,6 +1666,19 @@ export class Player {
         else F.pos.copy(F.jAnc.p).sub(_fdB.copy(F.hv || _hv0).applyQuaternion(F.quat));
       }
     }   // (landing: F.quat is the boot as it touched down - set in jumpLand)
+    // a body travelling under its feet (attack lunges / dashes / step-ins move the root directly): a planted foot must never
+    // be left behind stretching the leg back. Very fast bursts (> 4.5 m/s - gap closers, dashes) hand the feet to the clip's
+    // own stepping (the plant lets go, blending over ~0.07 s); slower travel keeps the plant but re-steps a foot the moment it
+    // falls 15 cm behind where the animation has it (a quick lifted step that chases the moving target; both feet may step)
+    const spd = this.rootSpd ?? 0, jc = la && la.mv.jump && !la.air;
+    // planted landing: the touchdown plant holds through the crouch, but once it is absorbed (0.2 s) a foot the landing clip
+    // walks away from its touchdown spot (the flip's recovery steps it ~0.6 m into the stance) re-steps to it - before, it was
+    // held 58 cm off and slid across when the plant let go (an attack chained from the landing)
+    const landStep = landHold && this.time - this.landLockT > 0.2 && !other.step;
+    if (F.lock && (!landHold || landStep) && !jc && !F.step) {   // (also with no root travel: clips whose in-place lunge slides the 'planted' foot away)
+      const lagH = Math.hypot(F.pos.x - desired.x, F.pos.z - desired.z);
+      if (lagH > (landStep ? 0.15 : spd > 0.8 ? 0.15 : 0.2)) { F.step = { from: F.pos.clone(), to: desired.clone(), t: 0, dur: Math.min(0.16, 0.09 + lagH * 0.1), h: Math.min(0.1, 0.04 + lagH * 0.15), q0: F.quat.clone(), chase: true }; F.w = 1; return; }
+    }
     if (landHold || (contact > 0.5 && ((F.animH ?? 0) < 0.13 || (F.toeH ?? 1) < 0.045))) {   // only plant a foot that is actually down (heel, or the ball on the ground) - never freeze one mid-air
       if (!F.lock) { F.lock = true; F.pos.lerpVectors(desired, F.pos, F.w); F.quat.slerpQuaternions(ankleQ, F.quat, F.w); }   // from wherever the foot is shown now (no jump)
       F.w = (la && la.mv.jump && !la.air) ? 1 : Math.min(1, F.w + dt * 12);   // jump crouch / push-off: planted at once

@@ -281,24 +281,46 @@ export class Ascension {
     if (!this.boneStarted && this.real && this.char.weaponSys && t >= TL.blade[0]) { this.boneStarted = true; this.char.weaponSys.materialise(TL.blade[1] - TL.blade[0]); }
     // hidden only once every sample of them has burned (the mask has already removed them: no visible change)
     if (this.burst && this.keepHumanWeapons && TR.uTrRig.value >= 1.15) { this.keepHumanWeapons = false; if (this.char.weaponSys) this.char.weaponSys.setHuman(false); }
-    ELEMENT.force = true;   // real fire: hellfire ramp (orange-white cores, deep red bodies, smoke)
+    // FIRE -> GHOSTFLAME (user 14:18): the clothes burn away in natural orange fire at their burn front; where the cloth is
+    // gone and the flame sits on the exposed flesh it gets so hot it turns cold-magical: within ~0.3 s of the front passing a
+    // region its flames go white-hot and then cyan ghostflame (bright cyan core, deep teal edges). Orange stays only on the
+    // cloth edge. Every flame clings where it was born (12.25 / 12.35); only embers drift (orange off the cloth, cyan off the flesh).
     const headY = this.J.neck.getWorldPosition(this._hy || (this._hy = new THREE.Vector3())).y + 0.3, hipP = this.J.hip.getWorldPosition(this._hp || (this._hp = new THREE.Vector3()));
+    const offBody = (p) => { if (p.y > headY + 0.12 || Math.hypot(p.x - hipP.x, p.z - hipP.z) > 0.8) { this.flRej = (this.flRej || 0) + 1; return true; } return false; };   // (PC audit 14:08: stale samples put flames 2.5 m above the head)
+    const flesh = t < TL.BURST + 0.25 ? 1 : Math.max(0, 1 - (t - TL.BURST - 0.25) / 0.35);   // the flesh flames die as the skin tears off the bone
+    const thP = this.thPrev || (this.thPrev = [null, null]), thR = this.thRate || (this.thRate = [0.3, 0.3]);
     for (const L of [0, 1]) {
-      const th = L === 0 ? F.x : F.y, rg = TR.uTrRig.value; if (th < -0.5 && rg < -0.5) continue;
-      const tb = TR.uTrBrief.value, band = this.samples[L].filter((s) => { if (s.rigid) return rg > -0.5 && s.f >= rg && s.f < rg + 0.08 && this.shown(s.o); if (th < -0.5) return false; const t2 = s.bk > 0 ? th + (Math.min(th, tb) - th) * s.bk : th; return s.f >= t2 && s.f < t2 + 0.06; });   // samples on the glowing rim
-      if (!band.length) continue;
-      const k = L === 1 ? 0.7 : 1, nF = this.rate('fl' + L, 260 * k, dt), nE = this.rate('em' + L, 70 * k, dt), nS = this.rate('sm' + L, 26 * k, dt), nA = this.rate('as' + L, 30 * k, dt);
-      for (let i = 0; i < nF + nE + nS + nA; i++) {
-        const s = band[(Math.random() * band.length) | 0]; this.worldOf(s, w);
-        // flames only from the burning outfit / hair ON the body (user 13:54: flames appeared metres up in the air): anything
-        // sampled off the body (a stale / stowed rigid piece) is skipped, and the steel / scabbards only smoulder (embers, smoke)
-        if (w.y > headY + 0.12 || Math.hypot(w.x - hipP.x, w.z - hipP.z) > 0.8) { this.flRej = (this.flRej || 0) + 1; this.flRejLast = s; continue; }   // (PC audit 14:08: a stale sample set emitted flames up to 2.5 m above the head)
-        this.outward(w, o);
-        if (i < nF && s.rigid) continue;
-        if (i < nF) gp.emit(w.clone().addScaledVector(o, 0.012), o.clone().multiplyScalar(0.03).add(new THREE.Vector3(0, 0.08, 0)), 0.16 + Math.random() * 0.14, 12.25, 0.004 + Math.random() * 0.004);     // flame licks stuck to the burning cloth (short-lived, they stay on the front as it moves; user 13:54)
-        else if (i < nF + nE) gp.emit(w.clone().addScaledVector(o, 0.015), o.clone().multiplyScalar(0.15 + Math.random() * 0.3).add(new THREE.Vector3((Math.random() - 0.5) * 0.2, 0.35 + Math.random() * 0.6, (Math.random() - 0.5) * 0.2)), 0.6 + Math.random() * 0.7, 17, 0.003 + Math.random() * 0.003);   // embers: the only thing that leaves the fire - glowing motes rising and drifting off the burning edges
-        else if (i < nF + nE + nS) gp.emit(w, o.clone().multiplyScalar(0.2).add(new THREE.Vector3(0, 0.45 + Math.random() * 0.3, 0)), 1.4 + Math.random() * 1.2, 10, 0.03 + Math.random() * 0.03);   // smoke
-        else gp.emit(w, o.clone().multiplyScalar(0.3).add(new THREE.Vector3((Math.random() - 0.5) * 0.3, 0.3 + Math.random() * 0.4, (Math.random() - 0.5) * 0.3)), 1.5 + Math.random() * 1.0, 20, 0.012 + Math.random() * 0.012);   // ash (smouldering)
+      const th = L === 0 ? F.x : F.y, rg = TR.uTrRig.value; if (th < -0.5 && rg < -0.5) { thP[L] = null; continue; }
+      if (th > -0.5) { if (thP[L] !== null && dt > 0) thR[L] += (Math.max(0.02, (th - thP[L]) / dt) - thR[L]) * Math.min(1, dt * 4); thP[L] = th; }
+      const W = thR[L] * 0.7, W1 = thR[L] * 0.3;   // the field span the front crossed in the last 0.7 s (flesh flames) / 0.3 s (the white-hot turn)
+      const tb = TR.uTrBrief.value, tOf = (s) => (s.bk > 0 ? th + (Math.min(th, tb) - th) * s.bk : th);
+      const band = this.samples[L].filter((s) => { if (s.rigid) return rg > -0.5 && s.f >= rg && s.f < rg + 0.08 && this.shown(s.o); if (th < -0.5) return false; const t2 = tOf(s); return s.f >= t2 && s.f < t2 + 0.06; });   // samples on the burning cloth rim
+      const behind = th < -0.5 || flesh <= 0 ? [] : this.samples[L].filter((s) => { if (s.rigid) return false; const d = tOf(s) - s.f; return d > 0 && d < W; });   // flesh just bared behind it
+      ELEMENT.force = true;   // the cloth rim: real orange fire
+      if (band.length) {
+        const k = L === 1 ? 0.7 : 1, nF = this.rate('fl' + L, 200 * k, dt), nE = this.rate('em' + L, 45 * k, dt), nS = this.rate('sm' + L, 26 * k, dt), nA = this.rate('as' + L, 30 * k, dt);
+        for (let i = 0; i < nF + nE + nS + nA; i++) {
+          const s = band[(Math.random() * band.length) | 0]; this.worldOf(s, w);
+          if (offBody(w)) continue;
+          this.outward(w, o);
+          if (i < nF && s.rigid) continue;   // the steel / scabbards only smoulder
+          if (i < nF) gp.emit(w.clone().addScaledVector(o, 0.012), o.clone().multiplyScalar(0.03).add(new THREE.Vector3(0, 0.08, 0)), 0.16 + Math.random() * 0.14, 12.25, 0.004 + Math.random() * 0.004);     // flame licks stuck to the burning cloth
+          else if (i < nF + nE) gp.emit(w.clone().addScaledVector(o, 0.015), o.clone().multiplyScalar(0.15 + Math.random() * 0.3).add(new THREE.Vector3((Math.random() - 0.5) * 0.2, 0.35 + Math.random() * 0.6, (Math.random() - 0.5) * 0.2)), 0.6 + Math.random() * 0.7, 22, 0.0025 + Math.random() * 0.0025);   // orange embers: the only thing that leaves the fire
+          else if (i < nF + nE + nS) gp.emit(w, o.clone().multiplyScalar(0.2).add(new THREE.Vector3(0, 0.45 + Math.random() * 0.3, 0)), 1.4 + Math.random() * 1.2, 10, 0.015 + Math.random() * 0.015);   // smoke (fine)
+          else gp.emit(w, o.clone().multiplyScalar(0.3).add(new THREE.Vector3((Math.random() - 0.5) * 0.3, 0.3 + Math.random() * 0.4, (Math.random() - 0.5) * 0.3)), 1.5 + Math.random() * 1.0, 20, 0.012 + Math.random() * 0.012);   // ash (smouldering)
+        }
+      }
+      ELEMENT.force = false;   // the bared flesh: ghostflame
+      if (behind.length) {
+        const k = (L === 1 ? 0.6 : 1) * flesh, nG = this.rate('gf' + L, 560 * k, dt), nC = this.rate('ge' + L, 70 * k, dt);   // (PC 15:21: the flesh ghostflame read too sparse next to the orange cloth fire)
+        for (let i = 0; i < nG + nC; i++) {
+          const s = behind[(Math.random() * behind.length) | 0], d = tOf(s) - s.f; this.worldOf(s, w);
+          if (offBody(w)) continue;
+          this.outward(w, o);
+          if (i < nG) { const turning = d < W1;   // the first ~0.3 s: the flame itself turns orange -> white-hot -> cyan over its life (12.35)
+            gp.emit(w.clone().addScaledVector(o, 0.006), o.clone().multiplyScalar(0.03).add(new THREE.Vector3(0, 0.08, 0)), turning ? 0.26 + Math.random() * 0.12 : 0.18 + Math.random() * 0.14, turning ? 12.35 : 12.25, (0.0055 + Math.random() * 0.005) * (1 - 0.3 * d / W)); }
+          else gp.emit(w.clone().addScaledVector(o, 0.012), o.clone().multiplyScalar(0.15 + Math.random() * 0.25).add(new THREE.Vector3((Math.random() - 0.5) * 0.2, 0.35 + Math.random() * 0.55, (Math.random() - 0.5) * 0.2)), 0.6 + Math.random() * 0.7, 22.25, 0.0025 + Math.random() * 0.0025);   // cyan ghost embers off the flesh
+        }
       }
     }
     // melting skin: glossy molten drops swell on the body, cling as it moves and drip to the floor (blood field)
@@ -392,7 +414,7 @@ export class Ascension {
         w.copy(o).applyAxisAngle(up, (Math.random() - 0.5) * 1.6).multiplyScalar(r).add(tg); w.y += (Math.random() - 0.4) * 0.3;
         const k = 1.4 / (1 - Math.exp(-1.4 * life)), vin = tg.clone().sub(w).multiplyScalar(k / 1.0);
         vin.addScaledVector(new THREE.Vector3().crossVectors(up, o).normalize(), 0.6 + Math.random() * 0.6);
-        if (i < nE) gp.emit(w, vin, life, 4, 0.003 + Math.random() * 0.003);   // fine grey ash flecks (no embers: healing, not burning)
+        if (i < nE) gp.emit(w, vin, life, 4.015, 0.003 + Math.random() * 0.003);   // fine grey ash flecks (no embers: healing, not burning)
         else gp.emit(w, vin.multiplyScalar(0.8), life * 1.2, 10, 0.007 + Math.random() * 0.007);   // dark ash drawn in (soft near-black puffs)
       }
     }
@@ -421,10 +443,10 @@ export class Ascension {
       else {
         st.u = Math.min(1, st.u + dt / st.dur);
         // a soft field of blood mist and fine droplets swirling in along the same path, just behind / around the stream
-        for (let m = 0; m < 4; m++) { const ub = Math.max(0, st.u - Math.random() * 0.25); this.spiralAt(st, ub, tg, sp0); this.spiralAt(st, Math.min(1, ub + 0.04), tg, sp1);
-          const vel = sp1.sub(sp0).multiplyScalar(1 / (0.04 * st.dur)).multiplyScalar(0.55), jit = 0.05 * (1 - ub);
+        for (let m = 0; m < 18; m++) { const ub = Math.max(0, st.u - Math.random() * 0.35);   // (PC 15:22: the field read too sparse beside the streams) this.spiralAt(st, ub, tg, sp0); this.spiralAt(st, Math.min(1, ub + 0.04), tg, sp1);
+          const vel = sp1.sub(sp0).multiplyScalar(1 / (0.04 * st.dur)).multiplyScalar(0.55), jit = 0.09 * (1 - ub);
           sp0.x += (Math.random() - 0.5) * jit * 2; sp0.y += (Math.random() - 0.5) * jit * 2; sp0.z += (Math.random() - 0.5) * jit * 2;
-          gp.emit(sp0, vel, 0.12 + Math.random() * 0.12, 23.25, m < 2 ? 0.009 + Math.random() * 0.007 : 0.0035 + Math.random() * 0.0025); }
+          gp.emit(sp0, vel, 0.16 + Math.random() * 0.16, 23.25, m < 5 ? 0.006 + Math.random() * 0.004 : 0.003 + Math.random() * 0.0025); }   // fine motes only (dense field of droplets / mist, never puffs - 23.25 is not smoky)
         if (st.u >= 1) { st.drain = true;
           for (let m = 0; m < 3; m++) gp.emit(tg, new THREE.Vector3((Math.random() - 0.5) * 0.06, (Math.random() - 0.3) * 0.05, (Math.random() - 0.5) * 0.06), 0.2 + Math.random() * 0.15, 23.25, 0.006 + Math.random() * 0.004); }   // a little wet bloom as it soaks in
       }
@@ -517,6 +539,9 @@ export class Ascension {
     const c = this.J.chest.getWorldPosition(this._c || (this._c = new THREE.Vector3()));
     const fl = 0.75 + 0.25 * Math.sin(TR.uTrTime.value * 23) * Math.sin(TR.uTrTime.value * 13.7 + 1);
     this.fireLight.position.copy(c); this.fireLight.intensity = 12 * fire * fl;
+    // the light follows the fire's colour: orange while the cloth burns, ghost cyan once the flames sit on the bared flesh
+    const gk = ss(TL.ignite[0] + 0.35, TL.BURST - 0.25, this.t || 0) * 0.75;
+    this.fireLight.color.setRGB(1 + (0.25 - 1) * gk, 0.48 + (0.95 - 0.48) * gk, 0.16 + (1.0 - 0.16) * gk);
     this.burstLight.position.copy(c).add(new THREE.Vector3(0, 0.25, 0)); this.burstLight.intensity = 3.5 * flash;   // local: lights the body and the floor around it, never the whole view
   }
   updateEyes(dt) {
