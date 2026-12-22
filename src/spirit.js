@@ -41,7 +41,7 @@ export class Spirit {
     this.eyeLight = new THREE.PointLight(GHOST_LIGHT, 0, 1.0, 2); scene.add(this.eyeLight);
     this.bladeLight = new THREE.PointLight(GHOST_LIGHT, 0, 1.6, 2); scene.add(this.bladeLight);
     bz.boneEyes = [new THREE.Vector3(), new THREE.Vector3()];
-    this.gfr = new GhostRibbons(scene, { n: 2, cols: 24, life: 0.5, width: 0.022, rise: 0.22, billow: 0.22, intensity: 0.55 });   // GHOSTFLAME wisps streaming back off the sockets (the approved swing method, small)
+    this.gfr = new GhostRibbons(scene, { n: 2, cols: 24, life: 0.55, width: 0.03, rise: 0.25, billow: 0.25, intensity: 0.9, soft: 0.02 });   // GHOSTFLAME wisps streaming back off the sockets (the approved swing method, small)
   }
   // fractional-rate emission without per-frame jitter in the count
   rate(key, perSec, dt) { const a = (this.acc[key] || 0) + perSec * dt; const n = Math.floor(a); this.acc[key] = a - n; return n; }

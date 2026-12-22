@@ -118,12 +118,12 @@ const RIB_VS = /* glsl */`
     gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); vScr = gl_Position.xyw;
   }`;
 const RIB_FS = '#include <packing>\n' + GHOST_GLSL + GF_GLSL + /* glsl */`
-  uniform float uTime, uIntensity, uDist; uniform sampler2D tTDepth; uniform float uTNear, uTFar; varying float vAge, vSide, vTail, vW, vArc, vFace, vK; varying vec3 vScr;
+  uniform float uTime, uIntensity, uDist, uSoft; uniform sampler2D tTDepth; uniform float uTNear, uTFar; varying float vAge, vSide, vTail, vW, vArc, vFace, vK; varying vec3 vScr;
   void main(){
     // soft fade against the scene depth: nothing ever visibly cuts into the floor / walls / bodies
     vec2 suv = vScr.xy / vScr.z * 0.5 + 0.5;
     float sZ = perspectiveDepthToViewZ(texture2D(tTDepth, suv).r, uTNear, uTFar), mZ = perspectiveDepthToViewZ(gl_FragCoord.z, uTNear, uTFar);
-    float soft = clamp((mZ - sZ) / 0.3, 0.0, 1.0);
+    float soft = clamp((mZ - sZ) / uSoft, 0.0, 1.0);
     float k = vK, age = clamp(vAge, 0.0, 1.0), x = vSide;
     vec2 p2 = vec2(vArc * 0.9 + mod(k, 17.0) * 7.3, x * 0.9 + age * 1.7 - uTime * 0.45);
     vec2 w2 = vec2(gfF(p2 * 0.4 + vec2(0.0, uTime * 0.1), 0.0), gfF(p2 * 0.4 + vec2(9.2, 4.1 - uTime * 0.08), 0.0)) - 0.5;
@@ -146,7 +146,7 @@ const RIB_FS = '#include <packing>\n' + GHOST_GLSL + GF_GLSL + /* glsl */`
   }`;
 export class GhostRibbons {
   // n ribbons x cols samples; life (s); width / rise (m); billow (x the swing's); intensity
-  constructor(scene, { n = 8, cols = 40, life = 0.75, width = 0.135, rise = 0.56, billow = 1, intensity = 0.8, distortScene = null } = {}) {
+  constructor(scene, { n = 8, cols = 40, life = 0.75, width = 0.135, rise = 0.56, billow = 1, intensity = 0.8, distortScene = null, soft = 0.12 } = {}) {
     this.n = n; this.C = cols; this.RW = 5; this.life = life; this.time = 0; this.hist = Array.from({ length: n }, () => []); this.arc = new Float32Array(n);
     const NV = n * cols * this.RW, g = new THREE.BufferGeometry();
     this.A = {}; for (const [nm, sz] of [['position', 3], ['aTan', 3], ['aAge', 1], ['aArc', 1], ['aTail', 1], ['aW', 1]]) { this.A[nm] = new Float32Array(NV * sz); g.setAttribute(nm, new THREE.BufferAttribute(this.A[nm], sz).setUsage(THREE.DynamicDrawUsage)); }
@@ -154,7 +154,7 @@ export class GhostRibbons {
     for (let k = 0; k < n; k++) for (let c = 0; c < cols; c++) for (let r = 0; r < this.RW; r++) { const v = (k * cols + c) * this.RW + r; side[v] = -1 + 2 * r / (this.RW - 1); kk[v] = k; }
     for (let k = 0; k < n; k++) for (let c = 0; c < cols - 1; c++) for (let r = 0; r < this.RW - 1; r++) { const a = (k * cols + c) * this.RW + r, b = a + 1, d = a + this.RW, e = d + 1; idx.push(a, d, b, b, d, e); }
     g.setAttribute('aSide', new THREE.BufferAttribute(side, 1)); g.setAttribute('aK', new THREE.BufferAttribute(kk, 1)); g.setIndex(idx);
-    this.U = { uTime: { value: 0 }, uRise: { value: rise }, uWidth: { value: width }, uBillow: { value: billow }, uIntensity: { value: intensity }, uDist: { value: 0 }, ...GF_DEPTH };
+    this.U = { uTime: { value: 0 }, uRise: { value: rise }, uWidth: { value: width }, uBillow: { value: billow }, uIntensity: { value: intensity }, uDist: { value: 0 }, uSoft: { value: soft }, ...GF_DEPTH };
     this.mat = new THREE.ShaderMaterial({ vertexShader: RIB_VS, fragmentShader: RIB_FS, uniforms: this.U, transparent: true, depthWrite: false, side: THREE.DoubleSide,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
     this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.userData.noVelocity = true; this.geo = g; scene.add(this.mesh);

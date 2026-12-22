@@ -228,7 +228,7 @@ export class Corruption {
     this.waves = [];
     // GHOSTFLAME ribbons (the approved swing method, 20:27): 7 per wave slot streaming off the crescent's edge, 32 per nova ring
     this.gfWave = new GhostRibbons(scene, { n: 6 * 7, cols: 36, life: 0.7, width: 0.15, rise: 0.5, billow: 0.9, intensity: 0.6, distortScene: DISTORT_SCENE });
-    this.gfNova = new GhostRibbons(scene, { n: 64, cols: 12, life: 1.0, width: 0.2, rise: 0.9, billow: 1.0, intensity: 0.65, distortScene: DISTORT_SCENE });
+    this.gfNova = new GhostRibbons(scene, { n: 64, cols: 12, life: 1.0, width: 0.22, rise: 1.6, billow: 2.2, intensity: 0.8, distortScene: DISTORT_SCENE, soft: 0.15 });
     // slash marks at hit points (thin crescents that flash and fade)
     this.marks = [];
     for (let i = 0; i < 6; i++) { const m = new THREE.Mesh(this.waveGeo, wm.clone()); m.visible = false; m.frustumCulled = false; m.userData.noVelocity = true; scene.add(m); this.marks.push({ m, t: 1, dur: 1 }); }
@@ -667,7 +667,7 @@ export class Corruption {
         const pts = [], ages = [], arcs = [];
         for (let q = 0; q < 10; q++) { const u = q / 9, aa = a0 + span * u;
           const al = n.alive[Math.floor(((aa / (Math.PI * 2)) % 1 + 1) % 1 * 48)]; if (al <= 0) break;
-          pts.push(new THREE.Vector3(n.c.x + Math.sin(aa) * rr, hh + 0.12 * Math.sin(aa * 5 + n.t * 3 + l), n.c.z + Math.cos(aa) * rr)); ages.push(Math.min(0.95, 0.08 + 0.55 * kk + 0.3 * u)); arcs.push(aa * 7 + l * 13); }
+          pts.push(new THREE.Vector3(n.c.x + Math.sin(aa) * rr, hh + 0.12 * Math.sin(aa * 5 + n.t * 3 + l), n.c.z + Math.cos(aa) * rr)); ages.push(0.05 + 0.2 * kk + 0.16 * u);   // young (the ribbon shader burns old ribbons away): the billow grows with the ring instead (uBillow) arcs.push(aa * 7 + l * 13); }
         if (pts.length >= 2) this.gfNova.setStrip(j, pts, ages, arcs, Math.pow(Math.max(0, 1 - kk), 0.7) * Math.min(1, n.t / 0.08)); else this.gfNova.cut(j);
       }
     }
