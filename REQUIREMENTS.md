@@ -699,3 +699,4 @@ UI
 - 🟡 (18:04) All opening-screen text has a 0-distance blurred drop shadow (soft dark glow).
 - 🟡 (18:05) Opening subtitle 'Secret Duelist Ascendancy - Concept Vertical Slice' not bold (regular weight).
 - 🟡 (18:10) Shipped from ready3: bone slice pink streak removed (30% un-recoloured arc motes), Berserk GS running heavy fires the red beam, beams build up along the blade grip→tip then launch from the tip (bone + Berserk). Berserk-ready red fine-point streams HELD OFF in the build: still a uniform speckle spray, not the reference's flowing ribbons — iterating.
+- ❌ (18:08) X skill: replace the blade-coating buff with a smaller nova (bone = cyan ghostflame nova, Berserk = red nova), damaging nearby enemies. (branch xnova)
