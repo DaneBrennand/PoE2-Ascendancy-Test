@@ -494,7 +494,7 @@ export class Player {
       if (it === 'swap' && canCancel('swap')) { inp.consume('swap'); this.trySwap(); break; }
       if (it[0] === 's' && canCancel('attack')) { inp.consume(it); if (this.trySkill(it, moveDir)) break; }
     }
-    if (inp.pressed('lock') && !(cam && cam.mode === 'iso' && inp.device === 'pad')) this.toggleLock(cam);   // pad R3 in isometric = camera zoom (main.js)
+    if (inp.pressed('lock')) this.toggleLock(cam);   // (R3 is always lock-on; the iso zoom is a hold on the camera button)
     if (this.lock) {
       if (this.lock.pos.distanceTo(this.pos) > 25) this.lock = null;
       else {   // souls-style target switch: flick the right stick / mouse sideways

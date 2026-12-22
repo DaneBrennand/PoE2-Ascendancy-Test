@@ -48,7 +48,7 @@ export class HUD {
     if (dev === 'kbm') h += `<div class="row">${glyph(dev, 'sprint')}<span class="n">Sprint</span></div><div class="row">${glyph(dev, 'walk')}<span class="n">Walk</span><span class="s">Caps: toggle</span></div>`;
     h += this.human ? `<div class="row">${glyph(dev, 'berserk')}<span class="n">Ascend</span><span class="s">tap: become the bone Ascendancy</span></div>`
       : `<div class="row">${glyph(dev, 'berserk')}<span class="n">Berserk</span><span class="s">tap: transform</span></div>`;
-    h += `<div class="row dim">${glyph(dev, 'cam')}<span class="n">Camera: third-person / isometric</span></div>`;
+    h += `<div class="row dim">${glyph(dev, 'cam')}<span class="n">Camera: third-person / isometric</span><span class="s">hold in isometric: zoom</span></div>`;
     h += `<div class="row dim">${glyph(dev, 'arena')}<span class="n">Warp: test area ⇄ Sanctum</span></div>`;
     h += `<div class="row dim">${glyph(dev, 'help')}<span class="n">Controls</span>${glyph(dev, 'debug')}<span class="n">Debug</span></div>`;
     return h;
@@ -67,7 +67,7 @@ export class HUD {
         <p>${L('swap')} Weapon Swap: twin blades ↔ greatsword. Works mid-movement and between combo hits.</p>
         <p>${L('buff')} Blade Buff: coat the blade in frost (bone form) / flame (Berserk)</p>
         <h3>Utility</h3>
-        <p>${L('cam')} Camera: third-person / isometric${d === 'kbm' ? ' (or ↓)' : ''}</p>
+        <p>${L('cam')} Camera: third-person / isometric${d === 'kbm' ? ' (or ↓)' : ''} — hold in isometric to zoom in / out</p>
         <p>${L('arena')} Warp: test area ⇄ Boss Sanctum${d === 'kbm' ? ' (or ←)' : ''}</p>
         <p>${L('debug')} Debug panel${d === 'kbm' ? ' (or →, \`) · ' + L('dview') + ' debug views' : ''}</p>
         <p>${L('slow')} Slow motion${d === 'kbm' ? ' · ' + L('mblur') + ' Motion blur · ' + L('photo') + ' Photo mode' : ''}</p>
