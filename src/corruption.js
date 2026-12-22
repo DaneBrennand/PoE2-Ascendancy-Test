@@ -2,6 +2,7 @@
 // the world and dummies, explode on impact), explosions (shock shell, fireball, smoke, arcs, embers), hit bursts.
 // Every material is created once up-front and every light is pooled: nothing here triggers shader recompiles.
 import * as THREE from 'three';
+import { ARM_T } from './ghostarms.js';
 import { themeShader, themeColor, THEME, elementRed, ELEMENT, ghostArr, ghostHex } from './theme.js';
 import { GF_GLSL, GF, GhostRibbons } from './ghostflame.js';
 import { DISTORT_SCENE } from './fx.js';   // (circular import: only read in the constructor, after fx.js has evaluated)
@@ -192,6 +193,16 @@ const WAVE_FS = `uniform float uFade; uniform float uTime; uniform float uAlive[
     gl_FragColor = vec4(c * along * tear * uFade * m + vec3(2.2, 0.3, 0.1) * (1.0 - smoothstep(0.0, 0.25, abs(alive - 0.25))) * along * uFade * 0.6 * step(0.02, alive), cov * 0.55);
   }`;
 
+// World Splitter effect lifetimes (s) - the wall's burning points, per element. The skill's cooldown (22:04: "resets roughly
+// when the previous ones have faded out") is derived from these + the ghost arms' timing, so they stay in step.
+export const SPLIT_FX = { boneWall: [9.0, 11.5], redWall: [5.0, 7.0], open: 1.0 };   // open: the cut tears along the path in ~1-2 s
+export function splitterCooldown(human, red, tier) {
+  if (tier < 2) return 2.0;   // lower tiers: a short ground-running wave (its cut + crackle are gone in ~1-2 s)
+  if (human) return 4.0;      // human (vanilla): wind blast ~1.2 s + rubble chips / dust settling ~2.6 s
+  if (red) return SPLIT_FX.redWall[1] + SPLIT_FX.open;                     // Berserk: the red wall burns out (~8 s)
+  const arm = ARM_T.rise[1] + ARM_T.claw[1] + ARM_T.burn[1];
+  return Math.max(SPLIT_FX.boneWall[1] + SPLIT_FX.open, arm * 0.9 + 0.5);   // bone: the ghostflame wall + the near arms (~12.5 s)
+}
 export class Corruption {
   constructor(scene, camera, fx) {
     this.scene = scene; this.camera = camera; this.fx = fx; this.time = 0;
@@ -341,7 +352,7 @@ export class Corruption {
         if (this.wall.length >= 420) return;
         const p = S.riftAt(w.cut, u + s.K, new THREE.Vector3()); p.y = world.groundAt(p.x, p.z, s.o.y + 1.5).y;
         if (Math.abs(p.y - s.o.y) > 2.5) return;
-        const q = { red, p, t: this.time, life: red ? 5.0 + Math.random() * 2.0 : 9.0 + Math.random() * 2.5,   // (bone: the ghostflame wall lingers while its arms claw)
+        const WL = red ? SPLIT_FX.redWall : SPLIT_FX.boneWall; const q = { red, p, t: this.time, life: WL[0] + Math.random() * (WL[1] - WL[0]),   // (bone: the ghostflame wall lingers while its arms claw)
            seed: Math.random() * 100, side, acc: 0 };
         this.wall.push(q);
         if (!red && this.splitFx) this.splitFx.lay(q, w, u);   // bone: the ghostflame wall + ghost arms (splitterflame.js)

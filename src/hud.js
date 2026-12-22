@@ -115,7 +115,7 @@ export class HUD {
       hp: C ? Math.max(0, C.hp / C.maxHp) : 1, hpGhost: C ? C.hpChip / C.maxHp : 1, stam: C ? Math.max(0, C.st) / C.maxSt : 1,
       low: !!(C && C.hp < C.maxHp * 0.25 && !C.dead), pr: this.pr,
       inArena: !!this.inArena, debugOn: this.showDebug, iso: !!(this.rig && this.rig.mode === 'iso'),
-      jumping: !!(a && /jump/.test(a.key)), buffed: !!(player.warcryT > 0 || (a && /buff/.test(a.key))), buffFrac: player.xFrac || 0, warcry: player.warcryT || 0,
+      jumping: !!(a && /jump/.test(a.key)), buffed: !!(player.warcryT > 0 || (a && /buff/.test(a.key))), buffFrac: player.xFrac || 0, splitFrac: player.splitCd > 0 ? player.splitCd / player.splitCdMax : 0, warcry: player.warcryT || 0,
       human: !!player.human, ascending: !!(a && /\/ascend$/.test(a.key)), revertHold: player.revertHold || 0,   // human base form: D↑ / V is Ascend (transform.js), Berserk after
     };
     this.frame.update(dt, st);

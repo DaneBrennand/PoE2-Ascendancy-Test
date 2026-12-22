@@ -349,6 +349,8 @@ export class PlayerHUD {
     S.a.u.uLit.value = ease(S.a.u.uLit, st.jumping ? 1 : 0, 18); S.x.u.uLit.value = ease(S.x.u.uLit, st.buffed ? 0.8 : 0, 12);
     // X slot level line: the War Cry's remaining stamina boost (human, warm parchment) / the nova's cooldown (frost cyan / Berserk red)
     S.x.u.uFill.value = st.buffFrac > 0 ? st.buffFrac : -1; S.x.u.uFillCol.value.setRGB(...(st.bz ? [1.0, 0.18, 0.08] : st.human ? [0.95, 0.82, 0.55] : [0.45, 0.95, 1.0]));
+    // R2 slot while it shows World Splitter (modifier + greatsword): its cooldown draining, like the X slot's (22:04)
+    S.rt.u.uFill.value = st.mod && st.stance === 'gs' && st.splitFrac > 0 ? st.splitFrac : -1; S.rt.u.uFillCol.value.copy(S.x.u.uFillCol.value);
     // Berserk: the slot fills with the meter (ashen above the level), lights up red when ready (a breathing pulse and
     // the whole frame's gold trim glowing red), burns strongly while active (the level drains with the timer)
     const B = S.du.u;
