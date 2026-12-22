@@ -764,3 +764,4 @@ UI
 - ❌ (22:54, image nova_hair_1854.png) ALL novas (X bone/Berserk, Ascension, Berserk transform/exit): no 'hair' radial streaks; soft flaming expanding particles (fine-point flame streams + soft flame licks, billowing), defined rim kept. (branch nova3)
 - ❌ (23:26) Novas too thin: build their expanding body like the World Splitter wall (thick band of clumped flipbook flame cards + glow sheets + dense chasing particle streams + embers + shimmer, trailing/decaying behind the rim). (branch nova3)
 - ♾ (23:34, image nova_groundflames_BAD_2334.png) NEVER spawn scattered isolated flame sprites/cards on the ground (field of little ground fires) — ever.
+- (23:35) Novas: the only reference is the user's original paint-over (ghostflame_target_atlas.png cells 7 + 8). (branch nova3)
