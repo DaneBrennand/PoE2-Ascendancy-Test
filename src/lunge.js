@@ -38,7 +38,7 @@ const LANCE_FS = /* glsl */`
   #include <packing>
   uniform sampler2D tDepth; uniform vec2 uScreen; uniform float uNear, uFar, uSharp, uPass;
   uniform vec3 uA, uB; uniform float uI, uT, uHit, uEnd;
-  uniform vec3 uCCore, uCBody, uCHaze, uCFil; uniform float uReady, uBz;
+  uniform vec3 uCCore, uCBody, uCHaze, uCFil; uniform float uBz;
   varying vec3 vW;
   float h(vec2 p){ return fract(sin(dot(p, vec2(12.9, 78.2))) * 43758.5); }
   float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1,0)), f.x), mix(h(i + vec2(0,1)), h(i + vec2(1,1)), f.x), f.y); }
@@ -70,7 +70,6 @@ const LANCE_FS = /* glsl */`
     float nearC = smoothstep(0.4, 1.6, tc);                    // never a blob in the lens
     float surge = n(vec2(sc * 0.8 - uT * 34.0, 3.1)) * 0.6 + n(vec2(sc * 2.4 - uT * 58.0, 7.7)) * 0.4;   // frost surges racing down the lance
     float shim = n(vec2(sc * 5.0 - uT * 20.0, lat * 9.0 + 1.3));
-    float rdy = uReady * (1.0 - uBz);   // (Berserk: the whole lance is red - no red accent filaments on a frost lance)
     // Berserk: dark-magic bands twisting around the beam (oblique to the axis = a spiral seen side-on), broken up by a
     // second, counter-rotating octave and a slow domain warp so they never read as regular stripes
     float wq = n(vec2(sc * 0.35 - uT * 3.0, 17.0)) * 2.0;
@@ -78,7 +77,7 @@ const LANCE_FS = /* glsl */`
     float dark = uBz * smoothstep(0.42, 0.64, twist);
     float core = tube(dd, 0.032, tc, sn, tS), body = tube(dd, 0.1, tc, sn, tS), haze = tube(dd, 0.3, tc, sn, tS);
     // crisp filaments writhing around the core (frost lightning), flickering on and off, depth-clipped like the rest
-    float px = max(fwidth(lat), 1e-4), wf = max(0.011, px * 0.8), fil = 0.0, filR = 0.0;
+    float px = max(fwidth(lat), 1e-4), wf = max(0.011, px * 0.8), fil = 0.0;
     float vis = smoothstep(-0.04, 0.12, tS - tc) * smoothstep(0.3, 0.8, sc);
     for (int k = 0; k < 4; k++) {
       float fk = float(k);
@@ -86,10 +85,9 @@ const LANCE_FS = /* glsl */`
               + (n(vec2(sc * (4.1 + fk) - uT * 25.0, fk * 5.0 + 2.0)) - 0.5) * 0.08;
       float on = smoothstep(0.42, 0.72, n(vec2(sc * 0.55 - uT * 22.0, fk * 7.0 + 40.0)));
       float line = exp(-pow((lat - c) / wf, 2.0)) * on;
-      if (k == 1 || k == 3) filR += line * rdy; fil += line * (k == 1 || k == 3 ? 1.0 - rdy : 1.0);   // Berserk ready: two of the four run red
+      fil += line;
     }
     fil *= vis * (0.011 / wf) * smoothstep(0.25, 0.05, dd);
-    filR *= vis * (0.011 / wf) * smoothstep(0.25, 0.05, dd);
     // Berserk: two counter-wound ribbons of dark magic spiralling round the beam (a helix seen side-on: lateral offset =
     // radius * sin(phase), in front when cos(phase) > 0). Where a ribbon passes in front it eats the beam's light (black
     // smoke over the red), its edge glows deep crimson; radius, phase and density are noise-broken (never a clean coil).
@@ -104,14 +102,6 @@ const LANCE_FS = /* glsl */`
     }
     float hv = uBz * smoothstep(-0.04, 0.12, tS - tc) * smoothstep(0.3, 0.9, sc) * smoothstep(0.45, 0.22, dd);
     hel *= hv; helF = min(helF * hv, 1.0);
-    // Berserk ready (bone form): the blade tracer's deep-red treatment in the lance - a thin deep-red line running along
-    // the edge of the bright core, broken red streaks on the other side, and two of the writhing filaments; in both
-    // passes they REPLACE the cyan where they run (cyan + red adds up to white)
-    float rwB = max(0.012, px * 1.0);
-    float rlB = exp(-pow((lat - 0.075) / rwB, 2.0)) * (0.6 + 0.4 * surge);
-    float rbB = exp(-pow((lat + 0.1 + (n(vec2(sc * 1.1 - uT * 9.0, 31.0)) - 0.5) * 0.05) / 0.026, 2.0)) * smoothstep(0.48, 0.72, n(vec2(sc * 0.9 - uT * 18.0, 37.0)));
-    float rmB = clamp((rlB * 1.3 + rbB) * vis * smoothstep(0.35, 0.12, dd) + filR, 0.0, 1.0) * rdy;
-    vec3 deepB = mix(vec3(0.9, 0.0, 0.03), vec3(1.7, 0.012, 0.04), clamp(rlB + filR, 0.0, 1.0));
     float hitG = ball(uB, 0.26, ro, rd, tS) * uHit, hitC = ball(uB, 0.07, ro, rd, tS) * uHit * (1.0 - 0.55 * uBz);   // (Berserk: the strike point never blooms to white)
     float srcG = ball(uA, 0.1, ro, rd, tS);
     float flick = 0.85 + 0.15 * sin(uT * 47.0) * sin(uT * 23.0);
@@ -119,12 +109,10 @@ const LANCE_FS = /* glsl */`
     if (uSharp > 0.5) {   // full resolution: the crisp parts
       col = uCCore * core * (0.7 + 0.45 * surge) * 0.85 + uCFil * fil * (0.5 + 0.5 * surge) * 0.8 * (1.0 - 0.6 * dark) + uCBody * body * 0.12 * (0.6 + 0.6 * surge) * (1.0 - 0.8 * dark)
           + uCCore * (hitC * 0.6 * flick + srcG * 0.3);
-      col = mix(col, deepB * (0.8 + 0.3 * surge), rmB);
       col = col * (1.0 - 0.95 * helF) + vec3(0.7, 0.0, 0.02) * max(hel - helF, 0.0) * 0.7;   // in front: black smoke over the beam; behind: its crimson glow
     } else {              // half resolution, diffused into the field: the luminous body and haze
-      col = uCBody * body * (0.3 + 0.4 * surge) * (0.8 + 0.4 * shim) * (1.0 - 0.85 * dark) + mix(uCHaze, vec3(0.3, 0.0, 0.012), rdy * smoothstep(0.35, 0.75, shim)) * haze * (0.1 + 0.08 * surge) * (1.0 + 1.4 * uBz) * (1.0 - 0.9 * dark)
+      col = uCBody * body * (0.3 + 0.4 * surge) * (0.8 + 0.4 * shim) * (1.0 - 0.85 * dark) + uCHaze * haze * (0.1 + 0.08 * surge) * (1.0 + 1.4 * uBz) * (1.0 - 0.9 * dark)
           + uCBody * hitG * 0.45 * flick + uCCore * hitC * 0.15 + uCBody * srcG * 0.25;
-      col = mix(col, vec3(0.32, 0.0, 0.012), rmB * 0.85);   // (the soft cyan glow gives way under the red lines too)
       col = col * (1.0 - 0.9 * helF) + vec3(0.25, 0.0, 0.01) * max(hel - helF, 0.0) * 0.4;
     }
     gl_FragColor = vec4(col * uI * ends * nearC, 0.0);   // purely additive in the field's premultiplied blend
@@ -298,6 +286,17 @@ export class LungeBeam {
   stream(dt, L, impact) {
     const gp = this.gp; if (!gp || dt <= 0) return;
     if (this.bz) return this.streamBz(dt, L, impact);
+    const RD = THEME.uReady.value;
+    if (RD > 0.01) {   // Berserk ready: a deep-red smoky blood wake coiling along and behind the frost lance (an addition - the lance stays frost)
+      const d = this.dir, Lv = Math.min(L, 45), e1 = this._e1 || (this._e1 = new THREE.Vector3()), e2 = this._e2 || (this._e2 = new THREE.Vector3());
+      e1.set(-d.z, 0, d.x).normalize(); e2.crossVectors(d, e1); const sw = this.swirl = (this.swirl || 0) + dt * 6.0;
+      for (let i = 0, n = Math.floor(dt * 2200 * RD * this.I * Math.min(2, Math.max(0.6, Lv / 15)) + Math.random()); i < n; i++) {
+        const s = Math.pow(Math.random(), 1.3) * Lv, ang = s * 1.6 + sw + (i & 1) * Math.PI + R(0.5), r = 0.16 + Math.random() * 0.2, c = Math.cos(ang), sn = Math.sin(ang);
+        const p = this._p.copy(this.from).addScaledVector(d, s).addScaledVector(e1, c * r).addScaledVector(e2, sn * r);
+        const v = this._u.copy(e1).multiplyScalar(-sn * 0.5).addScaledVector(e2, c * 0.5).addScaledVector(d, -0.3 - Math.random() * 0.5).addScaledVector(e1, c * 0.2).addScaledVector(e2, sn * 0.2);
+        this.gp.emit(p, v, 0.5 + Math.random() * 0.45, 23.4, 0.007 + Math.random() * 0.007);
+      }
+    }
     const I = this.I, d = this.dir, from = this.from, Lv = Math.min(L, 45);
     for (let k = 0, n = Math.floor(dt * 2600 * I * Math.min(2, Math.max(0.6, Lv / 15)) + Math.random()); k < n; k++) {   // dense, biased toward the hands
       const s = Math.pow(Math.random(), 1.6) * Lv; const j = this._j.set(R(), R(), R()).multiplyScalar(0.13);

@@ -17,11 +17,12 @@ export default async function (T) {
     place(d0.x - 2.2, d0.z, Math.PI / 2, Math.PI / 2 + 0.9, 0.18); await sleep(0.8);
     P.startAction('dual/light_a'); let a = P.action, shot = 0;
     for (let f = 0; f < 300 && P.action === a; f++) { if (!shot && a.t >= (a.mv.hits ? a.mv.hits[0][0] + 0.06 : 0.3)) { shot = 1; cap(tag + '_swing'); } else if (shot === 1 && a.t >= (a.mv.hits ? a.mv.hits[0][1] : 0.45)) { shot = 2; await photo(tag + '_swing_close', P.pos.clone().setY(P.pos.y + 1.1), P.yaw + 1.2, 2.6); } await frame(); }
+    await photo(tag + '_swing_after', P.pos.clone().setY(P.pos.y + 1.1), P.yaw + 1.2, 2.6);
     await sleep(1.0);
     // lance at the dummy
     place(d0.x - 9, d0.z, Math.PI / 2, Math.PI / 2 + 0.75, 0.15); await sleep(0.8);
     P.startAction('dual/leap'); a = P.action; shot = 0;
-    for (let f = 0; f < 400 && P.action === a; f++) { if (!shot && a.t >= 0.72) { shot = 1; cap(tag + '_beam'); } else if (shot === 1 && a.t >= 0.76) { shot = 2; await photo(tag + '_beam_close', L.from.clone().lerp(L.to, 0.45), Math.atan2(L.dir.x, L.dir.z) + 1.35, 3.2); } await frame(); }
+    for (let f = 0; f < 400 && P.action === a; f++) { if (!shot && a.t >= 0.72) { shot = 1; cap(tag + '_beam'); } else if (shot === 1 && a.t >= 0.76) { shot = 2; await photo(tag + '_beam_close', L.from.clone().lerp(L.to, 0.45), Math.atan2(L.dir.x, L.dir.z) + 1.35, 3.2); } if (shot === 2 && a.t >= 0.95) { shot = 3; await photo(tag + '_beam_after', L.from.clone().lerp(L.to, 0.45), Math.atan2(L.dir.x, L.dir.z) + 1.35, 3.2); } await frame(); }
     await sleep(1.2);
   }
   G.bz.meter = 0; G.bz.ready = false; await sleep(1.5); await log('notready eyeK', G.bz.eyeK);
