@@ -11,8 +11,8 @@ import { HolyGround, HolyLightning, SpearTrail, DivineBeam, LightShafts, BladeFi
 import { ARENA_C, ARENA_R } from './arena.js';
 import { SwipeTrail } from './fx.js';
 
-const BOSS_DMG = 0.5;
-const PLAYER_R = 0.3;   // the player's body radius: an area attack hits when you overlap its telegraphed edge   // global boss damage scale (halved by request: his hits now take ~8-10 to kill you)
+const BOSS_DMG = 0.5;   // global boss damage scale (halved by request: his hits now take ~8-10 to kill you)
+const PLAYER_R = 0.3;   // the player's body radius: an area attack hits when you overlap its telegraphed edge
 const V = () => new THREE.Vector3();
 const _a = V(), _b = V(), _c = V(), _d = V(), _e = V(), _tq = V(), _tv = V();
 const angDiff = (a, b) => { let d = b - a; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };
