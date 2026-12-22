@@ -627,9 +627,9 @@ UI
 - 🟡 (13:58) Berserk transform TV-static hiss: stopgap - bz_hell (synthesised sulphur hiss layer) muted live; bzsound3 rebuilding it with no synthesised noise and checking all ignition layers.
 - 🟡 (14:00) Debug panel keyboard bind: F2 replaced by the ~ key (left of 1); HUD D-right slot and help text show "~". Arrow-Right still mirrors D-right.
 - 🟡 (14:05/14:11) Berserk afterimages: tiled horizontal stripes and blocky square dissolve removed. Smear is now warped 3D simplex noise (no y bands), dissolve is domain-warped fractal noise with soft wisps and silhouette erosion; no hash grid, no scan lines. (branch afterimg)
-- ❌ (14:05) Berserk afterimages show a tiled horizontal-line/banded look: replace with smooth, non-repeating distortion noise. (branch afterimg)
+- ✅ (14:05) Berserk afterimages show a tiled horizontal-line/banded look: replace with smooth, non-repeating distortion noise. (branch afterimg)
 - ❌ (14:05) Human wind-blast trailing particles look like big sperms: use smaller, dense clusters of particles trailing and fielding together in streams. (branch hsplit2)
-- ❌ (14:11, image afterimage_bands_1411.png) Afterimages: the horizontal stripe bands AND the blocky square cut-out dissolve pattern read as tiled/repeated — must go; smooth organic distortion/dissolve. (branch afterimg)
+- ✅ (14:11, image afterimage_bands_1411.png) Afterimages: the horizontal stripe bands AND the blocky square cut-out dissolve pattern read as tiled/repeated — must go; smooth organic distortion/dissolve. (branch afterimg)
 - ❌ (14:11) Berserk-ready red eye flare burst: must not show through the head from behind (occluded by the head; only the flare portions extending past the head silhouette visible), and keep a brighter hot core right at the eyes rather than solid red. (branch eyes2)
 - ❌ (14:12) Berserk transform STILL has harsh TV static after bzsound3 (layers are noise-bed textures, grainy broadband even when low-passed). Stopgap: bz_hell + bz_choir muted. Rebuild with zero noise-bed/granular texture: clean real recordings only. (branch bzsound4)
 - ❌ (14:13) "I didn't ask you to just muffle the whole sound": keep the Berserk ignition full-range/crisp; remove the literal static source itself, don't low-pass everything. (branch bzsound4)
@@ -641,3 +641,4 @@ UI
 - ❌ (14:33) Seen in test runs on the PC: backstep (back roll) travels FORWARDS; a run moving forwards while the body faces an angle (sliding). Probably the feetfix WIP or its test harness; check on master before shipping feetfix. (feetfix agent stopped by user; work saved at e74d8f8)
 - ❌ (14:33) Berserk: stray particles flicker out across the screen in straight lines at acute angles (user suspects afterimages). Check the afterimg WIP (3b5b808) and master before shipping. (afterimg agent stopped by user; work saved)
 - ♾ (14:34) "Just continue doing the work and get it to a point we can call it done, then I'll tackle individual bugs." Finish all open branches to done, ship, then hand over for bug passes.
+- ✅ (14:35) User: afterimages look fine in the test window — done (afterimg 3b5b808 shipped).
