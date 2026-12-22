@@ -745,3 +745,4 @@ UI
 - ❌ (20:29) Berserk: the first R2 (heavy) attack of greatsword and dual swords should fire the red beam; dual-sword running attack in Berserk should fire the beam. (branch bzfix)
 - ❌ (20:29) Jump: feet awkwardly re-position backwards then forwards — smooth to one clean plant. (branch bzfix)
 - ❌ (20:31) World Splitter arms must never move in sync: full-loop random start offsets, per-arm speed/noise variation, independent fingers. (branch gsarms)
+- ❌ (20:39) Ghostflame novas (X nova, Ascension nova): currently dated geometry + sprites intersecting the floor — rebuild with the slash method (layered distorted flame ribbon sheets, soft edges, depth-faded cards, caustic particle streams, shimmer) for depth and fluidity. (branch ghostfx)
