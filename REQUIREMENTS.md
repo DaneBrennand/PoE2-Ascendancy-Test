@@ -88,7 +88,7 @@ Status: ✅ done and verified in the live build · 🟡 done, not yet verified /
 - 🟡 Berserk dual form: the 1H swords become a base greatsword in each hand. They materialise on transform, dissolve back on exit, and have longer reach. (22:31, unverified)
 - 🟡 NieR-style afterimages: lingering copies that shift, distort, blur and smear along your path after fast movement.
   - Translucent, not solid: the newest is ~40% opacity, fading as they fall further behind, one clean layer each with no self-overlap. (22:28, unverified)
-- 🟡 Berserk performance must be good (reported slow 22:09). Profiled on the user's PC 22 Dec (branch perf, see the 12:23 entry): Berserk attack chains 23.8 -> 16.4 ms avg at 1440p.
+- 🟡 Berserk performance must be good (reported slow 22:09). Profiled on the user's PC 22 Dec (branch perf, see the 12:23 entry): Berserk attack chains 23.8 -> 16.4 ms avg at 1440p; final (15:35, merged master): Berserk attack chains 19.0 -> 9.5-10.2 ms, idle 16.9 -> 8.4 ms.
 
 ## Process
 - 🟡 Browser crash on load (22:14): the scorch and particle shaders were reduced to a fraction of their compiled size. Unverified.
@@ -585,7 +585,7 @@ UI
 - ❌ (12:20) When Berserk is ready, the cyan eyes turn into red lens flares with a cyan offset / blue-shift fringe. (branch eyes)
 - 🟡 (12:21, user) Berserk transform needs more oomph: demonic scream + sinister explosive sound. (branch bzsound) New wind-up, blast and scream (voice bus) on the eruption (0.61 s after the cast starts); PC capture peak -1.23 dBFS, no clipping. Not listened to.
 - 🟡 (12:23) PLAY.bat launches the game in a 2560x1440 window (was maximised to 4K); still freely resizable.
-- ❌ (12:23) Performance pass, especially Berserk: find the most aggressive performance costs and fix them without visible quality loss. (branch perf)
+- ✅ (12:23) Performance pass, especially Berserk: find the most aggressive performance costs and fix them without visible quality loss. (branch perf; see the 12:23 section: Berserk ~17-19 ms -> ~8.5-10 ms on the user's PC)
 - ✅ (12:25) The revert to human must feel like a reversal/healing: flesh and blood absorbed back onto the bone form, clothes and weapons re-forming as a reverse of the burn-off, as if blood and ashes rebuild the human. (branch detransform)
   - ✅ (detransform, 12:25 / 12:27) Healing as time running backwards. Wet blood tendrils (real glossy tube geometry, two twisting strands each, tapered) spiral in from the air a few metres out and up off the floor. They speed up, soak into the bones where the skin knits next, then drain in. The floor blood is drawn back up and the bones run wet. The flesh re-forms pelvis-first over the receding bone (raw wet red rim, then seared skin cooling), extremities last. Ash and embers swirl in and re-weave the outfit and hair at their fronts. Then the bone blades withdraw tip -> grip while the human steel / scabbards re-form grip -> tip out of ash (body first, weapons after, overlapping in the hand, no visibility pops). The ghost eye glow fades.
 - ❌ (12:29) While Berserk is ready, all bone-form attacks get an added red tracer/glow mixed with the cyan frost (slashes, waves, etc.) to cue readiness. (branch eyes)
@@ -624,10 +624,14 @@ UI
   5. Camera collision ray tested all ~17k world triangles every frame (~1 ms CPU + garbage) -> static triangle grid, identical hits (400/400 random rays match).
   6. JS garbage 120-175 MB/s -> 35-55 MB/s (fewer GC pauses).
   7. GTAO / shared depth buffer fell to CSS resolution after any window resize (gtao.setSize(css px) after composer.setSize) -> fixed.
-- 🟡 Result, master vs perf on the PC (avg frame ms): human idle 16.1 -> 11.1, human attacks 17.0 -> 11.0, ascension 19.4 -> 13.7, bone attacks 17.3 -> 11.6,
-  Berserk-ready attacks 17.9 -> 11.9, Berserk transform 21.9 -> 14.6, Berserk idle 21.0 -> 15.0, Berserk attack chains 23.8 -> 16.4, World Splitter 24.1 -> 15.7,
-  Sanctum 18.1 -> 12.4, boss fight 22.4 -> 13.2, death + weapon drop 31.3 -> 14.5. No new shader programs (163/164 before and after).
-- ❌ Not done (next candidates): moon shadow static/dynamic caching (~0.4 ms), blood mirror reflection (~2 ms CPU in Berserk: full second scene render), merging the SSCS depth prepass with the GTAO prepass, skirt plate collision (~1-2 ms in Berserk), motion-blur velocity pass allocations (motionblur.js left to the mblur2 branch).
+- 🟡 Later additions (branch perf): GTAO normal/depth prepass shared with the contact-shadow pass (one opaque scene render less; masks/cutouts identical: GTAO's per-object cutout variants incl. the weapon reveal mask), GTAO visibility walk removed, OutputPass folded into the grade, early NaN-kill folded into the SSS composite, world matrices + skinning computed once per frame for all composer scene renders (?mwold A/B). Dropped after measuring: blood mirror every other frame (gain within run-to-run noise, would halve the reflection rate at 60 Hz; kept as ?refl2 dev flag only).
+- ✅ (22 Dec 15:35) Verified on the user's PC (2601x1415 canvas, merged with master incl. mblur2 + blade-mask fix), master vs perf, same files except the perf changes. Avg frame ms (8.33 = the 120 Hz display cap):
+  human idle 16.0 -> 8.3, human run 16.6 -> 8.3, human attacks 17.0 -> 8.3, Ascension 19.2 -> 10.0, bone idle 14.8 -> 8.3, bone run 18.8 -> 8.7, bone attacks 15.8 -> 9.6,
+  Berserk transform 16.1 -> 8.5, Berserk idle 16.9 -> 8.4, Berserk run 16.4 -> 8.4, Berserk attack chains + waves 19.0 -> 9.5-10.2, World Splitter t3 15.8-17.8 -> 8.5-8.8, Berserk revert 14.8-15.6 -> 9.5
+  (Berserk rows: plain rAF timing without the profiler, _tests/perf_bh.js, 2 runs each); Sanctum 16.5 -> 8.3, boss fight 21.3 -> 9.3, death + weapon drop 28.4 -> 14.5 (perf_a/c/r, profiler on).
+  No hitches > 34 ms in either perf_bh run (master had one 49 ms). Programs 174 -> 164, none created during play (start == end in every test).
+  A/B stills at gameplay distance (_tests/perf_g.js: human, bone, Berserk, Berserk after dummy hits with blood): human/bone mean pixel diff 0.3/255 (film grain), Berserk only random crack/particle variation. Weapon reveal audit (detransform2_pop): blade pixel counts per pass identical to master.
+- ❌ Not done (small remaining candidates): moon shadow static/dynamic caching (~0.4 ms GPU), skirt cloth CPU in Berserk (~3 ms incl. layering), blood mirror (~1 ms CPU + 0.7 ms GPU in Berserk).
 - 🟡 (13:30) Isometric camera less top-down: pitch 0.88 rad (~50°) -> 0.68 rad (~39°).
 - 🟡 (13:32) Isometric zoom: pad R3 click toggles close (12.5 m) / wide (21 m) in isometric view (R3 stays lock-on in third-person); PC: hold C (or Arrow-Down) 0.35 s in isometric toggles the zoom; a tap still switches camera modes (now on release).
 - 🟡 (13:34) Removed the swing-gust wind/dust streaks from ordinary human-form swings (they showed as silly zigzag streaks once dust was re-enabled). Wind particles only on the big blast / wind-slash attacks, redone as dense perlin-driven shimmering wind fields. (branch hsplit2)
