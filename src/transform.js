@@ -73,7 +73,7 @@ class BloodRibbons {
     const idx = []; for (let t = 0; t < BS_MAX; t++) for (let i = 0; i < BS_TP - 1; i++) for (let k = 0; k < BS_SIDES; k++) {
       const a = (t * BS_TP + i) * BS_SIDES + k, b = (t * BS_TP + i) * BS_SIDES + (k + 1) % BS_SIDES, c = a + BS_SIDES, d = b + BS_SIDES; idx.push(a, c, b, b, c, d); }
     g.setIndex(idx);
-    this.mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x560307, roughness: 0.18, metalness: 0, emissive: 0x0c0000 }));
+    this.mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x7a060c, roughness: 0.16, metalness: 0, emissive: 0x160102 }));
     this.mesh.frustumCulled = false; this.mesh.castShadow = false; this.mesh.receiveShadow = false; this.mesh.userData.noVelocity = true; this.mesh.renderOrder = 2;
     scene.add(this.mesh); this.dirty = true;
   }
@@ -392,14 +392,14 @@ export class Ascension {
   // the bone where the skin knits next (a sample near the skin front); arrived, the rest of the stream pours in after
   updateStreams(dt, t, skinTh) {
     const S = this.streams || (this.streams = []), gp = this.fx.gp, P = this.player, up = new THREE.Vector3(0, 1, 0);
-    if (t >= RV.streams[0] && t < RV.streams[1] && S.length < BS_MAX / 2) for (let n = this.rate('strm', 16, dt); n > 0; n--) {
+    if (t >= RV.streams[0] && t < RV.streams[1] && S.length < BS_MAX / 2) for (let n = this.rate('strm', 18, dt); n > 0; n--) {
       const sk = this.samples[2]; if (!sk.length) break;
       const near = sk.filter((s) => s.f >= skinTh - 0.12 && s.f < skinTh + 0.25), pick = near.length ? near : sk, tgt = pick[(Math.random() * pick.length) | 0];
       const c = P.pos, floor = Math.random() < 0.4, ang = Math.random() * 6.283;
       const p = floor ? new THREE.Vector3(c.x + Math.cos(ang) * (0.35 + Math.random() * 0.9), c.y + 0.01, c.z + Math.sin(ang) * (0.35 + Math.random() * 0.9))
         : new THREE.Vector3(c.x + Math.cos(ang) * (1.3 + Math.random() * 1.4), c.y + 0.3 + Math.random() * 1.9, c.z + Math.sin(ang) * (1.3 + Math.random() * 1.4));
       const sg = Math.random() < 0.5 ? -1 : 1, tan = new THREE.Vector3(-Math.sin(ang) * sg, floor ? 1.4 : (Math.random() - 0.5) * 0.6, Math.cos(ang) * sg).multiplyScalar(0.8 + Math.random() * 0.8);
-      S.push({ p, v: tan, s: tgt, age: 0, ph: Math.random() * 6.283, sg, pts: [p.clone()], drain: false, r: 0.006 + Math.random() * 0.006 });
+      S.push({ p, v: tan, s: tgt, age: 0, ph: Math.random() * 6.283, sg, pts: [p.clone()], drain: false, r: 0.013 + Math.random() * 0.012 });
     }
     const tg = new THREE.Vector3(), d = new THREE.Vector3(), sw = new THREE.Vector3(), a = new THREE.Vector3(), tubes = [];
     for (let i = S.length - 1; i >= 0; i--) {
@@ -416,12 +416,13 @@ export class Ascension {
           sw.crossVectors(up, d).normalize().multiplyScalar(Math.min(1.5, dist * 1.1) * st.sg);   // the spiral about the body
           const wob = 0.45 * Math.min(1, dist); sw.x += Math.sin(st.age * 5.3 + st.ph) * wob; sw.y += Math.sin(st.age * 4.1 + st.ph * 1.7) * wob; sw.z += Math.cos(st.age * 4.7 + st.ph) * wob;
           a.copy(d).multiplyScalar(speed).add(sw); st.v.lerp(a, Math.min(1, dt * (2.5 + st.age * 6))); st.p.addScaledVector(st.v, dt);
-          const last = st.pts[st.pts.length - 1]; if (last.distanceToSquared(st.p) > 0.0004) { st.pts.push(st.p.clone()); if (st.pts.length > 40) st.pts.shift(); } else last.copy(st.p);
+          const last = st.pts[st.pts.length - 1]; if (last.distanceToSquared(st.p) > 0.0004) { st.pts.push(st.p.clone()); if (st.pts.length > 48) st.pts.shift(); } else last.copy(st.p);
         }
       }
       // two twisting strands per stream (the tail end thin, the leading end fuller)
       const r1 = st.r * (st.drain ? Math.max(0.3, st.pts.length / 40) : 1);
-      tubes.push({ pts: st.pts, r0: 0.0015, r1, ph: st.ph, spin: 9 * st.sg, off: r1 * 0.9 }, { pts: st.pts, r0: 0.001, r1: r1 * 0.7, ph: st.ph + 3.14, spin: 9 * st.sg, off: r1 * 0.9 });
+      tubes.push({ pts: st.pts, r0: 0.003, r1, ph: st.ph, spin: 9 * st.sg, off: r1 * 0.75 }, { pts: st.pts, r0: 0.002, r1: r1 * 0.65, ph: st.ph + 3.14, spin: 9 * st.sg, off: r1 * 0.75 });
+      if (!st.drain && Math.random() < dt * 20) gp.emit(st.p, st.v.clone().multiplyScalar(0.1), 0.25 + Math.random() * 0.2, 23, 0.006 + Math.random() * 0.005);   // a fine wet spray off the leading end
     }
     this.ribbons.update(tubes);
   }
