@@ -89,13 +89,13 @@ const DIST_FS = (shape) => '#include <packing>\n' + /* glsl */`${SNOISE}
   void main(){
     float sd = texture2D(tDepth, gl_FragCoord.xy / uScreen).r;               // hidden behind something nearer: no bend
     float vis = clamp((perspectiveDepthToViewZ(gl_FragCoord.z, uNear, uFar) - perspectiveDepthToViewZ(sd, uNear, uFar)) / 0.08 + 1.0, 0.0, 1.0);
-    float st; vec2 s = shape(st); float m = s.y * vis * uDist;
+    float st; vec2 s = shape(st); float m = min(s.y, 1.6) * vis * uDist;
     // heat haze: a smooth domain-warped simplex offset field in wave-relative coordinates, streaming back off the edge,
     // on top of the coherent forward push - the world behind the sheet wobbles like air under pressure
-    vec2 q = vec2((vL.x - uTravel) * 1.7 + uT * 5.0, vL.y * 1.9) + uSeed;
-    vec2 wq = q + vec2(snoise(q * 0.6 + 3.1), snoise(q * 0.6 - 7.7)) * 0.8;
+    vec2 q = vec2((vL.x - uTravel) * 3.2 + uT * 6.0, vL.y * 3.6) + uSeed;
+    vec2 wq = q + vec2(snoise(q * 0.5 + 3.1), snoise(q * 0.5 - 7.7)) * 0.6;
     vec2 hz = vec2(snoise(wq), snoise(wq + 19.3)) * 0.7 + vec2(snoise(wq * 2.3 + 5.0), snoise(wq * 2.3 - 2.0)) * 0.3;
-    gl_FragColor = vec4((vDir * 1.1 + hz * 1.5) * m, m, 1.0); }`;   // rg: screen offset (forward push + haze), b: mask
+    gl_FragColor = vec4((vDir * 0.9 + hz * 0.32) * m, m, 1.0); }`;   // a fine, gentle haze: a few pixels of shimmer, never a melting glass sheet   // rg: screen offset (forward push + haze), b: mask
 
 function uniforms() {
   return { uT: { value: 0 }, uLife: { value: 1 }, uCres: { value: new THREE.Vector3(-1, 8, 4) }, uSeed: { value: 0 }, uK: { value: 1 }, uH: { value: 3 },
@@ -161,17 +161,19 @@ export class WindBlast {
       // fixed source points along the crescent's edge. As the edge surges forward each source lays down a streakline,
       // so the points form continuous trailing streams; the curl / perlin flow then bends and curls those streams in
       // the wake. Each source's output breathes with its own phase, so density varies along every filament.
-      if (!B.src) B.src = Array.from({ length: 30 }, (_, n) => ({ a: ((n + Math.random()) / 30) * 1.9 - 0.95, ph: Math.random() * 6.28, w: 0.5 + Math.random(), sd: rnd(0.7), acc: 0 }));
-      const total = (13000 + 6500 * B.k) * live * dt, p = new THREE.Vector3(), v = new THREE.Vector3();
+      if (!B.src) B.src = Array.from({ length: 56 }, (_, n) => ({ a: ((n + Math.random()) / 56) * 1.9 - 0.95, ph: Math.random() * 6.28, wf: 3 + Math.random() * 5, w: 0.5 + Math.random(), sd: rnd(0.5), acc: 0 }));
+      const total = (12000 + 6000 * B.k) * live * dt, p = new THREE.Vector3(), v = new THREE.Vector3(), j = new THREE.Vector3();
       for (const S of B.src) {
-        S.acc += total / 30 * S.w * Math.max(0, 0.35 + 0.65 * Math.sin(S.ph + B.t * 9.0) + 0.3 * Math.sin(S.ph * 2.3 + B.t * 23.0));
-        const a = S.a * amax, ex = B.x - Rc + Math.cos(a) * Rc, ey = H * 0.5 + Math.sin(a) * Rc;
-        v.copy(B.f).multiplyScalar(spd * 0.32).addScaledVector(B.side, S.sd).setY(Math.sin(a) * 0.6);
+        S.acc += total / 56 * S.w * Math.max(0, 0.35 + 0.65 * Math.sin(S.ph + B.t * 9.0) + 0.3 * Math.sin(S.ph * 2.3 + B.t * 23.0));
+        // each source wanders slowly along the edge, so its streakline undulates instead of ruling a straight ray
+        const a = Math.max(-0.97, Math.min(0.97, S.a + 0.09 * Math.sin(S.ph * 1.7 + B.t * S.wf) + 0.05 * Math.sin(S.ph * 3.1 + B.t * S.wf * 2.3))) * amax;
+        const ex = B.x - Rc + Math.cos(a) * Rc, ey = H * 0.5 + Math.sin(a) * Rc;
+        v.copy(B.f).multiplyScalar(spd * 0.22).addScaledVector(B.side, S.sd + 0.4 * Math.sin(S.ph + B.t * S.wf * 0.7)).setY(Math.sin(a) * 0.5 + 0.3 * Math.sin(S.ph * 0.6 + B.t * S.wf));
         while (S.acc >= 1) {
           S.acc -= 1;
           const back = Math.random() * Math.max(0.02, B.x - x0);   // spread along this frame's stretch of travel: no frame-rate beads
-          p.copy(B.o).addScaledVector(B.f, ex - back - 0.04).addScaledVector(B.side, rnd(0.05)).setY(B.gy + Math.max(0.04, ey + rnd(0.04)));
-          gp.emit(p, v.clone().add(new THREE.Vector3(rnd(0.08), rnd(0.08), rnd(0.08))), 0.55 + Math.random() * 0.55, 4.07, 0.004 + Math.random() * 0.004);
+          p.copy(B.o).addScaledVector(B.f, ex - back - 0.04).addScaledVector(B.side, rnd(0.08)).setY(B.gy + Math.max(0.04, ey + rnd(0.06)));
+          gp.emit(p, j.set(rnd(0.12), rnd(0.1), rnd(0.12)).add(v), 0.45 + Math.random() * 0.5, 4.07, 0.009 + Math.random() * 0.008);   // soft, overlapping into filaments (no bright core: never glitter)
         }
       }
       // dust + grit kicked up beneath its foot and rolled along the floor in its wake: clustered fine grains, not puffs
