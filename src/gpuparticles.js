@@ -237,7 +237,7 @@ export class GPUParticles {
             bool emb = fract(kind) > 0.7; float tw = 0.75 + 0.25 * sin(age * 37.0 + seed * 53.0) * sin(age * 11.0 + seed * 19.0);
             vec3 gc = mix(vec3(${GHOST.core.map(f3).join(', ')}) * 1.6, vec3(${GHOST.mid.map(f3).join(', ')}), smoothstep(0.0, 0.3, age)); gc = mix(gc, vec3(${GHOST.deep.map(f3).join(', ')}) * 1.4, smoothstep(0.4, 1.0, age));
             vec3 rc = mix(vec3(2.2, 0.55, 0.3), vec3(1.1, 0.02, 0.02), smoothstep(0.0, 0.3, age)); rc = mix(rc, vec3(0.25, 0.0, 0.01), smoothstep(0.4, 1.0, age));
-            c = mix(gc, rc, formRed) * (emb ? 1.1 * step(0.25, tw) : 0.32) * tw;
+            c = mix(gc, rc, formRed) * (emb ? 1.1 * step(0.25, tw) : 0.6) * tw;
             a = smoothstep(0.0, emb ? 0.02 : 0.06, age) * (1.0 - smoothstep(emb ? 0.5 : 0.35, 1.0, age)); stretch = 0.02;
           } else if (kind > 20.5) { // ghost ember (18:27: was an ice-white twinkling frost glint): a cold flame flicker - mint-white heart, aqua-green body, dying to deep emerald
             float tw = 0.7 + 0.3 * sin(age * 31.0 + seed * 40.0) * sin(age * 13.0 + seed * 17.0);   // smooth flame flicker (no stepped glitter)

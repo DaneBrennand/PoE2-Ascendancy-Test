@@ -114,8 +114,8 @@ const LANCE_FS = /* glsl */`
     if (gfv > 0.001) {
       float side = step(0.0, lat);
       float fy = abs(lat) / (0.36 + 0.1 * n(vec2(sc * 0.4 - uT * 3.0, 5.0)));
-      float ff = gfFlame(sc * 3.2 + uT * 10.0 + side * 23.0, fy, uT * 2.2 + side * 1.7, 0.0);
-      fl = gfHeat(ff) * gfv * smoothstep(0.0, 0.08, ff);
+      vec2 fb = gfFire(sc * 3.2 + uT * 10.0 + side * 23.0, fy, uT * 2.2 + side * 1.7, 0.0) * gfv;
+      fl = fb.x * 0.5 + fb.y * 0.9;
     }
     vec3 col;
     if (uSharp > 0.5) {   // full resolution: the crisp parts

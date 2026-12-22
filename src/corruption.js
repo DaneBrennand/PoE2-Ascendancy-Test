@@ -167,9 +167,10 @@ const WAVE_FS = `uniform float uFade; uniform float uTime; uniform float uAlive[
       float aliveG = mix(uAlive[j0], uAlive[j1], smoothstep(0.0, 1.0, fract(fsx)));
       float alongG = pow(max(sin(3.14159 * vUv.x), 0.0), 0.55);
       float y = (1.0 - vUv.y) * (0.95 + 0.5 * (1.0 - alongG)) - 0.04;
-      float f = gfFlame(vUv.x * 16.0 + uSeed * 37.0, max(y, 0.0), uTime * 1.25 + uSeed * 3.0, 0.0);
-      float hG = gfHeat(f) * smoothstep(0.0, 0.25, alongG + (f - 0.5) * 0.2) * smoothstep(0.0, 0.6, aliveG + (f - 0.5) * 0.3);
-      vec3 c = gfRampRed(hG) * smoothstep(0.0, 0.1, hG) * uFade * 1.05;
+      vec2 bc = gfFire(vUv.x * 16.0 + uSeed * 37.0, max(y, 0.0), uTime * 1.25 + uSeed * 3.0, 0.0);
+      bc *= smoothstep(0.0, 0.25, alongG) * smoothstep(0.0, 0.6, aliveG + (bc.x - 0.5) * 0.3);
+      float hG = bc.x;
+      vec3 c = gfColor(bc) * uFade * 0.6;
       gl_FragColor = vec4(c, clamp(smoothstep(0.0, 0.7, hG) * 0.22 * uFade, 0.0, 1.0));
       return;
     }
@@ -527,9 +528,10 @@ export class Corruption {
               float fsg = vUv.x * 48.0; int g0 = int(floor(fsg)); float alg = 1.0;
               for (int i = 0; i < 48; i++) { if (i == g0) alg = mix(uAlive[i], uAlive[i == 47 ? 0 : i + 1], smoothstep(0.0, 1.0, fract(fsg))); }
               float per = uPer;   // tongues round the ring (even; set per nova at launch)
-              float f = gfFlame(vUv.x * per, vUv.y, uTime * 1.35, per);
-              float hN = gfHeat(f) * smoothstep(0.0, 0.6, alg + (f - 0.5) * 0.3) * (1.0 - smoothstep(0.85, 1.0, vUv.y));
-              vec3 c = gfRampRed(hN) * smoothstep(0.0, 0.1, hN) * uFade * 1.1;
+              vec2 bc = gfFire(vUv.x * per, vUv.y, uTime * 1.35, per);
+              bc *= smoothstep(0.0, 0.6, alg + (bc.x - 0.5) * 0.3) * (1.0 - smoothstep(0.85, 1.0, vUv.y));
+              float hN = bc.x;
+              vec3 c = gfColor(bc) * uFade * 0.9;
               gl_FragColor = vec4(c, clamp(smoothstep(0.0, 0.7, hN) * 0.25 * uFade, 0.0, 1.0));
               return;
             }

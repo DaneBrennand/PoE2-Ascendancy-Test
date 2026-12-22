@@ -313,10 +313,10 @@ export class BladeFire {
       if (H.length >= 2) { const a = H[H.length - 2], b = H[H.length - 1]; this._v.set(0, sp.y1, 0).applyMatrix4(a.m); this._w.set(0, sp.y1, 0).applyMatrix4(b.m); tipV = this._v.distanceTo(this._w) / Math.max(1e-4, b.t - a.t); }
       {   // the bone-form flare (read at the top of the next update): ramps in fast with blade speed / an attack, decays ~0.5 s after
         const fla = this.flare || (this.flare = [0, 0]), a = player && player.action, atk = !!(a && (a.trail || (a.mv && (a.mv.skill || a.mv.splitter)) || a.charge));
-        const tgt = Math.min(1, Math.max(0, (tipV - 2.5) / 7)) * (atk ? 1 : 0.35) + (atk ? 0.18 : 0);
+        const tgt = Math.min(1, Math.max(0, (tipV - 2.5) / 7)) * (atk ? 1 : 0.35) + (atk ? 0.3 : 0);
         fla[sp.h] = tgt > fla[sp.h] ? fla[sp.h] + (tgt - fla[sp.h]) * Math.min(1, dt * 16) : fla[sp.h] * Math.exp(-dt * 6.5);
       }
-      const mv = 1 / (1 + tipV / 5), len = (sp.y1 - sp.y0) * (sp.frac ?? 1), prof = this.profile(sp);   // (profile keyed on the full blade; sampling clipped to the revealed part)
+      const mv = pRed > 0.5 ? 1 / (1 + tipV / 5) : 1 / (1 + tipV / 14), len = (sp.y1 - sp.y0) * (sp.frac ?? 1), prof = this.profile(sp);   // (profile keyed on the full blade; sampling clipped to the revealed part)
       const key = sp.h + (this.weapons.stance || '');
       const nb = this.rate('b' + key, this.rates.body * len * K * mv, dt), nl = this.rate('l' + key, this.rates.lick * len * K * mv, dt), ns = this.rate('s' + key, this.rates.smoke * len * K * mv, dt);
       const g = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;   // ~gaussian in [-1, 1]: dense at the core

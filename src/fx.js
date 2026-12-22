@@ -95,16 +95,17 @@ const TRAIL_FS = TRAIL_SHAPE + 'uniform float uThemeRed, uReady, uHuman;' + GHOS
       float sw = smoothstep(0.02, 0.5, vW), ends = smoothstep(0.0, 0.25, vTail);
       float lead = smoothstep(0.0, 0.05, age);
       // the sheaf: x across the blade (tongues), y back along the arc (flow), streaming as the arc ages
-      float f1 = gfFlame(u * 9.0 + 3.0, age * 1.25 + (1.0 - u) * 0.25, uTime * 1.4, 0.0);
+      vec2 b1 = gfFire(u * 9.0 + 3.0, age * 1.25 + (1.0 - u) * 0.25, uTime * 1.4, 0.0);
       float m1 = hilt * sw * ends * lead * (1.0 - smoothstep(-0.01, 0.06, tipD));
       // the fringe: licks rising off the cutting edge, outward from the edge, rippling along the arc
-      float f2 = gfFlame(age * 16.0 - uTime * 3.0, max(tipD, 0.0) / 0.26, uTime * 1.6, 0.0);
+      vec2 b2 = gfFire(age * 16.0 - uTime * 3.0, max(tipD, 0.0) / 0.26, uTime * 1.6, 0.0);
       float m2 = smoothstep(-0.03, 0.0, tipD) * sw * ends * lead * (1.0 - smoothstep(0.25, 0.75, age));
-      float h = max(gfHeat(f1) * m1, gfHeat(f2) * m2 * 0.9);
-      h *= 1.0 - smoothstep(0.55, 1.0, age);
-      vec3 gcol = gfRampRed(h) * smoothstep(0.0, 0.12, h) * I * 0.95;
+      float fade = 1.0 - smoothstep(0.55, 1.0, age);
+      vec2 bc = max(b1 * m1, b2 * m2 * 0.9) * fade;
+      float h = bc.x;
+      vec3 gcol = gfColor(bc) * I * 0.9;
       float g = s.y; float gc = g * g * g;
-      gcol += (vec3(1.5, 0.3, 0.2) * gc * 0.5 + vec3(1.4, 0.05, 0.03) * g * 0.35) * I;   // the edge's hot core
+      gcol += (vec3(1.5, 0.3, 0.2) * gc * 0.4 + vec3(1.4, 0.05, 0.03) * g * 0.3) * I;   // the edge's hot core
       float gcov = clamp(smoothstep(0.0, 0.6, h) * 0.22 + g * 0.15, 0.0, 0.5);
       gl_FragColor = vec4(ghostify(gcol, 1.0), gcov);
       return;
