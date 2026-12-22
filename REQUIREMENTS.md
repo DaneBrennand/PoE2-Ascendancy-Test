@@ -572,3 +572,9 @@ UI
 - 🟡 Montante back mount rolled 1.0 rad / 3.5 cm off / lifted 2 cm: resting push-off gone, tunic overlap while moving <= ~2.8 cm. Known limitation (user 12:00: acceptable): brief 4-5 cm hilt / throat overlaps with trousers / hands / tunic flaps in hard moves near the fixed belt point; no blades or scabbards seen passing through thigh or torso in the run / sprint / turn / roll / flip / attack captures.
 - 🟡 (12:15) voices3 shipped live: global mid-scoop EQ, dropout fixes (+ PLAY.bat now launches with --autoplay-policy=no-user-gesture-required), FLAC voices, effort-only attack voices, human-only swing set (user's picks), bone/Berserk heavy swings restored, H04/H09 sources refused in the generator.
 - ❌ (12:18) Human-form World Splitter: add a white wind-blast shockwave on impact; replace its weird sounds with a big mega slice sound. (branch hsplit)
+- ❌ (12:20) De-transform from bone form back to human form. (branch detransform)
+- ❌ (12:20) When Berserk is ready, the cyan eyes turn into red lens flares with a cyan offset / blue-shift fringe. (branch eyes)
+- 🟡 (12:21, user) Berserk transform needs more oomph: demonic scream + sinister explosive sound. (branch bzsound) New wind-up, blast and scream (voice bus) on the eruption (0.61 s after the cast starts); PC capture peak -1.23 dBFS, no clipping. Not listened to.
+- 🟡 (12:23) PLAY.bat launches the game in a 2560x1440 window (was maximised to 4K); still freely resizable.
+- ❌ (12:23) Performance pass, especially Berserk: find the most aggressive performance costs and fix them without visible quality loss. (branch perf)
+- ❌ (12:25) The revert to human must feel like a reversal/healing: flesh and blood absorbed back onto the bone form, clothes and weapons re-forming as a reverse of the burn-off, as if blood and ashes rebuild the human. (branch detransform)

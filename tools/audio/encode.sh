@@ -32,3 +32,4 @@ PY
 # swings + swap gear live in their own atlas (needs the catalogue dir): re-point the manifest at them
 python3 "$(dirname "$0")/gen_swings.py"
 python3 "$(dirname "$0")/gen_voices.py"
+python3 "$(dirname "$0")/gen_bz.py"
