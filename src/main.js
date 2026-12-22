@@ -146,6 +146,33 @@ const gtao = new GTAOPass(scene, camera, innerWidth, innerHeight);
 gtao.updateGtaoMaterial({ radius: 0.45, distanceExponent: 1.4, thickness: 1.2, scale: 1.0, samples: 16, distanceFallOff: 1.0 });
 gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
 gtao.blendIntensity = 0.85; gtao.enabled = !params.has('noao');
+// (perf) the AO itself (16-sample GTAO + 16-tap Poisson denoise) runs at HALF resolution - it was the single most
+// expensive pass (~6 ms at 1440p). The normal/depth prepass stays full resolution (it is the depth buffer every later
+// effect reads), the denoise radius is halved in texels (same footprint on screen), and the blend does a joint-bilateral
+// upsample against the full-res depth, so contact edges stay crisp (no AO halo across silhouettes). ?aofull: old path.
+const AO_HALF = !params.has('aofull');
+if (AO_HALF) {
+  gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 3, rings: 2, samples: 16 });
+  const gSet = gtao.setSize.bind(gtao);
+  gtao.setSize = (w, h) => { gSet(w, h); const hw = Math.max(4, Math.ceil(w / 2)), hh = Math.max(4, Math.ceil(h / 2));
+    gtao.gtaoRenderTarget.setSize(hw, hh); gtao.pdRenderTarget.setSize(hw, hh); gtao.gtaoMaterial.uniforms.resolution.value.set(hw, hh); gtao.pdMaterial.uniforms.resolution.value.set(hw, hh);
+    gtao.blendMaterial.uniforms.uHalf.value.set(hw, hh); };
+  const BU = gtao.blendMaterial.uniforms; BU.tDepth = { value: null }; BU.uHalf = { value: new THREE.Vector2(4, 4) }; BU.uNF = { value: new THREE.Vector2(0.05, 600) };
+  gtao.blendMaterial.fragmentShader = `uniform float intensity; uniform sampler2D tDiffuse, tDepth; uniform vec2 uHalf, uNF; varying vec2 vUv;
+    float lz(vec2 uv){ float z = texture2D(tDepth, uv).r * 2.0 - 1.0; return 2.0 * uNF.x * uNF.y / (uNF.y + uNF.x - z * (uNF.y - uNF.x)); }
+    void main(){
+      vec2 hp = vUv * uHalf - 0.5, b = floor(hp), f = hp - b; float dc = lz(vUv);
+      vec4 acc = vec4(0.0); float ws = 0.0;
+      for (int i = 0; i < 4; i++) { vec2 o = vec2(float(i - (i / 2) * 2), float(i / 2)); vec2 uv = (b + o + 0.5) / uHalf;
+        float bw = (o.x > 0.5 ? f.x : 1.0 - f.x) * (o.y > 0.5 ? f.y : 1.0 - f.y);
+        float w = bw / (1e-3 + abs(lz(uv) - dc) / dc * 40.0) + 1e-5 * bw;
+        acc += texture2D(tDiffuse, uv) * w; ws += w; }
+      vec4 texel = acc / ws;
+      gl_FragColor = vec4(mix(vec3(1.), texel.rgb, intensity), texel.a); }`;
+  gtao.blendMaterial.needsUpdate = true;
+  const gR = gtao.render.bind(gtao);
+  gtao.render = (r, w, rb, dt, m) => { BU.tDepth.value = gtao.depthTexture; BU.uNF.value.set(camera.near, camera.far); return gR(r, w, rb, dt, m); };
+}
 composer.addPass(gtao);
 // volumetric lighting: the key spotlight (with its shadows), pooled lights and the holy beam scattering in the haze
 const volLight = new VolumetricLightPass(camera, gtao.depthTexture, { spot: focus, poolLights: [] }); volLight.enabled = !params.has('novol'); composer.addPass(volLight);
@@ -172,6 +199,18 @@ const volLight = new VolumetricLightPass(camera, gtao.depthTexture, { spot: focu
     for (let i = 0; i < _swap.length; i += 3) { const o = _swap[i]; if (_swap[i + 2]) o.visible = true; else o.material = _swap[i + 1]; }
     renderer.autoClear = oac; renderer.setClearColor(this.originalClearColor); renderer.setClearAlpha(oa);
   };
+}
+// (perf) GTAO's own overrideVisibility()/restoreVisibility() walk the WHOLE scene (every bone, hidden or not) twice a
+// frame through a Map just to hide points/lines - renderOverride above already leaves those out: no-ops
+gtao.overrideVisibility = gtao.restoreVisibility = () => {};
+// (perf) one opaque depth prepass per frame instead of two: the contact-shadow pass (first in the chain) renders the
+// GTAO normal/depth prepass and traces against its depth; GTAO then skips its own. ?sscsold: separate half-res prepass.
+if (!params.has('sscsold')) {
+  let gbufDone = false;
+  sscsPass.prepass = (r) => { if (!gtao.enabled) return null;
+    gtao.renderOverride(r, gtao.normalMaterial, gtao.normalRenderTarget, 0x7777ff, 1.0); gbufDone = true; return gtao.depthTexture; };
+  const gR3 = gtao.render.bind(gtao);
+  gtao.render = (...a) => { gtao._renderGBuffer = !gbufDone; gbufDone = false; try { return gR3(...a); } finally { gtao._renderGBuffer = true; } };
 }
 const fire = new VolumeFire(renderer, undefined, { emitLift: 0.9 });
 // heat-haze refraction from sword trails: trails write a height field at half resolution, and the frame is
@@ -285,8 +324,15 @@ const nanKill = new ShaderPass(NANKILL);
 const nanKillEarly = new ShaderPass(NANKILL);   // right after the scene render, before SSS / AO / blur passes
 composer.addPass(nanKill);
 composer.insertPass(nanKillEarly, composer.passes.findIndex((q) => q instanceof RenderPass) + 1);
+// (perf) the SSS composite right after the scene render is the first reader of the scene colour: it does the same
+// repair on its fetch, so the separate full-res early pass (~0.35 ms at 1440p) is dropped. ?nanold: the separate pass.
+if (!params.has('nanold') && composer.passes.indexOf(sssPass) === composer.passes.indexOf(nanKillEarly) + 1) {
+  nanKillEarly.enabled = false; sssPass.comp.material.defines = { NANFIX: '' }; sssPass.comp.material.needsUpdate = true; }
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.4, 0.5, 0.9); composer.addPass(bloom);
-composer.addPass(new OutputPass());
+const outputPass = new OutputPass(); composer.addPass(outputPass);
+// (perf) the tone map + sRGB encode (OutputPass) is folded into the grade below (one full-res HalfFloat read + write less,
+// ~0.35 ms at 1440p): the grade tone-maps each of its three chromatic-aberration taps itself, exactly as OutputPass would
+// have. ?outold: the separate OutputPass.
 // final grade: film-print look (filmgrade.js), very slight lateral chromatic aberration, slight aspect-correct vignette,
 // fine grain + dither (no visible ring / banding)
 const film = new FilmGrade(renderer, params);
@@ -295,6 +341,30 @@ const gradePass = new ShaderPass({ uniforms: { ...filmUniforms, uThemeRed: { val
   vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
   fragmentShader: `#include <packing>
     ${FILM_GLSL}
+    #ifndef TONE_MAPPING
+    #include <tonemapping_pars_fragment>
+    #endif
+    // OutputShader's tone map + transfer (defines mirrored from OutputPass in main.js); identity without FUSED_OUTPUT
+    vec4 outp(vec4 c){
+      #ifdef FUSED_OUTPUT
+        #ifdef AGX_TONE_MAPPING
+          c.rgb = AgXToneMapping(c.rgb);
+        #elif defined( ACES_FILMIC_TONE_MAPPING )
+          c.rgb = ACESFilmicToneMapping(c.rgb);
+        #elif defined( NEUTRAL_TONE_MAPPING )
+          c.rgb = NeutralToneMapping(c.rgb);
+        #elif defined( LINEAR_TONE_MAPPING )
+          c.rgb = LinearToneMapping(c.rgb);
+        #elif defined( REINHARD_TONE_MAPPING )
+          c.rgb = ReinhardToneMapping(c.rgb);
+        #elif defined( CINEON_TONE_MAPPING )
+          c.rgb = CineonToneMapping(c.rgb);
+        #endif
+        #ifdef SRGB_TRANSFER
+          c = sRGBTransferOETF(c);
+        #endif
+      #endif
+      return c; }
     uniform sampler2D tDiffuse; uniform float uStrength; uniform float uCA; uniform float uTime; uniform float uPulse; uniform float uFlash; varying vec2 vUv;
     uniform sampler2D tDepth; uniform float uNear, uFar, uAspect, uEyeBurst, uEyeCore, uEyeLen, uEyeCyan, uEyeReady, uEyeSize, uEyeFlash, uDark; uniform vec4 uBurst; uniform vec4 uEye0, uEye1;   // eye: xy = screen uv, z = view distance, w = intensity
     float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
@@ -373,7 +443,7 @@ const gradePass = new ShaderPass({ uniforms: { ...filmUniforms, uThemeRed: { val
       // plus the hit-reactive kick (uCA, from fx.post.ca). Sub-pixel, bilinear: a fringe, never a doubled image.
       vec2 res = vec2(textureSize(tDiffuse, 0)), q = (vUv - 0.5) * vec2(res.x / res.y, 1.0); float rn2 = dot(q, q) / dot(vec2(res.x / res.y, 1.0) * 0.5, vec2(res.x / res.y, 1.0) * 0.5);
       vec2 off = (vUv - 0.5) * rn2 * uCAPx * (res.y / 1440.0) / length(res * 0.5) + (vUv - 0.5) * dot(d, d) * uCA * 8.0;
-      vec4 c = texture2D(tDiffuse, vUv); c.r = texture2D(tDiffuse, vUv + off).r; c.b = texture2D(tDiffuse, vUv - off).b;
+      vec4 c = outp(texture2D(tDiffuse, vUv)); c.r = outp(texture2D(tDiffuse, vUv + off)).r; c.b = outp(texture2D(tDiffuse, vUv - off)).b;
       { float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722)); c.rgb = max(mix(vec3(l), c.rgb, 1.18), 0.0); }   // gentle saturation after AgX
       c.rgb = filmLook(c.rgb);   // film print emulation (Off = the AgX look as before)
       c.rgb += (h(gl_FragCoord.xy + uTime) - 0.5) * 0.018 * (1.0 - dot(c.rgb, vec3(0.33)));
@@ -400,6 +470,15 @@ const gradePass = new ShaderPass({ uniforms: { ...filmUniforms, uThemeRed: { val
       }   // lens response happens in the lens: after the scene, unaffected by vignette
       c.rgb += (h(gl_FragCoord.xy) - 0.5) / 255.0; gl_FragColor = c; }` });
 composer.addPass(gradePass);
+if (!params.has('outold')) {   // fold the OutputPass into the grade (same defines OutputPass would build, set once: the renderer's tone mapping is fixed)
+  outputPass.enabled = false;
+  const D = gradePass.material.defines || (gradePass.material.defines = {}); D.FUSED_OUTPUT = '';
+  if (THREE.ColorManagement.getTransfer(renderer.outputColorSpace) === THREE.SRGBTransfer) D.SRGB_TRANSFER = '';
+  D[{ [THREE.AgXToneMapping]: 'AGX_TONE_MAPPING', [THREE.ACESFilmicToneMapping]: 'ACES_FILMIC_TONE_MAPPING', [THREE.NeutralToneMapping]: 'NEUTRAL_TONE_MAPPING', [THREE.LinearToneMapping]: 'LINEAR_TONE_MAPPING',
+    [THREE.ReinhardToneMapping]: 'REINHARD_TONE_MAPPING', [THREE.CineonToneMapping]: 'CINEON_TONE_MAPPING' }[renderer.toneMapping] || 'NO_TONE_MAPPING_'] = '';
+  gradePass.uniforms.toneMappingExposure = { value: renderer.toneMappingExposure };
+  gradePass.material.needsUpdate = true;
+}
 const radialPass = new RadialBurstPass(); composer.addPass(radialPass);   // Berserk ignition: radial blur burst over the whole graded frame (skipped at rest)
 const _radialFocus = new THREE.Vector3();
 // final edge anti-aliasing on the graded image (the scene itself is already 4x MSAA; this catches post / thin-edge aliasing)
@@ -410,7 +489,7 @@ addEventListener('resize', () => {
   const pr = targetPR(); renderer.setPixelRatio(pr); composer.setPixelRatio(pr);
   if (typeof blood !== 'undefined') blood.setSize(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio());
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); gtao.setSize(innerWidth, innerHeight); sscsPass.setSize(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio()); for (const q of [nanKill, nanKillEarly]) q.uniforms.uTexel.value.set(1 / (innerWidth * renderer.getPixelRatio()), 1 / (innerHeight * renderer.getPixelRatio()));
+  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);   /* (composer.setSize already sizes every pass, gtao included, at the pixel ratio: the old gtao.setSize(css px) here dropped AO + the shared depth buffer to CSS resolution after any resize) */ sscsPass.setSize(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio()); for (const q of [nanKill, nanKillEarly]) q.uniforms.uTexel.value.set(1 / (innerWidth * renderer.getPixelRatio()), 1 / (innerHeight * renderer.getPixelRatio()));
 });
 
 // ---------------------------------------------------------------- game
@@ -424,7 +503,7 @@ const lib = await libReady; await Promise.all([loadAscendClips(lib), loadJumpCli
 const feetBaked = fetch('assets/foot_tables.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);   // baked foot-matching tables
 setStatus('Loading');
 const world = new World(scene);
-const blood = new BloodField(renderer, scene, camera); blood.setSize(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio());
+const blood = new BloodField(renderer, scene, camera); blood.setSize(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio()); blood.reflEveryFrame = !params.has('refl2');   // mirror every frame (every-other-frame measured ~0.4 ms in Berserk, within noise, and would halve the reflection rate at 60 Hz); dev A/B: ?refl2
 for (const m of world.limeMats) applyBloodToMaterial(m);
 const input = new Input(renderer.domElement);
 const fx = new FX(scene, camera);
@@ -438,7 +517,7 @@ weapons.initHumanStow(lib, char.meta);   // human weapon stow sockets (hips / ba
 const photo = new PhotoMode({ camera, dom: renderer.domElement, player, char, weapons, input });
 film.attach(gradePass, photo.ui);   // film look + lens controls: the 'Look' panel in photo mode (Esc)
 const skirt = new Skirt(char, world);
-const rig = new CameraRig(camera, world);
+const rig = new CameraRig(camera, world); rig.rayOld = params.has('rayold');
 player.human = true; char.setHuman(true);   // the game starts in the human base form; the Ascendancy (transformation) reveals the BeastShell
 player.pos.copy(MAP.spawn); player.yaw = Math.PI;   // Temple Grounds spawn, facing the temple and its great staircase
 // hide alt helmet set (Berserk) for now
@@ -602,6 +681,14 @@ document.getElementById('hud').addEventListener('change', (e) => {
 
 let last = performance.now(), fps = 60, berserk = false;
 const lockScreen = new THREE.Vector3();
+// (perf) the composer renders the main scene ~5 times a frame (contact-shadow/AO prepass, main pass, SSS diffuse, motion-blur
+// velocity, ...). three recomputes every world matrix (~1200 objects) and re-skins + re-uploads every visible skeleton
+// (bone texture) in EACH of them, though nothing moves between the passes. During composer.render the scene's world
+// matrices are updated once up front and each skeleton once (the first pass that draws it). Identical output.
+// ?mwold: the per-render updates.
+const _mwOnce = !params.has('mwold'); let _skelLock = 0, _skelFrame = 0;
+{ const su = THREE.Skeleton.prototype.update;
+  THREE.Skeleton.prototype.update = function () { if (_skelLock) { if (this._lk === _skelLock) return; this._lk = _skelLock; } return su.call(this); }; }
 function frame(now) {
   requestAnimationFrame(frame);
   const rawFt = (now - last) / 1000; frame.count++; frame.raw = rawFt;
@@ -658,7 +745,9 @@ function frame(now) {
   updateZone(dt);
   if (boss) boss.update(gdt); arena.update(gdt, performance.now() / 1000, player.pos);
   ghosts.update(gdt, player, bz.active);
-  skirt.update(gdt);
+  // the BeastShell skirt / plate cloth (and its per-vertex layering) only while the BeastShell is shown: in the human form it
+  // is hidden and its sim cost ~7 ms CPU a frame for nothing; on reveal it restarts from the authored pose (reset)
+  if (!char.beastSet || char.beastSet.visible) skirt.update(gdt); else skirt.inited = false;
   if (char.hair) char.hair.update(gdt);   // human hair strand physics (hair.js)
   weapons.update(gdt);
   deathDrop.update(gdt);
@@ -769,10 +858,18 @@ function frame(now) {
   distortPass.enabled = DISTORT_SCENE.children.some((m) => m.geometry.drawRange.count > 0);   // only while a trail exists
   volPass.enabled = (fire.alive && !fire.noFire) || fire.shock > 0.001;
   blastPass.enabled = (blast.alive && !blast.noFire) || blast.shock > 0.001;
+  // (perf) shadow maps render ONCE per frame: three re-renders every shadow map (the 8192 moon + the key spot) inside
+  // every renderer.render(scene) with autoUpdate on - the GTAO normal prepass and the motion-blur velocity pass each
+  // redrew them. needsUpdate is cleared by three after the first scene render of the frame.
+  if (!params.has('shadowall')) { renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true; }   // (?shadowall: old behaviour, A/B only)
   blood.renderReflection([fx.gp.points]);
   updateLightPool(dt);
   if (--_sscsScan <= 0) { _sscsScan = 90; scanContactShadows(); }
-  if (debugView.active) debugView.render(); else composer.render();
+  if (debugView.active) debugView.render();
+  else if (_mwOnce) {   // (perf) see _skelLock: world matrices + skinning matrices once for all the composer's scene renders
+    scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate = false; _skelLock = ++_skelFrame;
+    try { composer.render(); } finally { scene.matrixWorldAutoUpdate = true; _skelLock = 0; }
+  } else composer.render();
   if (window.__afterRender) window.__afterRender();   // autotest frame capture (inert otherwise)   // F4: material-ID / mesh-ID / normals / lighting / wireframe
 }
 // autotest mode (testing on the user's own GPU via tools/testsrv.py): inert unless ?autotest= is in the URL. Started

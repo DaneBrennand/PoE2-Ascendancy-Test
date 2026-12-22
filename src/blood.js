@@ -167,7 +167,11 @@ export class BloodField {
   }
   // render the mirrored scene for reflections in the blood (call before the main render)
   renderReflection(hide = []) {
-    if (!this.any) { BLOOD.uReflOn.value = 0; return; }
+    if (!this.any) { BLOOD.uReflOn.value = 0; this._reflAge = 0; return; }
+    // (dev A/B only, main.js ?refl2) refresh the mirror every other frame. Off by default: measured gain within run-to-run noise
+    // on the user's PC, and it halves the reflection rate at 60 Hz.
+    if (this._reflAge === 1 && !this.reflEveryFrame) { this._reflAge = 2; BLOOD.uReflOn.value = 1; return; }
+    this._reflAge = 1;
     const r = this.renderer, cam = this.camera, rc = this.reflCam;
     cam.updateMatrixWorld();
     // mirrored virtual camera (same approach as three's Reflector), with an oblique near plane = the ground plane

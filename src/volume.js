@@ -139,9 +139,10 @@ export class VolumeFire {
 export class VolumePass extends Pass {
   constructor(fire, camera, depthTexture) {
     super(); this.fire = fire; this.camera = camera; this.needsSwap = true;
+    this.vRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     this.q = new FullScreenQuad(new THREE.ShaderMaterial({ vertexShader: QUAD_VS,
       uniforms: { tColor: { value: null }, tDepth: { value: depthTexture }, tScal: { value: null }, uInvPV: { value: new THREE.Matrix4() }, uCam: { value: new THREE.Vector3() },
-        uMin: { value: new THREE.Vector3() }, uBox: { value: BOX.clone() }, uRes: { value: new THREE.Vector2() }, uTime: { value: 0 }, uK: { value: 0 }, uShockC: { value: new THREE.Vector2() }, uShock: { value: 0 }, uShockTint: { value: new THREE.Vector3(3.0, 1.6, 1.2) }, uSteps: { value: 72 } },
+        uMin: { value: new THREE.Vector3() }, uBox: { value: BOX.clone() }, uRes: { value: new THREE.Vector2() }, uTime: { value: 0 }, uK: { value: 0 }, uShockC: { value: new THREE.Vector2() }, uShock: { value: 0 }, uShockTint: { value: new THREE.Vector3(3.0, 1.6, 1.2) }, uSteps: { value: 72 }, uMode: { value: 0 }, tVol: { value: null }, uHalf: { value: new THREE.Vector2(4, 4) }, uNF: { value: new THREE.Vector2(0.05, 600) } },
       fragmentShader: COMMON.replace('uniform float uDt; uniform vec3 uShift; uniform vec3 uBox;', 'uniform vec3 uBox;') + `
         uniform sampler2D tColor, tDepth, tScal; uniform mat4 uInvPV; uniform vec3 uCam, uMin; uniform vec2 uRes, uShockC; uniform float uTime, uK, uShock; uniform vec3 uShockTint; uniform int uSteps; varying vec2 vUv;
         float ign(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
@@ -149,28 +150,19 @@ export class VolumePass extends Pass {
         float vn(vec3 x){ vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y), mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z); }
         float detail(vec3 p){ vec3 q = p * 5.0 + vec3(0.0, -uTime * 2.2, 0.0); return vn(q) * 0.55 + vn(q * 2.3 + 7.0) * 0.3 + vn(q * 5.1 + 3.0) * 0.15; }
-        void main(){
-          // heat / shockwave distortion: an expanding refraction ring plus shimmer around the blast
-          vec2 suv = vUv; gl_FragColor = vec4(0.0);
-          if (uShock > 0.0) {
-            vec2 d = (vUv - uShockC) * vec2(uRes.x / uRes.y, 1.0); float r = length(d);
-            // force: an expanding refraction shock ring tears outward from the impact (no implosion, no dark disc)
-            vec2 dir = r > 1e-4 ? d / r : vec2(0.0);
-            float R = (1.0 - uShock) * 0.32; float ring = exp(-pow((r - R) / (0.01 + 0.025 * (1.0 - uShock)), 2.0)) * uShock * uShock;
-            suv += dir * ring * 0.035 * vec2(uRes.y / uRes.x, 1.0);   // invisible except as a heat-haze bend in the world
-            vec4 bc = texture2D(tColor, suv);
-            float core = exp(-r * r / 0.0025) * smoothstep(0.8, 1.0, uShock);       // blinding flash at the instant of impact
-            bc.rgb += uShockTint * core;
-            gl_FragColor = bc;
-          }
-          vec4 base = uShock > 0.0 ? gl_FragColor : texture2D(tColor, suv);
-          vec4 wp = uInvPV * vec4(vUv * 2.0 - 1.0, texture2D(tDepth, vUv).r * 2.0 - 1.0, 1.0); wp /= wp.w;
+        // (perf) the ray-march runs at HALF resolution into an (emission, transmittance) buffer (the march was ~2.7 ms at
+        // 1440p in Berserk); the full-res composite upsamples it joint-bilaterally against the full-res depth, so the fire
+        // stays crisp against the body / ground silhouettes. uMode 1 = march (half res), 0 = composite (full res).
+        uniform int uMode; uniform sampler2D tVol; uniform vec2 uHalf, uNF;
+        float lz(vec2 uv){ float z = texture2D(tDepth, uv).r * 2.0 - 1.0; return 2.0 * uNF.x * uNF.y / (uNF.y + uNF.x - z * (uNF.y - uNF.x)); }
+        vec4 march(vec2 uv){
+          vec4 wp = uInvPV * vec4(uv * 2.0 - 1.0, texture2D(tDepth, uv).r * 2.0 - 1.0, 1.0); wp /= wp.w;
           vec3 ro = uCam, rd = normalize(wp.xyz - uCam); float sceneT = length(wp.xyz - uCam);
           vec3 inv = 1.0 / rd; vec3 t0 = (uMin - ro) * inv, t1 = (uMin + uBox - ro) * inv;
           vec3 tmin = min(t0, t1), tmax = max(t0, t1);
           float tn = max(max(tmin.x, tmin.y), max(tmin.z, 0.0)), tf = min(min(tmax.x, tmax.y), tmax.z);
           tf = min(tf, sceneT);
-          if (tf <= tn || uK <= 0.0) { gl_FragColor = base; return; }
+          if (tf <= tn || uK <= 0.0) return vec4(0.0, 0.0, 0.0, 1.0);
           int STEPS = uSteps; float dtS = (tf - tn) / float(STEPS);
           float t = tn + dtS * ign(gl_FragCoord.xy);
           vec3 emit = vec3(0.0); float trans = 1.0;
@@ -191,7 +183,33 @@ export class VolumePass extends Pass {
             if (trans < 0.02) break;
             t += dtS; if (t > tf) break;
           }
-          gl_FragColor = vec4(base.rgb * trans + emit, base.a);
+          return vec4(emit, trans);
+        }
+        void main(){
+          if (uMode == 1) { gl_FragColor = march(vUv); return; }
+          // heat / shockwave distortion: an expanding refraction ring plus shimmer around the blast
+          vec2 suv = vUv; vec4 base;
+          if (uShock > 0.0) {
+            vec2 d = (vUv - uShockC) * vec2(uRes.x / uRes.y, 1.0); float r = length(d);
+            // force: an expanding refraction shock ring tears outward from the impact (no implosion, no dark disc)
+            vec2 dir = r > 1e-4 ? d / r : vec2(0.0);
+            float R = (1.0 - uShock) * 0.32; float ring = exp(-pow((r - R) / (0.01 + 0.025 * (1.0 - uShock)), 2.0)) * uShock * uShock;
+            suv += dir * ring * 0.035 * vec2(uRes.y / uRes.x, 1.0);   // invisible except as a heat-haze bend in the world
+            vec4 bc = texture2D(tColor, suv);
+            float core = exp(-r * r / 0.0025) * smoothstep(0.8, 1.0, uShock);       // blinding flash at the instant of impact
+            bc.rgb += uShockTint * core;
+            base = bc;
+          } else base = texture2D(tColor, suv);
+          if (uK <= 0.0) { gl_FragColor = base; return; }
+          // joint-bilateral upsample of the half-res volume
+          vec2 hp = vUv * uHalf - 0.5, b = floor(hp), f = hp - b; float dc = lz(vUv);
+          vec4 acc = vec4(0.0); float ws = 0.0;
+          for (int i = 0; i < 4; i++) { vec2 o = vec2(float(i - (i / 2) * 2), float(i / 2)); vec2 uv = (b + o + 0.5) / uHalf;
+            float bw = (o.x > 0.5 ? f.x : 1.0 - f.x) * (o.y > 0.5 ? f.y : 1.0 - f.y);
+            float w = bw / (1e-3 + abs(lz(uv) - dc) / dc * 40.0) + 1e-5 * bw;
+            acc += texture2D(tVol, uv) * w; ws += w; }
+          vec4 v = acc / ws;
+          gl_FragColor = vec4(base.rgb * v.a + v.rgb, base.a);
         }` }));
   }
   render(renderer, writeBuffer, readBuffer) {
@@ -202,7 +220,12 @@ export class VolumePass extends Pass {
     u.uK.value = this.fire.noFire ? 0 : (this.fire.alive ? Math.max(Math.min(this.fire.k, 1), this.fire.burstPos ? 1 : 0.001) : 0);
     u.uShock.value = this.fire.shock; u.uTime.value = this.fire.time; if (this.fire.shockTint) u.uShockTint.value.copy(this.fire.shockTint); else u.uShockTint.value.set(3.0, 1.6, 1.2);
     if (this.fire.shock > 0 && this.fire.burstPos) { const sp = this.fire.burstPos.clone().project(cam); u.uShockC.value.set(sp.x * 0.5 + 0.5, sp.y * 0.5 + 0.5); }
-    u.uRes.value.set(readBuffer.width, readBuffer.height);
+    u.uRes.value.set(readBuffer.width, readBuffer.height); u.uNF.value.set(cam.near, cam.far);
+    if (u.uK.value > 0) {   // half-res march (skipped entirely while only the shock ring plays)
+      const hw = Math.max(4, Math.ceil(readBuffer.width / 2)), hh = Math.max(4, Math.ceil(readBuffer.height / 2));
+      if (this.vRT.width !== hw || this.vRT.height !== hh) this.vRT.setSize(hw, hh);
+      u.uHalf.value.set(hw, hh); u.uMode.value = 1; u.tVol.value = null; renderer.setRenderTarget(this.vRT);   /* (tVol unbound while vRT is the target: no feedback loop) */ this.q.render(renderer); u.uMode.value = 0; u.tVol.value = this.vRT.texture;
+    }
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.q.render(renderer);
   }
 }
