@@ -256,10 +256,13 @@ export class LungeBeam {
     const pr = Math.min(1, (a.t - (FIRE - CHARGE)) / CHARGE), kind = player.berserk ? 23.4 : 23.45, bd = this._bd;
     for (const b of player.weapons.bladeSamples(2)) {
       const base = b.pts[0], tip = b.pts[1]; bd.subVectors(tip, base); const len = bd.length(); if (len < 1e-3) continue; bd.divideScalar(len);
+      const lt = (this._lastTip || (this._lastTip = {}))[b.key], bv = this._bv || (this._bv = new THREE.Vector3());   // the blade's own velocity (the lunge carries it 4-5 m forward): the charge rides the blade instead of being left behind
+      if (lt && lt.a === a) bv.subVectors(base, lt.p).divideScalar(dt); else bv.set(0, 0, 0);
+      this._lastTip[b.key] = { a, p: base.clone() };
       for (let i = 0, n = Math.min(1500, Math.floor(dt * 45000 * (0.4 + 0.6 * pr) + Math.random())); i < n; i++) {
         const u = Math.max(0, pr * (1 - Math.pow(Math.random(), 1.8) * 0.9)), j = this._j.set(R(), R(), R()).multiplyScalar(0.018);
         const p = this._p.copy(base).addScaledVector(bd, u * len).add(j);
-        const v = this._u.copy(bd).multiplyScalar(1.2 + 3.5 * u).addScaledVector(j, 6);
+        const v = this._u.copy(bd).multiplyScalar(1.2 + 3.5 * u).addScaledVector(j, 6).addScaledVector(bv, 0.9);
         gp.emit(p, v, 0.1 + Math.random() * 0.16, kind, 0.0011 + Math.random() * 0.0008);
       }
     }
