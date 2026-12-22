@@ -16,15 +16,17 @@ export const BLOOD = {
 };
 
 // injected into ground/world materials
-export function applyBloodToMaterial(mat) {
-  const prev = mat.onBeforeCompile;
+// gate 0: the material shares the blood-floor PROGRAM but never shows blood (perf3: the sanctum's stone then compiles
+// as the same program as the temple's, one big D3D compile fewer on a first launch - its look is unchanged)
+export function applyBloodToMaterial(mat, gate = 1) {
+  const prev = mat.onBeforeCompile; const G = { value: gate };
   mat.onBeforeCompile = (sh, r) => {
     if (prev) prev(sh, r);
-    Object.assign(sh.uniforms, BLOOD);
+    Object.assign(sh.uniforms, BLOOD); sh.uniforms.uBloodGate = G;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBloodW;')
       .replace('#include <project_vertex>', 'vBloodW = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#include <project_vertex>');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      uniform sampler2D tBlood; uniform float uExtent; uniform vec2 uBOrigin; uniform float uTexel; uniform sampler2D tReflect; uniform mat4 uReflMat; uniform float uReflOn; uniform float uBTime2;
+      uniform sampler2D tBlood; uniform float uExtent; uniform vec2 uBOrigin; uniform float uTexel; uniform sampler2D tReflect; uniform mat4 uReflMat; uniform float uReflOn; uniform float uBTime2; uniform float uBloodGate;
       varying vec3 vBloodW;
       vec2 bloodUv(vec3 w){ return (w.xz - uBOrigin) / uExtent + 0.5; }
       float bloodIn(vec2 uv){ vec2 e = min(uv, 1.0 - uv); return smoothstep(0.0, 0.01, min(e.x, e.y)); }   // outside the field: no blood (never the clamped edge texels stretched into lines)
@@ -35,7 +37,7 @@ export function applyBloodToMaterial(mat) {
       float upFacing = smoothstep(0.6, 0.9, normalize(cross(dFdx(vBloodW), dFdy(vBloodW))).y);
       // thin film: translucent stain at the feathered edges (the floor shows through, tinted), opaque deep red
       // only where it actually pools
-      float bWet = smoothstep(0.0015, 0.05, bH) * upFacing;
+      float bWet = smoothstep(0.0015, 0.05, bH) * upFacing * uBloodGate;
       float bThick = smoothstep(0.03, 0.16, bH);
       float bDry = texture2D(tBlood, buv).g;   // 0 fresh -> 1 dried
       vec3 tinted = diffuseColor.rgb * vec3(0.42, 0.03, 0.03);

@@ -543,7 +543,7 @@ for (const m of world.limeMats) applyScorchToMaterial(m);   // body surface samp
 // ---- the Sanctum of the Arbiter (boss arena), combat (health / stamina / death), the boss
 const arena = new Arena(scene, world, fx.gp);
 const fogPass = new FogWallPass(arena.fog, camera, gtao.depthTexture); composer.insertPass(fogPass, composer.passes.indexOf(volLight) + 1);   // the gate's fog wall (needs this frame's depth)
-applyScorchToMaterial(arena.floorMat); for (const m of arena.stoneMats) applyScorchToMaterial(m);   // (pillars / walls / plinths take blade scuffs)
+applyScorchToMaterial(arena.floorMat); for (const m of arena.stoneMats) { if (!params.has('limevariants')) applyBloodToMaterial(m, 0); applyScorchToMaterial(m); }   // (perf3) blood layer gated OFF: same program as the temple stone (?limevariants: the old separate program)   // (pillars / walls / plinths take blade scuffs)
 // ---- ONE lighting setup for the whole map (test area, temple, Sanctum): the moon, the fill, the rim, the key light,
 // fog, sky, environment and exposure are set once here and NEVER change with where you stand or where the camera
 // looks (there used to be a per-zone profile blended across the doorway: the moon swung overhead and dimmed as you
