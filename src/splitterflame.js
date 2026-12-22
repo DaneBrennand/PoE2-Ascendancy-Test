@@ -202,7 +202,7 @@ export class SplitterFlame {
     // its flipbook tongues: random positions around the point (points are 0.32 m apart: these overlap and scatter)
     q.tg = [];
     const nT = 3 + (Math.random() < 0.5 ? 1 : 0);   // a continuous curtain (cards overlap ~2x along the crack)
-    for (let i = 0; i < nT; i++) q.tg.push({ a: rnd(0.3), s: rnd(0.16), w: 0.45 + Math.random() * 0.45, h: 1.7 + Math.random() * 0.8, rate: 18 + Math.random() * 14, ph: Math.random() * 6.28, mir: Math.random() < 0.5 ? 1 : 0, lean: rnd(0.06), seed: Math.random(), dt: Math.random() * 0.08 });
+    for (let i = 0; i < nT; i++) q.tg.push({ a: rnd(0.3), s: rnd(0.16), w: 0.55 + Math.random() * 0.5, h: 2.4 + Math.random() * 1.0, rate: 18 + Math.random() * 14, ph: Math.random() * 6.28, mir: Math.random() < 0.5 ? 1 : 0, lean: rnd(0.06), seed: Math.random(), dt: Math.random() * 0.08 });
     // ghost arms claw up out of the wall, staggered along its first stretch
     const A = w.gsArms || (w.gsArms = { n: 0, next: 0.9 + Math.random() * 0.8, side: Math.random() < 0.5 ? 1 : -1 });
     if (u >= A.next && u < 20 && A.n < 10) {
@@ -226,10 +226,9 @@ export class SplitterFlame {
       const up = (0.9 + Math.random() * 1.9) * (0.5 + 0.7 * clump);
       gp.emit(p.clone(), _w.set(rnd(0.25), up, rnd(0.25)).addScaledVector(q.side, -s * 0.8).clone(), (0.45 + Math.random() * 0.55) * (0.7 + 0.4 * clump), 20.4, (0.022 + Math.random() * 0.014) * big);
     }
-    if (Math.random() < dt * 40 * env * near * clump) {   // wisps peeling off the tongue tops, carried up and away by the curl field
-      const p = q.p.clone().addScaledVector(q.dir, rnd(0.3)).addScaledVector(q.side, rnd(0.15)); p.y += (0.9 + Math.random() * 0.9) * (0.6 + 0.6 * clump);
-      for (let k = 0, m = 6 + (Math.random() * 10 | 0); k < m; k++) gp.emit(p.clone().add(_w.set(rnd(0.05), rnd(0.08), rnd(0.05))), new THREE.Vector3(rnd(0.3) + 0.25, 1.0 + Math.random() * 0.8, rnd(0.3)), 0.6 + Math.random() * 0.5, 20.45, 0.02 + Math.random() * 0.01);
-    }
+    // wisps peeling off the tongue tops: single fine points released high in the flame (never clumped bursts)
+    if (Math.random() < dt * 60 * env * near * clump) { const p = q.p.clone().addScaledVector(q.dir, rnd(0.3)).addScaledVector(q.side, rnd(0.15)); p.y += (0.8 + Math.random() * 1.0) * (0.6 + 0.6 * clump);
+      gp.emit(p, new THREE.Vector3(rnd(0.3) + 0.2, 0.9 + Math.random() * 0.9, rnd(0.3)), 0.6 + Math.random() * 0.5, 20.45, 0.018 + Math.random() * 0.01); }
     if (Math.random() < dt * 14 * env * near) gp.emit(q.p.clone().add(_w.set(rnd(0.25), 0.2 + Math.random() * 1.0, rnd(0.25))), new THREE.Vector3(rnd(0.5), 1.0 + Math.random() * 1.8, rnd(0.5)), 0.8 + Math.random() * 0.9, 21, 0.002 + Math.random() * 0.0025);
     return n;
   }

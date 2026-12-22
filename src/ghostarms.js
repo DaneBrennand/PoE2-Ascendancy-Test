@@ -263,7 +263,7 @@ export class GhostArms {
     const wr = (k, f = 1) => nz(t * f + k, s + k) * act;
     // root: up out of the ground, leaning into the claw, swaying, writhing
     const lean = (a.lean0 + (cl > 0 ? 0.22 * reach * sm(0, 0.4, cl) : 0) + wr(1.1, 1.3) * 0.12) * (0.4 + 0.6 * rise);
-    const q = _q.setFromEuler(new THREE.Euler(lean, wr(2.7, 0.9) * 0.35, a.tiltZ + wr(4.1, 1.1) * 0.2, 'YXZ'));
+    const q = _q.setFromEuler(new THREE.Euler(lean * 0.8, wr(2.7, 0.9) * 0.35, a.tiltZ * 0.7 + wr(4.1, 1.1) * 0.12, 'YXZ'));   // (mostly upright: reaching up out of the fire)
     W[0].makeRotationFromQuaternion(q).multiply(R.A).multiply(R.L[0]);
     const rot = (i, ax, ang) => W[i].multiply(_m.makeRotationAxis(ax, ang));
     rot(0, R.upperTw, wr(5.3) * 0.3);
