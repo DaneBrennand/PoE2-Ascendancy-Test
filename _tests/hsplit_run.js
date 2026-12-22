@@ -24,7 +24,7 @@ export default async function (T) {
   async function run(tier, view, times, doPerf = false) {
     P.pos.copy(sp0); P.vel.set(0, 0, 0); P.yaw = yaw0; P.action = null;
     const side = view === 'side';
-    rig.yaw = yaw0 + Math.PI + (side ? 1.45 : 0.3); rig.pitch = side ? 0.22 : 0.38; if (rig.snap) rig.snap(P, rig.yaw, rig.pitch);
+    rig.yaw = yaw0 + Math.PI + (side ? 1.45 : 0.3); rig.pitch = side ? 0.22 : 0.38; rig.dist = rig.distCur = side ? 6.0 : 4.75; if (rig.snap) rig.snap(P, rig.yaw, rig.pitch);
     await sleep(0.7);
     M(`t${tier}_${view}`);
     hold = true; P.startAction('gs/splitter', { btn: 'heavy' }); const a = P.action;
