@@ -15,6 +15,8 @@ export default async function (T) {
     ['facade_stairs', V(X + 6, F + 2.0, 22), V(X, F + 6, -10), V(X + 6, F, 23)],
     ['stairs_close', V(X + 4, F + 1.6, 12), V(X + 4, F + 1.5, 6), V(X + 4, F, 13)],
     ['wall_low', V(X - 30, F + 1.6, -10), V(X - 30, F + 3, -17), V(X - 30, F, -9)],
+    ['sanctum_far', V(ARENA_C.x - 2, 1.7, ARENA_C.z + 30), V(ARENA_C.x + 4, -1, ARENA_C.z - 10), V(ARENA_C.x - 2, 0, ARENA_C.z + 31)],
+    ['plaza_far', V(X + 30, F + 1.7, 44), V(X - 20, F - 1, 0), V(X + 30, F, 45)],
     ['sanctum', V(ARENA_C.x + 6, 2.2, ARENA_C.z + 14), V(ARENA_C.x, 0, ARENA_C.z), V(ARENA_C.x + 6, 0, ARENA_C.z + 15)],
   ];
   await sleep(1.0); await cap('00_spawn');

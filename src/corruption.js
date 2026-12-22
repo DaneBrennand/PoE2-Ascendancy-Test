@@ -11,6 +11,7 @@ const THEME_RED = () => elementRed();
 // AgX desaturates very bright reds toward pink/white, so corruption colours stay deep and saturated; bloom carries the glow
 const C_HOT = new THREE.Color(1.9, 0.14, 0.14), C_CORE = new THREE.Color(1.5, 0.0, 0.11), C_DEEP = new THREE.Color(0.45, 0.0, 0.04);
 const rnd = (a = 1) => (Math.random() * 2 - 1) * a;
+const gss = (a = 1) => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5 * a;   // soft (bell-shaped) random: no hard edges
 const GHOST_LIGHT = ghostHex(0x3cf2ff);
 const SHOCK_RED = new THREE.Vector3(0.9, 0.08, 0.04), SHOCK_FROST = new THREE.Vector3(...ghostArr(0.12, 0.55, 0.62));   // an impact's instant flash: the element's colour, moderate (the default was a 3.0 / 1.6 / 1.2 white-hot core)
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _u = new THREE.Vector3();
@@ -352,10 +353,10 @@ export class Corruption {
         if (this.wall.length >= 420) return;
         const p = S.riftAt(w.cut, u + s.K, new THREE.Vector3()); p.y = world.groundAt(p.x, p.z, s.o.y + 1.5).y;
         if (Math.abs(p.y - s.o.y) > 2.5) return;
-        const WL = red ? SPLIT_FX.redWall : SPLIT_FX.boneWall; const q = { red, p, t: this.time, life: WL[0] + Math.random() * (WL[1] - WL[0]),   // (bone: the ghostflame wall lingers while its arms claw)
+        const WL = red && !this.splitFx ? SPLIT_FX.redWall : SPLIT_FX.boneWall; /* (00:22: the Berserk rend burns the same wall as the bone one, in red) */ const q = { red, p, t: this.time, life: WL[0] + Math.random() * (WL[1] - WL[0]),   // (bone: the ghostflame wall lingers while its arms claw)
            seed: Math.random() * 100, side, acc: 0 };
         this.wall.push(q);
-        if (!red && this.splitFx) this.splitFx.lay(q, w, u);   // bone: the ghostflame wall + ghost arms (splitterflame.js)
+        if (this.splitFx) this.splitFx.lay(q, w, u);   // the ghostflame wall + ghost arms (splitterflame.js); Berserk: the same, in red (00:22)
       };
       const hi = S.opened(w.cut) - s.K;   // opened so far, in first-touch coordinates
       if (w.wallHi === undefined) { w.wallHi = w.wallLo = 0; lay(0); }
@@ -417,8 +418,8 @@ export class Corruption {
       if (!gp || budget <= 0) continue;
       gp.forceRed = q.red;   // this stretch burns in the element it was laid in
       const big = 1 + Math.min(1.5, d / 25);   // far flames: fewer but larger
-      if (q.red) {
-        // BERSERK - a WALL OF FIRE: dense roots hugging the cut, tall licking tongues (clumped by moving noise) that rise
+      if (q.red && !this.splitFx) {
+        // (legacy, unused while splitterflame.js is loaded) BERSERK - a WALL OF FIRE: dense roots hugging the cut, tall licking tongues (clumped by moving noise) that rise
         // 1.5-3 m, burning hot white-red at the base through blood red to black smoke at the crests, embers spat upward
         q.acc += dt * 95 * env * (0.35 + clump) * near;
         let n = Math.floor(q.acc); q.acc -= n; n = Math.min(n, budget); budget -= n;
@@ -871,19 +872,32 @@ export class Corruption {
       if (Math.random() < (w.gf ? 0.25 : 0.8)) this.boltAlong(w);
       if (w.gf) {   // GHOSTFLAME ribbons streaming off the crescent's leading edge + the dense caustic stream layer (distance LOD)
         const si = this.wavePool.indexOf(w.slot);
-        for (let j = 0; j < 7; j++) { const a = -0.95 + 1.9 * j / 6 + Math.sin(this.time * 1.7 + j * 2.3) * 0.05, r0 = 0.62 + 0.1 * Math.sin(this.time * 2.3 + j);   // off the trailing edge
-          const p = _v.set(Math.cos(a) * r0, Math.sin(a), 0).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position);
-          this.gfWave.push(si * 7 + j, p, fade * Math.pow(Math.max(0, Math.cos(a * 1.2)), 0.5)); }
+        // (00:19) no even columns: each of the 7 ribbons lives a random while at a random spot on the crescent, then is cut and
+        // reborn elsewhere; while alive its root wanders and circles (its own frequencies), so the trails it leaves wave and
+        // curl, cross and part, at uneven spacing and length
+        if (!w.gfR) w.gfR = Array.from({ length: 7 }, () => ({ until: -1 }));
+        for (let j = 0; j < 7; j++) { const R = w.gfR[j];
+          if (w.t > R.until) { if (R.until >= 0) this.gfWave.cut(si * 7 + j); R.t0 = w.t; R.a = gss(1.0); R.r = 0.5 + Math.random() * 0.35; R.until = w.t + 0.12 + Math.random() * 0.35; R.f = 4 + Math.random() * 7; R.ph = Math.random() * 6.3; R.amp = 0.08 + Math.random() * 0.14; R.da = rnd(0.9); }
+          const ph = w.t * R.f + R.ph, a = R.a + R.da * (w.t - R.t0) + Math.sin(ph) * R.amp, r0 = R.r + Math.cos(ph * 0.83) * R.amp * 0.7;
+          const p = _v.set(Math.cos(a) * r0, Math.sin(a), Math.sin(ph * 1.3) * R.amp * 0.8).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position);
+          const life = Math.min(1, (R.until - w.t) / 0.08) * Math.min(1, (w.t - R.t0) / 0.05 + 0.15);   // ease in / out: no hard ribbon ends
+          this.gfWave.push(si * 7 + j, p, fade * Math.max(0, life) * Math.pow(Math.max(0, Math.cos(a * 1.2)), 0.5)); }
         const gp = this.fx.gp, lod = 1 - THREE.MathUtils.smoothstep(this.camera.position.distanceTo(m.position), 6, 22);
         if (gp && lod > 0.01) for (let i = 0, n = Math.min(2600, Math.floor(dt * 85000 * lod * fade + Math.random())); i < n; i++) {
-          const a = rnd(1.1), r0 = 0.4 + Math.random() * 0.4; const p = _v.set(Math.cos(a) * r0, Math.sin(a), rnd(0.04)).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position).addScaledVector(w.vel, -dt * Math.random());
-          gp.emit(p, _w.copy(w.vel).multiplyScalar(0.03).add(_u.set(rnd(0.05), 0.2, rnd(0.05))), 0.6 + Math.random() * 0.6, 20.85, 0.0011 + Math.random() * 0.0008);
+          // (00:19) not a square ribbon: bell-shaped spread across and along the crescent (soft ragged borders, some well past
+          // the tips), density in drifting bands, and each point thrown out of the sheet at its own rate (radially and off its
+          // plane) so the edges fray and the trail swells and wavers instead of keeping the blade's outline
+          let a = gss(1.25); for (let r = 0; r < 3; r++) { if (Math.random() < 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(a * 5.0 + w.t * 9.0) * Math.sin(a * 2.3 - w.t * 4.0 + 1.7))) break; a = gss(1.25); }
+          const r0 = 0.62 + gss(0.3), zz = gss(0.12);
+          const p = _v.set(Math.cos(a) * r0, Math.sin(a), zz).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position).addScaledVector(w.vel, -dt * Math.random());
+          const out = _u.set(Math.cos(a) * gss(0.9), Math.sin(a) * gss(0.9), zz * 6 + gss(0.5)).applyQuaternion(m.quaternion);
+          gp.emit(p, _w.copy(w.vel).multiplyScalar(0.02 + Math.random() * 0.05).add(out).add(_u.set(0, 0.2, 0)), 0.45 + Math.random() * 0.6, 20.85, 0.0011 + Math.random() * 0.0008);
         }
       }
       if (w.gf && this.fx.gp) {   // GHOSTFLAME: licks torn off the burning crescent - coherent strands from the leading edge, left
         // behind as it flies and rising (kind 20.6), embers flicking out of it
         for (let i = 0, n = Math.floor(dt * 900 * fade + Math.random()); i < n; i++) {
-          const a = rnd(1.15), r0 = 0.72 + Math.random() * 0.3; const p = _v.set(Math.cos(a) * r0, Math.sin(a), rnd(0.1)).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position).addScaledVector(w.vel, -dt * Math.random());
+          const a = gss(1.3), r0 = 0.8 + gss(0.25); const p = _v.set(Math.cos(a) * r0, Math.sin(a), gss(0.15)).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position).addScaledVector(w.vel, -dt * Math.random());
           const v = _w.copy(w.vel).multiplyScalar(0.06 + Math.random() * 0.08).add(_u.set(rnd(0.5), 0.6 + Math.random() * 1.0, rnd(0.5)));
           GF.tongue(this.fx.gp, p, v, { n: 8, len: 0.08, life: 0.35 + Math.random() * 0.3, size: 0.0022 + Math.random() * 0.0012 });
         }
@@ -893,18 +907,24 @@ export class Corruption {
         }
       }
       if (this.fx.gp && !w.gf) for (let i = 0, nS = Math.floor(dt * 1500 + Math.random()); i < nS; i++) {   // the blade sheds a soft stream right behind it that dissipates within ~0.3 s (per second, not per frame: 70 a frame at 110 fps hung thousands of specks along the whole flight path)
-        const a = rnd(1.1); const p = _v.set(Math.cos(a) * (0.85 + Math.random() * 0.15), Math.sin(a), rnd(0.08)).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position).clone();
+        const a = gss(1.25); const p = _v.set(Math.cos(a) * (0.9 + gss(0.15)), Math.sin(a), gss(0.1)).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position).clone();
         const v = w.vel.clone().multiplyScalar(0.05 + Math.random() * 0.08).add(new THREE.Vector3(rnd(0.3), rnd(0.3) + 0.15, rnd(0.3)));
         this.fx.gp.emit(p, v, 0.15 + Math.random() * 0.2, 6, 0.004 + Math.random() * 0.003);
       }
       if (this.fx.gp && w.player) for (let i = 0, nW = Math.floor(dt * 650 + Math.random()); i < nW; i++) {   // (per second, not per frame) abyssal shadow wake (both forms: shadow is the bone form's element too)
-        const a = rnd(1.1); const p = _v.set(Math.cos(a) * (0.7 + Math.random() * 0.3), Math.sin(a), rnd(0.15)).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position).clone();
+        const a = gss(1.3); const p = _v.set(Math.cos(a) * (0.82 + gss(0.25)), Math.sin(a), gss(0.2)).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position).clone();
         this.fx.gp.emit(p, w.vel.clone().multiplyScalar(0.04).add(new THREE.Vector3(rnd(0.3), Math.random() * 0.3, rnd(0.3))), 0.8 + Math.random() * 0.7, 10, 0.014 + Math.random() * 0.012);
       }
       { const R = w.red ? 0.5 : THEME.uReady.value;   // Berserk ready (bone wave) / Berserk (half density): the red fine-point blood streams shed behind the travelling arc (as the swings')
         if (this.fx.gp && R > 0.01) for (let i = 0, n = Math.min(2000, Math.floor(R * dt * 60000 + Math.random())); i < n; i++) {
-          const a = rnd(1.1), r0 = 0.8 + Math.random() * 0.2; const p = _v.set(Math.cos(a) * r0, Math.sin(a), rnd(0.03)).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position).addScaledVector(w.vel, -dt * Math.random()).clone();
-          this.fx.gp.emit(p, w.vel.clone().multiplyScalar(0.04).add(new THREE.Vector3(rnd(0.02), rnd(0.02), rnd(0.02))), 0.6 + Math.random() * 0.4, 23.4, 0.0011 + Math.random() * 0.0008);
+          // (00:24) no rectangle: the envelope along the arc breathes in drifting bands (gaps open and close in time, so the
+          // trail's top / bottom edges are ragged, not a constant height), points sit bell-shaped about the edge, and each one
+          // drifts out of the sheet at its own rate (radially + off the plane), so the trail swells, frays and tapers
+          let a = gss(1.3); for (let r = 0; r < 4; r++) { const env = 0.5 + 0.5 * Math.sin(a * 4.1 + w.t * 7.3 + 1.1) * Math.sin(a * 1.7 - w.t * 3.1); if (Math.random() < 0.15 + 0.85 * env * env) break; a = gss(1.3); }
+          const r0 = 0.84 + gss(0.22), zz = gss(0.08);
+          const p = _v.set(Math.cos(a) * r0, Math.sin(a), zz).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position).addScaledVector(w.vel, -dt * Math.random()).clone();
+          const out = new THREE.Vector3(Math.cos(a) * gss(0.7) + 0.1, Math.sin(a) * gss(0.7), zz * 5 + gss(0.4)).applyQuaternion(m.quaternion);
+          this.fx.gp.emit(p, w.vel.clone().multiplyScalar(0.02 + Math.random() * 0.04).add(out), 0.4 + Math.random() * 0.6, 23.4, 0.0011 + Math.random() * 0.0008);
         } }
       if (w.rend) { this.rendUpdate(w, sc, dt, world); continue; }   // full-charge splitter: grinds through everything
       if (w.groundRun && w.cut) this.cutFront(w, sc, world.groundAt(m.position.x, m.position.z, m.position.y + 0.5).y);   // a ground-running wave (lower-tier splitter) carves its furrow as it goes

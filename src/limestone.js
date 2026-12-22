@@ -68,11 +68,19 @@ export const LIME_GLSL = /* glsl */`
   // weathering of one projection plane: p in metres, g* its derivatives, dmg the local damage level (clustered world
   // noise + per-block luck), vert 1 on walls, ct position within the course (0 bottom .. 1 top). Adds the crack / spall
   // relief to tnxy and returns (crack, grime, streak, spall) for the albedo / AO / roughness pass.
-  vec4 limeWeather(vec2 p, vec2 gx, vec2 gy, vec2 o, float dmg, float vert, float ct, inout vec2 tnxy) {
-    const float S = 1.0 / 3.4;
-    vec2 uv = p * S + o;
+  // Anti-repetition: o carries a per-block random offset, and a second copy (rotated ~53 deg, 1.37x larger) is blended
+  // in by the large-scale field wb, so neither the crack network nor the grime blotches repeat on a visible grid.
+  vec4 limeWeather(vec2 p, vec2 gx, vec2 gy, vec2 o, float wb, float dmg, float vert, float ct, inout vec2 tnxy) {
+    const float S = 1.0 / 3.4, S2 = 1.0 / 4.65;
+    const mat2 R = mat2(0.6, 0.8, -0.8, 0.6);
+    vec2 uv = p * S + o, uv2 = R * p * S2 + o.yx * 1.7 + 0.37;
     vec4 m = textureGrad(tWeaM, uv, gx * S, gy * S);
     vec2 wn = textureGrad(tWeaN, uv, gx * S, gy * S).xy * 2.0 - 1.0;
+    if (wb > 0.02) {   // (wb is uniform over large areas: a coherent branch, derivatives taken outside)
+      vec4 m2 = textureGrad(tWeaM, uv2, R * gx * S2, R * gy * S2);
+      vec2 wn2 = transpose(R) * (textureGrad(tWeaN, uv2, R * gx * S2, R * gy * S2).xy * 2.0 - 1.0);
+      m = mix(m, m2, wb); wn = mix(wn, wn2, wb);
+    }
     float cv = smoothstep(0.12, 0.5, dmg) * uLimeWea.y, pv = smoothstep(0.32, 0.7, dmg) * uLimeWea.y;
     float crack = m.r * cv, pit = m.a * pv;
     tnxy += wn * max(cv, pv) * 1.2;
@@ -107,6 +115,15 @@ const FRAG_EVAL = /* glsl */`
     float dmgW = textureGrad(tWeaM, uvD, dFdx(uvD), dFdy(uvD)).g;
     float patchW = textureGrad(tWeaM, uvP, dFdx(uvP), dFdy(uvP)).g;
     dmgW = clamp((dmgW - 0.32) * 1.5 + 0.35, 0.0, 1.0);
+    // very large / large breakup (9, 23, 61 m, each rotated differently, from the weathering fbm channel): drives tone,
+    // grime, damage and which weathering copy is used, so from a distance no tile period is readable
+    vec2 qB = bw.y > 0.5 ? P.xz : vec2(P.x + P.z, P.y * 1.3);
+    vec2 uB1 = mat2(0.80, -0.60, 0.60, 0.80) * qB * (1.0 / 9.0) + 0.11, uB2 = mat2(0.26, 0.97, -0.97, 0.26) * qB * (1.0 / 23.0) + 0.47, uB3 = mat2(-0.5, 0.87, -0.87, -0.5) * qB * (1.0 / 61.0) + 0.83;
+    float B1 = textureGrad(tWeaM, uB1, dFdx(uB1), dFdy(uB1)).g, B2 = textureGrad(tWeaM, uB2, dFdx(uB2), dFdy(uB2)).g, B3 = textureGrad(tWeaM, uB3, dFdx(uB3), dFdy(uB3)).g;
+    float bigN = B1 * 0.25 + B2 * 0.4 + B3 * 0.35;                        // 0..1, smooth, no visible period
+    float wBlend = smoothstep(0.3, 0.55, B2 * 0.6 + B1 * 0.4);
+    float dFar = smoothstep(0.006, 0.03, fw);                              // 0 near .. 1 far (metres per pixel)
+    dmgW = clamp(dmgW + (B3 - 0.4) * 0.6, 0.0, 1.0);
     float courseT = uLimeSeam.x > 0.0 ? fract((P.y - uLimeSeam.z) / uLimeSeam.x) : fract(P.y / 2.2);
     float rowK = uLimeSeam.x < 0.0 ? ceil((P.y - uLimeSeam.z) / -uLimeSeam.x - 0.03) : -1.0;   // step mode: course < 0 = riser height
     if (bw.x > 0.01) {
@@ -118,7 +135,7 @@ const FRAG_EVAL = /* glsl */`
       vec3 tn = textureGrad(tLimeN, uv, gXx * TI, gXy * TI).xyz * 2.0 - 1.0; nVar += max(0.0, 0.985 - length(tn)) / max(length(tn), 0.2) * bw.x; tn.xy *= uLimeTop.z;
       tn.xy += tl * 0.9 * jfade;
       { float dm = clamp(dmgW + (lh1(cell + 8.8) - 0.5) * 0.55, 0.0, 1.0) * uLimeWea.x;
-        vec4 we = limeWeather(pX, gXx, gXy, vec2(0.13, 0.41), dm, 1.0, courseT, tn.xy); wea += we * bw.x; }
+        vec4 we = limeWeather(pX, gXx, gXy, vec2(0.13, 0.41) + vec2(lh1(cell + 8.8 + 0.5), lh1(cell + 8.8 + 2.5)) * vec2(2.3, 3.7), wBlend, dm, 1.0, courseT, tn.xy); wea += we * bw.x; }
       tn = vec3(tn.xy + nW.zy * vec2(sgn.x, 1.0), abs(tn.z) * nW.x);   // whiteout blend (sign-corrected)
       aS += a * bw.x; rS += r * bw.x; nS += vec3(tn.z, tn.y, tn.x * sgn.x) * bw.x; joint += j.x * bw.x * jfade; tone += (lh1(cell + 2.1) - 0.5) * bw.x * step(0.001, abs(uLimeSeam.x) + uLimeSeam.y);
     }
@@ -131,7 +148,7 @@ const FRAG_EVAL = /* glsl */`
       vec3 tn = textureGrad(tLimeN, uv, gYx * TI, gYy * TI).xyz * 2.0 - 1.0; nVar += max(0.0, 0.985 - length(tn)) / max(length(tn), 0.2) * bw.y; tn.xy *= uLimeTop.z;
       tn.xy += tl * 0.9 * jfade;
       { float dm = clamp(dmgW + (lh1(cell + 9.9) - 0.5) * 0.55, 0.0, 1.0) * uLimeWea.x;
-        vec4 we = limeWeather(pY, gYx, gYy, vec2(0.71, 0.29), dm, 0.0, courseT, tn.xy); wea += we * bw.y; }
+        vec4 we = limeWeather(pY, gYx, gYy, vec2(0.71, 0.29) + vec2(lh1(cell + 9.9 + 0.5), lh1(cell + 9.9 + 2.5)) * vec2(2.3, 3.7), wBlend, dm, 0.0, courseT, tn.xy); wea += we * bw.y; }
       tn = vec3(tn.xy + nW.xz * vec2(sgn.y, 1.0), abs(tn.z) * nW.y);
       aS += a * bw.y; rS += r * bw.y; nS += vec3(tn.x * sgn.y, tn.z, tn.y) * bw.y; joint += j.x * bw.y * jfade; tone += (lh1(cell + 4.1) - 0.5) * bw.y * step(0.001, uLimeTop.x + uLimeTop.y);
     }
@@ -144,7 +161,7 @@ const FRAG_EVAL = /* glsl */`
       vec3 tn = textureGrad(tLimeN, uv, gZx * TI, gZy * TI).xyz * 2.0 - 1.0; nVar += max(0.0, 0.985 - length(tn)) / max(length(tn), 0.2) * bw.z; tn.xy *= uLimeTop.z;
       tn.xy += tl * 0.9 * jfade;
       { float dm = clamp(dmgW + (lh1(cell + 7.4) - 0.5) * 0.55, 0.0, 1.0) * uLimeWea.x;
-        vec4 we = limeWeather(pZ, gZx, gZy, vec2(0.53, 0.87), dm, 1.0, courseT, tn.xy); wea += we * bw.z; }
+        vec4 we = limeWeather(pZ, gZx, gZy, vec2(0.53, 0.87) + vec2(lh1(cell + 7.4 + 0.5), lh1(cell + 7.4 + 2.5)) * vec2(2.3, 3.7), wBlend, dm, 1.0, courseT, tn.xy); wea += we * bw.z; }
       tn = vec3(tn.xy + nW.xy * vec2(-sgn.z, 1.0), abs(tn.z) * nW.z);
       aS += a * bw.z; rS += r * bw.z; nS += vec3(-tn.x * sgn.z, tn.y, tn.z) * bw.z; joint += j.x * bw.z * jfade; tone += (lh1(cell + 6.1) - 0.5) * bw.z * step(0.001, abs(uLimeSeam.x) + uLimeSeam.y);
     }
@@ -152,14 +169,17 @@ const FRAG_EVAL = /* glsl */`
     float mw = uLimeTop.w;
     vec3 tint = uLimeTint * (1.0 + macro * 0.5 * mw + tone * 0.18) * mix(vec3(1.0), vec3(1.03, 1.0, 0.95), clamp(m2 - 0.35, 0.0, 1.0) * mw);   // warmer / cooler patches
     limeAlb = aS * tint * (1.0 - joint * 0.58);
+    // large-scale tone: lighter / darker, warmer / cooler, rougher / smoother regions
+    limeAlb *= (1.0 + (bigN - 0.4) * 0.7 * mw) * mix(vec3(0.97, 0.99, 1.03), vec3(1.04, 1.0, 0.94), clamp(B2 * 1.4 - 0.2, 0.0, 1.0));
     limeAO = rS.r * (1.0 - joint * 0.5);
     limeR = clamp(rS.g + uLimeRough + macro * 0.12 * mw + joint * 0.08, 0.35, 1.0);
     limeNVar = nVar * uLimeTop.z * uLimeTop.z;
     // ---- weathering: grime, old soot, run-off, cracks and spalled chips
     {
-      float gr = smoothstep(0.15, 0.85, wea.y) * uLimeWea.z * clamp(0.55 + macro * 1.2 + (1.0 - bw.y) * 0.25, 0.0, 1.0);
-      float soot = bw.y * smoothstep(0.55, 0.85, patchW) * smoothstep(0.2, 0.7, wea.y) * uLimeWea.z;   // old burn scars on the paving
-      float damp = bw.y * smoothstep(0.25, 0.45, patchW) * (1.0 - smoothstep(0.5, 0.62, patchW)) * smoothstep(0.4, 0.85, wea.y) * uLimeWea.z * 0.8;     // damp, darker hollows
+      float wy = mix(wea.y, 0.15 + 0.9 * bigN * bigN, dFar * 0.7);   // far: small blotches give way to the big field
+      float gr = smoothstep(0.15, 0.85, wy) * (0.45 + 1.1 * smoothstep(0.2, 0.7, B2 * 0.5 + B3 * 0.5)) * uLimeWea.z * clamp(0.55 + macro * 1.2 + (1.0 - bw.y) * 0.25, 0.0, 1.0);
+      float soot = bw.y * smoothstep(0.55, 0.85, patchW) * smoothstep(0.2, 0.7, wy) * uLimeWea.z;   // old burn scars on the paving
+      float damp = bw.y * smoothstep(0.25, 0.45, patchW) * (1.0 - smoothstep(0.5, 0.62, patchW)) * smoothstep(0.4, 0.85, wy) * uLimeWea.z * 0.8;     // damp, darker hollows
       limeAlb *= mix(vec3(1.0), vec3(0.66, 0.62, 0.55), gr * 0.75);
       limeAlb *= mix(vec3(1.0), vec3(0.2, 0.17, 0.15), soot * 0.8);
       limeAlb *= mix(vec3(1.0), vec3(0.72, 0.72, 0.7), damp);
@@ -167,10 +187,11 @@ const FRAG_EVAL = /* glsl */`
       // rising damp / splash grime at the foot of walls and columns: a ragged band above the floor level they stand on
       // (the map's walking levels: sanctum 0, sunken court -1.4, terrace -6.4, natural ground -12.4 - world.js MAP)
       float lv = P.y > -0.05 ? 0.0 : (P.y > -1.45 ? -1.4 : (P.y > -6.45 ? -6.4 : -12.4));
-      float bandH = 0.45 + 0.9 * wea.y + 0.25 * macro;
+      float bandH = 0.45 + 0.9 * wy * (0.5 + bigN) + 0.25 * macro;
       float foot = (1.0 - bw.y) * (1.0 - smoothstep(bandH * 0.35, bandH, P.y - lv)) * uLimeWea.z;
       limeAlb *= mix(vec3(1.0), vec3(0.5, 0.48, 0.44), foot * 0.85);
       limeR = clamp(limeR - foot * 0.12, 0.3, 1.0);
+      wea.xw *= 1.0 - dFar * 0.55;
       limeAlb *= (1.0 - 0.85 * wea.x) * (1.0 - 0.3 * wea.w);
       limeAlb = mix(limeAlb, limeAlb * vec3(1.06, 1.04, 1.0) + 0.012, wea.w * 0.6 * (1.0 - wea.x));                     // fresh chipped faces read paler
       limeAO *= (1.0 - 0.6 * wea.x) * (1.0 - 0.35 * wea.w);

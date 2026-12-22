@@ -15,7 +15,7 @@
 //  5. GHOST ARMS (ghostarms.js) clawing up out of the wall along its first ~24 m, then burning away.
 // Colours: the locked ghostflame palette (theme.js GHOST). Everything is allocated + compiled at load (0 runtime programs).
 import * as THREE from 'three';
-import { GHOST } from './theme.js';
+import { GHOST, BZ_PAL } from './theme.js';
 import { GhostArms } from './ghostarms.js';
 import { DISTORT_SCENE, DIST_DEPTH } from './fx.js';
 import { GF } from './ghostflame.js';   // the approved ghostflame stream pieces (20:27): coherent tongue strands + embers
@@ -23,7 +23,8 @@ import { GF } from './ghostflame.js';   // the approved ghostflame stream pieces
 const v3 = (c, k = 1) => `vec3(${c.map((x) => (x * k).toFixed(4)).join(', ')})`;
 const MAXP = 440, LAYERS = 3, MAXI = MAXP * LAYERS, TPP = 4, MAXT = MAXP * TPP;
 const LAYER = [[0, 1.0, 1.0, 0.0], [0.96, 0.75, 0.8, 0.6], [-0.96, 0.75, 0.72, 0.6]];   // yaw (rad), width (m), height scale, seed offset
-const PAL = `vec3 deep = ${v3(GHOST.deep)}, mid = ${v3(GHOST.mid)}, hot = ${v3(GHOST.hot)}, core = ${v3(GHOST.core)};`;
+// (00:22) per-instance element: vRed 1 = the Berserk World Splitter (same wall, BZ_PAL red); seeds carry the flag (+500 / +2)
+const PAL = `vec3 deep = mix(${v3(GHOST.deep)}, ${v3(BZ_PAL.deep)}, vRed), mid = mix(${v3(GHOST.mid)}, ${v3(BZ_PAL.mid)}, vRed), hot = mix(${v3(GHOST.hot)}, ${v3(BZ_PAL.hot)}, vRed), core = mix(${v3(GHOST.core)}, ${v3(BZ_PAL.core)}, vRed);`;
 const NOISE = /* glsl */`
   vec3 h33(vec3 p){ p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx) * 2.0 - 1.0; }
   float gn(vec3 p){ vec3 i = floor(p), f = fract(p); vec3 u = f * f * (3.0 - 2.0 * f);
@@ -50,20 +51,21 @@ const DEPTH_SOFT = /* glsl */`
 const SHEET_VS = /* glsl */`
   attribute vec4 iA; attribute vec4 iB; attribute vec4 iC;   // iA: pos, birth; iB: dir.xz, life, seed; iC: yaw, width, height, layer
   uniform float uTime, uH;
-  varying vec3 vW, vN; varying float vY, vSeed, vAge, vLife, vH, vS, vX;
+  varying vec3 vW, vN; varying float vY, vSeed, vAge, vLife, vH, vS, vX, vRed;
   void main(){
+    vRed = step(400.0, iB.w); float seed0 = iB.w - vRed * 500.0;
     vec2 d0 = iB.xy; float cy = cos(iC.x), sy = sin(iC.x);
     vec3 dir = vec3(d0.x * cy - d0.y * sy, 0.0, d0.x * sy + d0.y * cy);
     float H = uH * iC.z;
     vec3 p = iA.xyz + dir * (position.x * iC.y) + vec3(0.0, position.y * H - 0.06, 0.0);
     vAge = uTime - iA.w; vLife = iB.z;
-    vS = dot(p.xz, d0); vX = position.x; vH = H; vSeed = iB.w + iC.w * 13.0; vY = position.y * H;
+    vS = dot(p.xz, d0); vX = position.x; vH = H; vSeed = seed0 + iC.w * 13.0; vY = position.y * H;
     vN = vec3(-dir.z, 0.0, dir.x); vW = p;
     gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
   }`;
 const SHEET_FS = '#include <packing>\n' + /* glsl */`
   uniform float uTime, uInt;
-  varying vec3 vW, vN; varying float vY, vSeed, vAge, vLife, vH, vS, vX;
+  varying vec3 vW, vN; varying float vY, vSeed, vAge, vLife, vH, vS, vX, vRed;
   ${NOISE}${DEPTH_SOFT}
   void main(){
     float y = vY, t = uTime, s = vS;
@@ -89,7 +91,7 @@ const SHEET_FS = '#include <packing>\n' + /* glsl */`
 const TONGUE_VS = /* glsl */`
   attribute vec4 iA; attribute vec4 iB; attribute vec4 iC;   // iA: pos, birth; iB: life, seed, width, height; iC: frame rate, sway phase, mirror, lean
   uniform float uTime;
-  varying vec2 vUv; varying float vFrame, vEnv, vMir, vSoft, vFade, vSeed, vAlong;
+  varying vec2 vUv; varying float vFrame, vEnv, vMir, vSoft, vFade, vSeed, vAlong, vRed;
   ${NOISE}
   void main(){
     float age = uTime - iA.w, t = uTime; float s = iA.x * 0.7071 + iA.z * 0.7071;
@@ -104,13 +106,13 @@ const TONGUE_VS = /* glsl */`
     vec3 r = cross(up, view); float rl = length(r); vec3 right = rl > 1e-3 ? r / rl : camR;
     vec3 p = iA.xyz + right * position.x * Wd + up * (position.y * H - 0.08 * H);
     vec4 cp = viewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * cp;
-    vUv = vec2(position.x + 0.5, position.y); vMir = iC.z; vSeed = iB.y;
-    vFrame = iB.y * 64.0 + age * iC.x;
+    vUv = vec2(position.x + 0.5, position.y); vMir = iC.z; vRed = step(1.5, iB.y); vSeed = iB.y - vRed * 2.0;
+    vFrame = vSeed * 64.0 + age * iC.x;
     vSoft = max(0.05, Wd * 0.35); vFade = smoothstep(0.3, 1.2, -cp.z) * step(0.0, age);
   }`;
 const TONGUE_FS = '#include <packing>\n' + /* glsl */`
   uniform sampler2D tFlame; uniform float uInt;
-  varying vec2 vUv; varying float vFrame, vEnv, vMir, vSoft, vFade, vSeed, vAlong;
+  varying vec2 vUv; varying float vFrame, vEnv, vMir, vSoft, vFade, vSeed, vAlong, vRed;
   ${DEPTH_SOFT}
   vec4 frameAt(float f, vec2 uv){ vec2 cell = vec2(mod(f, 8.0), floor(f / 8.0));
     return texture2D(tFlame, vec2((cell.x + uv.x) / 8.0, 1.0 - (cell.y + 1.0 - uv.y) / 8.0)); }
@@ -135,7 +137,7 @@ const TONGUE_FS = '#include <packing>\n' + /* glsl */`
 // ---- 4. heat shimmer (distortion pass height field: rg = signed offset, b = mask)
 const DIST_FS = '#include <packing>\n' + /* glsl */`
   uniform float uTime; uniform sampler2D tDepth; uniform vec2 uScreen; uniform float uNear, uFar;
-  varying vec3 vW, vN; varying float vY, vSeed, vAge, vLife, vH, vS, vX;
+  varying vec3 vW, vN; varying float vY, vSeed, vAge, vLife, vH, vS, vX, vRed;
   ${NOISE}
   void main(){
     float t = uTime; float env = wallEnv(vAge, vLife, vS, t); if (env <= 0.003) discard;
@@ -211,7 +213,7 @@ export class SplitterFlame {
       const p = q.p.clone().addScaledVector(q.dir, rnd(0.3));   // rooted on the crack's centre line (jitter only along it)
       const yw = Math.random() * Math.PI * 2; const face = new THREE.Vector3(Math.sin(yw), 0, Math.cos(yw));   // any heading along the path
       this.arms.spawn(p, face, { scale: 1.6 + Math.random() * 0.6, mirror: Math.random() < 0.5, delay: 0.05 + Math.random() * 0.4 + u * 0.02,   // staggered: they claw up in a wave behind the opening cut
-         life: 2.6 + Math.random() * 0.8 });
+         life: 2.6 + Math.random() * 0.8, red: !!q.red });
     }
   }
   // per-frame particle emission for one burning point (corruption.updateWall's bone branch): random positions over the
@@ -246,7 +248,7 @@ export class SplitterFlame {
       for (let l = 0; l < LAYERS; l++, k++) {
         const L = LAYER[l], o = k * 4;
         A[o] = q.p.x; A[o + 1] = q.p.y; A[o + 2] = q.p.z; A[o + 3] = q.t;
-        B[o] = q.dir.x; B[o + 1] = q.dir.z; B[o + 2] = q.life; B[o + 3] = q.seed;
+        B[o] = q.dir.x; B[o + 1] = q.dir.z; B[o + 2] = q.life; B[o + 3] = q.seed + (q.red ? 500 : 0);
         C[o] = L[0] + (q.seed % 1 - 0.5) * 0.3; C[o + 1] = L[1]; C[o + 2] = L[2] * (0.85 + 0.3 * ((q.seed * 7.3) % 1)); C[o + 3] = l;
       }
       { const o = d * 4; d++;   // shimmer sheet: along the line, a little wider, full height
@@ -255,7 +257,7 @@ export class SplitterFlame {
       for (const g of q.tg || []) {
         if (j >= MAXT) break; const o = j * 4; j++;
         TA[o] = q.p.x + q.dir.x * g.a + q.side.x * g.s; TA[o + 1] = q.p.y; TA[o + 2] = q.p.z + q.dir.z * g.a + q.side.z * g.s; TA[o + 3] = q.t + g.dt;
-        TB[o] = q.life; TB[o + 1] = g.seed; TB[o + 2] = g.w; TB[o + 3] = g.h;
+        TB[o] = q.life; TB[o + 1] = g.seed + (q.red ? 2 : 0); TB[o + 2] = g.w; TB[o + 3] = g.h;
         TC[o] = g.rate; TC[o + 1] = g.ph; TC[o + 2] = g.mir; TC[o + 3] = Math.atan2(q.dir.z, q.dir.x);
       }
     }

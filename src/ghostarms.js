@@ -9,7 +9,7 @@
 // licking off the silhouette, a dissolve front that burns from the fingertips downward with a hot burn edge; additive,
 // no depth write (no z-fight, order independent). Everything is pooled and compiled at load: 0 runtime programs.
 import * as THREE from 'three';
-import { GHOST } from './theme.js';
+import { GHOST, BZ_PAL } from './theme.js';
 import { DISTORT_SCENE, DIST_DEPTH } from './fx.js';
 import { GF } from './ghostflame.js';
 
@@ -69,7 +69,7 @@ const VS = /* glsl */`
   }`;
 
 const FS = /* glsl */`
-  uniform float uShell, uTime, uBurn, uFade, uGround, uSeed, uInt, uForm;
+  uniform float uShell, uTime, uBurn, uFade, uGround, uSeed, uInt, uForm, uRed;
   varying vec3 vW, vN, vL; varying float vChain;
   ${NOISE}
   void main(){
@@ -96,7 +96,8 @@ const FS = /* glsl */`
     // fades out toward the floor over ~0.35 m (noise-broken): never a visible intersection line; rising = this line sliding up
     float gnd = smoothstep(0.0, 0.38, vW.y - uGround + (ga_n(vec3(vW.xz * 6.0, uTime * 0.8 + uSeed)) - 0.5) * 0.14);
     if (gnd <= 0.0) discard;
-    vec3 deep = ${v3(GHOST.deep)}, mid = ${v3(GHOST.mid)}, hot = ${v3(GHOST.hot)}, core = ${v3(GHOST.core)};
+    // (00:22) Berserk World Splitter: the same arms in the Berserk red palette (theme.js BZ_PAL)
+    vec3 deep = mix(${v3(GHOST.deep)}, ${v3(BZ_PAL.deep)}, uRed), mid = mix(${v3(GHOST.mid)}, ${v3(BZ_PAL.mid)}, uRed), hot = mix(${v3(GHOST.hot)}, ${v3(BZ_PAL.hot)}, uRed), core = mix(${v3(GHOST.core)}, ${v3(BZ_PAL.core)}, uRed);
     vec3 c; float a;
     if (uShell > 0.5) {
       // flame licking off the silhouette: only at grazing angles, broken into rising tongues
@@ -261,7 +262,7 @@ export class GhostArms {
     const R = this.rig = extractArm(root); if (!R) { console.warn('ghostarms: no arm geometry'); return; }
     const mk = (shell) => new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, transparent: true, depthWrite: false, depthTest: true,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendEquation: THREE.AddEquation, side: shell ? THREE.DoubleSide : THREE.FrontSide,
-      uniforms: { uB: { value: Array.from({ length: MAXB }, () => new THREE.Matrix4()) }, uShell: { value: shell ? 1 : 0 }, uTime: { value: 0 }, uScale: { value: 1 }, uBurn: { value: 0 }, uFade: { value: 0 }, uGround: { value: -1e4 }, uSeed: { value: 0 }, uInt: { value: 1 }, uForm: { value: 0 } } });
+      uniforms: { uB: { value: Array.from({ length: MAXB }, () => new THREE.Matrix4()) }, uShell: { value: shell ? 1 : 0 }, uTime: { value: 0 }, uScale: { value: 1 }, uBurn: { value: 0 }, uFade: { value: 0 }, uGround: { value: -1e4 }, uSeed: { value: 0 }, uInt: { value: 1 }, uForm: { value: 0 }, uRed: { value: 0 } } });
     { // how deep the folded emerging arm starts: its highest fingertip just at the floor
       const A0 = { tn: 0, nz: new Array(18).fill(0), fr: new Array(20).fill(0) }; const P = this.clipPose(0, A0, 1);
       let top = -1e9; for (let i = 3; i < NB; i++) top = Math.max(top, P.jw[i * 3 + 1]); this.tipEm = -top - 0.02; }
@@ -280,10 +281,10 @@ export class GhostArms {
     }
   }
   // pos: ground point the arm erupts from; face: horizontal direction it claws toward
-  spawn(pos, face, { scale = 2.6, mirror = false, delay = 0, life = 3.0 } = {}) {
+  spawn(pos, face, { scale = 2.6, mirror = false, delay = 0, life = 3.0, red = false } = {}) {
     if (!this.rig) return null;
     const a = this.pool.find((s) => !s.live) || this.pool.reduce((x, y) => (x.t0 < y.t0 ? x : y));
-    Object.assign(a, { live: true, t0: this.time + delay, pos: pos.clone(), yaw: Math.atan2(face.x, face.z), scale, mirror, life,
+    Object.assign(a, { live: true, red, t0: this.time + delay, pos: pos.clone(), yaw: Math.atan2(face.x, face.z), scale, mirror, life,
       seed: Math.random() * 100, rise: ARM_T.rise[0] + Math.random() * (ARM_T.rise[1] - ARM_T.rise[0]), claw: ARM_T.claw[0] + Math.random() * (ARM_T.claw[1] - ARM_T.claw[0]), speed: 0.8 + Math.random() * 0.4, ph0: Math.random(),
       nz: Array.from({ length: 18 }, (_, i) => (i % 3 === 0 ? 0.35 + Math.random() * 0.9 : Math.random() * 6.283)),
       fr: Array.from({ length: 20 }, (_, i) => (i % 2 === 0 ? 2.2 + Math.random() * 5.5 : Math.random() * 6.283)), emitAcc: 0, wInit: false,
@@ -297,7 +298,7 @@ export class GhostArms {
       a.ph0 = best; }
     a.burnDur = ARM_T.burn[0] + Math.random() * (ARM_T.burn[1] - ARM_T.burn[0]); a.life = a.rise + a.claw + a.burnDur;   // emerge 0.8-1.2 s -> loop 6-9 s -> disintegrate 1.2-1.8 s
     a.g.visible = false;
-    for (const m of [a.body, a.shell]) { const u = m.material.uniforms; u.uSeed.value = a.seed; u.uScale.value = scale; u.uGround.value = pos.y; }
+    for (const m of [a.body, a.shell]) { const u = m.material.uniforms; u.uSeed.value = a.seed; u.uScale.value = scale; u.uGround.value = pos.y; u.uRed.value = red ? 1 : 0; }
     return a;
   }
   // ---- ONE shared looping clip (user 20:14), ~10 s: reach up -> reach & grab -> claw at the air -> a slow swipe across ->
@@ -397,11 +398,12 @@ export class GhostArms {
       for (const m of [a.body, a.shell]) { const u = m.material.uniforms; u.uTime.value = T; u.uBurn.value = burnT; u.uFade.value = fade; }
       a.body.material.uniforms.uForm.value = form;
       if (!gp) continue;
+      gp.forceRed = !!a.red;
       if (burnT > 0 && burnT < 1) this.crumble(a, burnT, dt, cam);
       if (form < 1) this.gather(a, form, dt, cam);
       // flame streaming UP off the whole arm (it is made of ghostflame): fine points at random spots along its bones, a
       // few flipbook licks, embers; while it burns away the emission gathers at the burn front
-      gp.forceRed = false;
+      gp.forceRed = !!a.red;
       const front = 1.05 - burnT * 1.25, M = a.g.matrixWorld, R = this.rig;
       // emission scales with the arm's size and its distance (the far arms along the path need far fewer points)
       const dc = cam ? a.pos.distanceTo(cam.position) : 10, nearK = (1 - sm(7, 25, dc)) * (sc / 2.2);   // distance LOD: full streams <= 7 m, none by 25 m (the arm itself stays)
@@ -459,7 +461,7 @@ export class GhostArms {
     const S = this.rig.surf, U = a.body.material.uniforms.uB.value, M = a.g.matrixWorld, gp = this.gp;
     const front = 1.05 - form * 1.35, dc = cam ? a.pos.distanceTo(cam.position) : 10, lod = 1 - sm(8, 28, dc);
     let budget = Math.round(1400 * dt * lod * (a.scale / 2) * (1 - form)); if (budget <= 0) return;
-    gp.forceRed = false;
+    gp.forceRed = !!a.red;
     for (let tries = 0; tries < budget * 3 && budget > 0; tries++) {
       const k = Math.random() * S.n | 0; if (S.c[k] < front - 0.6 * Math.random()) continue;   // (fingertips first, then the whole arm)
       budget--;

@@ -22,6 +22,14 @@ export const GHOST = {
 // (same luminance as the old blue-cyan), orange -> mid aqua-green, white -> (0.86, 1.35, 1.24) mint-white = core.
 const GM = { r: [0.06, 0.95, 0.74], g: [0.60, 0.35, 0.20], b: [0.20, 0.05, 0.30] };
 const f3 = (x) => (+x).toFixed(4);
+// (00:22) Berserk counterpart of GHOST for effects authored in the ghostflame palette (the red World Splitter's wall + arms):
+// black-crimson edges -> blood red body -> hot red -> pale red-white heart. Never yellow / orange (standing order).
+export const BZ_PAL = {
+  core:   [1.00, 0.42, 0.36],
+  hot:    [1.00, 0.16, 0.10],
+  mid:    [0.85, 0.035, 0.03],
+  deep:   [0.30, 0.0, 0.012],
+};
 export const GHOST_GLSL = /* glsl */`
   vec3 ghostify(vec3 c, float g){
     // red-dominant energy -> ghostflame aqua-green (theme.js GHOST), orange -> pale aqua-mint, white -> mint-white, black -> black
