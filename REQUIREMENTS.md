@@ -615,3 +615,4 @@ UI
 - ❌ (13:36) Berserk transform sound has harsh treble hiss/crackle - remove the fizz, keep it dark and heavy. (branch bzsound3)
 - ❌ (13:36) Berserk-ready indicator: one-shot big red anamorphic lens-flare flash from the eyes at the moment it becomes ready, then back to the normal ready eye flare. (branch eyes2)
 - ❌ (13:38) Ice (ghostflame) nova and Berserk nova need a more defined edge: a crisp advancing shock front with distortion and particles bunched at the edge, noise-broken. (branch detransform2/ghostnova)
+- ❌ (13:38) Bone-form nova / ice nova (and the ghostflame nova) need a more defined edge to the expanding front; Berserk nova is fine. (branch detransform2/ghostnova)
