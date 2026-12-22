@@ -294,7 +294,7 @@ export class LungeBeam {
         const s = Math.pow(Math.random(), 1.3) * Lv, ang = s * 1.6 + sw + (i & 1) * Math.PI + R(0.5), r = 0.16 + Math.random() * 0.2, c = Math.cos(ang), sn = Math.sin(ang);
         const p = this._p.copy(this.from).addScaledVector(d, s).addScaledVector(e1, c * r).addScaledVector(e2, sn * r);
         const v = this._u.copy(e1).multiplyScalar(-sn * 0.5).addScaledVector(e2, c * 0.5).addScaledVector(d, -0.3 - Math.random() * 0.5).addScaledVector(e1, c * 0.2).addScaledVector(e2, sn * 0.2);
-        this.gp.emit(p, v, 0.5 + Math.random() * 0.45, 23.4, 0.013 + Math.random() * 0.013);
+        this.gp.emit(p, v, 0.5 + Math.random() * 0.45, 23.4, 0.028 + Math.random() * 0.026);
       }
     }
     const I = this.I, d = this.dir, from = this.from, Lv = Math.min(L, 45);
