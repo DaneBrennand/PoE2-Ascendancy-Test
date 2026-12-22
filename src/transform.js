@@ -28,6 +28,15 @@ const realAt = (src) => { let t = 0, s = 0; for (let i = 0; i < ASCEND_WARP.leng
   if (src <= t0) break; const e = Math.min(src, t1); t += (e - t0) / r; s = e; } void s; return t; };
 for (const S of ['dual', 'gs']) MOVES[S + '/ascend'] = { clip: 'ascend', warp: ASCEND_WARP, blendIn: 0.3, blendOut: 0.45, end: 1.5, ik: 'plant', skill: true,
   iframes: [0, 9], cancel: {} };   // locked: no cancels, untouchable while it happens
+// the way back (Revert, hold D-up / V in bone form): the same war cry from the roar on (arms flung wide, the power
+// leaving the body) into its recovery, slowed so the settle spans the reversal (~2.2 s)
+const REVERT_SRC0 = 0.72;
+for (const S of ['dual', 'gs']) MOVES[S + '/revert'] = { clip: 'ascend', t0: REVERT_SRC0, warp: [[0, 0.25], [1.0, 0.4], [1.25, 0.6]], blendIn: 0.45, blendOut: 0.5, end: 1.5, ik: 'plant', skill: true,
+  iframes: [0, 9], cancel: {} };
+// the reversal (real s from the press), the ascension's language run backwards and gentler: the bone body recedes from
+// the pelvis outward while the skin re-forms over it (extremities last), then the outfit and hair re-form (cooling ember
+// edges), then the weapons: bone blades withdraw tip -> grip while the human steel / scabbards re-form grip -> tip
+export const RV = { eyes: [0, 0.6], skin: [0.15, 1.05], cloth: [0.5, 1.6], hair: [0.8, 1.7], heat: [0.2, 2.0], blade: [0.9, 1.7], wpn: [1.1, 1.95], END: 2.2 };
 // the clips live in their own small pack (tools/build_ascend_anim.py) so the main anims.bin is never touched
 export async function loadAscendClips(lib) {
   try {
@@ -192,7 +201,8 @@ export class Ascension {
     } this.eyeBurst = Math.max(0, this.eyeBurst - dt * 1.5);
     this.drops.update(dt, this.world, this.blood); this.chunks.update(dt, this.world, this.blood);
     // form crossfade for the bone-form ambience (spirit eyes, wisps, ghostfire) - nothing of it in human form
-    this.formK += ((P.human && !this.burst ? 0 : 1) - this.formK) * Math.min(1, dt * (this.active ? 0.9 : 3)); if (this.spirit) this.spirit.formK = this.formK;
+    this.formK += ((this.reverting || (P.human && !this.burst) ? 0 : 1) - this.formK) * Math.min(1, dt * (this.active ? 0.9 : this.reverting ? 1.8 : 3)); if (this.spirit) this.spirit.formK = this.formK;
+    if (this.reverting) { this.updateRevert(dt); return; }
     if (!this.active) {
       this.eyeI = Math.max(0, this.eyeI - dt * 1.5);
       TR.uTrWet.value = Math.max(0, TR.uTrWet.value - dt / TL.wetFade);
@@ -273,6 +283,63 @@ export class Ascension {
     this.eyeI = ss(TL.glow, TL.BURST, t) * 0.6 + (this.burst ? 0.4 : 0);
     this.updateEyes(dt);
     if (a.t >= (a.mv.end ?? a.clip.dur) - 0.02) this.finish();
+  }
+  // ---- Revert: bone form -> human (hold D-up / V). Not during Berserk (it must burn out / be calmed first).
+  canRevert() { const P = this.player, a = P.action; return this.real && !P.human && !this.active && !this.reverting && !(this.bz && this.bz.active) && !!P.clip('ascend', P.stance) && (!a || (a.mv.cancel && a.t >= (a.mv.cancel.attack ?? 9))); }
+  revert() {
+    if (!this.canRevert()) return false;
+    const P = this.player;
+    if (!P.startAction(P.stance + '/revert', { blendIn: 0.45, t0: REVERT_SRC0 })) return false;
+    this.reverting = true; this.t = 0; this.input.rumble(0.3, 0.3, 250);
+    const F = TR.uTrFront.value, ws = this.char.weaponSys;
+    // the human set comes back fully masked (everything 'burned'), over the bone body which is still whole
+    F.set(this.front(0, 1) + 0.05, this.front(1, 1) + 0.05, this.front(2, 1) + 0.05, this.front(2, 1) + 1.5); TR.uTrBrief.value = F.w - 0.03;
+    TR.uTrRig.value = 1.2; TR.uTrHeat.value = 0; TR.uTrCrack.value = 0; TR.uTrWet.value = 0; TR.uTrGlow.value = 1;
+    if (this.char.humanSet) this.char.humanSet.visible = true; for (const o of this.humanMeshes) o.visible = true;
+    if (this.char.hair && this.char.hair.reset) this.char.hair.reset();
+    if (ws) { ws.boneShow = true; ws.setHuman(true); }   // human steel + scabbards shown (masked: uTrRig), bone blades stay in hand
+    this.wDone = false; this.bDone = false;
+    const A = this.audio; if (A) { const follow = () => P.pos.clone().setY(P.pos.y + 1.0);
+      A.play('transform_whoosh', { follow, gain: 0.55 }); A.play('transform_bone', { follow, delay: 0.35, gain: 0.45 }); A.play('transform_burn', { follow, delay: 0.7, gain: 0.35 }); A.play('transform_bone', { follow, delay: 1.2, gain: 0.3 }); }
+    return true;
+  }
+  updateRevert(dt) {
+    const P = this.player, gp = this.fx.gp, a = P.action;
+    this.t += dt; const t = this.t, F = TR.uTrFront.value;
+    const k = (r) => ss(r[0], r[1], t);
+    const ps = 1 - k(RV.skin), pc = 1 - k(RV.cloth), ph = 1 - k(RV.hair);
+    F.z = this.front(2, ps) + (ps < 1 ? 0 : 0.05);
+    F.w = this.front(2, ps) - 0.012 + 1.5 * (1 - ss(0, 0.35, t)) - (ps <= 0 ? 0.06 : 0);   // the bone beyond the human's extent withdraws first, then behind the returning skin
+    F.x = this.front(0, pc) + (pc >= 1 ? 0.05 : 0); F.y = this.front(1, ph) + (ph >= 1 ? 0.05 : 0);
+    TR.uTrBrief.value = F.w - 0.03;
+    TR.uTrHeat.value = 0.4 * ss(RV.heat[0], RV.heat[0] + 0.3, t) * (1 - ss(1.2, RV.heat[1], t));   // the skin comes back seared and cools
+    const kw = Math.min(1, Math.max(0, (t - RV.wpn[0]) / (RV.wpn[1] - RV.wpn[0])));
+    TR.uTrRig.value = 1.2 - 1.28 * (kw * kw * (3 - 2 * kw) * 0.5 + kw * 0.5);   // human steel re-forms grip -> tip
+    const ws = this.char.weaponSys;
+    if (ws && !this.bDone && t >= RV.blade[0]) { this.bDone = true; ws.dematerialise(RV.blade[1] - RV.blade[0]); }
+    // cooling embers and a little steam / smoke where the human layers re-form (no gore on the way back)
+    const w = new THREE.Vector3(), o = new THREE.Vector3();
+    ELEMENT.force = true;
+    for (const [L, th, rk] of [[0, F.x, 1], [1, F.y, 0.6], [2, F.z, 0.8]]) {
+      if (th < -0.5 || (L === 2 ? ps : L === 1 ? ph : pc) >= 1 || (L === 2 ? ps : L === 1 ? ph : pc) <= 0) continue;
+      const band = this.samples[L].filter((s) => !s.rigid && s.f >= th - 0.05 && s.f < th + 0.02); if (!band.length) continue;
+      const nE = this.rate('rve' + L, 45 * rk, dt), nS = this.rate('rvs' + L, 16 * rk, dt);
+      for (let i = 0; i < nE + nS; i++) { const s = band[(Math.random() * band.length) | 0]; this.worldOf(s, w); this.outward(w, o);
+        if (i < nE && L < 2) gp.emit(w.clone().addScaledVector(o, 0.01), o.clone().multiplyScalar(0.04).add(new THREE.Vector3(0, 0.1 + Math.random() * 0.15, 0)), 0.3 + Math.random() * 0.3, 17, 0.003 + Math.random() * 0.003);   // cooling embers
+        else gp.emit(w, o.clone().multiplyScalar(0.12).add(new THREE.Vector3(0, 0.3 + Math.random() * 0.2, 0)), 1.0 + Math.random() * 0.8, 10, 0.02 + Math.random() * 0.02); }   // thin steam / smoke
+    }
+    ELEMENT.force = null;
+    this.eyeI = Math.max(0, this.eyeI - dt * 1.5); this.lights(dt, 0.25 * (1 - ss(0.4, 1.8, t)), 0); this.updateEyes(dt);
+    const end = t >= RV.END && TR.uTrRig.value <= -0.07 && (!ws || !ws.revealing());
+    if (end || !a || !/\/revert$/.test(a.key)) this.finishRevert();
+  }
+  finishRevert() {
+    if (!this.reverting) return;
+    this.reverting = false;
+    const ws = this.char.weaponSys; if (ws) { ws.boneShow = false; ws.endDematerialise(); }
+    this.char.setHuman(true); this.player.human = true;   // the bone set hides only now: its mask is already fully receded
+    TR.uTrFront.value.set(-1, -1, -1, 9); TR.uTrBrief.value = 9; TR.uTrRig.value = -1; TR.uTrHeat.value = 0; TR.uTrCrack.value = 0; TR.uTrWet.value = 0;
+    this.formK = 0; if (this.spirit) this.spirit.formK = 0;
   }
   doBurst() {
     this.burst = true; this.lastF[2] = -9;
