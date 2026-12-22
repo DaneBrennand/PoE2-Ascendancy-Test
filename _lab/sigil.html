@@ -1,0 +1,31 @@
+<!doctype html><html><head><meta charset="utf-8"><base href="../">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/jsm/"}}</script>
+<style>body{margin:0;background:#000}</style></head><body>
+<script type="module">
+import * as THREE from 'three';
+import { limeMat } from './src/limestone.js';
+import { applyHolyGround, HOLYG } from './src/bossfx.js';
+import { loadCharTextures } from './src/scorchfield.js';
+import { texturesSettled } from './src/texload.js';
+const qs = new URLSearchParams(location.search);
+const W = +(qs.get('w') || 800), H = +(qs.get('h') || 600);
+const r = new THREE.WebGLRenderer({ antialias: false }); r.setSize(W, H); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.0; document.body.appendChild(r.domElement);
+loadCharTextures();
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0x050505);
+scene.add(new THREE.HemisphereLight(0x8090a0, 0x201810, 0.35));
+const sun = new THREE.DirectionalLight(0xb8c4ff, 0.6); sun.position.set(5, 10, 3); scene.add(sun);
+const m = limeMat('floor', { top: [0, 0], tint: [0.5, 0.485, 0.47] }); applyHolyGround(m);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60, 1, 1), m); floor.rotation.x = -Math.PI / 2; scene.add(floor);
+// sigils: ?s=x,z,R,k,type;...   (k = charge fraction at capture time, charge duration ?dur)
+const T = +(qs.get('t') || 10), dur = +(qs.get('dur') || 1.0);
+const list = (qs.get('s') || '0,0,3.4,0.5,1').split(';').map((s) => s.split(',').map(Number));
+list.forEach(([x, z, R, k, ty], i) => { HOLYG.uHgA.value[i].set(x, z, R, ty || 1); HOLYG.uHgB.value[i].set(T - k * dur, dur, 1.3, ty === 6 ? 0.3 + 8 * 170 : 3.7 + i * 1.3); });
+HOLYG.uHgTime.value = T;
+const cam = qs.get('cam') || 'top';
+let camera;
+if (cam === 'top') { const s = +(qs.get('zoom') || 8); camera = new THREE.OrthographicCamera(-s * W / H, s * W / H, s, -s, 0.1, 100); camera.position.set(+(qs.get('cx') || 0), 30, +(qs.get('cz') || 0)); camera.lookAt(+(qs.get('cx') || 0), 0, +(qs.get('cz') || 0)); camera.up.set(0, 0, -1); camera.lookAt(+(qs.get('cx') || 0), 0, +(qs.get('cz') || 0)); }
+else { const [ex, ey, ez, ax, ay, az] = cam.split(',').map(Number); camera = new THREE.PerspectiveCamera(50, W / H, 0.1, 200); camera.position.set(ex, ey, ez); camera.lookAt(ax, ay, az); }
+await texturesSettled();
+r.render(scene, camera);
+window.__done = true;
+</script></body></html>
