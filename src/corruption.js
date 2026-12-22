@@ -667,7 +667,7 @@ export class Corruption {
         const pts = [], ages = [], arcs = [];
         for (let q = 0; q < 10; q++) { const u = q / 9, aa = a0 + span * u;
           const al = n.alive[Math.floor(((aa / (Math.PI * 2)) % 1 + 1) % 1 * 48)]; if (al <= 0) break;
-          pts.push(new THREE.Vector3(n.c.x + Math.sin(aa) * rr, hh + 0.12 * Math.sin(aa * 5 + n.t * 3 + l), n.c.z + Math.cos(aa) * rr)); ages.push(0.05 + 0.2 * kk + 0.16 * u);   // young (the ribbon shader burns old ribbons away): the billow grows with the ring instead (uBillow) arcs.push(aa * 7 + l * 13); }
+          pts.push(new THREE.Vector3(n.c.x + Math.sin(aa) * rr, hh + 0.12 * Math.sin(aa * 5 + n.t * 3 + l), n.c.z + Math.cos(aa) * rr)); ages.push(0.05 + 0.2 * kk + 0.16 * u); arcs.push(aa * 7 + l * 13); }   // ages kept young (the ribbon shader burns old ribbons away): the billow grows with the ring instead (uBillow)
         if (pts.length >= 2) this.gfNova.setStrip(j, pts, ages, arcs, Math.pow(Math.max(0, 1 - kk), 0.7) * Math.min(1, n.t / 0.08)); else this.gfNova.cut(j);
       }
     }
