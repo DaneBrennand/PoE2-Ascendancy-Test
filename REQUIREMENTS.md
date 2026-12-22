@@ -69,6 +69,7 @@ Status: ✅ done and verified in the live build · 🟡 done, not yet verified /
 - ✅ Wave impacts only crackle / detonate; there's no black hole on impacts.
 
 ## Berserk mode (V / D-pad up)
+- ✅ (13:12, branch radial) Impact radial blur / lens distortion on the Berserk ignition only, on top of the finished frame (src/radialburst.js, after the grade pass, before SMAA): character stays crisp, smear + slight stretch rise toward the screen edges, faint shockwave ring in the first 0.22 s, 60 ms attack, eased out by ~0.65 s; 8 noise-dithered taps from a half-res copy; pass skipped at rest; compiled at load (0 new programs at the trigger). Reusable as GAME.radialBurst(strength, duration). PC: 0.18 ms per frame at 1982x1078 while active. Verified on frame-exact gameplay-cam stills with the effect on/off; motion at full speed not watched live.
 - ✅ Cast animation in; a different exit animation; effects fade out FAST on exit.
 - ✅ No load hitch when entering (pre-warmed).
 - ✅ Helmet swap; skirt materialises only in Berserk; body glow only in Berserk (sword glow always).
