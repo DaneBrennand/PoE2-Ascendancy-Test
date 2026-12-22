@@ -69,7 +69,7 @@ const COMMON = /* glsl */`
     // choose field parameters per kind, then evaluate the turbulence exactly once (keeps the compiled shader small)
     float sc = 1.3, ts = 0.9, amp = 2.5, drag = 2.0; vec3 off = vec3(0.0), extra = vec3(0.0);
     if (kind > 22.5) { sc = 1.2; ts = 0.5; amp = 0.8 + age * 1.3; drag = 2.0; off = vec3(23.3); extra = vec3(0.0, -1.4, 0.0);   // blood mist: heavy, sinking, slowly curling
-      if (fract(kind) > 0.35) { sc = 0.75; ts = 0.28; amp = 1.7 + age * 1.6; drag = 3.2; off = vec3(41.7); extra = vec3(0.0, -0.12, 0.0); } }   // 23.4 blood streams: a broad slow flow (the 3-octave potential nests the finer curls in it), strong drag so the points ride it as sheets
+      if (fract(kind) > 0.35) { sc = 0.55; ts = 0.22; amp = 2.4 + age * 2.2; drag = 3.6; off = vec3(41.7); extra = vec3(0.0, -0.12, 0.0); } }   // 23.4 blood streams: a broad slow flow (the 3-octave potential nests the finer curls in it), strong drag so the points ride it as sheets
     else if (kind > 21.5) { sc = 2.2; ts = 1.0; amp = 2.6 + age * 2.0; drag = 1.3; off = vec3(17.3); extra = vec3(0.0, 2.2, 0.0); }                       // flame ember: light, rising, jittering
     else if (kind > 20.5) { sc = 1.1; ts = 0.35; amp = 1.1 + age * 1.2; drag = 2.6; off = vec3(15.7); extra = vec3(0.0, -0.35, 0.0); }        // frost mote: slow, settling glitter
     else if (kind > 19.5) { sc = 1.5; ts = 0.5; amp = 2.2 + age * 2.0; drag = 2.0; off = vec3(11.0); extra = vec3(0.0, 1.2, 0.0); if (fract(kind) > 0.3) extra = vec3(0.0, -0.25, 0.0); if (fract(kind) > 0.42) { sc = 2.6; ts = 0.7; amp = 2.8 + age * 1.5; drag = 2.4; off = vec3(29.1); extra = vec3(0.0, -0.12, 0.0); } }   // 20.45 fine frost mist: a tighter curl field herds the tiny motes into streams and sheets   // 20.4 frost vapour: heavy, rolling low                        // corrupted ash: slow, smouldering, rising
@@ -224,7 +224,7 @@ export class GPUParticles {
             if (fract(kind) > 0.35) {   // 23.4: Berserk-ready blood streams (bone form): very fine crisp points (~1-2 px, full-res pass) riding the flow
               // in sheets - density makes the colour; deep crimson cooling to near-black red, a few sparse brighter glints
               float gl = step(0.965, fract(seed * 91.7));
-              c = mix(vec3(0.55, 0.0, 0.02), vec3(0.16, 0.0, 0.008), smoothstep(0.0, 0.7, age)) * (1.0 + gl * 1.6);
+              c = mix(vec3(0.42, 0.0, 0.016), vec3(0.1, 0.0, 0.006), smoothstep(0.0, 0.7, age)) * (1.0 + gl * 2.2);
               if (fract(kind) > 0.43) c = mix(vec3(0.7, 1.9, 2.1), vec3(0.08, 0.6, 0.7), smoothstep(0.0, 0.7, age)) * 0.55 * (1.0 + gl * 1.6);   // 23.45: the same fine points in frost cyan (bone beam's charge along the blade)
               a = smoothstep(0.0, 0.06, age) * (1.0 - smoothstep(0.45, 1.0, age)); stretch = 0.0; }
           } else if (kind > 20.5) { // frost mote: ice-white glint cooling to glacial blue, twinkling
@@ -296,12 +296,12 @@ export class GPUParticles {
           vec3 p0 = P.xyz, p1 = round ? P.xyz - vdir * 1e-4 : P.xyz - vdir * max(vl * stretch, size * 3.0);
           if (kind > 4.02 && kind < 4.1) p1 = P.xyz - vdir * min(vl * 0.006, size * 2.0);   // 4.03 / 4.07 blast dust + wind: fine soft points, at most a tiny symmetric smear (no head / tail, no tadpoles)
           bool fine = kind > 23.35 && kind < 23.5;   // 23.4 / 23.45 fine-point streams: velocity motion blur - a SYMMETRIC soft streak of velocity x shutter (1/60 s x 0.6, clamped), gaussian cross-section
-          if (fine) { float ml = min(vl * 0.01, 0.07); p0 = P.xyz + vdir * ml * 0.5; p1 = P.xyz - vdir * ml * 0.5; }
+          if (fine) { float ml = min(vl * 0.006, 0.05); p0 = P.xyz + vdir * ml * 0.5; p1 = P.xyz - vdir * ml * 0.5; }
           vec4 c0 = projectionMatrix * modelViewMatrix * vec4(p0, 1.0), c1 = projectionMatrix * modelViewMatrix * vec4(p1, 1.0);
           vec2 s0 = c0.xy / c0.w, s1 = c1.xy / c1.w; vec2 d = (s1 - s0) * vec2(uAspect, 1.0);
           float len = length(d); vec2 dir = len > 1e-5 ? d / len : vec2(0.0, 1.0);
           vec2 perp = vec2(-dir.y, dir.x) / vec2(uAspect, 1.0);
-          float w0 = size * projectionMatrix[1][1] / max(c0.w, 0.05); float w = max(w0, uPx * (fine ? 1.9 : 1.3));   // never thinner than ~1.3 px (no shimmering); fine points ~2 px: anti-aliased gaussian, energy scaled by coverage below
+          float w0 = size * projectionMatrix[1][1] / max(c0.w, 0.05); float w = max(w0, uPx * (fine ? 1.4 : 1.3));   // never thinner than ~1.3 px (no shimmering); fine points ~2 px: anti-aliased gaussian, energy scaled by coverage below
           if (fine) { w *= 1.0 + 0.9 * smoothstep(7.0, 30.0, c0.w); vCol *= clamp(w / (w + 0.5 * len), 0.12, 1.0); }   // slight depth-of-field softness far away; energy conserved as the point streaks
           if (kind < 4.5 || kind > 5.5) vCol *= clamp(w0 / w, 0.25, 1.0) * 1.6;   // keep energy when widened
           vCol *= smoothstep(0.5, 2.2, c0.w);   // near-camera fade: a particle drifting into the lens never becomes a screen-filling blob

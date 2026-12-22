@@ -414,11 +414,15 @@ export class FX {
             // random points anywhere in the band swept between last frame's blade and this one's (a thin volume): the smooth curl
             // flow then rolls the band into ribbons (density from the number of points)
             if (R > 0.01 && P0 && P0.length === b.pts.length) for (let i = 0, n = Math.min(2600, Math.floor(R * dt * 150000 + Math.random())); i < n; i++) {
-              const u = 0.28 + Math.random() * 0.72, k = Math.min(N1 - 1e-3, u * N1), i0 = Math.floor(k), f = k - i0;   // continuous random positions (no per-vertex / nozzle lines)
+              // continuous random positions (no per-vertex / nozzle lines), density varying smoothly along the blade and in time
+              // (rejection against a drifting two-octave profile): the sheet comes out in uneven bands the flow folds into ribbons
+              if (tr.seed === undefined) tr.seed = Math.random() * 10;
+              let u = 0.28 + Math.random() * 0.72; for (let r = 0; r < 4; r++) { const tt = tr.time || 0, dd = 0.5 + 0.3 * Math.sin(u * 9.0 + tt * 3.1 + tr.seed) + 0.2 * Math.sin(u * 23.0 - tt * 5.3 + tr.seed * 2.0); if (Math.random() < dd * dd) break; u = 0.28 + Math.random() * 0.72; }
+              const k = Math.min(N1 - 1e-3, u * N1), i0 = Math.floor(k), f = k - i0;
               a0.copy(P0[i0]).lerp(P0[i0 + 1], f); a1.copy(b.pts[i0]).lerp(b.pts[i0 + 1], f);
               const p = a0.clone().lerp(a1, Math.random()).addScaledVector(v, -dt * u * Math.random() * 0.8);   // anywhere on the swept band, just behind the blade
-              p.x += (Math.random() - 0.5) * 0.05; p.y += (Math.random() - 0.5) * 0.05; p.z += (Math.random() - 0.5) * 0.05;   // a thin volume, not a plane
-              vd.copy(v).multiplyScalar(0.03 + Math.random() * 0.03); vd.x += (Math.random() - 0.5) * 0.12; vd.y += (Math.random() - 0.5) * 0.12; vd.z += (Math.random() - 0.5) * 0.12;
+              p.x += (Math.random() - 0.5) * 0.025; p.y += (Math.random() - 0.5) * 0.025; p.z += (Math.random() - 0.5) * 0.025;   // a thin volume, not a plane
+              vd.copy(v).multiplyScalar(0.04); vd.x += (Math.random() - 0.5) * 0.04; vd.y += (Math.random() - 0.5) * 0.04; vd.z += (Math.random() - 0.5) * 0.04;   // coherent: the flow, not jitter, shapes it
               this.gp.emit(p, vd, 0.6 + Math.random() * 0.4, 23.4, 0.0011 + Math.random() * 0.0008);
             }
           }
