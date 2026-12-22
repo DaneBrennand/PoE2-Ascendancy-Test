@@ -634,6 +634,14 @@ document.getElementById('hud').addEventListener('change', (e) => {
 
 let last = performance.now(), fps = 60, berserk = false;
 const lockScreen = new THREE.Vector3();
+// (perf) the composer renders the main scene ~5 times a frame (contact-shadow/AO prepass, main pass, SSS diffuse, motion-blur
+// velocity, ...). three recomputes every world matrix (~1200 objects) and re-skins + re-uploads every visible skeleton
+// (bone texture) in EACH of them, though nothing moves between the passes. During composer.render the scene's world
+// matrices are updated once up front and each skeleton once (the first pass that draws it). Identical output.
+// ?mwold: the per-render updates.
+const _mwOnce = !params.has('mwold'); let _skelLock = 0, _skelFrame = 0;
+{ const su = THREE.Skeleton.prototype.update;
+  THREE.Skeleton.prototype.update = function () { if (_skelLock) { if (this._lk === _skelLock) return; this._lk = _skelLock; } return su.call(this); }; }
 function frame(now) {
   requestAnimationFrame(frame);
   const rawFt = (now - last) / 1000; frame.count++; frame.raw = rawFt;
@@ -810,7 +818,11 @@ function frame(now) {
   blood.renderReflection([fx.gp.points]);
   updateLightPool(dt);
   if (--_sscsScan <= 0) { _sscsScan = 90; scanContactShadows(); }
-  if (debugView.active) debugView.render(); else composer.render();
+  if (debugView.active) debugView.render();
+  else if (_mwOnce) {   // (perf) see _skelLock: world matrices + skinning matrices once for all the composer's scene renders
+    scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate = false; _skelLock = ++_skelFrame;
+    try { composer.render(); } finally { scene.matrixWorldAutoUpdate = true; _skelLock = 0; }
+  } else composer.render();
   if (window.__afterRender) window.__afterRender();   // autotest frame capture (inert otherwise)   // F4: material-ID / mesh-ID / normals / lighting / wireframe
 }
 // autotest mode (testing on the user's own GPU via tools/testsrv.py): inert unless ?autotest= is in the URL. Started
