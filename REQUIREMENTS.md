@@ -619,3 +619,5 @@ UI
 - ❌ (13:38) Ghostflame/ice nova must be the Berserk nova (same defined edge/front - the Berserk nova is fine) re-coloured cyan, plus extra frosty mist. (branch detransform2/ghostnova)
 - ❌ (13:26/13:47) Motion blur: a GENERAL increase of object/per-vertex motion blur (everything a bit more; fast actions naturally get more) - not a fast-only boost. (branch mblur2)
 - ❌ (13:54) Ascension: stray flames appear high up in the air - flames must only come from the burning clothes (on the body). (branch detransform2)
+- ❌ (13:54) Burn flames must not travel: flames stay on the burning cloth; only embers drift away. (branch detransform2)
+- ❌ (13:56) Frost nova mist is puffballs (too large, too spaced, not random). Rebuild as dense clusters of small particles grouped by perlin/curl noise into streams and fields. GENERAL RULE: never puffball particles; dense clusters of small particles forming larger fields. (branch detransform2)
