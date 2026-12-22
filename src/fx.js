@@ -16,7 +16,7 @@ const TRAIL_VS = /* glsl */`
 // hilt, and a tail that thins and dissolves gently. Only low-frequency flow distorts it, so it never reads as
 // stripes. Every boundary is feathered: the ribbon has feather rows inside the hilt and just past the tip.
 const TRAIL_SHAPE = /* glsl */`
-  uniform vec3 uCore; uniform vec3 uEdge; uniform float uTime; uniform float uIntensity; varying float vAge; varying float vSpan; varying float vTail; varying float vW; varying float vArc; varying vec3 vWorld;
+  uniform vec3 uCore; uniform vec3 uEdge; uniform float uTime; uniform float uIntensity; uniform float uArcNow; varying float vAge; varying float vSpan; varying float vTail; varying float vW; varying float vArc; varying vec3 vWorld;
   float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
   float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
   float fbm(vec2 p){ return n2(p)*0.6 + n2(p*2.03+7.1)*0.3 + n2(p*4.1+3.7)*0.1; }
@@ -65,16 +65,18 @@ const TRAIL_GF = GF_GLSL + /* glsl */`
     float hilt = smoothstep(0.1, 0.45, u);
     float env = smoothstep(0.02, 0.45, vW) * smoothstep(0.0, 0.22, vTail) * smoothstep(0.0, 0.04, age);
     float fade = 1.0 - smoothstep(0.5, 1.0, age);
-    // one fire across the whole arc: tongues spread ALONG the arc, rising outward (hilt -> past the cutting edge) and sheared
-    // back along the arc so they stream behind the blade (never stripes of constant span = no concentric ring lines);
-    // a second wider layer of long wisps trails along the arc
-    float y = (u - 0.25) / 1.05;
-    vec2 b1 = gfFire(vArc * 3.2 - u * 1.6 + 2.0, max(y, 0.0) * (0.9 + 0.5 * age), uTime * 1.4, 0.0);
-    float m1 = smoothstep(0.0, 0.25, u) * smoothstep(-0.02, 0.1, y);
-    vec2 b2 = gfFire(vArc * 2.0 + u * 0.8 + 9.0, abs(u - 0.8) * 1.3 + age * 0.6, uTime * 1.1 + 2.0, 0.0);
-    float m2 = smoothstep(0.1, 0.5, u) * (1.0 - smoothstep(0.9, 1.25, u));
-    vec2 bc = max(b1 * m1, b2 * m2 * 0.7) * env * fade;
-    float halo = hilt * (1.0 - smoothstep(0.0, 0.3, tipD)) * env * (1.0 - smoothstep(0.25, 0.85, age)) * smoothstep(0.25, 0.75, gfF(vec2(vArc * 1.6 + u * 1.2, uTime * 0.9), 0.0));
+    // the streaming sheaf (paint-over cell 1): long filaments running ALONG the arc, weaving across the band as the arc goes
+    // (a slow warp in world arc length - never parallel ring lines), rooted at the blade and flowing back off it, lengths
+    // varying per filament so the old end frays into wisps; concentrated on the outer half of the blade
+    float back = max(uArcNow - vArc, 0.0);
+    float wv = (gfF(vec2(vArc * 0.9, u * 0.7 + uTime * 0.25), 0.0) - 0.5) * 3.2;
+    vec2 b1 = gfFire(u * 4.8 + wv * (0.4 + back * 0.5), back / 2.6, uTime * 1.3, 0.0);
+    float m1 = smoothstep(0.3, 0.75, u) * (1.0 - smoothstep(1.02, 1.22, u + wv * 0.05));
+    // licks curling up off the cutting edge, fixed in the world along the arc
+    vec2 b2 = gfFire(vArc * 3.5 + 2.0, max(tipD + 0.03, 0.0) / 0.25, uTime * 1.6 + 4.0, 0.0);
+    float m2 = smoothstep(-0.05, 0.0, tipD) * (1.0 - smoothstep(0.15, 0.5, age));
+    vec2 bc = max(b1 * m1, b2 * m2 * 0.75) * env * fade;
+    float halo = smoothstep(0.35, 0.8, u) * (1.0 - smoothstep(0.0, 0.3, tipD)) * env * (1.0 - smoothstep(0.25, 0.85, age)) * smoothstep(0.25, 0.75, gfF(vec2(vArc * 1.6 + u * 1.2, uTime * 0.9), 0.0));
     return vec3(bc, halo);
   }`;
 const TRAIL_FS = TRAIL_SHAPE + 'uniform float uThemeRed, uReady, uHuman;' + GHOST_GLSL + TRAIL_GF + /* glsl */`
@@ -210,7 +212,7 @@ class SwipeTrail {
     g.setIndex(idx); this.geo = g;
     this.mat = new THREE.ShaderMaterial({ vertexShader: TRAIL_VS, fragmentShader: holy ? TRAIL_HOLY_FS : TRAIL_FS, transparent: true, depthWrite: false, side: THREE.DoubleSide,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-      uniforms: { uThemeRed: THEME.uThemeRed, uReady: THEME.uReady, uHuman: VANILLA.uHuman, uCore: { value: new THREE.Color(0.72, 0.004, 0.02) }, uEdge: { value: new THREE.Color(0.14, 0.0, 0.006) }, uTime: { value: 0 }, uIntensity: { value: 1 } } });
+      uniforms: { uThemeRed: THEME.uThemeRed, uReady: THEME.uReady, uHuman: VANILLA.uHuman, uCore: { value: new THREE.Color(0.72, 0.004, 0.02) }, uEdge: { value: new THREE.Color(0.14, 0.0, 0.006) }, uTime: { value: 0 }, uIntensity: { value: 1 }, uArcNow: { value: 0 } } });
     this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; scene.add(this.mesh);
     this.distMat = new THREE.ShaderMaterial({ vertexShader: TRAIL_VS, fragmentShader: TRAIL_DIST_FS, transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending, uniforms: Object.assign({}, this.mat.uniforms, DIST_DEPTH) });
@@ -225,6 +227,7 @@ class SwipeTrail {
     if (!this.hist.length) this.arcAcc = Math.random() * 40;   // a new stroke: fresh pattern, and the coordinate never grows large
     if (strength > 0.005 && pts.length) { const h0 = this.hist[0]; if (h0) this.arcAcc += Math.min(2, h0.pts[h0.pts.length - 1].distanceTo(pts[pts.length - 1])); this.hist.unshift({ pts: pts.map((p) => p.clone()), t: this.time, w: strength, arc: this.arcAcc }); }
     this.hist = this.hist.filter((h) => this.time - h.t < this.life).slice(0, this.max);
+    if (this.mat.uniforms.uArcNow) this.mat.uniforms.uArcNow.value = this.arcAcc;
     this.build();
   }
   build() {
