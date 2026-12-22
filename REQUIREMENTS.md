@@ -717,3 +717,4 @@ UI
 - (18:33, image ghostflame_ref_c.png) Ghostflame palette target = this reference's green-mint spectrum, shifted slightly bluer. (branch ghostpal)
 - ❌ (18:33, image ghostflame_ref_c_weapon.png) Primary ghostflame colour = this reference's spectrum (hue ≈153°, vivid emerald/spring-green teal, mint-white cores), very slightly bluer (≈160°). (branch ghostpal)
 - (18:34) User: the colours in the ghostpal WIP test on screen are good — lock that palette (781e8d9); finish the ghostflame material conversion without re-tuning hue.
+- ❌ (18:41) Re-grade all bone-form icons (_b, incl. ascend_b) to the new ghostflame colour. (branch ghostpal)
