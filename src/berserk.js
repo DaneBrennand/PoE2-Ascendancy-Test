@@ -423,7 +423,7 @@ export class Berserk {
         let I = this.k < 0.02 ? 0 : (this.k * (0.5 + 0.18 * Math.sin(this.t * 6 + e.side * 1.7)) + this.eyeBurst * 2.2) * vis;
         // bone form, Berserk ready: the skull's eyes turn red and throw a short lens glint (a slow breathing pulse; a
         // brighter beat as it unlocks). formK: nothing in the human base form
-        const Ir = (1 - this.k) * this.formK * (this.eyeK * (0.82 + 0.12 * Math.sin(this.t * 3.2)) * vis + this.eyeFlash * 0.6 * Math.max(vis, 0.5));   // the flash is a HUD-like cue: it shows from behind too
+        const Ir = (1 - this.k) * this.formK * (this.eyeK * (0.82 + 0.12 * Math.sin(this.t * 3.2)) * vis + this.eyeFlash * 0.6 * Math.max(vis, 0.5));   // the flash keeps the eye uniforms alive from behind too: the grade pass occludes it per pixel
         I += Ir;
         e.m.visible = false;
         e.m.position.copy(hp).addScaledVector(fwd, 0.12).addScaledVector(right, 0.034 * e.side).add(new THREE.Vector3(0, 0.035, 0));

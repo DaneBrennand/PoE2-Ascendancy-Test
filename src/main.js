@@ -337,16 +337,23 @@ const gradePass = new ShaderPass({ uniforms: { uThemeRed: { value: 0 }, uGlow0: 
       return (vec3(1.0, 0.035, 0.02) * red + vec3(0.0, 0.62, 0.95) * fr) * e.w * vis; }
     vec3 eyeLens(vec4 e){ float vis = eyeVis(e); return uEyeReady > 0.001 ? mix(eyeFlare(e, vis), eyeReady(e, vis), uEyeReady) : eyeFlare(e, vis); }
     // the moment Berserk becomes ready: a big anamorphic streak from the eyes (3-5x the glint), then gone. It is laid
-    // OVER the frame as red (not added), so it can never sum with the cyan into white; part of it shows even when the
-    // head hides the eyes, so the cue is seen from the gameplay camera behind the player.
-    float eyeFlashA(vec4 e){
-      if (e.w <= 0.0) return 0.0;
-      float vis = max(eyeVis(e), 0.6), f = uEyeFlash, s = uEyeSize;
+    // OVER the frame (not added), so it can never sum with the cyan into white. Occlusion: a visible eye throws the whole
+    // flare; a hidden one (seen from behind) only lights the pixels the depth buffer shows to be past whatever hides it.
+    // Returns x = red coverage, y = hot core right at the eye.
+    float flashPast(vec2 uv, float z){ return smoothstep(z - 0.045, z - 0.005, -perspectiveDepthToViewZ(texture2D(tDepth, uv).r, uNear, uFar)); }
+    vec2 eyeFlashA(vec4 e){
+      if (e.w <= 0.0 || e.z <= 0.0) return vec2(0.0);
+      float ev = eyeVis(e), f = uEyeFlash, s = uEyeSize;
+      vec2 px = vec2(0.0009 / uAspect, 0.0009);   // 5 taps: a soft silhouette edge
+      float past = (flashPast(vUv, e.z) * 2.0 + flashPast(vUv + px, e.z) + flashPast(vUv - px, e.z) + flashPast(vUv + px * vec2(1.0, -1.0), e.z) + flashPast(vUv - px * vec2(1.0, -1.0), e.z)) / 6.0;
+      float m = mix(past, 1.0, smoothstep(0.05, 0.6, ev));
       vec2 d = (vUv - e.xy) * vec2(uAspect, 1.0); float r = length(d);
       float L = clamp(s * 1.5, 0.08, 0.3) * (1.0 + 3.0 * f), t = clamp(s * 0.012, 0.0016, 0.0032) * (1.0 + 1.4 * f);
-      float a = exp(-abs(d.y) / t) * exp(-pow(abs(d.x) / L, 0.9) * 2.6) + exp(-abs(d.y) / (t * 5.0)) * exp(-abs(d.x) / (L * 0.45)) * 0.3
-        + exp(-r / clamp(s * 0.14, 0.009, 0.024)) * 0.7;
-      return a * f * vis; }
+      float a = exp(-abs(d.y) / t) * exp(-pow(abs(d.x) / L, 0.9) * 2.6) + exp(-abs(d.y) / (t * 5.0)) * exp(-abs(d.x) / (L * 0.45)) * 0.25
+        + exp(-r / clamp(s * 0.14, 0.009, 0.024)) * 0.45;
+      float c = clamp(s * 0.035, 0.0035, 0.009);
+      float core = exp(-dot(d * vec2(0.7, 1.0), d * vec2(0.7, 1.0)) / (c * c)) + exp(-abs(d.y) / (t * 0.6)) * exp(-abs(d.x) / (c * 3.0)) * 0.45;
+      return vec2(a, core) * f * m; }
     void main(){ vec2 d = (vUv - 0.5) * vec2(1.0, 0.82); vec2 off = (vUv - 0.5) * dot(d, d) * uCA * 8.0;
       vec4 c = texture2D(tDiffuse, vUv); c.r = texture2D(tDiffuse, vUv + off).r; c.b = texture2D(tDiffuse, vUv - off).b;
       { float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722)); c.rgb = max(mix(vec3(l), c.rgb, 1.18), 0.0); }   // gentle saturation after AgX
@@ -360,7 +367,9 @@ const gradePass = new ShaderPass({ uniforms: { uThemeRed: { value: 0 }, uGlow0: 
       c.rgb = mix(c.rgb, vec3(1.0, 0.82, 0.8), uFlash * 0.75) + vec3(0.6, 0.02, 0.02) * uFlash * 0.4;   // transformation flash
       c.rgb += ghostify(eyeLens(uEye0) + eyeLens(uEye1), uEyeCyan);   // uEyeCyan: the ascension's burst (transform.js) - the same flare, ghostly cyan
       c.rgb += eyeGlow(uGlow0, eyeVis(uGlow0)) + eyeGlow(uGlow1, eyeVis(uGlow1));
-      if (uEyeFlash > 0.001) c.rgb = mix(c.rgb, vec3(1.0, 0.03, 0.018), clamp(eyeFlashA(uEye0) + eyeFlashA(uEye1), 0.0, 0.95));
+      if (uEyeFlash > 0.001) { vec2 fa = eyeFlashA(uEye0) + eyeFlashA(uEye1); float hot = clamp(fa.y, 0.0, 1.0);
+        vec3 fc = mix(vec3(0.62, 0.0, 0.004), vec3(1.0, 0.05, 0.02), clamp(fa.x * 1.2, 0.0, 1.0));   // deep red far out, bright near the eyes
+        c.rgb = mix(c.rgb, mix(fc, vec3(1.0, 0.66, 0.52), hot), clamp(fa.x + fa.y, 0.0, 0.95)); }
       if (uBurst.w > 0.001) {   // impact lens flash: blinding core, wide anamorphic streak, ghosts, exposure bloom
         float bv = eyeVis(vec4(uBurst.xyz, 1.0)); vec2 bd = (vUv - uBurst.xy) * vec2(uAspect, 1.0); float br = length(bd); float I = uBurst.w * bv;
         float core = exp(-br * br / 0.0012) * 4.0 + exp(-br / 0.05) * 0.9 + exp(-br / 0.22) * 0.25;
