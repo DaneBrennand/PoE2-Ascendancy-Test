@@ -645,3 +645,4 @@ UI
 - ❌ (14:39) Bone weapon models STILL pop into existence rather than masking on (grip→tip). Check every pass (colour, prepass/depth, shadow, velocity, afterimage) and both directions/stances; per-frame proof. PRIORITY (branch detransform2)
 - ❌ (14:43) Filmic colour grading options (Cineon/DPX→print, Fuji film, etc.) for a more cinematic look, plus slight vignette and very slight chromatic aberration. (branch grade)
 - ❌ (14:56) Seen on screen: character runs straight through some boss-arena objects; weird movement when side-strafing; feet "horribly wrong" since the human form was added. Human uses the same skeleton/clips as bone — running must be identical. Diagnose master human vs bone vs pre-human commit vs feetfix WIP. (branch feetfix)
+- ❌ (14:58) Running stance width differs by form: human feet too close together, bone form too far apart. Both forms should use one width, midway between the two. (branch feetfix)
