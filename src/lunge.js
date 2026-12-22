@@ -98,7 +98,7 @@ const LANCE_FS = /* glsl */`
       col = uCCore * core * (0.7 + 0.45 * surge) * 0.85 + uCFil * fil * (0.5 + 0.5 * surge) * 0.8 * (1.0 - 0.6 * dark) + uCBody * body * 0.12 * (0.6 + 0.6 * surge) * (1.0 - 0.8 * dark)
           + uCCore * (hitC * 0.6 * flick + srcG * 0.3) + vec3(1.8, 0.03, 0.02) * filR * (0.6 + 0.5 * surge);
     } else {              // half resolution, diffused into the field: the luminous body and haze
-      col = uCBody * body * (0.3 + 0.4 * surge) * (0.8 + 0.4 * shim) * (1.0 - 0.85 * dark) + mix(uCHaze, vec3(0.55, 0.01, 0.02), rdy * smoothstep(0.35, 0.75, shim)) * haze * (0.1 + 0.08 * surge) * (1.0 - 0.9 * dark)
+      col = uCBody * body * (0.3 + 0.4 * surge) * (0.8 + 0.4 * shim) * (1.0 - 0.85 * dark) + mix(uCHaze, vec3(0.55, 0.01, 0.02), rdy * smoothstep(0.35, 0.75, shim)) * haze * (0.1 + 0.08 * surge) * (1.0 + 2.2 * uBz) * (1.0 - 0.9 * dark)
           + uCBody * hitG * 0.45 * flick + uCCore * hitC * 0.15 + uCBody * srcG * 0.25;
     }
     gl_FragColor = vec4(col * uI * ends * nearC, 0.0);   // purely additive in the field's premultiplied blend
@@ -248,13 +248,15 @@ export class LungeBeam {
       const s = Math.pow(Math.random(), 1.6) * Lv; const j = this._j.set(R(), R(), R()).multiplyScalar(0.12);
       gp.emit(this._p.copy(from).addScaledVector(d, s).add(j), this._u.copy(d).multiplyScalar(20 + Math.random() * 14).addScaledVector(j, 3), 0.18 + Math.random() * 0.3, 6, 0.0024 + Math.random() * 0.0022);
     }
-    for (let i = 0, n = Math.floor(dt * 1500 * I * k + Math.random()); i < n; i++) {   // dark tendrils + crackle coiling around the axis (two counter-wound strands)
-      const s = Math.random() * Lv, strand = i & 1, r = 0.16 + Math.random() * 0.16;
+    for (let i = 0, n = Math.floor(dt * 3000 * I * k + Math.random()); i < n; i++) {   // dark magic coiling around the axis (two counter-wound strands): crimson threads, crackle, black tendrils
+      const s = Math.pow(Math.random(), 1.3) * Lv, strand = i & 1, q = Math.random(), r = (q < 0.3 ? 0.1 : 0.17) + Math.random() * 0.14;
       const ang = s * 1.9 * (strand ? 1 : -1) + sw * (strand ? 1 : -1) + R(0.35) + strand * Math.PI;
       const c = Math.cos(ang), sn = Math.sin(ang);
       const pos = this._p.copy(from).addScaledVector(d, s).addScaledVector(e1, c * r).addScaledVector(e2, sn * r);
-      const v = this._u.copy(e1).multiplyScalar(-sn).addScaledVector(e2, c).multiplyScalar((strand ? 1 : -1) * (0.6 + Math.random() * 0.5)).addScaledVector(d, 0.5 + Math.random() * 0.7).addScaledVector(e1, c * 0.25).addScaledVector(e2, sn * 0.25);   // slow: kind 1 is velocity-stretched (0.45 s) - short curling tendrils, never sticks
-      gp.emit(pos, v, 0.35 + Math.random() * 0.45, Math.random() < 0.62 ? 1 : 7, 0.003 + Math.random() * 0.003);
+      const kind = q < 0.3 ? 1 : q < 0.48 ? 7 : 6;   // (black tendrils ride inside the glowing ones: they eat into the beam's glow)
+      const sp = kind === 1 ? 0.6 + Math.random() * 0.5 : 2.0 + Math.random() * 1.6;   // slow black ones: kind 1 is velocity-stretched (0.45 s) - short curling tendrils, never sticks
+      const v = this._u.copy(e1).multiplyScalar(-sn).addScaledVector(e2, c).multiplyScalar((strand ? 1 : -1) * sp).addScaledVector(d, sp * 0.8).addScaledVector(e1, c * 0.25).addScaledVector(e2, sn * 0.25);
+      gp.emit(pos, v, kind === 6 ? 0.3 + Math.random() * 0.35 : 0.35 + Math.random() * 0.45, kind, kind === 1 ? 0.004 + Math.random() * 0.003 : 0.0026 + Math.random() * 0.0022);
     }
     for (let i = 0, n = Math.floor(dt * 260 * I * k + Math.random()); i < n; i++) {   // embers shed off the beam, hanging in the air after it
       const s = Math.random() * Lv; const j = this._j.set(R(), R(), R()).multiplyScalar(0.3);
