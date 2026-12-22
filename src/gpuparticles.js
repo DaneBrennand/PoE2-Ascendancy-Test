@@ -295,11 +295,14 @@ export class GPUParticles {
           if (kind > 17.5 && kind < 18.5) stretch = min(stretch, 0.012);                             // holy sparks: short glinting trails
           vec3 p0 = P.xyz, p1 = round ? P.xyz - vdir * 1e-4 : P.xyz - vdir * max(vl * stretch, size * 3.0);
           if (kind > 4.02 && kind < 4.1) p1 = P.xyz - vdir * min(vl * 0.006, size * 2.0);   // 4.03 / 4.07 blast dust + wind: fine soft points, at most a tiny symmetric smear (no head / tail, no tadpoles)
+          bool fine = kind > 23.35 && kind < 23.5;   // 23.4 / 23.45 fine-point streams: velocity motion blur - a SYMMETRIC soft streak of velocity x shutter (1/60 s x 0.6, clamped), gaussian cross-section
+          if (fine) { float ml = min(vl * 0.01, 0.07); p0 = P.xyz + vdir * ml * 0.5; p1 = P.xyz - vdir * ml * 0.5; }
           vec4 c0 = projectionMatrix * modelViewMatrix * vec4(p0, 1.0), c1 = projectionMatrix * modelViewMatrix * vec4(p1, 1.0);
           vec2 s0 = c0.xy / c0.w, s1 = c1.xy / c1.w; vec2 d = (s1 - s0) * vec2(uAspect, 1.0);
           float len = length(d); vec2 dir = len > 1e-5 ? d / len : vec2(0.0, 1.0);
           vec2 perp = vec2(-dir.y, dir.x) / vec2(uAspect, 1.0);
-          float w0 = size * projectionMatrix[1][1] / max(c0.w, 0.05); float w = max(w0, uPx * 1.3);   // never thinner than ~1.3 px (no shimmering)
+          float w0 = size * projectionMatrix[1][1] / max(c0.w, 0.05); float w = max(w0, uPx * (fine ? 1.9 : 1.3));   // never thinner than ~1.3 px (no shimmering); fine points ~2 px: anti-aliased gaussian, energy scaled by coverage below
+          if (fine) { w *= 1.0 + 0.9 * smoothstep(7.0, 30.0, c0.w); vCol *= clamp(w / (w + 0.5 * len), 0.12, 1.0); }   // slight depth-of-field softness far away; energy conserved as the point streaks
           if (kind < 4.5 || kind > 5.5) vCol *= clamp(w0 / w, 0.25, 1.0) * 1.6;   // keep energy when widened
           vCol *= smoothstep(0.5, 2.2, c0.w);   // near-camera fade: a particle drifting into the lens never becomes a screen-filling blob
           vec2 along = dir / vec2(uAspect, 1.0);

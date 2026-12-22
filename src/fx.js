@@ -411,13 +411,14 @@ export class FX {
           {   // Berserk ready: deep-crimson blood STREAMS following the frost - very fine points (23.4, ~1-2 px) laid in a sheet
               // just behind the arc between last frame and this one; the nested curl flow then rolls the sheet into ribbons
             const R = THEME.uReady.value, N1 = b.pts.length - 1, P0 = tr.lastPts, vd = this._vd || (this._vd = new THREE.Vector3()), a0 = this._a0 || (this._a0 = new THREE.Vector3()), a1 = this._a1 || (this._a1 = new THREE.Vector3());
-            // fixed "nozzles" along the blade each lay a continuous line between last frame's blade and this one's: the lines
-            // stack into a sheet swept behind the arc, which the flow then rolls into ribbons (density from the number of points)
+            // random points anywhere in the band swept between last frame's blade and this one's (a thin volume): the smooth curl
+            // flow then rolls the band into ribbons (density from the number of points)
             if (R > 0.01 && P0 && P0.length === b.pts.length) for (let i = 0, n = Math.min(2600, Math.floor(R * dt * 150000 + Math.random())); i < n; i++) {
-              const nz = Math.floor(Math.random() * 28), u = 0.28 + (nz + 0.5) / 28 * 0.72 + (Math.random() - 0.5) * 0.006, k = Math.min(N1 - 1e-3, u * N1), i0 = Math.floor(k), f = k - i0;
+              const u = 0.28 + Math.random() * 0.72, k = Math.min(N1 - 1e-3, u * N1), i0 = Math.floor(k), f = k - i0;   // continuous random positions (no per-vertex / nozzle lines)
               a0.copy(P0[i0]).lerp(P0[i0 + 1], f); a1.copy(b.pts[i0]).lerp(b.pts[i0 + 1], f);
-              const p = a0.clone().lerp(a1, Math.random()).addScaledVector(v, -dt * u * 0.6);   // on the swept band, just behind the blade
-              vd.copy(v).multiplyScalar(0.04); vd.x += (Math.random() - 0.5) * 0.02; vd.y += (Math.random() - 0.5) * 0.02; vd.z += (Math.random() - 0.5) * 0.02;
+              const p = a0.clone().lerp(a1, Math.random()).addScaledVector(v, -dt * u * Math.random() * 0.8);   // anywhere on the swept band, just behind the blade
+              p.x += (Math.random() - 0.5) * 0.05; p.y += (Math.random() - 0.5) * 0.05; p.z += (Math.random() - 0.5) * 0.05;   // a thin volume, not a plane
+              vd.copy(v).multiplyScalar(0.03 + Math.random() * 0.03); vd.x += (Math.random() - 0.5) * 0.12; vd.y += (Math.random() - 0.5) * 0.12; vd.z += (Math.random() - 0.5) * 0.12;
               this.gp.emit(p, vd, 0.6 + Math.random() * 0.4, 23.4, 0.0011 + Math.random() * 0.0008);
             }
           }
