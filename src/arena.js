@@ -63,7 +63,7 @@ export class Arena {
     // the fog wall across the south gate (between the gate posts' inner faces, x +-3.6; posts are 2.2 m, the wall
     // stands ~5.5 m and overlaps into the posts so no gap shows at its sides)
     const gz = ARENA_C.z + Math.sqrt((ARENA_R + 3.5) ** 2 - 4.4 * 4.4);
-    this.fog = new FogWall(scene, world, new THREE.Vector3(ARENA_C.x, ARENA_C.y, gz), new THREE.Vector3(4.6, 2.8, 1.6));
+    this.fog = new FogWall(scene, world, new THREE.Vector3(ARENA_C.x, ARENA_C.y, gz), new THREE.Vector3(4.8, 3.3, 1.6));
   }
   build() {
     const C = ARENA_C, U = this.U, G = this.group;

@@ -85,12 +85,12 @@ export class Music {
       s.start(c.t / sr, (M.pad + off) / sr, len / sr);
       c.srcs.push(s); s.onended = () => { const i = c.srcs.indexOf(s); if (i >= 0) c.srcs.splice(i, 1); };
       c.t += len; c.pos += len;
-      if (c.pos >= M.end) { c.pos = M.loop; this.loops = (this.loops || 0) + 1; this._l('loop scheduled at', (c.t / sr).toFixed(2)); }
+      if (c.pos >= M.end) { c.pos = M.loop; this.loops = (this.loops || 0) + 1; c.loops = (c.loops || 0) + 1; this._l('loop scheduled at', (c.t / sr).toFixed(2)); }
       // chunks behind the play head are dropped (they decode again next time round)
       for (const kk of this.dec.keys()) if (kk !== k && kk !== Math.floor(c.pos / M.chunk) && kk !== Math.floor(c.pos / M.chunk) + 1) this.dec.delete(kk);
     }
   }
   update() { if (this.ok && this.state === 'playing') this._pump(); }
   // play position in track seconds (tests / overlay)
-  get position() { const c = this.cur, M = this.man; if (!c || !M || !c.started) return -1; const sr = this.A.ctx.sampleRate; const ahead = c.t - this.A.ctx.currentTime * sr; let p = c.pos - ahead; if (p < M.loop && this.loops) p += M.end - M.loop; return p / sr; }
+  get position() { const c = this.cur, M = this.man; if (!c || !M || !c.started) return -1; const sr = this.A.ctx.sampleRate; const ahead = c.t - this.A.ctx.currentTime * sr; let p = c.pos - ahead; if (p < M.loop && c.loops) p += M.end - M.loop; return p / sr; }
 }

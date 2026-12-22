@@ -38,7 +38,7 @@ function noiseTex(N = 64) {
 const FRAG = /* glsl */`
   #include <packing>
   uniform sampler3D tNoise; uniform sampler2D tDepth; uniform vec2 uScreen; uniform float uNear, uFar;
-  uniform vec3 uC, uHalf, uFwd; uniform float uTime, uTop, uDens, uRiseGlow, uFade; uniform int uSteps; uniform vec4 uTouch;
+  uniform vec3 uC, uHalf, uFwd; uniform float uTime, uTop, uDens, uRiseGlow, uFade, uGlow, uExt; uniform int uSteps; uniform vec4 uTouch;
   varying vec3 vW;
   float ign(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
   // density at a point in the wall's frame (x across the gate, y up from the floor, z through the wall)
@@ -51,12 +51,12 @@ const FRAG = /* glsl */`
     float n = n1 * 0.62 + n2 * 0.38; detail = n2;
     float zc = (w.a - 0.5) * 1.1 + (n1 - 0.5) * 0.5;                                                                // the sheet billows in and out
     float sheet = exp(-pow((p.z - zc) / (uHalf.z * 0.5), 2.0));
-    float top = uTop + (n - 0.5) * 2.2;                                                                              // ragged, boiling top edge
-    float vert = 1.0 - smoothstep(top - 1.9, top, p.y);
+    float top = uTop + (n - 0.5) * 2.4 + (w.b - 0.5) * 1.2;                                                         // ragged, boiling top edge (stays inside the box)
+    float vert = 1.0 - smoothstep(top - 2.2, top, p.y);
     float floorK = smoothstep(0.0, 0.45, p.y + (n2 - 0.5) * 0.3);
-    float side = 1.0 - smoothstep(uHalf.x - 1.4, uHalf.x, abs(p.x) + (n1 - 0.5) * 1.0);
-    float thr = mix(0.92, 0.34, uFade);                                                                              // dissolving: eaten into wisps
-    float body = smoothstep(thr, thr + 0.3, n + 0.22 * sheet);
+    float side = 1.0 - smoothstep(uHalf.x - 2.6, uHalf.x - 0.2, abs(p.x) + (n1 - 0.5) * 1.6);
+    float thr = mix(0.95, 0.42, uFade);                                                                              // dissolving: eaten into wisps
+    float body = smoothstep(thr, thr + 0.38, n + 0.12 * sheet);                                                      // gaps and wisps, not a solid slab
     return sheet * vert * floorK * side * body * uDens;
   }
   void main(){
@@ -77,13 +77,13 @@ const FRAG = /* glsl */`
         // touch shimmer: a soft ripple where the player presses into the wall
         float r = length(p.xy - uTouch.xy); float rip = uTouch.z * exp(-r * r * 0.9) * (0.65 + 0.35 * sin(r * 8.0 - uTime * 7.0));
         float lead = uRiseGlow * smoothstep(uTop - 2.2, uTop, p.y);                                                 // the rising front glows hot
-        vec3 col = mix(vec3(1.0, 0.74, 0.42), vec3(1.0, 0.94, 0.84), smoothstep(0.35, 0.75, det)) * (0.55 + 0.9 * d + 1.6 * lead + 1.8 * rip);
-        float a = 1.0 - exp(-d * 1.35 * dt);
+        vec3 col = mix(vec3(1.0, 0.72, 0.4), vec3(1.0, 0.93, 0.82), smoothstep(0.35, 0.8, det)) * (0.35 + 0.65 * smoothstep(0.0, 1.5, d) + 1.5 * lead + 1.6 * rip) * uGlow;
+        float a = 1.0 - exp(-d * uExt * dt);
         acc += Tr * a * col; Tr *= 1.0 - a;
         if (Tr < 0.02) break;
       }
     }
-    gl_FragColor = vec4(acc * 1.15, 1.0 - Tr);
+    gl_FragColor = vec4(acc, 1.0 - Tr);
   }`;
 
 export class FogWall {
@@ -94,7 +94,7 @@ export class FogWall {
     this.scene = new THREE.Scene();   // drawn by FogWallPass (after the depth prepass), not with the opaque scene
     this.U = { tNoise: { value: noiseTex() }, tDepth: { value: null }, uScreen: { value: new THREE.Vector2(1, 1) }, uNear: { value: 0.05 }, uFar: { value: 600 },
       uC: { value: this.c.clone() }, uHalf: { value: this.half.clone() }, uFwd: { value: new THREE.Vector3(0, 0, -1) }, uTime: { value: 0 }, uTop: { value: 0 }, uDens: { value: 0 },
-      uRiseGlow: { value: 0 }, uFade: { value: 1 }, uSteps: { value: 40 }, uTouch: { value: new THREE.Vector4() } };
+      uRiseGlow: { value: 0 }, uFade: { value: 1 }, uGlow: { value: 0.22 }, uExt: { value: 0.6 }, uSteps: { value: 40 }, uTouch: { value: new THREE.Vector4() } };
     const mat = new THREE.ShaderMaterial({ uniforms: this.U, transparent: true, depthTest: false, depthWrite: false, side: THREE.BackSide,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
       vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }', fragmentShader: FRAG });
@@ -125,13 +125,13 @@ export class FogWall {
     let fade = 1; if (this.state === 'fading') { fade = Math.max(0, 1 - this.t / FADE); if (fade <= 0) this.drop(); }
     if (this.state === 'off') this.k = 0;
     this.vis = this.state === 'off' ? 0 : fade;
-    U.uTime.value = time; U.uTop.value = 0.3 + this.k * (H - 0.6) + (this.state === 'fading' ? (1 - fade) * 1.5 : 0); U.uDens.value = 2.4 * Math.min(1, 0.25 + this.k) * (0.4 + 0.6 * fade);
+    U.uTime.value = time; U.uTop.value = 0.3 + this.k * (H * 0.66 - 0.3) + (this.state === 'fading' ? (1 - fade) * 1.5 : 0); U.uDens.value = 2.0 * Math.min(1, 0.25 + this.k) * (0.4 + 0.6 * fade);
     U.uRiseGlow.value = this.state === 'rising' ? 0.6 * (1 - this.k) + 0.25 : 0; U.uFade.value = fade;
     // pressing into it: a ripple where the player meets it
     let want = 0;
     if (this.solidOn && playerPos) { const s = this.solid; const dz = (s.z - s.d / 2) - playerPos.z; if (Math.abs(playerPos.x - s.x) < s.w / 2 && dz < 0.75 && dz > -0.2) { want = 1 - Math.max(0, dz) / 0.75; this.touchP.set(playerPos.x - this.c.x, playerPos.y - this.c.y + 1.1); } }
     this.touch += (want - this.touch) * Math.min(1, dt * 6); U.uTouch.value.set(this.touchP.x, this.touchP.y, this.touch, 0);
-    this.light.intensity = this.vis * this.k * (2.2 + 0.3 * Math.sin(time * 1.7)) + this.touch * 1.2;
+    this.light.intensity = this.vis * this.k * (1.1 + 0.15 * Math.sin(time * 1.7)) + this.touch * 0.8;
   }
 }
 
