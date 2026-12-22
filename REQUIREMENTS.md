@@ -798,3 +798,7 @@ UI
 - 🟡 00:36 human swooshes: a translucent air-smear body along the blade's length (~1/5 up to the edge) with world-fixed wind-streak texture that tears apart as it ages, under the existing edge line.
 - 🟡 00:40 bone World Splitter while Berserk is READY: red fine-point streams (23.4) threaded through the ghostflame wall and off the arms.
 - 🟡 00:41 Berserk World Splitter: no cyan - the remaining always-cyan particle kinds (20.45 wisps, 20.4 tongues, 20.5 ghost embers) got their red twins (element stamped at birth).
+- 🟡 01:00 Montante still too low: scabbard throat up on the shoulder blades (backDrop 0.04 -> -0.07), hilt beside the head over the right shoulder.
+- 🟡 00:55 World Splitter lights jumping with the camera: wall lights now live on fixed anchors (every ~4.5 m), chosen near the camera with hysteresis, fade out before moving / in after. PC orbit + zoom test: 0 jumps in 1238 lit light-frames.
+- 🟡 00:57 Berserk standing heavy (dash_skill): no beam; both slashes send waves along the blades (BZ_LANCE no longer lists dash_skill; a Berserk-only first-slash wave). PC: dual 4 waves (2 per slash, one per blade), greatsword 2, 0 beam frames.
+- 🟡 01:01 human Readied Dash (LB > RB): half the distance (human only; moves.js humanTravel 0.5).

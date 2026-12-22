@@ -354,7 +354,7 @@ export class Corruption {
         const p = S.riftAt(w.cut, u + s.K, new THREE.Vector3()); p.y = world.groundAt(p.x, p.z, s.o.y + 1.5).y;
         if (Math.abs(p.y - s.o.y) > 2.5) return;
         const WL = red && !this.splitFx ? SPLIT_FX.redWall : SPLIT_FX.boneWall; /* (00:22: the Berserk rend burns the same wall as the bone one, in red) */ const q = { red, p, t: this.time, life: WL[0] + Math.random() * (WL[1] - WL[0]),   // (bone: the ghostflame wall lingers while its arms claw)
-           seed: Math.random() * 100, side, acc: 0 };
+           seed: Math.random() * 100, side, acc: 0, anchor: Math.abs(u - Math.round(u / 4.5) * 4.5) < 0.161 };   // (00:55) light anchor every ~4.5 m
         this.wall.push(q);
         if (this.splitFx) this.splitFx.lay(q, w, u);   // the ghostflame wall + ghost arms (splitterflame.js); Berserk: the same, in red (00:22)
       };
@@ -399,7 +399,7 @@ export class Corruption {
   updateWall(dt) {
     const W = this.wall; const gp = this.fx.gp;
     for (const L of this.wallLights) L.intensity = 0;
-    if (!W.length) return;
+    if (!W.length) { for (const L of this.wallLights) { L.userData.q = null; L.userData.k = 0; } return; }
     const cam = this.camera.position, T = this.time;
     const nz = (x, y) => Math.sin(x * 1.7 + y * 1.3) * 0.5 + Math.sin(x * 0.63 - y * 2.1 + 1.7) * 0.3 + Math.sin(x * 3.9 + y * 3.3 + 4.1) * 0.2;
     let budget = 200;   // flame sprites per frame for the whole wall (flipbook flames: fewer, each a whole tongue)
@@ -453,15 +453,22 @@ export class Corruption {
       }
     }
     if (gp) gp.forceRed = null;
-    // light: up to three flickering sources on the burning stretch nearest the camera, spread apart
-    lit.sort((a, b) => a.d - b.d);
-    let li = 0; const used = [];
-    for (const q of lit) {
-      if (li >= this.wallLights.length) break;
-      if (used.some((u) => u.distanceTo(q.p) < 4.5)) continue;
-      const L = this.wallLights[li++]; used.push(q.p);
+    // light (00:55: lights jumped as the camera moved - the nearest-to-camera pick changed every frame): the lights live on
+    // FIXED anchor points of the wall (one every ~4.5 m along the rift), chosen near the camera with hysteresis; a light
+    // that has to move fades out where it is and only then reappears on its new anchor (fades in). Never teleports.
+    const anc = lit.filter((q) => q.anchor).sort((a, b) => a.d - b.d), NL = this.wallLights.length;
+    const want = []; for (const q of anc) { if (want.length >= NL) break; if (want.some((w) => w.p.distanceTo(q.p) < 4.5)) continue; want.push(q); }
+    const keepRank = new Set(anc.slice(0, NL + 3));   // hysteresis: a lit anchor stays while it is among the nearest few
+    const taken = new Set();
+    for (const L of this.wallLights) { const S = L.userData; if (S.q && keepRank.has(S.q) && S.q.env > 0.02) taken.add(S.q); }
+    for (const L of this.wallLights) {
+      const S = L.userData; S.k = S.k || 0;
+      const keep = S.q && taken.has(S.q);
+      if (!keep && S.k < 0.02) { S.q = null; const nq = want.find((q) => !taken.has(q)) || null; if (nq) { S.q = nq; taken.add(nq); } }
+      S.k += ((S.q && taken.has(S.q) ? 1 : 0) - S.k) * Math.min(1, dt * 5);
+      const q = S.q; if (!q) continue;
       const fl = 0.75 + 0.25 * Math.sin(T * 23 + q.seed) * Math.sin(T * 9.3 + q.seed * 2.0);
-      if (q.red) L.color.set(0xff220a); else L.color.set(GHOST_LIGHT); L.position.copy(q.p).y += 0.7; L.intensity = (q.red ? 26 : 12) * q.env * fl;   // (bone: the ghostflame wall glows less - no teal wash over the scene) L.distance = 8;
+      if (q.red) L.color.set(0xff220a); else L.color.set(GHOST_LIGHT); L.position.copy(q.p).y += 0.7; L.intensity = (q.red ? 26 : 12) * (q.env || 0) * fl * S.k;   // (bone: the ghostflame wall glows less - no teal wash over the scene)
     }
   }
   // (puffballs retired) -> streaming filament mass

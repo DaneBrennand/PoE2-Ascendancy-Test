@@ -738,8 +738,8 @@ export class Player {
         const [t0, t1, dist, e] = seg; const p = EASE[e || 'lin'](Math.min(1, Math.max(0, (a.t - t0) / (t1 - t0))));
         const dp = p - a.travelP[i]; a.travelP[i] = p;
         if (dp !== 0) {
-          let d = dist;
-          if (this.lock && dist > 2 && !mv.roll && !mv.backstep) { const td = Math.hypot(this.lock.pos.x - this.pos.x, this.lock.pos.z - this.pos.z) - 1.0; d = Math.min(dist, Math.max(0.3, td)); }
+          let d = dist * (this.human && mv.humanTravel ? mv.humanTravel : 1);   // (01:01) human Readied Dash: half the distance
+          if (this.lock && dist > 2 && !mv.roll && !mv.backstep) { const td = Math.hypot(this.lock.pos.x - this.pos.x, this.lock.pos.z - this.pos.z) - 1.0; d = Math.min(d, Math.max(0.3, td)); }
           this.moveBy(a.dir.x * d * dp, a.dir.z * d * dp);
           this.travelFrame.x += a.dir.x * d * dp; this.travelFrame.z += a.dir.z * d * dp;
         }
@@ -863,8 +863,9 @@ export class Player {
     }
     if (mv.waves) {   // [time, scale, power] - energy waves released on specific swings
       a.wavesDone = a.wavesDone || new Set();
-      mv.waves.forEach(([t, sc, pw, bi], i) => {
+      mv.waves.forEach(([t, sc, pw, bi, only], i) => {
         if (a.wavesDone.has(i) || a.t < t) return;
+        if (only === 'bz' && !this.berserk) return;   // (a Berserk-only release)
         if (mv.segments && mv.segments.findIndex((e) => t < e) > a.seg) return;   // that swing wasn't pressed
         a.wavesDone.add(i);
         if (this.human) { /* (user 13:34: no swing-gust wind particles on ordinary human swings - wind only on the big blast attacks) */ this.input.rumble(0.45, 0.35, 110); return; }   // vanilla: no energy wave

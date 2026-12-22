@@ -180,7 +180,7 @@ const BZ_FLASH = new THREE.Vector3(0.6, 0.02, 0.015);       // Berserk: blood re
 // (20:29) Berserk: the FIRST R2 (heavy) swing of both stances (*/dash_skill, segment 1 - it had no release) and the twin
 // blades' running heavy (dual/sprint_heavy, the same 'engage' thrust as gs/sprint_heavy, replacing its wave slice) fire it too.
 // value = the ignition (move time): FIRE for the 'engage' thrusts; the dash_skill first swing ignites as its blades come through to the front (PC trace bzfix_beam_2: tip reach crosses 0 at ~0.46 / 0.48, peaks 0.53 / 0.59).
-export const BZ_LANCE = new Map([['dual/leap', 0.62], ['gs/sprint_heavy', 0.62], ['dual/sprint_heavy', 0.62], ['dual/dash_skill', 0.47], ['gs/dash_skill', 0.49]]);
+export const BZ_LANCE = new Map([['dual/leap', 0.62], ['gs/sprint_heavy', 0.62], ['dual/sprint_heavy', 0.62]]);   // (00:57: the standing heavy (dash_skill) no longer fires a beam in Berserk - both its slashes send waves)
 export const lanceFire = (player, a) => (player.berserk && BZ_LANCE.get(a.key)) || 0.62;   // move-time ignition of this move's beam
 // (22:06) bone form: Lunging Strike and the running heavy of both stances (*/sprint_heavy) fire the (ghostflame) lance
 export const lanceMove = (player, a) => !!a && !player.human && (player.berserk ? BZ_LANCE.has(a.key) : /\/(leap|sprint_heavy)$/.test(a.key));

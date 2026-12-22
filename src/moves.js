@@ -48,7 +48,7 @@ export const MOVES = {
     travel: [[0.3, 0.85, 5.5, 'out']], cancel: { attack: 1.25, dodge: 1.15, move: 1.35, swap: 1.25 }, track: [0, 0.35, 480], hits: [[0.7, 0.9]], dmg: 2.2, shake: 0.5, skill: true },
   'dual/dash_skill': { runSkip: 0.26, clip: 'dash', warp: [[0, 2.0], [0.42, 1.35], [0.66, 1.6], [1.38, 1.4], [1.8, 1.6]], blendIn: 0.06, blendOut: 0.28, end: 1.98,
     travel: [[0.35, 0.62, 3.6, 'out'], [1.5, 1.72, 2.4, 'out']], segments: [0.8, 1.98], segJump: [1.38],
-    cancel: { attack: 0.72, dodge: 0.68, move: 0.8, swap: 0.75 }, track: [0, 0.35, 720], hits: [[0.48, 0.62], [1.6, 1.75]], dmg: 1.8, skill: true , waves: [[1.62, 0.9, 1.0]] },
+    cancel: { attack: 0.72, dodge: 0.68, move: 0.8, swap: 0.75 }, track: [0, 0.35, 720], hits: [[0.48, 0.62], [1.6, 1.75]], dmg: 1.8, skill: true , waves: [[0.5, 0.9, 1.0, undefined, 'bz'], [1.62, 0.9, 1.0]] },
   // weapon swap: a fast, punchy procedural upper-body move between the two stances' grips (player.js morphSwap).
   // gs -> dual: the greatsword is RIPPED apart: hands tear outward with an overshoot and the twin blades come out of it
   'dual/swap': { clip: 'idle', rate: 1, blendIn: 0.04, blendOut: 0.16, end: 0.44, lower: true, upperOnly: true, turn: true, morphSwap: { from: 'gs', to: 'dual', kind: 'rip' },
@@ -59,7 +59,7 @@ export const MOVES = {
   // Readied attacks start and end in the stance pose and drop back into the stance (with a follow-up window).
   'dual/stance': { clip: 'stance_loop', blendIn: 0.14, blendOut: 0.25, loop: true, lower: true, turn: true, slowWalk: 1.7, stanceHold: true },
   'dual/r_dash': { clip: 'dash_ready', warp: [[0, 1.6], [0.35, 1.2], [0.65, 1.5]], blendIn: 0.06, blendOut: 0.2, end: 1.15,
-    travel: [[0.33, 0.5, 9.5, 'outSoft']], streak: true, cancel: { attack: 0.85, dodge: 0.7, move: 0.95, swap: 0.85 }, track: [0, 0.35, 540], hits: [[0.44, 0.62]], dmg: 2, shake: 0.7, hitstop: 0.06, toStance: true },
+    travel: [[0.33, 0.5, 9.5, 'outSoft']], humanTravel: 0.5, streak: true, cancel: { attack: 0.85, dodge: 0.7, move: 0.95, swap: 0.85 }, track: [0, 0.35, 540], hits: [[0.44, 0.62]], dmg: 2, shake: 0.7, hitstop: 0.06, toStance: true },
   'dual/r_lacerate': { clip: 'r_lacerate', warp: [[0, 1.9], [0.55, 1.25], [1.1, 1.7]], blendIn: 0.06, blendOut: 0.22, end: 1.5,
     travel: [[0.55, 0.9, 1.4, 'out']], cancel: { attack: 1.15, dodge: 1.0, move: 1.3, swap: 1.15 }, track: [0, 0.55, 600],
     hits: [[0.62, 1.05]], dmg: 2.4, shake: 0.4, toStance: true , waves: [[0.68, 1.05, 1.1, 0], [0.93, 1.05, 1.1, 1]] },
@@ -67,7 +67,7 @@ export const MOVES = {
     ik: 'plant', cancel: { attack: 0.85, dodge: 0.75, move: 1.0, swap: 0.85 }, hits: [[0.25, 0.6]], dmg: 2.8, shake: 0.5 , waves: [[0.27, 1.0, 1.0]] },
   'gs/stance': { clip: 'stance_loop', blendIn: 0.14, blendOut: 0.25, loop: true, lower: true, turn: true, slowWalk: 1.7, stanceHold: true },
   'gs/r_dash': { clip: 'dash_ready', warp: [[0, 1.7], [0.35, 1.2], [0.65, 1.5]], blendIn: 0.06, blendOut: 0.2, end: 1.15,
-    travel: [[0.33, 0.5, 9.5, 'outSoft']], streak: true, cancel: { attack: 0.85, dodge: 0.7, move: 0.95, swap: 0.85 }, track: [0, 0.35, 540], hits: [[0.44, 0.62]], dmg: 2, shake: 0.7, hitstop: 0.06, toStance: true },
+    travel: [[0.33, 0.5, 9.5, 'outSoft']], humanTravel: 0.5, streak: true, cancel: { attack: 0.85, dodge: 0.7, move: 0.95, swap: 0.85 }, track: [0, 0.35, 540], hits: [[0.44, 0.62]], dmg: 2, shake: 0.7, hitstop: 0.06, toStance: true },
   'gs/r_lacerate': { clip: 'r_lacerate', warp: [[0, 1.9], [0.55, 1.25], [1.1, 1.7]], blendIn: 0.06, blendOut: 0.22, end: 1.5,
     travel: [[0.55, 0.9, 1.4, 'out']], cancel: { attack: 1.15, dodge: 1.0, move: 1.3, swap: 1.15 }, track: [0, 0.55, 600],
     hits: [[0.62, 1.05]], dmg: 2.4, shake: 0.4, toStance: true , waves: [[0.64, 1.1, 1.1]] },
@@ -104,7 +104,7 @@ export const MOVES = {
     hits: [[1.05, 1.32]], wave: 1.22, dmg: 3, shake: 0.5, plantAt: 2.1, carry: true, ik: 'air', skill: true },
   'gs/dash_skill': { runSkip: 0.26, clip: 'dash', warp: [[0, 2.0], [0.42, 1.35], [0.66, 1.6], [1.38, 1.4], [1.8, 1.6]], blendIn: 0.06, blendOut: 0.28, end: 1.98,
     travel: [[0.35, 0.62, 3.6, 'out'], [1.5, 1.72, 2.4, 'out']], segments: [0.8, 1.98], segJump: [1.38],
-    cancel: { attack: 0.72, dodge: 0.68, move: 0.8, swap: 0.75 }, track: [0, 0.35, 720], hits: [[0.48, 0.62], [1.6, 1.75]], dmg: 1.8, skill: true , waves: [[1.62, 0.9, 1.0]] },
+    cancel: { attack: 0.72, dodge: 0.68, move: 0.8, swap: 0.75 }, track: [0, 0.35, 720], hits: [[0.48, 0.62], [1.6, 1.75]], dmg: 1.8, skill: true , waves: [[0.5, 0.9, 1.0, undefined, 'bz'], [1.62, 0.9, 1.0]] },
   'gs/leap': { clip: 'engage', warp: [[0, 1.8], [0.35, 1.3], [0.9, 1.7]], blendIn: 0.08, blendOut: 0.3, end: 1.5,
     travel: [[0.3, 0.85, 5.2, 'out']], cancel: { attack: 1.25, dodge: 1.15, move: 1.35, swap: 1.25 }, track: [0, 0.35, 480], hits: [[0.7, 0.9]], dmg: 3, shake: 0.6, skill: true },
   // weapon swap: a fast, punchy procedural upper-body move between the two stances' grips (player.js morphSwap).
