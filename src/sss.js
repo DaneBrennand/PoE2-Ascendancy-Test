@@ -55,10 +55,26 @@ const BLUR_FS = /* glsl */`
     vec3 o = acc / wsum; gl_FragColor = fin4(vec4(o, c.a)) ? vec4(o, c.a) : vec4(c.rgb, c.a);
   }`;
 const COMP_FS = /* glsl */`
-  uniform sampler2D tScene, tD, tB; uniform float uStrength; varying vec2 vUv;
+  uniform sampler2D tScene, tD, tB; uniform float uStrength; uniform vec2 uTexel; varying vec2 vUv;
   bool fin4(vec4 v){ return !any(bvec4(v.x != v.x, v.y != v.y, v.z != v.z, v.w != v.w)) && all(lessThan(abs(v), vec4(6e4))); }
+  #ifdef NANFIX
+  // (perf) main.js's early NaN-kill pass folded in here (this composite is the first reader of the scene colour): the
+  // exact same repair - finite pixels clamped >= 0, overflow kept bright, NaN rebuilt from finite neighbours
+  bool isnan4(vec4 c){ return any(bvec4(c.r != c.r, c.g != c.g, c.b != c.b, c.a != c.a)); }
+  vec4 sceneAt(vec2 uv){ vec4 c = texture2D(tScene, uv);
+    if (!(isnan4(c) || any(greaterThan(abs(c.rgb), vec3(6e4))))) return max(c, vec4(0.0));
+    if (!isnan4(c)) return vec4(clamp(c.rgb, vec3(0.0), vec3(3e4)), 1.0);
+    vec4 acc = vec4(0.0); float n = 0.0;
+    for (int r = 0; r < 4; r++) { float rad = r == 0 ? 1.5 : r == 1 ? 4.0 : r == 2 ? 10.0 : 24.0;
+      for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { if (x == 0 && y == 0) continue;
+        vec4 q = textureLod(tScene, uv + vec2(float(x), float(y)) * uTexel * rad, 0.0); if (!isnan4(q)) { acc += clamp(q, vec4(0.0), vec4(3e4)); n += 1.0; } }
+      if (n > 0.0) break; }
+    return n > 0.0 ? acc / n : vec4(0.0, 0.0, 0.0, 1.0); }
+  #else
+  vec4 sceneAt(vec2 uv){ return texture2D(tScene, uv); }
+  #endif
   void main(){
-    vec4 s = texture2D(tScene, vUv); vec4 d = texture2D(tD, vUv); vec3 b = texture2D(tB, vUv).rgb;
+    vec4 s = sceneAt(vUv); vec4 d = texture2D(tD, vUv); vec3 b = texture2D(tB, vUv).rgb;
     if (!fin4(d) || !fin4(vec4(b, 1.0))) { gl_FragColor = s; return; }   // never composite an invalid scatter sample
     float amt = clamp((abs(d.a) - 0.02) / 0.98, 0.0, 1.0) * step(0.01, abs(d.a));
     vec3 add = b - d.rgb;
@@ -90,7 +106,7 @@ export class SSSPass extends Pass {
     const bu = () => ({ tD: { value: null }, tDepth: { value: this.dRT.depthTexture }, uDir: { value: new THREE.Vector2() }, uRes: { value: new THREE.Vector2() },
       uNear: { value: 0.05 }, uFar: { value: 600 }, uProjY: { value: 1 }, uDist: { value: this.distance }, uTail: { value: tail } });
     this.blur = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: bu(), vertexShader: QUAD_VS, fragmentShader: BLUR_FS }));
-    this.comp = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: { tScene: { value: null }, tD: { value: null }, tB: { value: null }, uStrength: { value: strength } }, vertexShader: QUAD_VS, fragmentShader: COMP_FS }));
+    this.comp = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: { tScene: { value: null }, tD: { value: null }, tB: { value: null }, uStrength: { value: strength }, uTexel: { value: new THREE.Vector2() } }, vertexShader: QUAD_VS, fragmentShader: COMP_FS }));
     this._swap = []; this._cc = new THREE.Color();
   }
   setSize(w, h) { this.dRT.setSize(Math.max(4, w), Math.max(4, h)); for (const rt of [this.hRT, this.vRT]) rt.setSize(Math.max(4, w >> 1), Math.max(4, h >> 1)); }   // blur at half res (it is a wide blur anyway)
@@ -130,7 +146,7 @@ export class SSSPass extends Pass {
     u.tD.value = this.hRT.texture; u.uDir.value.set(0, 1); renderer.setRenderTarget(this.vRT); this.blur.render(renderer);
     // ---- 3. composite: replace the sharp subsurface diffuse with the scattered one
     const c = this.comp.material.uniforms;
-    c.tScene.value = readBuffer.texture; c.tD.value = this.dRT.texture; c.tB.value = this.vRT.texture; c.uStrength.value = this.strength;
+    c.tScene.value = readBuffer.texture; c.uTexel.value.set(1 / readBuffer.width, 1 / readBuffer.height); c.tD.value = this.dRT.texture; c.tB.value = this.vRT.texture; c.uStrength.value = this.strength;
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.comp.render(renderer);
   }
 }

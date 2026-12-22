@@ -313,13 +313,44 @@ const nanKill = new ShaderPass(NANKILL);
 const nanKillEarly = new ShaderPass(NANKILL);   // right after the scene render, before SSS / AO / blur passes
 composer.addPass(nanKill);
 composer.insertPass(nanKillEarly, composer.passes.findIndex((q) => q instanceof RenderPass) + 1);
+// (perf) the SSS composite right after the scene render is the first reader of the scene colour: it does the same
+// repair on its fetch, so the separate full-res early pass (~0.35 ms at 1440p) is dropped. ?nanold: the separate pass.
+if (!params.has('nanold') && composer.passes.indexOf(sssPass) === composer.passes.indexOf(nanKillEarly) + 1) {
+  nanKillEarly.enabled = false; sssPass.comp.material.defines = { NANFIX: '' }; sssPass.comp.material.needsUpdate = true; }
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.4, 0.5, 0.9); composer.addPass(bloom);
-composer.addPass(new OutputPass());
+const outputPass = new OutputPass(); composer.addPass(outputPass);
+// (perf) the tone map + sRGB encode (OutputPass) is folded into the grade below (one full-res HalfFloat read + write less,
+// ~0.35 ms at 1440p): the grade tone-maps each of its three chromatic-aberration taps itself, exactly as OutputPass would
+// have. ?outold: the separate OutputPass.
 // final grade: subtle radial chromatic aberration, smooth vignette, fine grain + dither (no visible ring / banding)
 const gradePass = new ShaderPass({ uniforms: { uThemeRed: { value: 0 }, uGlow0: { value: new THREE.Vector4() }, uGlow1: { value: new THREE.Vector4() }, tDiffuse: { value: null }, uStrength: { value: 0.3 }, uCA: { value: 0.0018 }, uTime: { value: 0 }, uPulse: { value: 0 }, uFlash: { value: 0 },
     tDepth: { value: null }, uNear: { value: 0.05 }, uFar: { value: 600 }, uAspect: { value: 1 }, uEye0: { value: new THREE.Vector4() }, uEye1: { value: new THREE.Vector4() }, uEyeBurst: { value: 0 }, uEyeCore: { value: 1 }, uEyeLen: { value: 1 }, uEyeCyan: { value: 0 }, uEyeReady: { value: 0 }, uEyeSize: { value: 0.06 }, uDark: { value: 0 }, uBurst: { value: new THREE.Vector4() } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
   fragmentShader: `#include <packing>
+    #ifndef TONE_MAPPING
+    #include <tonemapping_pars_fragment>
+    #endif
+    // OutputShader's tone map + transfer (defines mirrored from OutputPass in main.js); identity without FUSED_OUTPUT
+    vec4 outp(vec4 c){
+      #ifdef FUSED_OUTPUT
+        #ifdef AGX_TONE_MAPPING
+          c.rgb = AgXToneMapping(c.rgb);
+        #elif defined( ACES_FILMIC_TONE_MAPPING )
+          c.rgb = ACESFilmicToneMapping(c.rgb);
+        #elif defined( NEUTRAL_TONE_MAPPING )
+          c.rgb = NeutralToneMapping(c.rgb);
+        #elif defined( LINEAR_TONE_MAPPING )
+          c.rgb = LinearToneMapping(c.rgb);
+        #elif defined( REINHARD_TONE_MAPPING )
+          c.rgb = ReinhardToneMapping(c.rgb);
+        #elif defined( CINEON_TONE_MAPPING )
+          c.rgb = CineonToneMapping(c.rgb);
+        #endif
+        #ifdef SRGB_TRANSFER
+          c = sRGBTransferOETF(c);
+        #endif
+      #endif
+      return c; }
     uniform sampler2D tDiffuse; uniform float uStrength; uniform float uCA; uniform float uTime; uniform float uPulse; uniform float uFlash; varying vec2 vUv;
     uniform sampler2D tDepth; uniform float uNear, uFar, uAspect, uEyeBurst, uEyeCore, uEyeLen, uEyeCyan, uEyeReady, uEyeSize, uDark; uniform vec4 uBurst; uniform vec4 uEye0, uEye1;   // eye: xy = screen uv, z = view distance, w = intensity
     float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
@@ -376,7 +407,7 @@ const gradePass = new ShaderPass({ uniforms: { uThemeRed: { value: 0 }, uGlow0: 
       return (vec3(1.0, 0.035, 0.02) * red + vec3(0.0, 0.62, 0.95) * fr) * e.w * vis; }
     vec3 eyeLens(vec4 e){ float vis = eyeVis(e); return uEyeReady > 0.001 ? mix(eyeFlare(e, vis), eyeReady(e, vis), uEyeReady) : eyeFlare(e, vis); }
     void main(){ vec2 d = (vUv - 0.5) * vec2(1.0, 0.82); vec2 off = (vUv - 0.5) * dot(d, d) * uCA * 8.0;
-      vec4 c = texture2D(tDiffuse, vUv); c.r = texture2D(tDiffuse, vUv + off).r; c.b = texture2D(tDiffuse, vUv - off).b;
+      vec4 c = outp(texture2D(tDiffuse, vUv)); c.r = outp(texture2D(tDiffuse, vUv + off)).r; c.b = outp(texture2D(tDiffuse, vUv - off)).b;
       { float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722)); c.rgb = max(mix(vec3(l), c.rgb, 1.18), 0.0); }   // gentle saturation after AgX
       c.rgb += (h(gl_FragCoord.xy + uTime) - 0.5) * 0.018 * (1.0 - dot(c.rgb, vec3(0.33)));
       float v = 1.0 - (uStrength + uPulse * 0.45) * smoothstep(0.0, 1.0, pow(dot(d, d) * 2.2, 1.35));
@@ -397,6 +428,15 @@ const gradePass = new ShaderPass({ uniforms: { uThemeRed: { value: 0 }, uGlow0: 
       }   // lens response happens in the lens: after the scene, unaffected by vignette
       c.rgb += (h(gl_FragCoord.xy) - 0.5) / 255.0; gl_FragColor = c; }` });
 composer.addPass(gradePass);
+if (!params.has('outold')) {   // fold the OutputPass into the grade (same defines OutputPass would build, set once: the renderer's tone mapping is fixed)
+  outputPass.enabled = false;
+  const D = gradePass.material.defines || (gradePass.material.defines = {}); D.FUSED_OUTPUT = '';
+  if (THREE.ColorManagement.getTransfer(renderer.outputColorSpace) === THREE.SRGBTransfer) D.SRGB_TRANSFER = '';
+  D[{ [THREE.AgXToneMapping]: 'AGX_TONE_MAPPING', [THREE.ACESFilmicToneMapping]: 'ACES_FILMIC_TONE_MAPPING', [THREE.NeutralToneMapping]: 'NEUTRAL_TONE_MAPPING', [THREE.LinearToneMapping]: 'LINEAR_TONE_MAPPING',
+    [THREE.ReinhardToneMapping]: 'REINHARD_TONE_MAPPING', [THREE.CineonToneMapping]: 'CINEON_TONE_MAPPING' }[renderer.toneMapping] || 'NO_TONE_MAPPING_'] = '';
+  gradePass.uniforms.toneMappingExposure = { value: renderer.toneMappingExposure };
+  gradePass.material.needsUpdate = true;
+}
 const radialPass = new RadialBurstPass(); composer.addPass(radialPass);   // Berserk ignition: radial blur burst over the whole graded frame (skipped at rest)
 const _radialFocus = new THREE.Vector3();
 // final edge anti-aliasing on the graded image (the scene itself is already 4x MSAA; this catches post / thin-edge aliasing)
