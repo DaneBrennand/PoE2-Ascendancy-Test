@@ -97,7 +97,7 @@ export default async function (T) {
     view(bone('spine_2_jntBnd'), Math.PI, 0.1, 1.9); await sleep(0.3); await cap(p + '_back');
     view(bone('R_clavicle_jntBnd'), Math.PI * 0.75, 0.25, 0.85); await sleep(0.3); await cap(p + '_back_close');
   };
-  await shots('gs');
+  await shots('gs'); lit(); G.scene.add(kl, kt, hemi); await shots('gsLit'); G.scene.remove(kl, kt, hemi);
   ph.exit(); await sleep(0.3); key('KeyF'); await sleep(0.1); key('KeyF', false); await sleep(1.8);
   f = P.facingVec(new THREE.Vector3()); fy = Math.atan2(f.x, f.z); ph.enter(); await sleep(0.4);
   await shots('dual');
