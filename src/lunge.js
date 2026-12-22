@@ -18,7 +18,7 @@
 import * as THREE from 'three';
 import { THEME } from './theme.js';
 
-const FIRE = 0.62, PEAK = 0.7, HOLD = 0.78, OUT = 0.9;   // move time (s): ignite just before the stab lands, hold through it
+const FIRE = 0.62, PEAK = 0.7, HOLD = 0.78, OUT = 0.9, CHARGE = 0.27, LAUNCH = 0.07;   // CHARGE (move time, ~0.2 s): the energy gathering along the blades; LAUNCH (s): the lance shooting out from the tip   // move time (s): ignite just before the stab lands, hold through it
 const REACH = 160, RADIUS = 0.42, DMG = 85;   // thick: both blades drive one lance; reach is effectively unlimited (stops only on a foe or solid geometry)
 const HULL = 1.5;                             // proxy hull radius (m): covers the haze tube and the impact glow
 
@@ -37,7 +37,7 @@ const LANCE_VS = /* glsl */`
 const LANCE_FS = /* glsl */`
   #include <packing>
   uniform sampler2D tDepth; uniform vec2 uScreen; uniform float uNear, uFar, uSharp, uPass;
-  uniform vec3 uA, uB; uniform float uI, uT, uHit, uEnd;
+  uniform vec3 uA, uB; uniform float uI, uT, uHit, uEnd, uFadeIn;
   uniform vec3 uCCore, uCBody, uCHaze, uCFil; uniform float uBz;
   varying vec3 vW;
   float h(vec2 p){ return fract(sin(dot(p, vec2(12.9, 78.2))) * 43758.5); }
@@ -66,7 +66,7 @@ const LANCE_FS = /* glsl */`
     float tc = (b * e - dv) / den, sc = (e - b * dv) / den;   // closest approach: ray param, axis param (m from the source)
     vec3 rv = (ro + rd * tc) - (uA + u * sc); float dd = length(rv);
     float lat = dot(rv, normalize(cross(u, rd)));             // signed lateral offset from the axis, across the screen
-    float ends = smoothstep(-0.06, 0.4, sc) * (1.0 - smoothstep(uEnd, uEnd + 0.35, sc));   // uEnd: L (struck) or a long fade (open air)
+    float ends = smoothstep(-0.06, uFadeIn, sc) * smoothstep(-0.06, uFadeIn * 0.5, sc) * (1.0 - smoothstep(uEnd, uEnd + 0.35, sc));   // uFadeIn: the lance starts back along the blade and fades in toward the tip (no start disc); uEnd: its launched length
     float nearC = smoothstep(0.4, 1.6, tc);                    // never a blob in the lens
     float surge = n(vec2(sc * 0.8 - uT * 34.0, 3.1)) * 0.6 + n(vec2(sc * 2.4 - uT * 58.0, 7.7)) * 0.4;   // frost surges racing down the lance
     float shim = n(vec2(sc * 5.0 - uT * 20.0, lat * 9.0 + 1.3));
@@ -103,7 +103,7 @@ const LANCE_FS = /* glsl */`
     float hv = uBz * smoothstep(-0.04, 0.12, tS - tc) * smoothstep(0.3, 0.9, sc) * smoothstep(0.45, 0.22, dd);
     hel *= hv; helF = min(helF * hv, 1.0);
     float hitG = ball(uB, 0.26, ro, rd, tS) * uHit, hitC = ball(uB, 0.07, ro, rd, tS) * uHit * (1.0 - 0.55 * uBz);   // (Berserk: the strike point never blooms to white)
-    float srcG = ball(uA, 0.1, ro, rd, tS);
+    float srcG = 0.0;   // (no glow ball at the source: the lance grows out of the blade)
     float flick = 0.85 + 0.15 * sin(uT * 47.0) * sin(uT * 23.0);
     vec3 col;
     if (uSharp > 0.5) {   // full resolution: the crisp parts
@@ -126,7 +126,7 @@ export class FrostLance {
   constructor(scene, fieldScene, gp) {
     this.gp = gp; this.pal = PAL;
     const G = gp ? gp.mat.uniforms : { tDepth: { value: null }, uScreen: { value: new THREE.Vector2(1, 1) }, uNear: { value: 0.05 }, uFar: { value: 600 }, uSharp: { value: 0 } };
-    this.U = { uReady: THEME.uReady, uBz: { value: 0 }, uA: { value: new THREE.Vector3() }, uB: { value: new THREE.Vector3() }, uW: { value: RADIUS * 0.9 }, uI: { value: 0 }, uT: { value: 0 }, uOn: { value: 0 }, uHit: { value: 0 }, uEnd: { value: 1 }, uPass: { value: 1 },
+    this.U = { uReady: THEME.uReady, uBz: { value: 0 }, uA: { value: new THREE.Vector3() }, uB: { value: new THREE.Vector3() }, uW: { value: RADIUS * 0.9 }, uI: { value: 0 }, uT: { value: 0 }, uOn: { value: 0 }, uHit: { value: 0 }, uEnd: { value: 1 }, uFadeIn: { value: 0.4 }, uPass: { value: 1 },
       tDepth: G.tDepth, uScreen: G.uScreen, uNear: G.uNear, uFar: G.uFar, uSharp: G.uSharp,   // shared with the particle field: its depth, target size and pass
       uCCore: { value: new THREE.Vector3().fromArray(PAL.core) }, uCBody: { value: new THREE.Vector3().fromArray(PAL.body) }, uCHaze: { value: new THREE.Vector3().fromArray(PAL.haze) }, uCFil: { value: new THREE.Vector3().fromArray(PAL.fil) } };
     this.mat = new THREE.ShaderMaterial({ uniforms: this.U, vertexShader: LANCE_VS, fragmentShader: LANCE_FS, transparent: true, depthTest: false, depthWrite: false, side: THREE.BackSide,
@@ -145,12 +145,13 @@ export class FrostLance {
     U.uCCore.value.fromArray(P.core); U.uCBody.value.fromArray(P.body); U.uCHaze.value.fromArray(P.haze); U.uCFil.value.fromArray(P.fil); U.uBz.value = P.bz;
     this.light.color.setHex(P.light); this.hitLight.color.setHex(P.light);
   }
-  set(from, to, I, t, { hit = 0, open = false } = {}) {
+  set(from, to, I, t, { hit = 0, open = false, back = 0, grow = 1 } = {}) {   // back: m of the lance laid along the blade behind 'from'; grow: launch 0..1
     const on = I > 0.002; this.U.uOn.value = on ? 1 : 0; this.U.uI.value = on ? I : 0;
     if (!on) { this.light.intensity = 0; this.hitLight.intensity = 0; return; }
     const L = from.distanceTo(to);
     this.U.uA.value.copy(from); this.U.uB.value.copy(to); this.U.uT.value = t; this.U.uHit.value = hit;
-    this.U.uEnd.value = open ? L * 0.55 : L;   // open air: the lance thins away into the distance; struck: it runs into the surface
+    this.U.uFadeIn.value = Math.max(0.4, back + 0.12);
+    this.U.uEnd.value = back + (open ? (L - back) * 0.55 : L - back) * grow;   // open air: the lance thins away into the distance; struck: it runs into the surface. It shoots out from the tip over the launch
     this.light.position.copy(from).lerp(to, Math.min(0.25, 3 / Math.max(L, 1e-3))); this.light.intensity = 5 * I;
     this.hitLight.position.copy(to).addScaledVector(this.U.uA.value.clone().sub(to).normalize(), 0.35);   // just off the struck face this.hitLight.intensity = 3 * I * hit * (0.85 + 0.15 * Math.sin(t * 37));
   }
@@ -160,21 +161,25 @@ const R = (s = 1) => (Math.random() * 2 - 1) * s;
 const FROST_FLASH = new THREE.Vector3(0.12, 0.55, 0.62);   // the impact's instant flash: frost cyan, moderate (was a near-white 0.35 / 1.25 / 1.4)
 const BZ_FLASH = new THREE.Vector3(0.6, 0.02, 0.015);       // Berserk: blood red, moderate
 // the beam fires on Lunging Strike in bone form (either stance) and, in Berserk, on the twin blades' Lunging Strike
-export const lanceMove = (player, a) => !!a && /\/leap$/.test(a.key) && !player.human && (!player.berserk || a.key === 'dual/leap');
+// (17:42) Berserk greatsword: its running heavy attack (gs/sprint_heavy, the same forward thrust on the 'engage' clip) fires the
+// red beam too, instead of its wave slice
+export const BZ_LANCE = new Set(['dual/leap', 'gs/sprint_heavy']);
+export const lanceMove = (player, a) => !!a && !player.human && (player.berserk ? BZ_LANCE.has(a.key) : /\/leap$/.test(a.key));
 export class LungeBeam {
   constructor(scene, gp, fieldScene = null) {
     this.beam = new FrostLance(scene, fieldScene, gp); this.gp = gp;
     this.from = new THREE.Vector3(); this.to = new THREE.Vector3(); this.dir = new THREE.Vector3(0, 0, 1);
-    this.I = 0; this.act = null; this._v = new THREE.Vector3(); this._q = new THREE.Vector3(); this._p = new THREE.Vector3(); this._j = new THREE.Vector3(); this._u = new THREE.Vector3();
+    this.I = 0; this.act = null; this._v = new THREE.Vector3(); this._q = new THREE.Vector3(); this._p = new THREE.Vector3(); this._j = new THREE.Vector3(); this._u = new THREE.Vector3(); this._s = new THREE.Vector3(); this._bd = new THREE.Vector3();
   }
   update(player, dt, time) {
     const a = player.action;
     const live = lanceMove(player, a) && a.t >= FIRE && a.t < OUT;   // human form: a plain lunge (physical thrust trail only)
     if (live && this.act !== a) {   // ignition: lock the aim to where the stab points
       this.act = a; this.hit = new Set(); this.dir.copy(player.facingVec()).setY(0).normalize(); this.aim = null; this.blasted = false;
-      this.bz = !!player.berserk; this.beam.setForm(this.bz);
+      this.bz = !!player.berserk; this.beam.setForm(this.bz); this.grow = 0;
       player.fx.addShake(0.3); player.fx.post.flash = Math.max(player.fx.post.flash || 0, 0.04); player.input.rumble(0.5, 0.8, 260);
     }
+    this.charge(player, a, dt);
     const want = live ? (a.t < PEAK ? THREE.MathUtils.smoothstep(a.t, FIRE, PEAK) : 1 - THREE.MathUtils.smoothstep(a.t, HOLD, OUT)) : 0;
     this.I += (want - this.I) * Math.min(1, dt * (want > this.I ? 30 : 24));
     if (this.I < 0.003) { this.I = 0; this.beam.set(this.from, this.from, 0, time); if (!live) this.act = null; return; }
@@ -200,13 +205,16 @@ export class LungeBeam {
     }
     this.to.copy(this.from).addScaledVector(this.dir, L);
     const impact = struck || wall;
-    this.beam.set(this.from, this.to, this.I * 0.95, time, { hit: impact ? 1 : 0, open: !impact });
-    if (struck && this.I > 0.5 && this.act && !this.hit.has(struck)) {
+    // the lance lies back along the blade (fading in toward the tip) and shoots out from the tip over LAUNCH s
+    this.grow = Math.min(1, (this.grow ?? 1) + dt / LAUNCH); const grown = this.grow >= 1;
+    const back = this.bladeLen(player) * 0.85, start = this._s.copy(this.from).addScaledVector(this.dir, -back);
+    this.beam.set(start, this.to, this.I * 0.95, time, { hit: impact && grown ? 1 : 0, open: !impact, back, grow: this.grow });
+    if (struck && grown && this.I > 0.5 && this.act && !this.hit.has(struck)) {
       this.hit.add(struck); player.world.hitTarget(struck, DMG, this.to.clone(), 'beam', player);
       struck.flash = 1.4; player.fx.hitstop = Math.max(player.fx.hitstop, 0.05); player.input.rumble(0.8, 1, 180);
     }
     // the detonation: once per cast, where the lance first strikes something
-    if (impact && this.I > 0.5 && !this.blasted) { this.blasted = true; this.detonate(player, this.to.clone(), struck); }
+    if (impact && grown && this.I > 0.5 && !this.blasted) { this.blasted = true; this.detonate(player, this.to.clone(), struck); }
     this.stream(dt, L, impact);
   }
   // frost detonation at p (on the foe's body or the struck surface) + a frozen crater mark. (_detonating: the marks
@@ -238,6 +246,25 @@ export class LungeBeam {
     for (let i = 0; i < 220; i++) {   // rime glitter thrown out, settling and twinkling
       const v = this._j.set(R(), R() * 0.8 + 0.35, R()).normalize().multiplyScalar(1.2 + Math.random() * 3.2).addScaledVector(n, 1.2);
       gp.emit(p.clone().add(this._u.set(R(0.2), R(0.2), R(0.2))), v.clone(), 0.9 + Math.random() * 1.1, 21, 0.003 + Math.random() * 0.003);
+    }
+  }
+  bladeLen(player) { const W = player.weapons; return W.stance === 'dual' ? (W.baseTier >= 1 ? 1.42 : 1.16) - 0.12 : W.gsLen(W.tier) - 0.15; }
+  // the charge: before the release the beam's energy gathers ALONG each blade, a front of fine points (frost cyan / Berserk
+  // red) travelling grip -> tip over ~0.2 s and streaming off toward the tip, where the lance then launches
+  charge(player, a, dt) {
+    const gp = this.gp; if (!gp || dt <= 0 || !lanceMove(player, a) || a.t < FIRE - CHARGE || a.t > FIRE + 0.03) return;
+    const pr = Math.min(1, (a.t - (FIRE - CHARGE)) / CHARGE), kind = player.berserk ? 23.4 : 23.45, bd = this._bd;
+    for (const b of player.weapons.bladeSamples(2)) {
+      const base = b.pts[0], tip = b.pts[1]; bd.subVectors(tip, base); const len = bd.length(); if (len < 1e-3) continue; bd.divideScalar(len);
+      const lt = (this._lastTip || (this._lastTip = {}))[b.key], bv = this._bv || (this._bv = new THREE.Vector3());   // the blade's own velocity (the lunge carries it 4-5 m forward): the charge rides the blade instead of being left behind
+      if (lt && lt.a === a) bv.subVectors(base, lt.p).divideScalar(dt); else bv.set(0, 0, 0);
+      this._lastTip[b.key] = { a, p: base.clone() };
+      for (let i = 0, n = Math.min(1500, Math.floor(dt * 45000 * (0.4 + 0.6 * pr) + Math.random())); i < n; i++) {
+        const u = Math.max(0, pr * (1 - Math.pow(Math.random(), 1.8) * 0.9)), j = this._j.set(R(), R(), R()).multiplyScalar(0.018);
+        const p = this._p.copy(base).addScaledVector(bd, u * len).add(j);
+        const v = this._u.copy(bd).multiplyScalar(1.2 + 3.5 * u).addScaledVector(j, 6).addScaledVector(bv, 0.9);
+        gp.emit(p, v, 0.1 + Math.random() * 0.16, kind, 0.0011 + Math.random() * 0.0008);
+      }
     }
   }
   // Berserk detonation: red flow filaments flung out in curling strands, dark tendrils coiling off, embers + crackle
@@ -286,15 +313,15 @@ export class LungeBeam {
   stream(dt, L, impact) {
     const gp = this.gp; if (!gp || dt <= 0) return;
     if (this.bz) return this.streamBz(dt, L, impact);
-    const RD = 0;   // (17:53 user: cotton-ball blood wake disabled until the fine-point stream version lands)
+    const RD = THEME.uReady.value;   // (fine-point stream version: soft AA points + per-particle motion blur)
     if (RD > 0.01) {   // Berserk ready: a deep-red smoky blood wake coiling along and behind the frost lance (an addition - the lance stays frost)
       const d = this.dir, Lv = Math.min(L, 45), e1 = this._e1 || (this._e1 = new THREE.Vector3()), e2 = this._e2 || (this._e2 = new THREE.Vector3());
       e1.set(-d.z, 0, d.x).normalize(); e2.crossVectors(d, e1); const sw = this.swirl = (this.swirl || 0) + dt * 6.0;
-      for (let i = 0, n = Math.floor(dt * 14000 * RD * this.I * Math.min(2, Math.max(0.6, Lv / 15)) + Math.random()); i < n; i++) {
-        const s = Math.pow(Math.random(), 1.3) * Lv, ang = s * 1.6 + sw + (i & 1) * Math.PI + R(0.5), r = 0.16 + Math.random() * 0.2, c = Math.cos(ang), sn = Math.sin(ang);
+      for (let i = 0, n = Math.min(2600, Math.floor(dt * 90000 * RD * this.I * Math.min(2, Math.max(0.6, Lv / 15)) + Math.random())); i < n; i++) {   // very fine points on two counter-wound coils; the nested flow pulls them into ribbons
+        const s = Math.pow(Math.random(), 1.2) * Lv, st = i & 1, ang = (st ? 1 : -1) * (s * 1.6 + sw) + st * Math.PI + R(0.25), r = 0.14 + Math.random() * 0.1, c = Math.cos(ang), sn = Math.sin(ang);
         const p = this._p.copy(this.from).addScaledVector(d, s).addScaledVector(e1, c * r).addScaledVector(e2, sn * r);
-        const v = this._u.copy(e1).multiplyScalar(-sn * 0.5).addScaledVector(e2, c * 0.5).addScaledVector(d, -0.3 - Math.random() * 0.5).addScaledVector(e1, c * 0.2).addScaledVector(e2, sn * 0.2);
-        this.gp.emit(p, v, 0.5 + Math.random() * 0.45, 23.4, 0.022 + Math.random() * 0.02);
+        const v = this._u.copy(e1).multiplyScalar(-sn).addScaledVector(e2, c).multiplyScalar((st ? 1 : -1) * 0.7).addScaledVector(d, -0.4 - Math.random() * 0.4).addScaledVector(e1, c * 0.25).addScaledVector(e2, sn * 0.25);
+        this.gp.emit(p, v, 0.6 + Math.random() * 0.4, 23.4, 0.0011 + Math.random() * 0.0009);
       }
     }
     const I = this.I, d = this.dir, from = this.from, Lv = Math.min(L, 45);
