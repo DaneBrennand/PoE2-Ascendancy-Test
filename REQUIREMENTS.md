@@ -740,3 +740,5 @@ UI
 - ❌ (20:15) Arms stay longer (~6–9 s) and disintegrate when they go: patchy burn front with fine particles emitted from the arm surface (embers/ash drifting up), glowing edge — crumbling, not just fading. (branch gsarms)
 - (20:25/20:26) User: ghostflame swing look is pretty good now; slightly too large — strand extension max ~75 cm (was up to 1.2 m). (branch ghostfx)
 - ✅ (20:27) User approved the ghostflame swing method/look. Roll out to all remaining bone ghostflame skills (cells 2,3,4,5,7,8,9,10,11,12). (branch ghostfx)
+- ❌ (20:29) Berserk: the first R2 (heavy) attack of greatsword and dual swords should fire the red beam; dual-sword running attack in Berserk should fire the beam. (branch bzfix)
+- ❌ (20:29) Jump: feet awkwardly re-position backwards then forwards — smooth to one clean plant. (branch bzfix)
