@@ -73,11 +73,11 @@ export default async function (T) {
       recP++; oc.convertToBlob({ type: 'image/jpeg', quality: 0.85 }).then((b) => fetch(`/cap?run=${encodeURIComponent(run)}&name=r_${String(n).padStart(5, '0')}.jpg`, { method: 'POST', body: b })).then(() => recOk++, (e) => { recErr++; recE = String(e); }); }
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
     const t = performance.now(); fts.push(+(t - lastT).toFixed(1)); lastT = t; };
-  const VID = QS.get('vid') === '1'; let mr = null; const chunks = [];
+  const VID = QS.get('vid') === '1'; let mr = null, wF = 0; const chunks = [];
   if (VID) { const cs = G.renderer.domElement.captureStream(0); const track = cs.getVideoTracks()[0];
     G.__reqFrame = () => track.requestFrame && track.requestFrame();
     const mt = ['video/webm;codecs=vp8', 'video/webm;codecs=vp9', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t));
-    mr = new MediaRecorder(cs, { mimeType: mt, videoBitsPerSecond: +(QS.get('mbps') || 60) * 1e6 }); mr.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); }; mr.start(1000); await log('recording', mt); }
+    mr = new MediaRecorder(cs, { mimeType: mt, videoBitsPerSecond: +(QS.get('mbps') || 60) * 1e6 }); mr.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); }; mr.start(1000); window.__afterRender = () => { G.__reqFrame(); wF++; }; await log('recording', mt); }
   // WARM-UP (&warm=N seconds): varied play through the real inputs before the spam - weapon swaps (also mid-action),
   // light / heavy chains, sword arts (E + click), jumps, lock-on, Berserk off / on - to build up whatever state the
   // user had when the glitch showed
@@ -125,7 +125,7 @@ export default async function (T) {
   { const L = G.skirt && G.skirt.layering; await log('layering corrections', L && L.nMoved, 'skipped (near-singular)', L && L.nSkipped); }
   await log('afterimage bad bone frames', aiBad.length, JSON.stringify(aiBad.slice(0, 30)));
   if (REC) { for (let i = 0; i < 100 && recOk + recErr < recP; i++) await sleep(0.2); await log('rec posted', recP, 'ok', recOk, 'err', recErr, recE.slice(0, 400)); }
-  if (VID) { await new Promise((r) => { mr.onstop = r; mr.stop(); }); const blob = new Blob(chunks, { type: 'video/webm' }); await fetch(`/cap?run=${encodeURIComponent(run)}&name=run.webm`, { method: 'POST', body: blob }); await log('video bytes', blob.size, 'frames requested', nF); }
+  if (VID) { await new Promise((r) => { mr.onstop = r; mr.stop(); }); const blob = new Blob(chunks, { type: 'video/webm' }); await fetch(`/cap?run=${encodeURIComponent(run)}&name=run.webm`, { method: 'POST', body: blob }); await log('video bytes', blob.size, 'frames requested', nF, '+ warm-up', wF); }
   if (REC || NOSCAN || VID) { const ft = fts.slice().sort((a, b) => a - b); await log('frame ms p50', ft[ft.length >> 1], 'p95', ft[Math.floor(ft.length * 0.95)], 'max', ft[ft.length - 1]); }
   for (const f of flagged.slice(0, 80)) await log('flag', f[0], JSON.stringify(f[1]));
   await sleep(1.5);
