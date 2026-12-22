@@ -513,6 +513,8 @@ if (world.dummyFx) world.dummyFx.fx = fx;   // training-dummy chaff dust (GPU du
 const weapons = new Weapons(char, scene);
 const hud = new HUD(document.getElementById('hud'));
 const player = new Player({ char, lib, world, input, fx, weapons, scene, hud });
+// (01:34) element hit effects: any blow that lands in bone / Berserk form bursts ghostflame / red flame at the impact
+world.hitListeners.push((d, dmg, pos, kind) => { if (player.human || !fx.cx || !fx.cx.elementHit) return; fx.cx.elementHit((pos || d.pos).clone(), dmg, kind, !!player.berserk); });
 weapons.initHumanStow(lib, char.meta);   // human weapon stow sockets (hips / back) from the swap clips' first frames
 const photo = new PhotoMode({ camera, dom: renderer.domElement, player, char, weapons, input });
 film.attach(gradePass, photo.ui);   // film look + lens controls: the 'Look' panel in photo mode (Esc)

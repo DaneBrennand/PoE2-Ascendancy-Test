@@ -483,17 +483,31 @@ export class Corruption {
       const ex = d.extra || 0, top = d.pos.y + 1.6 + (d.extraH || 0);
       d._burnT = Math.max(0, (d._burnT || 0) - dt); d._clawT = Math.max(0, (d._clawT || 0) - dt);
       if (d._burnT <= 0 && W.length) {
-        let best = 0, red = false;
+        let best = 0, red = false, gy = d.pos.y;
         for (const q of W) { const e = q.env || 0; if (e < 0.08) continue; const dx = q.p.x - d.pos.x, dz = q.p.z - d.pos.z, r = 1.0 + ex;
-          if (dx * dx + dz * dz < r * r && q.p.y < top && q.p.y > d.pos.y - 2.0 && e > best) { best = e; red = q.red; } }
-        if (best > 0) { d._burnT = 0.35; world.hitTarget(d, Math.round((red ? 16 : 12) * (0.4 + 0.6 * best)), d.pos.clone().setY(d.pos.y + 0.6), 'burn'); d.flash = Math.max(d.flash || 0, 0.6); d.corrupt = Math.min(1.5, (d.corrupt || 0) + 0.15); }
+          if (dx * dx + dz * dz < r * r && q.p.y < top && q.p.y > d.pos.y - 2.0 && e > best) { best = e; red = q.red; gy = q.p.y; } }
+        if (best > 0) { d._burnT = 0.35; world.hitTarget(d, Math.round((red ? 16 : 12) * (0.4 + 0.6 * best)), d.pos.clone().setY(gy + 0.35 + Math.random() * 0.5), 'burn'); /* (01:34: at the flames' height, low on the target - was over the head) */ d.flash = Math.max(d.flash || 0, 0.6); d.corrupt = Math.min(1.5, (d.corrupt || 0) + 0.15); }
       }
       if (d._clawT <= 0 && A) {
         for (const a of A.pool) { if (!a.live) continue; const t = AT - a.t0; if (t < a.rise * 0.6 || t > a.rise + a.claw + a.burnDur * 0.3) continue;
           const dx = a.pos.x - d.pos.x, dz = a.pos.z - d.pos.z, r = 1.1 + ex;
-          if (dx * dx + dz * dz < r * r && a.pos.y > d.pos.y - 2.0 && a.pos.y < top) { d._clawT = 0.5; world.hitTarget(d, a.red ? 14 : 10, d.pos.clone().setY(d.pos.y + 1.0), 'claw'); d.flash = Math.max(d.flash || 0, 0.8); break; } }
+          if (dx * dx + dz * dz < r * r && a.pos.y > d.pos.y - 2.0 && a.pos.y < top) { d._clawT = 0.5; const hp = d.pos.clone().lerp(a.pos, 0.35); hp.y = a.pos.y + 0.7 + Math.random() * 0.5; world.hitTarget(d, a.red ? 14 : 10, hp, 'claw'); /* (01:34: where the hand rakes it) */ d.flash = Math.max(d.flash || 0, 0.8); break; } }
       }
     }
+  }
+  // (01:34) every landed hit in bone / Berserk form bursts in the form's element at the impact point: ghostflame tongues +
+  // a flipbook lick + embers (bone), the same in red (Berserk) - sized by the hit; the wall's burn ticks only a small flare
+  elementHit(pos, dmg, kind, red) {
+    const gp = this.fx.gp; if (!gp || !pos) return;
+    const k = kind === 'burn' ? 0.35 : kind === 'claw' ? 0.6 : Math.min(1.6, 0.5 + dmg / 120);
+    const fr = gp.forceRed; gp.forceRed = !!red;
+    for (let i = 0, n = Math.round(10 + 26 * k); i < n; i++) {
+      const v = _w.set(rnd(1.2), 0.4 + Math.random() * 1.4, rnd(1.2)).multiplyScalar(0.6 + 0.6 * k);
+      GF.tongue(gp, _v.copy(pos).add(_u.set(rnd(0.12), rnd(0.12), rnd(0.12))), v, { n: 6, len: 0.06, life: 0.25 + Math.random() * 0.35, size: 0.0018 + Math.random() * 0.001 });
+    }
+    for (let i = 0, n = Math.round(1 + 3 * k); i < n; i++) GF.flame(gp, _v.copy(pos).add(_u.set(rnd(0.1), rnd(0.08), rnd(0.1))), _w.set(rnd(0.3), 0.5 + Math.random() * 0.6, rnd(0.3)), (0.006 + Math.random() * 0.005) * (0.7 + 0.5 * k), 0.3);
+    for (let i = 0, n = Math.round(3 + 8 * k); i < n; i++) GF.ember(gp, _v.copy(pos), _w.set(rnd(2.2), 0.8 + Math.random() * 2.4, rnd(2.2)).multiplyScalar(0.6 + 0.5 * k), 0.8);
+    gp.forceRed = fr;
   }
   // (puffballs retired) -> streaming filament mass
   puffs(pos, n, speed, size, life = 1.6, up = 0.3) {
