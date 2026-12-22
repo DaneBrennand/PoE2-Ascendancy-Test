@@ -71,7 +71,12 @@ export class Layering {
         }
       }
       if (moved) {
-        _t.subVectors(_w, _w0); _N3.setFromMatrix4(_M).invert(); _t.applyMatrix3(_N3);
+        // back to bind space through the inverse of the blended skin matrix. Blending bones that point different ways
+        // (deep knee / thigh poses) can make it near-singular, and its inverse then turns a millimetre push into metres:
+        // such a correction is skipped (the push is tiny, the vertex keeps its authored position this frame)
+        _t.subVectors(_w, _w0); const tl = _t.length() / (S.bs ||= Math.cbrt(Math.abs(_N3.setFromMatrix4(S.mesh.bindMatrix).determinant())) || 1);   // expected size in bind units
+        _N3.setFromMatrix4(_M).invert(); _t.applyMatrix3(_N3);
+        this.nMoved = (this.nMoved || 0) + 1; if (!(_t.length() <= tl * 4 + 1e-4)) { _t.set(0, 0, 0); this.nSkipped = (this.nSkipped || 0) + 1; }
         a[v * 3] = P0[v * 3] + _t.x; a[v * 3 + 1] = P0[v * 3 + 1] + _t.y; a[v * 3 + 2] = P0[v * 3 + 2] + _t.z; S.dirty[v] = 1; changed = true;
       } else if (S.dirty[v]) { a[v * 3] = P0[v * 3]; a[v * 3 + 1] = P0[v * 3 + 1]; a[v * 3 + 2] = P0[v * 3 + 2]; S.dirty[v] = 0; changed = true; }
     }
