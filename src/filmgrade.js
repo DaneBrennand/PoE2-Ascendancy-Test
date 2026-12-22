@@ -15,7 +15,7 @@ export const LOOKS = [
   { id: 'vision500t', name: 'Kodak Vision3 500T', row: 2 },
 ];
 const ROWS = 3, N = 33;
-export const DEFAULTS = { look: 'kodak2383', k: 0.7, ev: 0, con: 1, sat: 1, vig: 0.13, ca: 0.75 };
+export const DEFAULTS = { look: 'kodak2383', k: 0.65, ev: 0.2, con: 1.1, sat: 1, vig: 0.45, ca: 4.0 };   // user's chosen defaults (15:35)
 // panel rows: key, label, min, max, step, display
 const CONTROLS = [
   ['look', 'Film'],
