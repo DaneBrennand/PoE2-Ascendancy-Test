@@ -19,6 +19,7 @@ export const SFX = {
   vo_human_atk: { gain: 0.75, max: 1, bus: 'voice', gv: 0.06, rv: 0.01, rev: 0.1 }, vo_human_heavy: { gain: 0.8, max: 1, bus: 'voice', gv: 0.06, rv: 0.01, rev: 0.12 },
   vo_bone_atk: { gain: 0.8, max: 1, bus: 'voice', gv: 0.06, rv: 0.01, rev: 0.18 }, vo_bone_heavy: { gain: 0.85, max: 1, bus: 'voice', gv: 0.06, rv: 0.01, rev: 0.22 }, vo_bone_breath: { gain: 0.7, max: 1, bus: 'voice', gv: 0.06, rv: 0.01, rev: 0.12 }, vo_bone_hurt: { gain: 0.9, max: 1, bus: 'voice', gv: 0.06, rv: 0.01, rev: 0.18 }, vo_bone_death: { gain: 1.0, max: 1, bus: 'voice', gv: 0.06, rv: 0, rev: 0.3 },
   vo_bz_atk: { gain: 0.85, max: 1, bus: 'voice', gv: 0.06, rv: 0.01, rev: 0.2 }, vo_bz_heavy: { gain: 0.9, max: 1, bus: 'voice', gv: 0.06, rv: 0.01, rev: 0.25 }, vo_bz_breath: { gain: 0.75, max: 1, bus: 'voice', gv: 0.06, rv: 0.01, rev: 0.14 }, vo_bz_hurt: { gain: 0.95, max: 1, bus: 'voice', gv: 0.06, rv: 0.01, rev: 0.2 }, vo_bz_death: { gain: 1.0, max: 1, bus: 'voice', gv: 0.06, rv: 0, rev: 0.35 },
+  vo_bz_scream: { gain: 1.0, max: 1, bus: 'voice', gv: 0, rv: 0, rev: 0.4 },
   vo_human_hurt: { gain: 0.9, max: 1, bus: 'voice', rv: 0.01, rev: 0.1 }, vo_human_death: { gain: 1.0, max: 1, bus: 'voice', rv: 0, rev: 0.2 }, vo_human_scream: { gain: 0.9, max: 1, bus: 'voice', rv: 0, rev: 0.35 },
   hurt_body: { gain: 1.0, max: 3, rv: 0.06, down: true }, hurt_heavy_body: { gain: 1.05, max: 2, rv: 0.05, down: true }, death_body: { gain: 1.0, max: 1 },
   // human-form weapon swap: gear shuffle, blades into / out of the leather
@@ -36,7 +37,7 @@ export const SFX = {
   // player hurt / death
   hurt: { gain: 0.9, max: 3 }, hurt_heavy: { gain: 1.0, max: 2 }, burn_tick: { gain: 0.5, max: 3 }, player_death: { gain: 1.0, max: 1, bus: 'big' },
   // Berserk / bone form
-  bz_gather: { gain: 0.85, max: 1, rv: 0 }, bz_enter: { gain: 1.0, max: 1, bus: 'big', rev: 0.4, rv: 0 }, bz_exit: { gain: 0.85, max: 1, bus: 'big', rev: 0.35, rv: 0 },
+  bz_gather: { gain: 0.85, max: 1, rv: 0 }, bz_enter: { gain: 1.0, max: 1, bus: 'big', rev: 0.3, rv: 0 }, bz_exit: { gain: 0.85, max: 1, bus: 'big', rev: 0.35, rv: 0 },
   bz_heart: { gain: 0.55, max: 1, pos: false, rev: 0, rv: 0, gv: 0 }, bz_burn: { gain: 0.32, max: 1, rv: 0, gv: 0, rev: 0.1 }, bz_ready: { gain: 0.7, max: 1, rv: 0 },
   ghost_loop: { gain: 0.16, max: 1, rv: 0, gv: 0, rev: 0.15 }, flame_wall: { gain: 0.6, max: 1, rv: 0, gv: 0, ref: 8 },
   // the Arbiter
