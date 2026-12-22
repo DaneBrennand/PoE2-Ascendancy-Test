@@ -296,7 +296,10 @@ export class BladeFire {
       const S = this.src[h];
       if (human) { S.delete('form'); S.delete('formB'); continue; }
       if (red * this.ambient.berserk > 0.01) S.set('form', { red: true, k: red * this.ambient.berserk }); else S.delete('form');
-      if (bone * this.ambient.bone > 0.01) S.set('formB', { red: false, k: bone * this.ambient.bone }); else S.delete('formB');
+      // bone form (user 18:53): at idle only a subtle cold shimmer on the steel; attacks / swings make it flare up into
+      // ghostflame licking off the blade, easing back to subtle ~0.5 s after the swing (flare: updated below from blade speed)
+      const fl = (this.flare && this.flare[h]) || 0, kb = bone * Math.max(this.ambient.bone, 0.035 + 1.1 * fl);
+      if (kb > 0.01) S.set('formB', { red: false, k: kb }); else S.delete('formB');
     }
     this.record();
     const t0 = this.time;
@@ -308,6 +311,11 @@ export class BladeFire {
       // blade speed at the tip (more particles while it moves, so a swing's arc stays continuously covered)
       const H = this.hist[sp.h]; let tipV = 0;
       if (H.length >= 2) { const a = H[H.length - 2], b = H[H.length - 1]; this._v.set(0, sp.y1, 0).applyMatrix4(a.m); this._w.set(0, sp.y1, 0).applyMatrix4(b.m); tipV = this._v.distanceTo(this._w) / Math.max(1e-4, b.t - a.t); }
+      {   // the bone-form flare (read at the top of the next update): ramps in fast with blade speed / an attack, decays ~0.5 s after
+        const fla = this.flare || (this.flare = [0, 0]), a = player && player.action, atk = !!(a && (a.trail || (a.mv && (a.mv.skill || a.mv.splitter)) || a.charge));
+        const tgt = Math.min(1, Math.max(0, (tipV - 2.5) / 7)) * (atk ? 1 : 0.35) + (atk ? 0.18 : 0);
+        fla[sp.h] = tgt > fla[sp.h] ? fla[sp.h] + (tgt - fla[sp.h]) * Math.min(1, dt * 16) : fla[sp.h] * Math.exp(-dt * 6.5);
+      }
       const mv = 1 / (1 + tipV / 5), len = (sp.y1 - sp.y0) * (sp.frac ?? 1), prof = this.profile(sp);   // (profile keyed on the full blade; sampling clipped to the revealed part)
       const key = sp.h + (this.weapons.stance || '');
       const nb = this.rate('b' + key, this.rates.body * len * K * mv, dt), nl = this.rate('l' + key, this.rates.lick * len * K * mv, dt), ns = this.rate('s' + key, this.rates.smoke * len * K * mv, dt);

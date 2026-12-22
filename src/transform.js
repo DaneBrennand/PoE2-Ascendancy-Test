@@ -16,6 +16,7 @@ import { TR, TR_LAYER, applyTrMask, trFieldJS, trBriefKJS } from './trmask.js';
 import { cutoutVariant, SSS_DIFFUSE } from './character.js';
 import { BloodDrops } from './berserk.js';
 import { ELEMENT, THEME, ghostArr, ghostHex } from './theme.js';
+import { GF } from './ghostflame.js';
 import { Clip } from './anim.js';
 import { MOVES } from './moves.js';
 const FIRE_G = ghostArr(0.25, 0.95, 1.0);
@@ -323,6 +324,21 @@ export class Ascension {
           else gp.emit(w.clone().addScaledVector(o, 0.012), o.clone().multiplyScalar(0.15 + Math.random() * 0.25).add(new THREE.Vector3((Math.random() - 0.5) * 0.2, 0.35 + Math.random() * 0.55, (Math.random() - 0.5) * 0.2)), 0.6 + Math.random() * 0.7, 22.25, 0.0025 + Math.random() * 0.0025);   // cyan ghost embers off the flesh
         }
       }
+    }
+    // GHOSTFLAME (18:52): from the nova on, the bared bone body burns - cold-fire licks rising off it all over, dying down
+    // over ~1.4 s (fine-point tongues, kind 20.6: ghostflame.js)
+    if (t > TL.BURST - 0.05 && t < TL.BURST + 1.6 && this.fx.surf && this.fx.surf.length) {
+      const kk = Math.min(1, (t - TL.BURST + 0.05) / 0.1) * Math.max(0, 1 - (t - TL.BURST) / 1.6), q = this._gq || (this._gq = new THREE.Vector3()), vv = this._gv || (this._gv = new THREE.Vector3());
+      ELEMENT.force = false;
+      for (let i = this.rate('gft', 900 * kk, dt); i > 0; i--) {
+        const sm = this.fx.surf[(Math.random() * this.fx.surf.length) | 0]; if (!sm.mesh.visible) continue;
+        sm.mesh.getVertexPosition(sm.i, q); sm.mesh.localToWorld(q); if (offBody(q)) continue;
+        vv.set((q.x - hipP.x) * 0.6 + (Math.random() - 0.5) * 0.3, 0.7 + Math.random() * 1.1, (q.z - hipP.z) * 0.6 + (Math.random() - 0.5) * 0.3);
+        GF.tongue(gp, q, vv, { n: 7, len: 0.07, life: 0.32 + Math.random() * 0.3, size: 0.002 + Math.random() * 0.0012 });
+      }
+      for (let i = this.rate('gfe', 90 * kk, dt); i > 0; i--) { const sm = this.fx.surf[(Math.random() * this.fx.surf.length) | 0]; sm.mesh.getVertexPosition(sm.i, q); sm.mesh.localToWorld(q);
+        GF.ember(gp, q, vv.set((Math.random() - 0.5) * 1.6, 1.0 + Math.random() * 2.2, (Math.random() - 0.5) * 1.6), 1.0, 0.0018); }
+      ELEMENT.force = null;
     }
     // melting skin: glossy molten drops swell on the body, cling as it moves and drip to the floor (blood field)
     if (TR.uTrHeat.value > 0.25 && !this.burst) {

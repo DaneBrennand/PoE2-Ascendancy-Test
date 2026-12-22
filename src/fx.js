@@ -2,6 +2,7 @@
 // (shockwave ring, crack decal, debris, dust), stance-swap flashes, camera shake + hitstop.
 import * as THREE from 'three';
 import { Corruption } from './corruption.js';
+import { GF_GLSL, GF } from './ghostflame.js';
 import { THEME, GHOST_GLSL, themeColor, ghostK } from './theme.js';
 import { Vanilla, VANILLA } from './vanilla.js';
 import { WindBlast } from './windblast.js';
@@ -54,7 +55,7 @@ const TRAIL_SHAPE = /* glsl */`
             * (1.0 - smoothstep(0.0, 0.85, age)) * smoothstep(0.0, 0.06, age) * swE * swE * endE;
     return vec3(body, e, n);
   }`;
-const TRAIL_FS = TRAIL_SHAPE + 'uniform float uThemeRed, uReady, uHuman;' + GHOST_GLSL + /* glsl */`
+const TRAIL_FS = TRAIL_SHAPE + 'uniform float uThemeRed, uReady, uHuman;' + GHOST_GLSL + GF_GLSL + /* glsl */`
   // liquid-smeared slash (painted VFX style): streak noise stretched along the arc, white-hot inner band, hot red and
   // crimson body, black streaks cutting through, eroding into broken frayed streaks toward the tail and hilt
   void main(){
@@ -81,6 +82,31 @@ const TRAIL_FS = TRAIL_SHAPE + 'uniform float uThemeRed, uReady, uHuman;' + GHOS
       vec3 cE = vec3(0.86, 0.85, 0.81) * gc + vec3(0.5, 0.44, 0.34) * (g - gc) * 0.9;                // white-hot core -> beige halo
       float aE = clamp(g * 0.85, 0.0, 1.0) * I;
       gl_FragColor = vec4(cB * aB * (1.0 - aE) + cE * I, clamp(aB + aE * 0.7, 0.0, 0.85));            // premultiplied
+      return;
+    }
+    if (uThemeRed < 0.5) {
+      // BONE FORM = GHOSTFLAME (18:52 paint-over): the arc is a sheaf of cold-fire tongues streaming back off the blade's
+      // path - each tongue rooted at the blade (age 0) and licking back along the arc, tongue lengths varying across the
+      // blade, a ragged licking fringe peeling off past the cutting edge, the bright gleam on the edge as its hot core.
+      // (theme.js: authored in the Berserk ramp, ghostify re-lights it onto the locked GHOST palette)
+      float I = uIntensity;
+      float tipD = u - 0.985;
+      float hilt = smoothstep(0.12, 0.5, u);
+      float sw = smoothstep(0.02, 0.5, vW), ends = smoothstep(0.0, 0.25, vTail);
+      float lead = smoothstep(0.0, 0.05, age);
+      // the sheaf: x across the blade (tongues), y back along the arc (flow), streaming as the arc ages
+      float f1 = gfFlame(u * 9.0 + 3.0, age * 1.25 + (1.0 - u) * 0.25, uTime * 1.4, 0.0);
+      float m1 = hilt * sw * ends * lead * (1.0 - smoothstep(-0.01, 0.06, tipD));
+      // the fringe: licks rising off the cutting edge, outward from the edge, rippling along the arc
+      float f2 = gfFlame(age * 16.0 - uTime * 3.0, max(tipD, 0.0) / 0.26, uTime * 1.6, 0.0);
+      float m2 = smoothstep(-0.03, 0.0, tipD) * sw * ends * lead * (1.0 - smoothstep(0.25, 0.75, age));
+      float h = max(gfHeat(f1) * m1, gfHeat(f2) * m2 * 0.9);
+      h *= 1.0 - smoothstep(0.55, 1.0, age);
+      vec3 gcol = gfRampRed(h) * smoothstep(0.0, 0.12, h) * I * 0.95;
+      float g = s.y; float gc = g * g * g;
+      gcol += (vec3(1.5, 0.3, 0.2) * gc * 0.5 + vec3(1.4, 0.05, 0.03) * g * 0.35) * I;   // the edge's hot core
+      float gcov = clamp(smoothstep(0.0, 0.6, h) * 0.22 + g * 0.15, 0.0, 0.5);
+      gl_FragColor = vec4(ghostify(gcol, 1.0), gcov);
       return;
     }
     // palette: black demonic smoke and deep arterial red, with a flash of hotter red that burns out quickly.
@@ -201,7 +227,7 @@ class SwipeTrail {
       const a = Math.min(1, Math.max(0, age));
       for (let j = 0; j < IN; j++) { const k = col * RO + j, f = -0.1 * (IN - j) / IN; this._w(k, d.clone().multiplyScalar(f).add(row[0]), age, f); }
       for (let r = 0; r < R; r++) this._w(col * RO + IN + r, row[r], age, r / (R - 1));
-      const ext = 0.1;   // tight outer feather
+      const ext = 0.3;   // outer feather (bone ghostflame: room for the licks peeling off the edge; the crimson slash's crest ends at the tip)
       for (let j = 1; j <= OUT; j++) { const f = ext * j / OUT; this._w(col * RO + IN + R - 1 + j, d.clone().multiplyScalar(f).add(row[R - 1]), age, 1 + f); }
       col++;
     };
@@ -405,6 +431,21 @@ export class FX {
             this.gp.emit(p, v.clone().multiplyScalar(0.03).add(new THREE.Vector3((Math.random() - 0.5) * 0.4, Math.random() * 0.3, (Math.random() - 0.5) * 0.4)), 0.6 + Math.random() * 0.6, 10, 0.012 + Math.random() * 0.01); }
         }
         if (!player.berserk && sp > 4 && this.gp) {   // bone form: the swing tears spirit out of the air - shadow smoke and ectoplasm wisps left on the arc
+          {   // GHOSTFLAME (18:52): licking tongues torn off the swept arc - coherent strands born on the band between last frame's
+            // blade and this one (denser toward the tip), carried a little with the swing, rising and curling (kind 20.6), + embers
+            const P0 = tr.lastPts && tr.lastPts.length === b.pts.length ? tr.lastPts : null, N1 = b.pts.length - 1, sk = Math.min(1, (sp - 4) / 8);
+            const q = this._gq || (this._gq = new THREE.Vector3()), q2 = this._gq2 || (this._gq2 = new THREE.Vector3()), vv = this._gv || (this._gv = new THREE.Vector3());
+            for (let i = 0, n = Math.floor(dt * 520 * (0.4 + 0.6 * sk) * (b.key === 'gs' ? 1.3 : 1) + Math.random()); i < n; i++) {
+              const u = 0.35 + Math.pow(Math.random(), 0.55) * 0.65, k = Math.min(N1 - 1e-3, u * N1), i0 = Math.floor(k), f = k - i0;
+              q.copy(b.pts[i0]).lerp(b.pts[i0 + 1], f); if (P0) { q2.copy(P0[i0]).lerp(P0[i0 + 1], f); q.lerp(q2, Math.random()); }
+              vv.copy(v).multiplyScalar(0.05 + Math.random() * 0.05); vv.x += (Math.random() - 0.5) * 0.5; vv.y += 0.5 + Math.random() * 0.9; vv.z += (Math.random() - 0.5) * 0.5;
+              GF.tongue(this.gp, q, vv, { n: 7, len: 0.06, life: 0.32 + Math.random() * 0.22, size: 0.0018 + 0.001 * u });
+            }
+            for (let i = 0, n = Math.floor(dt * 70 * sk + Math.random()); i < n; i++) {
+              const j = Math.min(N1 - 1, Math.floor((0.5 + Math.random() * 0.5) * N1)); q.copy(b.pts[j]).lerp(b.pts[j + 1], Math.random());
+              GF.ember(this.gp, q, vv.copy(v).multiplyScalar(0.12).add(q2.set((Math.random() - 0.5) * 1.2, 0.6 + Math.random() * 1.4, (Math.random() - 0.5) * 1.2)), 0.7, 0.0014);
+            }
+          }
           const fireK = 0;   // ectoplasm wisps / ember streaks off the arc removed: they read as velocity-stretched sticks; the buffed blade's fire (bladefire.js) carries the swing
           for (let i = 0; i < 18; i++) { const k = Math.random(), j = Math.min(b.pts.length - 2, Math.floor(k * (b.pts.length - 1))); const p = b.pts[j].clone().lerp(b.pts[j + 1], Math.random());
             this.gp.emit(p, v.clone().multiplyScalar(0.025).add(new THREE.Vector3((Math.random() - 0.5) * 0.3, Math.random() * 0.25, (Math.random() - 0.5) * 0.3)), 0.7 + Math.random() * 0.6, 10, 0.01 + Math.random() * 0.008); }
@@ -438,6 +479,22 @@ export class FX {
       } else { tr.prevTip = null; tr.prevPts = null; }
     }
     for (const [k, tr] of Object.entries(this.trails)) if (!keys.has(k)) tr.push([], false, dt);
+    // GHOSTFLAME dodge trail (bone form, 18:52): while the roll carries the body, cold-fire licks are torn off its surface and
+    // left streaming behind it (rising, curling, burning out within ~0.5 s)
+    { const a = player.action;
+      if (a && !human && !player.berserk && this.gp && this.surf && this.surf.length && /dodge|roll|side/.test(a.key || '') && dt > 0) {
+        const pv = this._dpv || (this._dpv = new THREE.Vector3()); if (this._dpp && this._dpa === a) pv.subVectors(player.pos, this._dpp).divideScalar(dt); else pv.set(0, 0, 0);
+        this._dpp = (this._dpp || new THREE.Vector3()).copy(player.pos); this._dpa = a;
+        const hv = Math.hypot(pv.x, pv.z);
+        if (hv > 1.5) { const k = Math.min(1, (hv - 1.5) / 4), q = this._dq || (this._dq = new THREE.Vector3()), vv = this._dv || (this._dv = new THREE.Vector3());
+          for (let i = 0, n = Math.floor(dt * 700 * k + Math.random()); i < n; i++) {
+            const sm = this.surf[(Math.random() * this.surf.length) | 0]; if (!sm.mesh.visible) continue;
+            sm.mesh.getVertexPosition(sm.i, q); sm.mesh.localToWorld(q);
+            vv.set(-pv.x * (0.12 + Math.random() * 0.15) + (Math.random() - 0.5) * 0.4, 0.5 + Math.random() * 0.9, -pv.z * (0.12 + Math.random() * 0.15) + (Math.random() - 0.5) * 0.4);
+            GF.tongue(this.gp, q, vv, { n: 6, len: 0.06, life: 0.3 + Math.random() * 0.3, size: 0.0018 + Math.random() * 0.0012 });
+          }
+          if (Math.random() < dt * 30 * k) GF.ember(this.gp, q, vv.multiplyScalar(1.5), 0.8, 0.0016);
+        } } }
     this.tipLight.intensity *= Math.exp(-dt * 18);
     // corruption crackle on the blades: skills crackle, charging builds a storm around the blade
     if (player.action) {

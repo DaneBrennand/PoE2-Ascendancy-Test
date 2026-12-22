@@ -7,7 +7,8 @@
 import * as THREE from 'three';
 import { bitmapTexture } from './texload.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
-import { THEME, GHOST_GLSL, ELEMENT, elementRed, gv } from './theme.js';
+import { THEME, GHOST_GLSL, GHOST, ELEMENT, elementRed, gv } from './theme.js';
+const f3 = (x) => (+x).toFixed(4);
 
 const W = 256, H = 512, N = W * H, SPAWN = 8192;   // (17:39: 128k - the fine-point stream fields need tens of thousands live)
 const QUAD_VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
@@ -86,6 +87,9 @@ const COMMON = /* glsl */`
     else if (kind > 6.5)  { sc = 2.6; ts = 0.9; amp = 7.0; drag = 3.0; off = vec3(5.3); }                                                   // crackle
     else if (kind > 5.5)  { sc = 3.2; ts = 0.5; amp = 3.6; drag = 5.5; off = vec3(1.7); }                                                   // flow filament
     else if (kind > 3.5 && kind < 4.5) { sc = 0.9; ts = 0.4; amp = 1.0 + age * 1.4; drag = 2.6; off = vec3(21.1); extra = vec3(0.0, -0.4, 0.0); }   // dust: heavy, hugging the floor
+    if (kind > 20.55 && kind < 20.95) {   // ghostflame.js (18:52): 20.6 flame tongue - a tight fast curl field licks the strand while it rises and accelerates up; 20.75 ember spark - light, flicking up
+      if (fract(kind) < 0.7) { sc = 2.6; ts = 1.5; amp = 2.6 + age * 3.2; drag = 3.2; off = vec3(37.1); extra = vec3(0.0, 2.4 + age * 3.0, 0.0); }
+      else { sc = 1.8; ts = 1.0; amp = 1.8 + age * 1.5; drag = 1.6; off = vec3(43.3); extra = vec3(0.0, 1.6, 0.0); } }
     if (kind > 4.2 && kind < 4.3) { sc = 1.6; ts = 0.6; amp = 1.6 + age * 1.6; drag = 2.2; off = vec3(7.3); extra = vec3(0.0, 0.7, 0.0); }   // 4.25 ghostflame wisps off the coated blade (18:27: was cold vapour sinking like dust): rise like cold fire
     if (kind > 4.05 && kind < 4.1) { sc = 1.1; ts = 0.8; amp = 2.8 + age * 3.0; drag = 1.8; off = vec3(31.7); extra = vec3(0.0, 0.05, 0.0); }   // 4.07 wind: light, carried by a smooth curl flow into coherent swirling gusts
     else if (kind > 2.5 && kind < 3.5) { v += vec3(0.0, -9.8, 0.0) * dt; v *= exp(-(fract(kind) > 0.1 ? 1.1 : 0.4) * dt); return v; }   // blood; 3.25 hot metal spark (ballistic, a little air drag)
@@ -190,7 +194,7 @@ export class GPUParticles {
           if (P.w <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
           float age = clamp(1.0 - P.w / max(A.x, 1e-3), 0.0, 1.0); float kind = A.y; float formRed = step(0.5, A.w); float seed = fract(A.w * 2.0);
           if ((kind > 11.5 && kind < 12.5) || (kind > 13.5 && kind < 14.5) || (kind > 15.5 && kind < 16.5) || (kind > 17.5 && kind < 18.5) || (kind > 21.5 && kind < 22.5)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vCol = vec4(0.0); return; }   // flames + embers: FLAME_VS
-          if (((kind > 7.5 && kind < 8.5) || (kind > 3.1 && kind < 3.4) || (kind > 23.35 && kind < 23.5)) != (uSharp > 0.5)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vCol = vec4(0.0); return; }   // streak kind 8 and the hot metal sparks render in the crisp pass
+          if (((kind > 7.5 && kind < 8.5) || (kind > 3.1 && kind < 3.4) || (kind > 23.35 && kind < 23.5) || (kind > 20.55 && kind < 20.95)) != (uSharp > 0.5)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vCol = vec4(0.0); return; }   // streak kind 8 and the hot metal sparks render in the crisp pass
           float fadeIn = smoothstep(0.0, 0.08, age), fadeOut = 1.0 - smoothstep(0.5, 1.0, age);
           float size = A.z; float stretch; vec3 c; float a;
           if (kind < 0.5) {        // ember: tiny glowing mote, twinkles, cools from hot crimson to deep red as it drifts
@@ -229,6 +233,12 @@ export class GPUParticles {
               c = mix(vec3(0.42, 0.0, 0.016), vec3(0.1, 0.0, 0.006), smoothstep(0.0, 0.7, age)) * (1.0 + gl * 2.2);
               if (fract(kind) > 0.43) c = mix(${gv(0.7, 1.9, 2.1)}, ${gv(0.08, 0.6, 0.7)}, smoothstep(0.0, 0.7, age)) * 0.55 * (1.0 + gl * 1.6);   // 23.45: the same fine points in frost cyan (bone beam's charge along the blade)
               a = smoothstep(0.0, 0.06, age) * (1.0 - smoothstep(0.45, 1.0, age)); stretch = 0.0; }
+          } else if (kind > 20.55 && kind < 20.95) { // ghostflame.js: 20.6 flame tongue / 20.75 ember spark - colour by age: mint-white core -> aqua body -> deep emerald edge (Berserk-born: the red twin)
+            bool emb = fract(kind) > 0.7; float tw = 0.75 + 0.25 * sin(age * 37.0 + seed * 53.0) * sin(age * 11.0 + seed * 19.0);
+            vec3 gc = mix(vec3(${GHOST.core.map(f3).join(', ')}) * 1.6, vec3(${GHOST.mid.map(f3).join(', ')}), smoothstep(0.0, 0.3, age)); gc = mix(gc, vec3(${GHOST.deep.map(f3).join(', ')}) * 1.4, smoothstep(0.4, 1.0, age));
+            vec3 rc = mix(vec3(2.2, 0.55, 0.3), vec3(1.1, 0.02, 0.02), smoothstep(0.0, 0.3, age)); rc = mix(rc, vec3(0.25, 0.0, 0.01), smoothstep(0.4, 1.0, age));
+            c = mix(gc, rc, formRed) * (emb ? 1.1 * step(0.25, tw) : 0.32) * tw;
+            a = smoothstep(0.0, emb ? 0.02 : 0.06, age) * (1.0 - smoothstep(emb ? 0.5 : 0.35, 1.0, age)); stretch = 0.02;
           } else if (kind > 20.5) { // ghost ember (18:27: was an ice-white twinkling frost glint): a cold flame flicker - mint-white heart, aqua-green body, dying to deep emerald
             float tw = 0.7 + 0.3 * sin(age * 31.0 + seed * 40.0) * sin(age * 13.0 + seed * 17.0);   // smooth flame flicker (no stepped glitter)
             c = mix(mix(${gv(2.7, 3.2, 3.3)}, ${gv(0.25, 1.45, 1.6)}, smoothstep(0.0, 0.35, age)), ${gv(0.04, 0.45, 0.52)}, smoothstep(0.45, 1.0, age)) * 0.24 * tw;
@@ -286,7 +296,7 @@ export class GPUParticles {
             c = mix(c, vec3(0.35, 0.0, 0.015), smoothstep(0.55, 1.0, age));
             a = fadeIn * (1.0 - smoothstep(0.4, 1.0, age)); stretch = 0.02;
           }
-          vCol = kind > 23.35 && kind < 23.5 ? vec4(c * a, a * 0.08) : kind > 22.5 ? vec4(c * a, a) : ((kind > 5.5 && kind < 9.5) || (kind > 16.5 && kind < 19.5) || (kind > 20.5 && kind < 21.5)) ? vec4(c * a, a * 0.06) : (kind > 15.5 && kind < 16.5) || kind > 19.5 ? vec4(c * a, a * mix(0.18, 0.8, smoothstep(0.45, 0.8, age))) : kind > 11.5 ? vec4(c * a, a * mix(0.22, 0.85, smoothstep(0.45, 0.8, age))) : kind > 10.5 ? vec4(c * a, a * 0.1) : vec4(c * a, a);   // filaments are (almost) purely additive
+          vCol = kind > 20.55 && kind < 20.95 ? vec4(c * a, a * 0.04) : kind > 23.35 && kind < 23.5 ? vec4(c * a, a * 0.08) : kind > 22.5 ? vec4(c * a, a) : ((kind > 5.5 && kind < 9.5) || (kind > 16.5 && kind < 19.5) || (kind > 20.5 && kind < 21.5)) ? vec4(c * a, a * 0.06) : (kind > 15.5 && kind < 16.5) || kind > 19.5 ? vec4(c * a, a * mix(0.18, 0.8, smoothstep(0.45, 0.8, age))) : kind > 11.5 ? vec4(c * a, a * mix(0.22, 0.85, smoothstep(0.45, 0.8, age))) : kind > 10.5 ? vec4(c * a, a * 0.1) : vec4(c * a, a);   // filaments are (almost) purely additive
           if (kind > 3.1 && kind < 3.4) vCol.a *= 0.08;   // hot sparks add light (almost no occlusion)
           vKind = kind; vAgeK = age; vSeed = seed; vAge = age;
           if ((kind < 2.5 || kind > 4.5) && kind < 13.5) vCol.rgb = ghostify(vCol.rgb, 1.0 - formRed);   // (17:39: no longer leaves 30 % of the arc motes red when Berserk is ready - read as a pink streak on the bone slices)   // per-particle element (stamped at birth); kind 14/15 = always red   // bone form: ghostfire cyan (blood stays blood)
@@ -298,6 +308,7 @@ export class GPUParticles {
           vec3 p0 = P.xyz, p1 = round ? P.xyz - vdir * 1e-4 : P.xyz - vdir * max(vl * stretch, size * 3.0);
           if (kind > 4.02 && kind < 4.1) p1 = P.xyz - vdir * min(vl * 0.006, size * 2.0);   // 4.03 / 4.07 blast dust + wind: fine soft points, at most a tiny symmetric smear (no head / tail, no tadpoles)
           if ((kind > 20.35 && kind < 20.5) || (kind > 20.5 && kind < 21.5) || (kind > 4.2 && kind < 4.3)) { float ml = min(vl * 0.014, 0.08); p0 = P.xyz + vdir * ml * 0.5; p1 = P.xyz - vdir * ml * 0.5; }   // ghostflame tongues / wisps / embers (18:27): a short symmetric velocity smear - flame licks, not round motes
+          if (kind > 20.55 && kind < 20.95) { float ml = min(vl * (fract(kind) > 0.7 ? 0.012 : 0.03), 0.14); p0 = P.xyz + vdir * ml * 0.5; p1 = P.xyz - vdir * ml * 0.5; }   // tongues: a symmetric motion-blur streak along the lick (embers: a short glint)
           bool fine = kind > 23.35 && kind < 23.5;   // 23.4 / 23.45 fine-point streams: velocity motion blur - a SYMMETRIC soft streak of velocity x shutter (1/60 s x 0.6, clamped), gaussian cross-section
           if (fine) { float ml = min(vl * 0.02, 0.18); p0 = P.xyz + vdir * ml * 0.5; p1 = P.xyz - vdir * ml * 0.5; }   // (18:14: stronger blur - shutter 1.2 x 1/60 s like the scene's object blur, clamped 18 cm)
           vec4 c0 = projectionMatrix * modelViewMatrix * vec4(p0, 1.0), c1 = projectionMatrix * modelViewMatrix * vec4(p1, 1.0);
