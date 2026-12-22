@@ -1,5 +1,8 @@
 // X skill (pad X / key R) - replaces the old Blade Buff (bladebuff.js stays in the tree, unused). Cast on the same war-cry
 // clip (moves.js */buff, cast at buffAt = the arms flung open):
+//   (xnova2 22:37) both use the Ascension nova's full layered treatment at this size: the defined blade rim, its own set of
+//   ghostflame wake ribbons (corruption.js gfMini, same program; red ramp for the Berserk twin), dense caustic streams + rolling
+//   mist + embers off the whole rim (distance LOD), heat shimmer, the cracked floor burst, burst spokes / outflow threads, light + lens flash
 //   bone form  -> a SMALL ghostflame nova: the transform nova's blade ring (corruption.js novaRing, second mesh, same
 //                 program) in the Ascension's cyan, ~6 m reach instead of 22, thinner, faster to fade; a light frost burst
 //   Berserk    -> the same small nova in the Berserk red
@@ -28,8 +31,8 @@ export class XSkill {
     const S = cx.novaRing(c, player, g, { red, Rmax: 6.5, speed: 12, thick: 0.55, dens: 0.6, dmg: 70, push: 6, xp: 0.45 });
     const ef = ELEMENT.force, fr = gp ? gp.forceRed : null; ELEMENT.force = red; if (gp) gp.forceRed = red;
     try {
-      if (cx.scorchField) cx.scorchField.addBurst(new THREE.Vector3(c.x, g, c.z), { radius: 1.3, frost: !red, heat: 0.6, life: 0.45, speed: 12 });   // a small cracked ring at the feet
-      this.fx.flashLight(c.clone().setY(c.y + 0.4), 0xff3020, 6, 8, 0.3);   // modest: lights the floor around, never a white-out
+      if (cx.scorchField) cx.scorchField.addBurst(new THREE.Vector3(c.x, g, c.z), { radius: 2.0, frost: !red, heat: 0.75, life: 0.55, speed: 12 });   // the cracked burst at the feet (Ascension nova's at this scale)
+      cx.miniBurst(c, g, red, player);   // (xnova2) the Ascension nova's launch layers scaled: spokes, outflow threads, mist / shadow shed, lit floor + lens flash
       if (gp) {
         gp.flowBurst(c, 380, 4.2, 0.42, { ring: true, radius: 0.3, size: 0.0018, kind: 7, per: 16, tail: 1.6 });   // a thin ring of crackle shed with the blade
         if (!red) gp.flowBurst(c.clone().setY(g + 0.15), 320, 1.6, 0.9, { radius: 0.4, size: 0.003, kind: 20.45, per: 10 });   // fine frost mist rolled off the body
