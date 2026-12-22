@@ -298,7 +298,7 @@ export class BladeFire {
       if (red * this.ambient.berserk > 0.01) S.set('form', { red: true, k: red * this.ambient.berserk }); else S.delete('form');
       // bone form (user 18:53): at idle only a subtle cold shimmer on the steel; attacks / swings make it flare up into
       // ghostflame licking off the blade, easing back to subtle ~0.5 s after the swing (flare: updated below from blade speed)
-      const fl = (this.flare && this.flare[h]) || 0, kb = bone * Math.max(this.ambient.bone, 0.035 + 1.1 * fl);
+      const fl = (this.flare && this.flare[h]) || 0, kb = bone * Math.max(this.ambient.bone, 0.035 + 1.7 * fl);
       if (kb > 0.01) S.set('formB', { red: false, k: kb }); else S.delete('formB');
     }
     this.record();
