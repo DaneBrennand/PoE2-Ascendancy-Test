@@ -12,6 +12,7 @@ export default async function (T) {
       rows.push([T2 && T2.has(p) ? Math.round(T2.get(p)) : -1, p.name, fs.length, vs.length, (p.cacheKey || '').slice(0, 60)]); }
     rows.sort((a, b) => b[0] - a[0]); await log('PROGS', JSON.stringify(rows)); }
   await log('stuck', JSON.stringify(window.__progStuck || null));
+  if (window.__loadInfo) await log('slow draws', JSON.stringify((window.__loadInfo.slow || []).sort((a, b) => b[0] - a[0]).slice(0, 40)), 'n', (window.__loadInfo.slow || []).length, 'sum', (window.__loadInfo.slow || []).reduce((s, r) => s + r[0], 0));
   if (location.search.includes('lponly')) return;
   await sleep(1.5);
   const pf = async (tag, s = 3) => { const r = await perf(s); await log('perf', tag, JSON.stringify(r)); };

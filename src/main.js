@@ -91,6 +91,7 @@ const setStatus = (s) => { const e = document.getElementById('load-status'); if 
 // ---------------------------------------------------------------- renderer
 // the canvas itself is not multisampled: the scene renders into the composer's 4x MSAA target and the frame ends with SMAA
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+if (new URLSearchParams(location.search).has('nocheck')) renderer.debug.checkShaderErrors = false;   // (perf3 A/B) no sync link-status / info-log queries on first use
 // Render resolution: never more than ~1440p worth of pixels however big the window / DPI (the full-res passes scale
 // with pixel count), times a dynamic scale that drops when frames run long and recovers when there is headroom.
 const PIX_BUDGET = 3.7e6; let renderScale = 1;
@@ -930,11 +931,12 @@ mark('pre-boss'); await bossReady; mark('boss'); if (boss) sfx.attachBoss(boss);
   if (LP) lpSync(), lpStage('compiled-sync');
   let lpRBD = null; if (LP) { lpRBD = renderer.renderBufferDirect; const rbd = lpRBD; const rr = renderer.render; let inner = null;   // which draw still creates a program
     renderer.render = function (sc, cam) { const p = inner; inner = sc; try { return rr.call(this, sc, cam); } finally { inner = p; } };
-    renderer.renderBufferDirect = function (cam, sc, g, m, o, gr) { const n = renderer.info.programs.length; const r = rbd.call(this, cam, sc, g, m, o, gr);
+    LP.slow = []; renderer.renderBufferDirect = function (cam, sc, g, m, o, gr) { const n = renderer.info.programs.length, tt = performance.now(), nt = renderer.info.memory.textures; const r = rbd.call(this, cam, sc, g, m, o, gr);
+      const dt = performance.now() - tt; if (dt > 20) LP.slow.push([Math.round(dt), m.type, m.name, o.name, renderer.getRenderTarget() ? 'rt' : 'screen', renderer.info.memory.textures - nt, (renderer.properties.get(m).currentProgram || {}).cacheKey?.slice(0, 80)]);
       if (renderer.info.programs.length > n) LP.late.push([m.type, m.name, o.type, o.name, o.isSkinnedMesh, (inner && (inner.name || inner.type)), renderer.getRenderTarget() ? 'rt' : 'screen', m.side, renderer.info.programs[n].cacheKey].join('|')); return r; };
     LP.restore = () => { renderer.renderBufferDirect = rbd; renderer.render = rr; }; }
   for (let i = 0; i < 3; i++) { const n0 = renderer.info.programs.length; warmFrame();
-    if (LP) { lpSync(); lpStage('r' + i); } }
+    if (LP) { lpStage('r' + i + 'cpu'); lpSync(); lpStage('r' + i); } }
   if (LP) LP.restore();
   fogPass.warm = false;
   if (window.__bootHook) window.__bootHook('warm');   // autotest: the last warm-up frame (inert otherwise)
