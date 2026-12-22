@@ -689,3 +689,9 @@ UI
 - ♾ (17:39, image particle_reference_streams.png) NEVER cotton-ball sphere-gradient particles anywhere. All smoke/mist/magic/wake effects = very fine small point particles in nested flow fields forming streams/sheets/ribbons (like the reference). Applies to everything.
 - ❌ (17:39) Berserk-ready red on bone form: the 23.4 blood mist reads as cotton balls — rebuild as fine point particles in nested curl-flow fields forming deep-red streams/ribbons following the frost trails and the beam. (branch ready3)
 - ❌ (17:39) Bone-form blade slices still show a silly pink streak — remove it; slices stay cyan frost, with the fine-point deep-red streams following when Berserk is ready. (branch ready3)
+- ❌ (17:42) Berserk greatsword running attack fires the red Berserk beam instead of the wave. (branch ready3, separate commit)
+- ❌ (17:42) Berserk greatsword running (forward-thrust) attack fires the red Berserk beam instead of the wave. (branch ready3)
+- ❌ (17:46) Beams (bone + Berserk, all beam moves): energy fades in along the blade grip→tip, then the beam shoots from the tip — no beam just starting at the tip. (branch ready3)
+- (17:49 note) User: the red afterimage glitch seems to appear after lots of weapon switching and varied attacks, then dodge spam — accumulated state suspected. (branch streaks)
+- ❌ (17:51) Fine-point particles: no grid/repeated-line structure (continuous random emission, smooth flow noise), soft anti-aliased gaussian points (no hard pixels), and velocity-based motion blur per particle (energy-conserving soft streaks). (branch ready3)
+- (17:53) Stopgap: the 23.4 red blood-mist motes (cotton balls) on bone swings/beam disabled in the build until ready3's fine-point streams land.
