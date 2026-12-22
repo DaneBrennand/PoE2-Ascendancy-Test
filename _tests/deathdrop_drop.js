@@ -9,6 +9,7 @@ export default async function (T) {
   await sleep(1.5); await log('programs start', prog(), 'audio', A.ok, A.ctx && A.ctx.state, 'clang', A.has('blade_clang_stone'), 'pos', r(P.pos));
   const meshes = () => [...Object.values(W.items), ...Object.values(W.hitems).flat()];
   const snap = () => meshes().map((o) => [o.parent && o.parent.name, o.visible]);
+  let cost = 0; { const u = DD.update.bind(DD); DD.update = (dt) => { const a = performance.now(); u(dt); if (DD.released) cost = Math.max(cost, performance.now() - a); }; }
   const run = async (tag) => {
     await sleep(0.8); const before = JSON.stringify(snap()); const n0 = prog(); A.log.length = 0;
     await cap(tag + '_00');
@@ -44,7 +45,19 @@ export default async function (T) {
   G.char.setHuman(false); P.stance = 'dual'; W.setStance('dual', false); await sleep(1);
   await log('programs after bone switch', prog());
   await run('bone');
-  G.bz.toggle(P); P.stance = 'gs'; await sleep(0.2); W.setBaseTier(1); W.setStance('gs', false); await sleep(1.5);
-  await run('bzgs');
+  // stairs and against a wall (human twin swords): no blade point left inside a solid
+  G.char.setHuman(true); W.setStance('dual', false); W.humanStance('dual', 0); P.stance = 'dual';
+  const Wd = G.world, place = async (x, z) => { P.pos.set(x, Wd.groundAt(x, z).y, z); P.vel.set(0, 0, 0); P.action = null; P.group.position.copy(P.pos); await sleep(1.2); };
+  const inside = () => DD.bodies.map((b) => { let n = 0; for (const q of b.pts) { const p = q.l.clone().applyQuaternion(b.q).add(b.x); p.y += 0.012; if (p.y < Wd.floorY || Wd.solids.some((s) => Wd.contactInside(s, p))) n++; } return b.key + ' ' + n + '/' + b.pts.length + ' y=' + b.x.y.toFixed(2) + ' asleep=' + b.asleep; });
+  let st = null; for (let z = 39; z > 0 && !st; z -= 0.1) if (Wd.groundAt(-24, z).y > Wd.floorY + 1.2) st = z;
+  let wall = null; for (const s of Wd.solids) if (!s.noContact && !s.cyl && !s.hcyl && !s.rise && s.h > 2 && s.y <= Wd.floorY + 0.1 && s.w > 2 && Math.abs(s.yaw) < 0.01 && !wall) { const z = s.z + s.d / 2 + 0.6; if (Wd.groundAt(s.x, z).y < Wd.floorY + 0.05) wall = [s.x, z]; }
+  for (const [tag, spot] of [['stairs', st && [-24, st]], ['wall', wall]]) {
+    if (!spot) { await log(tag, 'no spot'); continue; }
+    await place(...spot); await log(tag, 'at', r(P.pos)); A.log.length = 0;
+    C.die(new THREE.Vector3(0.4, 0.5, tag === 'wall' ? -1.6 : 1.2)); await sleep(3.8);
+    await log(tag, 'inside solid', inside(), 'clangs', A.log.filter((e) => e[1] === 'blade_clang_stone').length); await cap(tag + '_settled');
+    while (C.dead) await frame(); await sleep(1);
+  }
+  await log('deathDrop.update worst ms', +cost.toFixed(2));
   await log('programs end', prog());
 }

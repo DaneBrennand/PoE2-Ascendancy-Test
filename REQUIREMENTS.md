@@ -534,7 +534,7 @@ UI
 - ❌ (10:32) Hip scabbards sit a little too low: slide them up along their axis (user markup) so the buckle lines up with the upper leg. (branch scabbard2)
 - ❌ (10:33) Human-form weapon swap needs sounds: basic gear shuffling (plus sheathe/draw slides). (branch swings)
 - ❌ (10:35) Human one-handed swords (Commander + Falchion) and their scabbards scaled to ~80% from their origins, kept matched (blade still seats). (branch scabbard2)
-- ❌ (10:41) On death, weapons drop from the hands and physically clang/bounce on the ground. (branch deathdrop)
+- ✅ (10:41, branch deathdrop) On death, weapons drop from the hands and clang/bounce on the stone (src/deathdrop.js): the held meshes fall as rigid bodies (hilt-weighted, hand velocity inherited, floor/stairs/walls), metal clangs scaled by impact speed (blade_clang_stone), restored at respawn under the fade; stowed weapons and scabbards stay on the body. PC deathdrop_drop_6: twin swords / Montante / bone swords settle flat, stairs + wall 0 contact points inside solids, 0 new programs. Listening check of the clangs not done. Seen, not changed: one face of the bone sword renders near-black when lying face-up (same material as in hand).
 - 🟡 (10:33) Human-form weapon swap needs sounds: basic gear shuffling (plus sheathe/draw slides). (branch swings) Built: gear shuffle at swap start, sheathe slide as each blade is let go, draw slide as each is gripped (weapon_swap_*; audiohooks.js). Verified firing on the PC (swings_run_1); not yet listened to by anyone.
 
 ## 22 Dec 10:47 (user)

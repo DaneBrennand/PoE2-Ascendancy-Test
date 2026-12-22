@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 
 const H = 1 / 240, G = 9.81, RELEASE = 0.16;   // grip lets go early in the fall (game s after the killing blow)
-const REST = 0.26, MU = 0.5, SLICES = 9;
+const REST = 0.26, MU = 0.5, SLICES = 16;
 const V = () => new THREE.Vector3();
 
 class Body {
