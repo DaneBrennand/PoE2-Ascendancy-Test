@@ -544,6 +544,15 @@ for (const m of world.limeMats) applyScorchToMaterial(m);   // body surface samp
 const arena = new Arena(scene, world, fx.gp);
 const fogPass = new FogWallPass(arena.fog, camera, gtao.depthTexture); composer.insertPass(fogPass, composer.passes.indexOf(volLight) + 1);   // the gate's fog wall (needs this frame's depth)
 applyScorchToMaterial(arena.floorMat); for (const m of arena.stoneMats) { if (!params.has('limevariants')) applyBloodToMaterial(m, 0); applyScorchToMaterial(m); }   // (perf3) blood layer gated OFF: same program as the temple stone (?limevariants: the old separate program)   // (pillars / walls / plinths take blade scuffs)
+// (perf3 dev, ?dg=wea,ash,sc,scf,bl - load-time bisect only) strip parts of the environment shader to time their D3D compile
+if (params.get('dg')) { const dg = params.get('dg').split(','); const cut = (fs, sig, ret) => { const k = fs.indexOf(sig); if (k < 0) return fs; const b = fs.indexOf('{', k + sig.length - 1); return fs.slice(0, b + 1) + ret + fs.slice(b + 1); };
+  for (const m of [...world.limeMats, arena.floorMat, ...arena.stoneMats]) { const prev = m.onBeforeCompile; m.onBeforeCompile = (sh, r) => { prev(sh, r); let f = sh.fragmentShader;
+    if (dg.includes('wea')) f = cut(f, 'vec4 limeWeather(', ' return vec4(0.0); ');
+    if (dg.includes('ash')) f = cut(f, 'vec3 limeAshlar(', ' cell = vec2(0.0); tilt = vec2(0.0); return vec3(0.0); ');
+    if (dg.includes('sc')) f = cut(f, 'vec4 scorchAt(', ' emberE = vec3(0.0); fr = vec4(0.0); bx = vec3(0.0); sk = vec3(0.0); return vec4(0.0, 0.0, 0.0, 99.0); ');
+    if (dg.includes('scf')) f = cut(f, 'vec4 scFract(', ' dmin = 9.0; return vec4(0.0); ');
+    if (dg.includes('bl')) f = f.replace('float bWet = smoothstep', 'float bWet = 0.0 * smoothstep');
+    sh.fragmentShader = f; }; const k0 = m.customProgramCacheKey.bind(m); m.customProgramCacheKey = () => k0() + '_dg'; m.needsUpdate = true; } }
 // ---- ONE lighting setup for the whole map (test area, temple, Sanctum): the moon, the fill, the rim, the key light,
 // fog, sky, environment and exposure are set once here and NEVER change with where you stand or where the camera
 // looks (there used to be a per-zone profile blended across the doorway: the moon swung overhead and dimmed as you
