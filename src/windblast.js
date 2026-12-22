@@ -71,7 +71,7 @@ const CRES_SHAPE = /* glsl */`
     float hi = exp(-pow(dd / (w * 0.09), 2.0));                                 // the compressed-air edge
     float fade = smoothstep(0.0, 0.03, uT) * (1.0 - smoothstep(0.45, 1.0, k));
     streakOut = 0.55 + 0.45 * hi;
-    float vis = hi * 0.42 + lines * trail * 0.06 + prof * 0.03;
+    float vis = hi * 0.42 + prof * 0.012;                                      // only the thin compressed-air edge is drawn; the body is refraction
     float bend = hi * 1.0 + prof * 0.7 + trail * (0.4 + 0.2 * lines);         // refraction: strongest at the edge, the wake shimmering behind
     return vec2(vis, bend) * inArc * fade; }`;
 
@@ -90,7 +90,12 @@ const DIST_FS = (shape) => '#include <packing>\n' + /* glsl */`${SNOISE}
     float sd = texture2D(tDepth, gl_FragCoord.xy / uScreen).r;               // hidden behind something nearer: no bend
     float vis = clamp((perspectiveDepthToViewZ(gl_FragCoord.z, uNear, uFar) - perspectiveDepthToViewZ(sd, uNear, uFar)) / 0.08 + 1.0, 0.0, 1.0);
     float st; vec2 s = shape(st); float m = s.y * vis * uDist;
-    gl_FragColor = vec4(vDir * 1.6 * m, m, 1.0); }`;   // rg: screen offset (pushed forward, smooth and coherent), b: mask
+    // heat haze: a smooth domain-warped simplex offset field in wave-relative coordinates, streaming back off the edge,
+    // on top of the coherent forward push - the world behind the sheet wobbles like air under pressure
+    vec2 q = vec2((vL.x - uTravel) * 1.7 + uT * 5.0, vL.y * 1.9) + uSeed;
+    vec2 wq = q + vec2(snoise(q * 0.6 + 3.1), snoise(q * 0.6 - 7.7)) * 0.8;
+    vec2 hz = vec2(snoise(wq), snoise(wq + 19.3)) * 0.7 + vec2(snoise(wq * 2.3 + 5.0), snoise(wq * 2.3 - 2.0)) * 0.3;
+    gl_FragColor = vec4((vDir * 1.1 + hz * 1.5) * m, m, 1.0); }`;   // rg: screen offset (forward push + haze), b: mask
 
 function uniforms() {
   return { uT: { value: 0 }, uLife: { value: 1 }, uCres: { value: new THREE.Vector3(-1, 8, 4) }, uSeed: { value: 0 }, uK: { value: 1 }, uH: { value: 3 },
@@ -152,23 +157,25 @@ export class WindBlast {
       const x0 = B.x; B.x = B.range * e; u.uT.value = B.t; u.uTravel.value = B.x;
       const gp = this.fx.gp; if (!gp || dt <= 0) continue;
       const live = 1 - B.t / B.life, spd = (B.x - x0) / dt, H = u.uH.value, Rc = H * 0.78, amax = Math.asin(Math.min(1, 0.5 * H / Rc));
-      // wind (user 14:05: no big single motes - "sperms"): MANY tiny faint points spawned in tight clusters off the
-      // crescent's edge, each cluster sharing one velocity, so the particle sim's curl flow draws every cluster out into a
-      // continuous stream / filament; the streams overlap into a shimmering field trailing and curling behind the wave
-      B.emitE += dt * (500 + 260 * B.k) * live;   // clusters per second (x ~28 points each)
-      const c = new THREE.Vector3(), v = new THREE.Vector3(), p = new THREE.Vector3();
-      while (B.emitE >= 1) {
-        B.emitE -= 1;
-        const a = (Math.random() * 1.9 - 0.95) * amax, ex = B.x - Rc + Math.cos(a) * Rc, ey = H * 0.5 + Math.sin(a) * Rc;
-        c.copy(B.o).addScaledVector(B.f, ex - Math.random() * 0.6).addScaledVector(B.side, rnd(0.3)).setY(B.gy + Math.max(0.05, ey));
-        v.copy(B.f).multiplyScalar(spd * (0.2 + Math.random() * 0.4)).addScaledVector(B.side, rnd(0.9)).setY(Math.sin(a) * 0.8 + rnd(0.4));
-        const n = 20 + (Math.random() * 16 | 0), r = 0.04 + Math.random() * 0.1, life = 0.5 + Math.random() * 0.6;
-        for (let q = 0; q < n; q++) {
-          p.set(c.x + rnd(r), c.y + rnd(r), c.z + rnd(r));
-          gp.emit(p, v.clone().addScalar(rnd(0.12)), life * (0.8 + Math.random() * 0.4), 4.07, 0.003 + Math.random() * 0.004);
+      // wind (user 14:05: no big single motes - "sperms"): MANY tiny faint points released continuously from a set of
+      // fixed source points along the crescent's edge. As the edge surges forward each source lays down a streakline,
+      // so the points form continuous trailing streams; the curl / perlin flow then bends and curls those streams in
+      // the wake. Each source's output breathes with its own phase, so density varies along every filament.
+      if (!B.src) B.src = Array.from({ length: 30 }, (_, n) => ({ a: ((n + Math.random()) / 30) * 1.9 - 0.95, ph: Math.random() * 6.28, w: 0.5 + Math.random(), sd: rnd(0.7), acc: 0 }));
+      const total = (13000 + 6500 * B.k) * live * dt, p = new THREE.Vector3(), v = new THREE.Vector3();
+      for (const S of B.src) {
+        S.acc += total / 30 * S.w * Math.max(0, 0.35 + 0.65 * Math.sin(S.ph + B.t * 9.0) + 0.3 * Math.sin(S.ph * 2.3 + B.t * 23.0));
+        const a = S.a * amax, ex = B.x - Rc + Math.cos(a) * Rc, ey = H * 0.5 + Math.sin(a) * Rc;
+        v.copy(B.f).multiplyScalar(spd * 0.32).addScaledVector(B.side, S.sd).setY(Math.sin(a) * 0.6);
+        while (S.acc >= 1) {
+          S.acc -= 1;
+          const back = Math.random() * Math.max(0.02, B.x - x0);   // spread along this frame's stretch of travel: no frame-rate beads
+          p.copy(B.o).addScaledVector(B.f, ex - back - 0.04).addScaledVector(B.side, rnd(0.05)).setY(B.gy + Math.max(0.04, ey + rnd(0.04)));
+          gp.emit(p, v.clone().add(new THREE.Vector3(rnd(0.08), rnd(0.08), rnd(0.08))), 0.55 + Math.random() * 0.55, 4.07, 0.004 + Math.random() * 0.004);
         }
       }
       // dust + grit kicked up beneath its foot and rolled along the floor in its wake: clustered fine grains, not puffs
+      const c = new THREE.Vector3();
       B.emitT += dt * (70 + 45 * B.k) * live;   // clusters per second (x ~14 grains each)
       while (B.emitT >= 1) {
         B.emitT -= 1;
@@ -178,7 +185,7 @@ export class WindBlast {
         const n = 10 + (Math.random() * 10 | 0), r = 0.06 + Math.random() * 0.12, life = 0.6 + Math.random() * 0.7;
         for (let q = 0; q < n; q++) {
           p.set(c.x + rnd(r), c.y + rnd(r * 0.6), c.z + rnd(r));
-          gp.emit(p, v.clone().addScalar(rnd(0.15)), life * (0.8 + Math.random() * 0.4), 4.03, 0.007 + Math.random() * 0.008);
+          gp.emit(p, v.clone().add(new THREE.Vector3(rnd(0.15), rnd(0.1), rnd(0.15))), life * (0.8 + Math.random() * 0.4), 4.03, 0.007 + Math.random() * 0.008);
         }
       }
     }

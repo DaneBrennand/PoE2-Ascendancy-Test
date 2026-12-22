@@ -85,7 +85,7 @@ const COMMON = /* glsl */`
     else if (kind > 6.5)  { sc = 2.6; ts = 0.9; amp = 7.0; drag = 3.0; off = vec3(5.3); }                                                   // crackle
     else if (kind > 5.5)  { sc = 3.2; ts = 0.5; amp = 3.6; drag = 5.5; off = vec3(1.7); }                                                   // flow filament
     else if (kind > 3.5 && kind < 4.5) { sc = 0.9; ts = 0.4; amp = 1.0 + age * 1.4; drag = 2.6; off = vec3(21.1); extra = vec3(0.0, -0.4, 0.0); }   // dust: heavy, hugging the floor
-    if (kind > 4.05 && kind < 4.1) { sc = 1.6; ts = 1.1; amp = 3.4 + age * 2.4; drag = 1.5; off = vec3(31.7); extra = vec3(0.0, 0.2, 0.0); }   // 4.07 wind: light, carried by a smooth curl flow into coherent swirling gusts
+    if (kind > 4.05 && kind < 4.1) { sc = 1.1; ts = 0.8; amp = 2.4 + age * 2.6; drag = 1.6; off = vec3(31.7); extra = vec3(0.0, 0.2, 0.0); }   // 4.07 wind: light, carried by a smooth curl flow into coherent swirling gusts
     else if (kind > 2.5 && kind < 3.5) { v += vec3(0.0, -9.8, 0.0) * dt; v *= exp(-(fract(kind) > 0.1 ? 1.1 : 0.4) * dt); return v; }   // blood; 3.25 hot metal spark (ballistic, a little air drag)
     if (kind > 8.5 && kind < 9.5) {   // liquid inflow: damped spring toward the nearest blade point, turbulence strongest far out
       vec3 to = nearestOnBlades(P.xyz) - P.xyz; float d = length(to);
@@ -209,9 +209,9 @@ export class GPUParticles {
             c = fract(kind) > 0.35 ? vec3(0.30, 0.245, 0.15) * (1.0 - 0.3 * age) : fract(kind) > 0.1 ? vec3(0.40, 0.64, 0.68) * (1.0 - 0.45 * age) : vec3(0.24, 0.225, 0.21) * (1.0 - 0.3 * age); a = smoothstep(0.0, 0.08, age) * (1.0 - smoothstep(0.2, 1.0, age)) * 0.42; stretch = 0.3; size *= 1.0 + age * 1.2;   // (alpha/stretch restored: a comment had swallowed them since 081de97)   // 4.4: chaff / straw dust out of a struck training dummy   // 4.25: frost vapour off a frost-coated blade (pale bone-form cyan, sinks like dust) a = smoothstep(0.0, 0.08, age) * (1.0 - smoothstep(0.2, 1.0, age)) * 0.42; stretch = 0.3; size *= 1.0 + age * 1.2;   // velocity-stretched wisp, noise-eroded strand (never a puff) stretch = 0.02; size *= 0.8 + age * 1.6;
             if (fract(kind) > 0.02 && fract(kind) < 0.1) {   // the human World Splitter's wind blast (windblast.js): 4.03 stone dust rolled out along the floor, 4.07 pale air swept down the cut - soft noise-eroded wisps, low alpha, accumulating into a field
               bool airS = fract(kind) > 0.05;
-              float shim = 0.6 + 0.4 * sin(seed * 61.0 + age * 23.0) * sin(seed * 17.0 + age * 9.0);   // 4.07 wind: each mote shimmers softly as it rides the gust
+              float shim = 0.75 + 0.25 * sin(seed * 61.0 + age * 11.0);   // 4.07 wind: each mote shimmers softly as it rides the gust
               c = airS ? vec3(0.62, 0.64, 0.66) * (1.0 - 0.3 * age) * shim : vec3(0.27, 0.25, 0.225) * (1.0 - 0.3 * age);
-              a = smoothstep(0.0, airS ? 0.15 : 0.06, age) * (1.0 - smoothstep(airS ? 0.3 : 0.35, 1.0, age)) * (airS ? 0.07 * shim : 0.12);
+              a = smoothstep(0.0, airS ? 0.15 : 0.06, age) * (1.0 - smoothstep(airS ? 0.3 : 0.35, 1.0, age)) * (airS ? 0.055 * shim : 0.12);
               stretch = 0.012; size *= airS ? 0.8 + age * 1.4 : 1.0 + age * 1.8;   // soft motes, never stretched into sticks
             }
           } else if (kind < 5.5) { c = vec3(0.0); a = 0.0; stretch = 0.0;
