@@ -48,6 +48,7 @@ import { CameraRig } from './camera.js';
 import { HUD } from './hud.js';
 import { MotionBlurPass } from './motionblur.js';
 import { RadialBurstPass } from './radialburst.js';
+import { FilmGrade, filmUniforms, FILM_GLSL } from './filmgrade.js';
 import { AudioEngine } from './audio.js';
 import { installAudioHooks } from './audiohooks.js';
 
@@ -276,11 +277,14 @@ composer.addPass(nanKill);
 composer.insertPass(nanKillEarly, composer.passes.findIndex((q) => q instanceof RenderPass) + 1);
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.4, 0.5, 0.9); composer.addPass(bloom);
 composer.addPass(new OutputPass());
-// final grade: subtle radial chromatic aberration, smooth vignette, fine grain + dither (no visible ring / banding)
-const gradePass = new ShaderPass({ uniforms: { uThemeRed: { value: 0 }, uGlow0: { value: new THREE.Vector4() }, uGlow1: { value: new THREE.Vector4() }, tDiffuse: { value: null }, uStrength: { value: 0.3 }, uCA: { value: 0.0018 }, uTime: { value: 0 }, uPulse: { value: 0 }, uFlash: { value: 0 },
+// final grade: film-print look (filmgrade.js), very slight lateral chromatic aberration, slight aspect-correct vignette,
+// fine grain + dither (no visible ring / banding)
+const film = new FilmGrade(renderer, params);
+const gradePass = new ShaderPass({ uniforms: { ...filmUniforms, uThemeRed: { value: 0 }, uGlow0: { value: new THREE.Vector4() }, uGlow1: { value: new THREE.Vector4() }, tDiffuse: { value: null }, uStrength: { value: 0.3 }, uCA: { value: 0.0018 }, uTime: { value: 0 }, uPulse: { value: 0 }, uFlash: { value: 0 },
     tDepth: { value: null }, uNear: { value: 0.05 }, uFar: { value: 600 }, uAspect: { value: 1 }, uEye0: { value: new THREE.Vector4() }, uEye1: { value: new THREE.Vector4() }, uEyeBurst: { value: 0 }, uEyeCore: { value: 1 }, uEyeLen: { value: 1 }, uEyeCyan: { value: 0 }, uEyeReady: { value: 0 }, uEyeFlash: { value: 0 }, uEyeSize: { value: 0.06 }, uDark: { value: 0 }, uBurst: { value: new THREE.Vector4() } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
   fragmentShader: `#include <packing>
+    ${FILM_GLSL}
     uniform sampler2D tDiffuse; uniform float uStrength; uniform float uCA; uniform float uTime; uniform float uPulse; uniform float uFlash; varying vec2 vUv;
     uniform sampler2D tDepth; uniform float uNear, uFar, uAspect, uEyeBurst, uEyeCore, uEyeLen, uEyeCyan, uEyeReady, uEyeSize, uEyeFlash, uDark; uniform vec4 uBurst; uniform vec4 uEye0, uEye1;   // eye: xy = screen uv, z = view distance, w = intensity
     float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
@@ -354,11 +358,18 @@ const gradePass = new ShaderPass({ uniforms: { uThemeRed: { value: 0 }, uGlow0: 
       float c = clamp(s * 0.035, 0.0035, 0.009);
       float core = exp(-dot(d * vec2(0.7, 1.0), d * vec2(0.7, 1.0)) / (c * c)) + exp(-abs(d.y) / (t * 0.6)) * exp(-abs(d.x) / (c * 3.0)) * 0.45;
       return vec2(a, core) * f * m; }
-    void main(){ vec2 d = (vUv - 0.5) * vec2(1.0, 0.82); vec2 off = (vUv - 0.5) * dot(d, d) * uCA * 8.0;
+    void main(){ vec2 d = (vUv - 0.5) * vec2(1.0, 0.82);
+      // lateral CA: red out / blue in along the radius, ~uCAPx px at the corners at 1440p (r^2: zero at the centre),
+      // plus the hit-reactive kick (uCA, from fx.post.ca). Sub-pixel, bilinear: a fringe, never a doubled image.
+      vec2 res = vec2(textureSize(tDiffuse, 0)), q = (vUv - 0.5) * vec2(res.x / res.y, 1.0); float rn2 = dot(q, q) / dot(vec2(res.x / res.y, 1.0) * 0.5, vec2(res.x / res.y, 1.0) * 0.5);
+      vec2 off = (vUv - 0.5) * rn2 * uCAPx * (res.y / 1440.0) / length(res * 0.5) + (vUv - 0.5) * dot(d, d) * uCA * 8.0;
       vec4 c = texture2D(tDiffuse, vUv); c.r = texture2D(tDiffuse, vUv + off).r; c.b = texture2D(tDiffuse, vUv - off).b;
       { float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722)); c.rgb = max(mix(vec3(l), c.rgb, 1.18), 0.0); }   // gentle saturation after AgX
+      c.rgb = filmLook(c.rgb);   // film print emulation (Off = the AgX look as before)
       c.rgb += (h(gl_FragCoord.xy + uTime) - 0.5) * 0.018 * (1.0 - dot(c.rgb, vec3(0.33)));
-      float v = 1.0 - (uStrength + uPulse * 0.45) * smoothstep(0.0, 1.0, pow(dot(d, d) * 2.2, 1.35));
+      // slight vignette: round (aspect-correct), uVig darkening at the corners, ~2/3 of it at the side edges' middle;
+      // applied before the dither below, so no banding. uPulse (power pulse) still deepens the edges as before.
+      float v = (1.0 - uVig * pow(rn2, 1.25)) * (1.0 - uPulse * 0.45 * smoothstep(0.0, 1.0, pow(dot(d, d) * 2.2, 1.35)));
       c.rgb *= v;
       { float L = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722)); vec3 hc = max((c.rgb - 0.22) * (1.0 + 0.45 * uDark) + 0.22, 0.0); c.rgb = mix(c.rgb, hc * (1.0 - 0.3 * uDark * (1.0 - smoothstep(0.3, 1.0, L))), uDark); }   // charge: the world dims a little and the contrast hardens as power builds
       // power pulse: the world drains toward blood red at the edges while energy gathers / releases
@@ -415,6 +426,7 @@ const hud = new HUD(document.getElementById('hud'));
 const player = new Player({ char, lib, world, input, fx, weapons, scene, hud });
 weapons.initHumanStow(lib, char.meta);   // human weapon stow sockets (hips / back) from the swap clips' first frames
 const photo = new PhotoMode({ camera, dom: renderer.domElement, player, char, weapons, input });
+film.attach(gradePass, photo.ui);   // film look + lens controls: the 'Look' panel in photo mode (Esc)
 const skirt = new Skirt(char, world);
 const rig = new CameraRig(camera, world);
 player.human = true; char.setHuman(true);   // the game starts in the human base form; the Ascendancy (transformation) reveals the BeastShell
@@ -553,7 +565,7 @@ const debugView = new DebugViews(renderer, scene, camera);
 player.pos.set(0, 0, 0); teleport(HUB_SPAWN, Math.PI); updateZone(0, true);   // start in the temple (facing the great staircase): test rules, temple light
 const sfx = installAudioHooks(audio, { player, fx, combat, bz, world, hud, photo, arena, MAP, getLunge: () => lunge, getZone: () => zone, getBoss: () => boss });   // sound: observes the systems, no gameplay changes
 ascend.audio = audio; ascend.ownsAudio = true;   // the ascension plays its own sound beats on its own timeline (transform.js)
-window.GAME = { radialPass, radialBurst: (strength, duration) => radialPass.burst(strength, duration), deathDrop, ascend, transform: ascend, contact, bladeFire, hud, spirit, MAP, updateZone, get zone() { return zone; }, debugView, sscsPass, SSCS, photo, combat, arena, applyZone, startWarp, sssPass, fire, blood, bz, mblur, player, skirt, world, weapons, fx, rig, lib, char, renderer, scene, camera, input, composer, gradePass, blast, audio, sfx, bladeBuff };
+window.GAME = { radialPass, radialBurst: (strength, duration) => radialPass.burst(strength, duration), deathDrop, ascend, transform: ascend, contact, bladeFire, hud, spirit, MAP, updateZone, get zone() { return zone; }, debugView, sscsPass, SSCS, photo, combat, arena, applyZone, startWarp, sssPass, fire, blood, bz, mblur, player, skirt, world, weapons, fx, rig, lib, char, renderer, scene, camera, input, composer, gradePass, film, blast, audio, sfx, bladeBuff };
 window.GAME.setHumanFx = (v) => { player.human = !!v; };
 char.onHuman = (on) => window.GAME.setHumanFx(on);   // one switch: char.setHuman drives the meshes, weapons and the vanilla FX gate
 if (params.has('bone')) char.setHuman(false);   // dev hook: ?bone starts in the BeastShell (Ascendancy) form; the game starts human
@@ -737,7 +749,7 @@ function frame(now) {
     if (B && B.I > 0.001) { const q = B.p.clone().project(camera); const dist = -B.p.clone().applyMatrix4(camera.matrixWorldInverse).z; U.set(q.x * 0.5 + 0.5, q.y * 0.5 + 0.5, dist, q.z < 1 && dist > 0 ? B.I : 0); B.I *= Math.exp(-dt * 9); }
     else U.w = 0;
   }
-  gradePass.uniforms.uPulse.value = fx.post.pulse; fx.post.flash = Math.max(0, (fx.post.flash || 0) - dt * 3.5); gradePass.uniforms.uFlash.value = fx.post.flash; gradePass.uniforms.uCA.value = 0.0009 + fx.post.ca * 0.006;   // halved by request
+  gradePass.uniforms.uPulse.value = fx.post.pulse; fx.post.flash = Math.max(0, (fx.post.flash || 0) - dt * 3.5); gradePass.uniforms.uFlash.value = fx.post.flash; gradePass.uniforms.uCA.value = fx.post.ca * 0.006;   // halved by request
   if (radialPass.strength > 0) char.bones[char.meta.joints.indexOf('chest_jntBnd')].getWorldPosition(_radialFocus);
   radialPass.update(dt, camera, _radialFocus);
   // volume passes only run while there is something to draw (a full-screen ray-march is expensive)
