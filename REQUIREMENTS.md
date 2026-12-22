@@ -660,3 +660,4 @@ UI
 - 🟡 (15:35) Look defaults set to the user's picks: Kodak 2383 · Cineon, strength 65%, exposure +0.2 EV, contrast 1.10, saturation 1.00, vignette 45%, CA 4.00 px.
 - ❌ (15:38, image dash_legs_1538.png) Dash attacks: legs COMPLETELY dragged behind, as if stuck to footprints far back; regression since the human form was added. TOP PRIORITY: bisect + fix (branch feetfix)
 - 🟡 (15:45) Dash/lunge feet fix shipped (feetfix-dash 09a9a44): clip-moved feet release + re-plant, fast bursts hand feet to the clip, chase steps, leash ≤14 cm; max foot lag 104-128 cm → 4-20 cm across sprint/leap/dash/roll/Lacerate. Open: jump→light_a landing 40 cm.
+- ✅ (15:53) User: transformation looks good — done for now. Focus: feet, then the boss (music + fog wall). Perf pass paused (branch perf saved).
