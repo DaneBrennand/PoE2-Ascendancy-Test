@@ -73,7 +73,7 @@ export class BloodField {
     const prev = renderer.getRenderTarget();
     for (const t of this.rt) { renderer.setRenderTarget(t); renderer.setClearColor(0x000000, 0); renderer.clear(); }
     renderer.setRenderTarget(prev);
-    this.splats = []; this.any = false; this.time = 0;
+    this.splats = []; this.any = false; this.time = 0; this.cells = new Map(); this._fr = new THREE.Frustum(); this._fm = new THREE.Matrix4(); this._fb = new THREE.Box3();
     this.sim = new FullScreenQuad(new THREE.ShaderMaterial({ vertexShader: QUAD_VS,
       uniforms: { tPrev: { value: null }, uDt: { value: 0 }, uTime: { value: 0 }, uTexel: { value: 1 / SIZE }, uExtent: { value: EXTENT }, uOrigin: { value: new THREE.Vector2() }, uShift: { value: new THREE.Vector2() },
         uSplat: { value: Array.from({ length: MAXSPLAT }, () => new THREE.Vector4()) }, uSplatDir: { value: Array.from({ length: MAXSPLAT }, () => new THREE.Vector4()) }, uN: { value: 0 } },
@@ -135,6 +135,10 @@ export class BloodField {
     const l = Math.hypot(dx, dz);
     if (l < 1e-4) { dx = 1; dz = 0; stretch = 0; } else { dx /= l; dz /= l; }
     this.splats.push([x, z, r, amount, dx, dz, stretch]); this.any = true;
+    // (perf3) where blood has ever been laid, in 2 m cells (with its splat radius): the mirror is only rendered while one is
+    // inside the view (it is only ever seen IN the blood film)
+    const cs = 2, k = Math.floor(x / cs) + ',' + Math.floor(z / cs), c = this.cells.get(k), rr = r + Math.hypot(dx, dz) * stretch;
+    if (!c) this.cells.set(k, [Math.floor(x / cs) * cs, Math.floor(z / cs) * cs, rr]); else if (rr > c[2]) c[2] = rr;
   }
   // keep the field centred on the player: re-centre in whole texels once they are 12 m off-centre
   follow(x, z) {
@@ -143,6 +147,7 @@ export class BloodField {
     const nx = Math.round(x / tx) * tx, nz = Math.round(z / tx) * tx;
     if (this.any && this._placed) this._shift = [(nx - o.x) / EXTENT, (nz - o.y) / EXTENT];
     o.set(nx, nz); this._placed = true;
+    for (const [k, c] of this.cells) if (Math.abs(c[0] + 1 - nx) > EXTENT / 2 + c[2] + 2 || Math.abs(c[1] + 1 - nz) > EXTENT / 2 + c[2] + 2) this.cells.delete(k);   // (perf3) scrolled out of the field
     if (this.any && this._shift) this.update(0);   // apply the scroll right away (same frame as the new origin)
   }
   // load warm-up: run the simulation pass once (into the idle buffer, no splats, nothing swapped) so its program is
@@ -165,9 +170,21 @@ export class BloodField {
     r.setRenderTarget(prev);
     BLOOD.tBlood.value = this.rt[this.cur].texture; BLOOD.uBTime2.value = this.time;
   }
+  // (perf3) any blood cell inside the camera frustum? Cells are padded by the splat radius + 2 m of spreading (the field flows
+  // ~5 s, a few cm a second) and 0.6 m of height - conservative: a false 'visible' only costs the render it always did
+  bloodInView() {
+    if (!this.cells.size) return true;   // no record (load warm-up forces .any): behave as before
+    const cam = this.camera, py = this.planeY || 0, F = this._fr, B = this._fb;
+    cam.updateMatrixWorld(); F.setFromProjectionMatrix(this._fm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    for (const c of this.cells.values()) { const pad = c[2] + 2;
+      B.min.set(c[0] - pad, py - 0.3, c[1] - pad); B.max.set(c[0] + 2 + pad, py + 0.6, c[1] + 2 + pad);
+      if (F.intersectsBox(B)) return true; }
+    return false;
+  }
   // render the mirrored scene for reflections in the blood (call before the main render)
   renderReflection(hide = []) {
     if (!this.any) { BLOOD.uReflOn.value = 0; this._reflAge = 0; return; }
+    if (!this.reflAlways && !this.bloodInView()) { BLOOD.uReflOn.value = 0; this._reflAge = 0; return; }   // (perf3) nothing of the film on screen
     // (dev A/B only, main.js ?refl2) refresh the mirror every other frame. Off by default: measured gain within run-to-run noise
     // on the user's PC, and it halves the reflection rate at 60 Hz.
     if (this._reflAge === 1 && !this.reflEveryFrame) { this._reflAge = 2; BLOOD.uReflOn.value = 1; return; }

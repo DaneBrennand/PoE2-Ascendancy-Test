@@ -74,7 +74,7 @@ export class Layering {
     if (this.cloth.visible) this.pass(this.C, true); else this.restore(this.C);
   }
   pass(S, cloth) {
-    const { P, P0, ids } = S; const a = P.array; let changed = false; this.fastPrep(S); this.fastPrep(this.O);
+    const { P, P0, ids } = S; const a = P.array; let changed = false, lo = 1e9, hi = -1; this.fastPrep(S); this.fastPrep(this.O);
     for (let j = 0; j < ids.length; j++) {
       const v = ids[j];
       this.skinPos(S, v, _w0); _w.copy(_w0); let haveM = false;
@@ -96,10 +96,11 @@ export class Layering {
         _t.subVectors(_w, _w0); const tl = _t.length() / (S.bs ||= Math.cbrt(Math.abs(_N3.setFromMatrix4(S.mesh.bindMatrix).determinant())) || 1);   // expected size in bind units
         _N3.setFromMatrix4(_M).invert(); _t.applyMatrix3(_N3);
         this.nMoved = (this.nMoved || 0) + 1; if (!(_t.length() <= tl * 4 + 1e-4)) { _t.set(0, 0, 0); this.nSkipped = (this.nSkipped || 0) + 1; }
-        a[v * 3] = P0[v * 3] + _t.x; a[v * 3 + 1] = P0[v * 3 + 1] + _t.y; a[v * 3 + 2] = P0[v * 3 + 2] + _t.z; S.dirty[v] = 1; changed = true;
-      } else if (S.dirty[v]) { a[v * 3] = P0[v * 3]; a[v * 3 + 1] = P0[v * 3 + 1]; a[v * 3 + 2] = P0[v * 3 + 2]; S.dirty[v] = 0; changed = true; }
+        a[v * 3] = P0[v * 3] + _t.x; a[v * 3 + 1] = P0[v * 3 + 1] + _t.y; a[v * 3 + 2] = P0[v * 3 + 2] + _t.z; S.dirty[v] = 1; changed = true; if (v < lo) lo = v; if (v > hi) hi = v;
+      } else if (S.dirty[v]) { a[v * 3] = P0[v * 3]; a[v * 3 + 1] = P0[v * 3 + 1]; a[v * 3 + 2] = P0[v * 3 + 2]; S.dirty[v] = 0; changed = true; if (v < lo) lo = v; if (v > hi) hi = v; }
     }
-    if (changed) P.needsUpdate = true;
+    // (perf3) upload only the span of vertices that changed this frame, not the whole position buffer
+    if (changed) { P.clearUpdateRanges(); P.addUpdateRange(lo * 3, (hi - lo + 1) * 3); P.needsUpdate = true; }
   }
   restore(S) {
     for (const T of S ? [S] : [this.C, this.O]) { let c = false; for (const v of T.ids) if (T.dirty[v]) { T.P.array.set(T.P0.subarray(v * 3, v * 3 + 3), v * 3); T.dirty[v] = 0; c = true; } if (c) T.P.needsUpdate = true; }

@@ -303,7 +303,7 @@ export class Skirt {
       return this.writeBones();
     }
     const hipNow = _c.setFromMatrixPosition(this.hip.matrixWorld);
-    const hipDelta = _e.subVectors(hipNow, this.hipPrev).clone(); this.hipPrev.copy(hipNow);
+    const hipDelta = _e.subVectors(hipNow, this.hipPrev); this.hipPrev.copy(hipNow);
     if (hipDelta.length() > 1.0) { this.reset(); return this.writeBones(); }
     // carry particles partially with the body (inertia < 1 = less world-space lag)
     const carry = 1 - this.params.inertia, pcarry = 1 - this.params.plateInertia;
@@ -332,11 +332,11 @@ export class Skirt {
         const maxA = Math.max(0, b.limit - Math.max(0, lift0));
         // lift about the hinge; if lifting alone cannot clear (contact close to the hinge, e.g. the front stack over a
         // thigh at full knee-up), the plate also rolls aside about its outward axis - the least total motion that clears
-        let sol = null;
+        let sol = null; const S = this._sol || (this._sol = { clear: false, ang: 0, d: 0, roll: 0, cost: 0 });   // (perf3) no per-step objects
         for (const roll of b.rolls) {
           const r = this.searchLift(b, maxA, roll);
-          if (r.clear) { const cost = r.ang + 1.5 * Math.abs(roll); if (!sol || !sol.clear || cost < sol.cost) sol = { ...r, roll, cost }; if (!roll) break; }
-          else if (!sol || (!sol.clear && r.d < sol.d - 1e-4)) sol = { ...r, roll, cost: 1e9 };
+          if (r.clear) { const cost = r.ang + 1.5 * Math.abs(roll); if (!sol || !sol.clear || cost < sol.cost) { sol = S; S.clear = r.clear; S.ang = r.ang; S.d = r.d; S.roll = roll; S.cost = cost; } if (!roll) break; }
+          else if (!sol || (!sol.clear && r.d < sol.d - 1e-4)) { sol = S; S.clear = r.clear; S.ang = r.ang; S.d = r.d; S.roll = roll; S.cost = 1e9; }
         }
         b.roll = sol.roll; const hi = sol.ang;
         this.plateDepth(b, hi, b.roll);   // leaves Qw at the solution
@@ -349,11 +349,12 @@ export class Skirt {
   // max penetration of a plate (rotated by `ang` about its hinge from its dynamic pose) into the legs; sets b.Qw
   searchLift(b, maxA, roll) {
     let lo = 0, hi = -1, best = 0, bestD = this.plateDepth(b, 0, roll);
-    if (bestD <= 0) return { clear: true, ang: 0, d: 0 };
+    const R = this._sl || (this._sl = { clear: true, ang: 0, d: 0 });
+    if (bestD <= 0) { R.clear = true; R.ang = 0; R.d = 0; return R; }
     for (let a = 0.08; a <= maxA + 0.0799; a += 0.08) { const aa = Math.min(a, maxA); const d = this.plateDepth(b, aa, roll); if (d <= 0) { hi = aa; break; } if (d < bestD - 1e-4) { bestD = d; best = aa; } lo = aa; if (aa >= maxA) break; }
-    if (hi < 0) return { clear: false, ang: best, d: bestD };
+    if (hi < 0) { R.clear = false; R.ang = best; R.d = bestD; return R; }
     for (let i = 0; i < 4; i++) { const mid = (lo + hi) / 2; if (this.plateDepth(b, mid, roll) > 0) lo = mid; else hi = mid; }
-    return { clear: true, ang: hi, d: 0 };
+    R.clear = true; R.ang = hi; R.d = 0; return R;
   }
   plateDepth(b, ang, roll = 0) {
     const P = this.params; b.Qw.copy(b.Qdyn); if (roll) b.Qw.premultiply(_q.setFromAxisAngle(b.out, roll)); if (ang) b.Qw.premultiply(_q.setFromAxisAngle(b.hinge, ang));

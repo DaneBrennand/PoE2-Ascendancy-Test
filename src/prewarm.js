@@ -48,6 +48,8 @@ export function compileRecords(R, recs, dbg = null) {
 }
 export function programsReady(R, timeoutMs = 15000) {
   const t0 = performance.now(); if (!R.extensions.has('KHR_parallel_shader_compile')) return Promise.resolve(0);   // (no status query: first use waits)
-  return new Promise((res) => { const poll = () => { const pending = R.info.programs.filter((p) => !p.isReady()).length;
+  const T = window.__progTimes = window.__progTimes || new Map();   // (perf3 profiling) when each program finished linking
+  return new Promise((res) => { const poll = () => { const now = performance.now() - t0; for (const p of R.info.programs) if (!T.has(p) && p.isReady()) T.set(p, now);
+    const pending = R.info.programs.filter((p) => !p.isReady()).length;
     if (pending === 0 || performance.now() - t0 > timeoutMs) res(pending); else setTimeout(poll, 8); }; poll(); });
 }
