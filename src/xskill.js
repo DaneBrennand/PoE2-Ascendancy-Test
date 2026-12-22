@@ -34,8 +34,6 @@ export class XSkill {
       if (cx.scorchField) cx.scorchField.addBurst(new THREE.Vector3(c.x, g, c.z), { radius: 2.0, frost: !red, heat: 0.75, life: 0.55, speed: 12 });   // the cracked burst at the feet (Ascension nova's at this scale)
       cx.miniBurst(c, g, red, player);   // (xnova2) the Ascension nova's launch layers scaled: spokes, outflow threads, mist / shadow shed, lit floor + lens flash
       if (gp) {
-        gp.flowBurst(c, 260, 3.6, 0.5, { ring: true, radius: 0.3, size: 0.0024, kind: 20.6, per: 8 });   // (nova3) a ring of fine flame shed with the blade (was a crackle ring with tails: read as 'hair')
-        if (!red) gp.flowBurst(c.clone().setY(g + 0.15), 320, 1.6, 0.9, { radius: 0.4, size: 0.003, kind: 20.45, per: 10 });   // fine frost mist rolled off the body
       }
     } finally { ELEMENT.force = ef; if (gp) gp.forceRed = fr; }
     this.fx.addShake(0.16); this.fx.hitstop = Math.max(this.fx.hitstop || 0, 0.04);

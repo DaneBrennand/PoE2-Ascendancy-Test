@@ -626,61 +626,21 @@ export class Corruption {
         continue;
       }
       if (!gp) continue;
-      // (nova3 22:54, user: "no hair - soft flaming expanding particles in all nova forms") the expanding body is FIRE: short licking
-      // tongues of fine points (kind 20.6: colour by age core -> body -> deep edge, red twin in Berserk) thrown out with the ring and
-      // curling up in the curl field, plus soft flipbook flame licks (kind 12, the offline fluid-sim atlas) riding just behind the rim.
-      // Random angle / radius / height / speed per emission (never radial lines), rate-based (frame-rate independent), distance LOD.
-      { const tr = (26 * fade + 6) * n.dens * dt * flod * (n.mini ? 1 : 1.5);
+      // (nova3 23:36, user: "explosive OUTWARD energy - not along the ground, no upward flames, no fibres / dots / hair") the blast body:
+      // soft energy streaks (kind 6: drawn into the half-res FIELD pass and blurred - smooth, never a crisp dot or fibre; stretched
+      // along their velocity, heavy drag = fast at launch then decelerating, no buoyancy) born on the ring across a vertical band
+      // around chest height and fired radially OUTWARD a little faster than the ring: they lead it as a glowing shock front, then
+      // slow and fall behind as fading tails - a thick expanding torus of energy. Random angle / height / speed (no radial lines).
+      { const tr = (n.mini ? 60 : 70) * (0.3 + 0.7 * fade) * n.dens * dt * flod * Math.max(1, n.R);   // ~ per metre of circumference
         for (let j = tr + Math.random(); j >= 1; j--) {
-          const aj = a + ((Math.random() - 0.5) / 48) * Math.PI * 2, rj = n.R - 0.05 - Math.pow(Math.random(), 1.6) * (0.25 + 0.7 * (1 - k)) * n.thick;
-          const sx = Math.sin(aj), sz = Math.cos(aj), hy = n.g + 0.04 + Math.pow(Math.random(), 1.7) * (n.c.y - n.g + 0.35), sp = n.speed * (0.45 + 0.45 * Math.random());
-          GF.tongue(gp, _w.set(n.c.x + sx * rj, hy, n.c.z + sz * rj), _u.set(sx * sp + rnd(0.6), 0.7 + Math.random() * 1.6, sz * sp + rnd(0.6)), { n: 5, len: 0.05, life: 0.32 + Math.random() * 0.3, size: 0.0022 + Math.random() * 0.0012, jitter: 0.25 });
-        }
-      }
-      {   // ghostflame / frost nova mist (user 13:56: never puffballs): dense clusters of tiny low-alpha motes laid in noise-
-        // broken streams behind the front (a drifting angular noise picks where the filaments are and leaves gaps between them);
-        // the curl field (kind 20.45) then rolls each cluster outward into streaks and sheets along the floor
-        const ns = n.ns || (n.ns = [Math.random() * 6.28, Math.random() * 6.28, Math.random() * 6.28]);
-        const sn = (x) => 0.5 + 0.5 * Math.sin(x * 9 + ns[0] + Math.sin(x * 4 + ns[1] + n.t * 0.9) * 1.8) * (0.6 + 0.4 * Math.sin(x * 23 + ns[2] - n.t * 1.7));
-        const cl = (1.4 * fade + 0.35) * dt * 60 * n.dens;
-        for (let j = cl + Math.random(); j >= 1; j--) {
-          const aj = a + ((Math.random() - 0.5) / 48) * Math.PI * 2, st = sn(aj); if (Math.random() > st * st * 1.6) continue;   // filaments and gaps
-          const rj = n.R - 0.15 - Math.pow(Math.random(), 1.5) * (0.5 + 1.6 * (1 - k)) * n.thick, dir = new THREE.Vector3(Math.sin(aj), 0, Math.cos(aj));
-          const cy = n.g + 0.04 + Math.pow(Math.random(), 2.2) * 0.75, cx = n.c.x + dir.x * rj, cz = n.c.z + dir.z * rj;
-          const vb = dir.clone().multiplyScalar(n.speed * (0.18 + 0.28 * st)).add(new THREE.Vector3(0, 0.1 + Math.random() * 0.35, 0)), life = 0.9 + Math.random() * 0.8;
-          const J = n.mini ? 0.22 : 0.07;   // (xnova2) the X nova scatters its motes (its tight clusters read as stacked dotted dashes at this size)
-          for (let m = 0, M = n.mini ? 3 + ((Math.random() * 3) | 0) : 5 + ((Math.random() * 5) | 0); m < M; m++)   // one cluster: tiny motes sharing a velocity, a few cm apart
-            gp.emit(new THREE.Vector3(cx + rnd(J), cy + rnd(J * 0.5), cz + rnd(J)), vb.clone().add(new THREE.Vector3(rnd(0.25), rnd(0.1), rnd(0.25))), life * (0.85 + Math.random() * 0.3), n.red ? GF.TONGUE : 20.45, n.red ? 0.0022 + Math.random() * 0.0014 : 0.0035 + Math.random() * 0.003);
-        }
-        if (Math.random() < 0.5 * fade * dt * 60) gp.emit(p.clone().add(new THREE.Vector3(rnd(0.3), rnd(0.5) - 0.3, rnd(0.3))), new THREE.Vector3(Math.sin(a), 0.2, Math.cos(a)).multiplyScalar(n.speed * 0.35), 0.7 + Math.random() * 0.6, n.red ? GF.EMBER : 21, n.red ? 0.0016 : 0.004 + Math.random() * 0.003);
-        if (n.mini && Math.random() < 0.06 * fade * dt * 60) GF.ember(gp, _v.set(p.x + rnd(0.25), n.g + 0.1 + Math.random() * 0.6, p.z + rnd(0.25)), _u.set(Math.sin(a) * n.speed * 0.15 + rnd(0.4), 1.2 + Math.random() * 1.6, Math.cos(a) * n.speed * 0.15 + rnd(0.4)), 0.8, 0.0016);   // (xnova2) sparse embers flicking up off the rim
-      }
-    }
-    { const NF = this.novaFx && this.novaFx[n.red ? 1 : 0];   // (nova3 23:26) THE FIRE BAND: burning points laid at random over the band the front swept
-      // this frame (World Splitter wall construction: tongue cards clumped by noise + flame-field sheets + shimmer); static, so the
-      // band trails behind the rim and the disc fills with dying flames. Rate ~ swept area, capped to the pool; distance LOD.
-      if (NF) {
-        const area = 2 * Math.PI * n.R * (n.R - R0) * (n.mini ? 1.6 : 0.55);
-        let m = area * (0.35 + 0.65 * fade) * (0.4 + 0.6 * flod) + Math.random();
-        for (; m >= 1 && NF.pts.length < NF.MAXP; m--) {
-          const aj = Math.random() * Math.PI * 2, al = n.alive[Math.floor(aj / (Math.PI * 2) * 48) % 48]; if (al <= 0) continue;
-          const rj = n.R - 0.1 - Math.random() * (n.R - R0 + 0.5), sx = Math.sin(aj), sz = Math.cos(aj);
-          const p = new THREE.Vector3(n.c.x + sx * rj, n.g, n.c.z + sz * rj);
-          NF.layPoint({ p, t: NF.time, life: (n.mini ? 0.75 : 1.0) + Math.random() * 0.5 * (0.4 + 0.6 * fade), seed: Math.random() * 100, side: new THREE.Vector3(sx, 0, sz), dir: new THREE.Vector3(-sz, 0, sx), acc: 0, hs: n.mini ? 0.32 : 0.45 },
-            (n.mini ? 0.55 : 0.75) * (0.55 + 0.45 * fade), n.mini ? 0.45 : 0.6, n.mini ? 0.45 : 0.6, 0.45);
+          const aj = a + ((Math.random() - 0.5) / 48) * Math.PI * 2, rj = n.R - Math.random() * 0.35 * n.thick;
+          const sx = Math.sin(aj), sz = Math.cos(aj), dy = (Math.random() + Math.random() + Math.random() - 1.5) * (n.mini ? 0.42 : 0.7);   // ~gaussian band around the ring
+          const sp = n.speed * (0.95 + 0.6 * Math.random());
+          gp.emit(_w.set(n.c.x + sx * rj, Math.max(n.g + 0.1, n.c.y + dy), n.c.z + sz * rj), _u.set(sx * sp, dy * 1.2, sz * sp), (n.mini ? 0.22 : 0.3) + Math.random() * 0.2, 6, (n.mini ? 0.0045 : 0.006) + Math.random() * 0.003);
         }
       }
     }
-    if (gp) {   // dense caustic fine-point streams flowing off the rim (random over the whole circumference): they inherit part of the
-      // rim's outward speed (drag slows them, so they fall behind = the wake), rise with buoyancy and ride the large-scale curl flow
-      const lod = 1 - THREE.MathUtils.smoothstep(this.camera.position.distanceTo(n.c), 8, 26), fd = Math.pow(Math.max(0, 1 - n.R / n.Rmax), 0.5);
-      for (let q = 0, nq = Math.min(3000, Math.floor(dt * 110000 * lod * fd * n.dens * (n.mini ? 0.8 : 1.3) + Math.random())); q < nq; q++) {
-        const aj = Math.random() * Math.PI * 2, al = n.alive[Math.floor(aj / (Math.PI * 2) * 48) % 48]; if (al <= 0) continue;
-        const rj = n.R - Math.random() * 0.3, sp = n.speed * (0.25 + Math.random() * 0.35);
-        gp.emit(_w.set(n.c.x + Math.sin(aj) * rj, n.g + 0.05 + Math.pow(Math.random(), 1.5) * 0.7, n.c.z + Math.cos(aj) * rj), _u.set(Math.sin(aj) * sp, 0.4 + Math.random() * 0.6, Math.cos(aj) * sp), 0.45 + Math.random() * 0.45, 20.85, 0.0011 + Math.random() * 0.0008);
-      }
-    }
-    {   // GHOSTFLAME WAKE (21:45) (xnova2: the X nova's red twin too, in the red ramp: gfMini uRed): the rim sheds a broad continuous sheet of flame streaming back toward the centre and up -
+    if (false) {   // (nova3 23:36: no floor-hugging / rising flames on the novas) GHOSTFLAME WAKE (21:45) (xnova2: the X nova's red twin too, in the red ramp: gfMini uRed): the rim sheds a broad continuous sheet of flame streaming back toward the centre and up -
       // each ribbon's spine rides the rim (its own angle, slowly wandering; random over the whole circumference), so its history is
       // the wake behind the expanding ring; it drifts up (buoyancy) and billows / breaks into wisps as it ages; soft on the floor
       const RB = n.mini ? this.gfMini : this.gfNova, NT = RB.n, kk = Math.min(1, n.R / n.Rmax), W = Math.pow(Math.max(0, 1 - kk), 0.5) * Math.min(1, n.t / 0.05);
@@ -718,27 +678,22 @@ export class Corruption {
     this.fx.post.flash = Math.max(this.fx.post.flash || 0, 0.12); this.fx.post.burst = { p: center.clone().setY(g0), I: Math.max(this.fx.post.burst ? this.fx.post.burst.I : 0, 0.45) };
     this.fx.post.ca = Math.max(this.fx.post.ca, 0.35); this.fx.post.pulse = Math.max(this.fx.post.pulse, 0.45);
     if (!gp) return;
-    this.flameBurst(center, g, 0.4);   // (nova3: no spokes / thread lines - 'hair') a soft burst of flame thrown out off the body
-    if (!red) gp.flowBurst(center.clone().setY(g0), 520, 1.6, 0.9, { radius: 0.3, size: 0.0035, kind: 20.45, per: 10 });   // fine frost mist shed off the body
-    else gp.flowBurst(center.clone().setY(g0), 260, 1.8, 0.7, { radius: 0.3, size: 0.0024, kind: 20.6, per: 8 });   // (nova3) fine red flame shed (no shadow puffs)
+    this.flameBurst(center, g, 0.4); if (window.GAME && window.GAME.radialBurst) window.GAME.radialBurst(0.3, 0.4);   // shockwave refraction (compiled at load)   // (nova3: no spokes / thread lines - 'hair') a soft burst of flame thrown out off the body
   }
   // (nova3) a nova's launch: soft flame thrown out off the body in every direction - curling fine-point tongues + a few flipbook licks,
   // random angles / speeds / heights (no radial lines), in the live element (gp.forceRed / ELEMENT.force set by the caller). P: scale
-  flameBurst(center, g, P) {
+  flameBurst(center, g, P) {   // (nova3 23:36) the launch: a soft radial blast of energy streaks off the body at chest height (field pass, no dots)
     const gp = this.fx.gp; if (!gp) return; const g0 = g + 0.95;
-    for (let i = 0, N = Math.round(150 * P + 40); i < N; i++) {
-      const a = Math.random() * Math.PI * 2, r = 0.15 + Math.random() * 0.5, sx = Math.sin(a), sz = Math.cos(a), sp = (3 + Math.random() * 5) * (0.6 + 0.4 * P);
-      GF.tongue(gp, _w.set(center.x + sx * r, g + 0.1 + Math.random() * (g0 - g + 0.4), center.z + sz * r), _u.set(sx * sp, 0.6 + Math.random() * 1.8, sz * sp), { n: 5, len: 0.05, life: 0.35 + Math.random() * 0.35, size: 0.0024 + Math.random() * 0.0012, jitter: 0.35 });
-    }
-    for (let i = 0, N = Math.round(24 * P + 8); i < N; i++) {
-      const a = Math.random() * Math.PI * 2, r = 0.2 + Math.random() * 0.5, sx = Math.sin(a), sz = Math.cos(a), sp = (2 + Math.random() * 3) * (0.6 + 0.4 * P);
-      GF.flame(gp, _w.set(center.x + sx * r, g + 0.05 + Math.random() * 0.4, center.z + sz * r), _u.set(sx * sp, 0.8 + Math.random() * 0.8, sz * sp), 0.007 + 0.003 * P, 0.3 + Math.random() * 0.2);
+    for (let i = 0, N = Math.round(900 * P + 250); i < N; i++) {
+      const a = Math.random() * Math.PI * 2, r = 0.2 + Math.random() * 0.4, sx = Math.sin(a), sz = Math.cos(a), dy = (Math.random() + Math.random() - 1) * 0.5, sp = (9 + Math.random() * 9) * (0.7 + 0.3 * P);
+      gp.emit(_w.set(center.x + sx * r, g0 + dy, center.z + sz * r), _u.set(sx * sp, dy * 2.0, sz * sp), 0.22 + Math.random() * 0.2, 6, 0.005 + Math.random() * 0.004);
     }
   }
+
   // the small (X) nova striking something: a tight burst of fine crackle points in its element, nothing round or soft
   miniHitFx(pos, red, fade) {   // (nova3) a lick of fine flame, no crackle lines
     const gp = this.fx.gp; if (!gp) return; const ef = ELEMENT.force; ELEMENT.force = red;
-    try { gp.flowBurst(pos, Math.round(300 + 400 * fade), 0.9 + 0.8 * fade, 0.45, { radius: 0.12, size: 0.0022, kind: 20.6, per: 8 }); } finally { ELEMENT.force = ef; }
+    try { gp.flowBurst(pos, Math.round(300 + 400 * fade), 1.2 + 1.0 * fade, 0.3, { radius: 0.12, size: 0.005, kind: 6, per: 8 }); } finally { ELEMENT.force = ef; }
   }
   // ---- leaving Berserk: the beast's power is expelled as a blood-red NOVA - one continuous ring of energy expanding
   // in every direction at chest height and fading out with distance (per-sector collision: it detonates on walls and
@@ -753,9 +708,7 @@ export class Corruption {
     this.fx.post.burst = { p: center.clone(), I: 1.0 };
     this.fx.addShake(0.35); this.fx.hitstop = Math.max(this.fx.hitstop, 0.1);
     if (!gp) return;
-    this.flameBurst(center, g, 1.0);   // (nova3 22:54: the radial spokes / thread lines / crackle ring read as 'hair') a soft burst of flame thrown out off the body
-    if (this.novaS && !this.novaS.red) gp.flowBurst(center, 1400, 2.2, 1.1, { radius: 0.3, size: 0.0035, kind: 20.45, per: 10 });   // ghostflame: a fine frost mist shed off the body (the shadow smoke re-lit cyan read as pale puffballs, PC 15:25)
-    else gp.flowBurst(center, 700, 2.6, 0.8, { radius: 0.3, size: 0.0024, kind: 20.6, per: 8 });   // (nova3) fine red flame shed off the body (no shadow puffs)
+    this.flameBurst(center, g, 1.0); if (window.GAME && window.GAME.radialBurst) window.GAME.radialBurst(0.5, 0.55);   // (nova3 22:54: the radial spokes / thread lines / crackle ring read as 'hair') a soft burst of flame thrown out off the body
   }
   // ---- energy drawn onto the blades: coherent streams launched from around the weapon, each aimed so it lands on a
   // point along a blade at the end of its life (they converge and clump as they travel), plus a dense shroud of motes
