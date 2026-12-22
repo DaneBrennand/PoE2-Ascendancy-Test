@@ -911,7 +911,9 @@ mark('pre-boss'); await bossReady; mark('boss'); if (boss) sfx.attachBoss(boss);
   // so the driver links them in parallel, then 3) the file textures finish decoding and every texture uploads while it does
   for (const sc of [scene, fxScene, DISTORT_SCENE]) renderer.compile(sc, camera);
   lpStage('compile-scenes');
-  const warmFrame = () => { blood.renderReflection([fx.gp.points]); composer.render(); };
+  // (perf2) the blood mirror's half-res MSAA target is allocated + drawn once here even with no blood yet: its lazy first
+  // allocation was a ~150 ms hitch the first time blood touched the floor (the Ascension's blood streams). ?reflwarmold
+  const warmFrame = () => { const a0 = blood.any; if (!params.has('reflwarmold')) blood.any = true; blood.renderReflection([fx.gp.points]); blood.any = a0; composer.render(); };
   renderer.setRenderTarget(null);
   fogPass.warm = true;   // the fog wall's volume program compiles with everything else (it is drawn only during the fight)
   const recs = discoverFrame(renderer, warmFrame, [scene, fxScene, DISTORT_SCENE]); const nrec = compileRecords(renderer, recs, LP ? (LP.made = []) : null);
