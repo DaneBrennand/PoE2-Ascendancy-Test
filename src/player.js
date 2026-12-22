@@ -803,6 +803,7 @@ export class Player {
         if (this.human) {   // vanilla: the ground splits - a physical crater + a fissure torn along the floor (rubble, dust), no energy
           this.fx.van.impact(contact.clone().setY(contact.y + 0.2), 0.6 + tier * 0.4, this, tier);
           a.splitFissure = this.fx.van.fissure(this, contact, fwd, tier, 1.2 + tier * 0.6);
+          this.fx.wind.blast(contact, fwd, tier, a.splitLen, this.world);   // the wind blast tearing out along the cut (scaled by tier)
         } else {
         this.fx.cx.release(contact.clone().setY(contact.y + 0.2), 0.6 + tier * 0.4, this);
         const sc = 1.3 + tier * 0.55;

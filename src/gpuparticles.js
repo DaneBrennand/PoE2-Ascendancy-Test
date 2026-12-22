@@ -205,6 +205,12 @@ export class GPUParticles {
             c = vec3(0.45, 0.0, 0.02) + vec3(0.4, 0.01, 0.02) * (1.0 - age); a = 0.85 * fadeOut; stretch = 0.05;
           } else if (kind < 4.5) { // dust / rock smoke: pale warm grey, billowing out and thinning (reads on a dark floor)
             c = fract(kind) > 0.35 ? vec3(0.30, 0.245, 0.15) * (1.0 - 0.3 * age) : fract(kind) > 0.1 ? vec3(0.40, 0.64, 0.68) * (1.0 - 0.45 * age) : vec3(0.24, 0.225, 0.21) * (1.0 - 0.3 * age);   // 4.4: chaff / straw dust out of a struck training dummy   // 4.25: frost vapour off a frost-coated blade (pale bone-form cyan, sinks like dust) a = smoothstep(0.0, 0.08, age) * (1.0 - smoothstep(0.2, 1.0, age)) * 0.42; stretch = 0.3; size *= 1.0 + age * 1.2;   // velocity-stretched wisp, noise-eroded strand (never a puff) stretch = 0.02; size *= 0.8 + age * 1.6;
+            if (fract(kind) > 0.02 && fract(kind) < 0.1) {   // the human World Splitter's wind blast (windblast.js): 4.03 stone dust rolled out along the floor, 4.07 pale air swept down the cut - soft noise-eroded wisps, low alpha, accumulating into a field
+              bool airS = fract(kind) > 0.05;
+              c = airS ? vec3(0.50, 0.515, 0.53) * (1.0 - 0.35 * age) : vec3(0.27, 0.25, 0.225) * (1.0 - 0.3 * age);
+              a = smoothstep(0.0, 0.06, age) * (1.0 - smoothstep(airS ? 0.2 : 0.35, 1.0, age)) * (airS ? 0.2 : 0.34);
+              stretch = airS ? 0.03 : 0.012; size *= airS ? 0.9 + age * 0.9 : 1.0 + age * 1.8;
+            }
           } else if (kind < 5.5) { c = vec3(0.0); a = 0.0; stretch = 0.0;
           } else if (kind > 22.5) { // blood mist (the ascension's gore burst): a fine arterial-red spray that billows, darkens and sinks
             c = mix(vec3(0.09, 0.003, 0.005), vec3(0.025, 0.002, 0.003), smoothstep(0.0, 0.35, age)); a = smoothstep(0.0, 0.05, age) * (1.0 - smoothstep(0.25, 1.0, age)) * 1.6;   // dark arterial, never a pink glow stretch = 0.02; size *= 0.8 + age * 1.2;
