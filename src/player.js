@@ -824,7 +824,7 @@ export class Player {
         if (dp > 0 && dq <= 0) { this.fx.cx.extendCut(a.splitWave, p.clone().lerp(q, dp / (dp - dq))); break; }
       }
     }
-    if (mv.wave && !a.waveDone && a.t >= mv.wave && this.human) { a.waveDone = true; if (this.stance === 'dual') { this.fx.van.gust(this, 0, 1.0); this.fx.van.gust(this, 1, 1.0); } else this.fx.van.gust(this, 0, 1.3); this.input.rumble(0.5, 0.4, 120); }   // vanilla: the air of the swing, no projectile
+    if (mv.wave && !a.waveDone && a.t >= mv.wave && this.human) { a.waveDone = true; this.input.rumble(0.5, 0.4, 120); }   // vanilla: the air of the swing, no projectile
     if (mv.wave && !a.waveDone && a.t >= mv.wave) { a.waveDone = true; if (this.stance === 'dual') { this.fx.waveSlash(this, 1.0, { power: 1.2, blade: 0 }); this.fx.waveSlash(this, 1.0, { power: 1.2, blade: 1 }); } else this.fx.waveSlash(this, 1.35, { power: 1.2 }); this.input.rumble(0.7, 0.6, 160); }
     if (mv.transformAt !== undefined && !a.trDone && a.t >= mv.transformAt) { a.trDone = true; if (this.fx.cx.endSwirl) this.fx.cx.endSwirl(); if (this.onTransform) this.onTransform(); }
     this.morphEarly = !!(mv.transformAt !== undefined && mv.clip !== 'calm' && a.t >= mv.transformAt - 0.16);   // greatsword morphs as the arm rises, landing on the flash
@@ -843,7 +843,7 @@ export class Player {
         if (a.wavesDone.has(i) || a.t < t) return;
         if (mv.segments && mv.segments.findIndex((e) => t < e) > a.seg) return;   // that swing wasn't pressed
         a.wavesDone.add(i);
-        if (this.human) { if (this.stance === 'dual' && bi === undefined) { this.fx.van.gust(this, 0, sc); this.fx.van.gust(this, 1, sc); } else this.fx.van.gust(this, bi || 0, sc * (this.stance === 'gs' ? 1.25 : 1)); this.input.rumble(0.45, 0.35, 110); return; }   // vanilla: no energy wave
+        if (this.human) { /* (user 13:34: no swing-gust wind particles on ordinary human swings - wind only on the big blast attacks) */ this.input.rumble(0.45, 0.35, 110); return; }   // vanilla: no energy wave
         if (this.stance === 'dual' && bi === undefined) { this.fx.waveSlash(this, sc, { power: pw, blade: 0 }); this.fx.waveSlash(this, sc, { power: pw, blade: 1 }); }   // twin blades: one wave per blade
         else this.fx.waveSlash(this, sc * (this.stance === 'gs' ? 1.25 * (1 + 0.3 * this.weapons.tier) : 1), { power: pw * (1 + 0.25 * (this.stance === 'gs' ? this.weapons.tier : 0)), blade: bi || 0 }); this.input.rumble(0.6, 0.5, 140);
       });
