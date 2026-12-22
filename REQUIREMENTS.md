@@ -603,3 +603,5 @@ UI
 - ❌ Berserk transformation impact: brief screen-edge radial blur/distortion burst (realtimevfx local screen-space radial blur), on top of everything. (branch radial)
 - 🟡 (13:15) Dust restored (user wants to judge it in play): kind-4 dust alpha/stretch had been swallowed by a comment since 081de97, so human impact/fissure/swing/dash dust, the dummy straw chaff (4.4) and blade frost vapour (4.25) were invisible. Re-enabled.
 - ❌ (13:15) Human World Splitter air blast looks like a plain gradient: needs wind force, distortion and motion-blurred air particles streaming from it. (branch hsplit2)
+- ❌ (13:14) Revert blood swirl too angular/janky: smoother, darker, faster, with soft blood particles and droplets swirling in too. (branch detransform2)
+- ❌ (13:20) "Ghostflame nova": a cyan/frost version of the Berserk nova fired at the peak impact of the human → bone transformation. (branch detransform2/ghostnova)
