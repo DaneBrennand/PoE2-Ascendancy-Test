@@ -816,6 +816,11 @@ export class Corruption {
         const a = rnd(1.1); const p = _v.set(Math.cos(a) * (0.7 + Math.random() * 0.3), Math.sin(a), rnd(0.15)).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position).clone();
         this.fx.gp.emit(p, w.vel.clone().multiplyScalar(0.04).add(new THREE.Vector3(rnd(0.3), Math.random() * 0.3, rnd(0.3))), 0.8 + Math.random() * 0.7, 10, 0.014 + Math.random() * 0.012);
       }
+      { const R = w.red ? 0.5 : THEME.uReady.value;   // Berserk ready (bone wave) / Berserk (half density): the red fine-point blood streams shed behind the travelling arc (as the swings')
+        if (this.fx.gp && R > 0.01) for (let i = 0, n = Math.min(2000, Math.floor(R * dt * 60000 + Math.random())); i < n; i++) {
+          const a = rnd(1.1), r0 = 0.8 + Math.random() * 0.2; const p = _v.set(Math.cos(a) * r0, Math.sin(a), rnd(0.03)).applyQuaternion(m.quaternion).multiplyScalar(sc).add(m.position).addScaledVector(w.vel, -dt * Math.random()).clone();
+          this.fx.gp.emit(p, w.vel.clone().multiplyScalar(0.04).add(new THREE.Vector3(rnd(0.02), rnd(0.02), rnd(0.02))), 0.6 + Math.random() * 0.4, 23.4, 0.0011 + Math.random() * 0.0008);
+        } }
       if (w.rend) { this.rendUpdate(w, sc, dt, world); continue; }   // full-charge splitter: grinds through everything
       if (w.groundRun && w.cut) this.cutFront(w, sc, world.groundAt(m.position.x, m.position.z, m.position.y + 0.5).y);   // a ground-running wave (lower-tier splitter) carves its furrow as it goes
       // collision, per section: each of the 12 sections of the crescent is consumed where IT cuts into something
