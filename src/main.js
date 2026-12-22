@@ -134,6 +134,33 @@ const gtao = new GTAOPass(scene, camera, innerWidth, innerHeight);
 gtao.updateGtaoMaterial({ radius: 0.45, distanceExponent: 1.4, thickness: 1.2, scale: 1.0, samples: 16, distanceFallOff: 1.0 });
 gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
 gtao.blendIntensity = 0.85; gtao.enabled = !params.has('noao');
+// (perf) the AO itself (16-sample GTAO + 16-tap Poisson denoise) runs at HALF resolution - it was the single most
+// expensive pass (~6 ms at 1440p). The normal/depth prepass stays full resolution (it is the depth buffer every later
+// effect reads), the denoise radius is halved in texels (same footprint on screen), and the blend does a joint-bilateral
+// upsample against the full-res depth, so contact edges stay crisp (no AO halo across silhouettes). ?aofull: old path.
+const AO_HALF = !params.has('aofull');
+if (AO_HALF) {
+  gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 3, rings: 2, samples: 16 });
+  const gSet = gtao.setSize.bind(gtao);
+  gtao.setSize = (w, h) => { gSet(w, h); const hw = Math.max(4, Math.ceil(w / 2)), hh = Math.max(4, Math.ceil(h / 2));
+    gtao.gtaoRenderTarget.setSize(hw, hh); gtao.pdRenderTarget.setSize(hw, hh); gtao.gtaoMaterial.uniforms.resolution.value.set(hw, hh); gtao.pdMaterial.uniforms.resolution.value.set(hw, hh);
+    gtao.blendMaterial.uniforms.uHalf.value.set(hw, hh); };
+  const BU = gtao.blendMaterial.uniforms; BU.tDepth = { value: null }; BU.uHalf = { value: new THREE.Vector2(4, 4) }; BU.uNF = { value: new THREE.Vector2(0.05, 600) };
+  gtao.blendMaterial.fragmentShader = `uniform float intensity; uniform sampler2D tDiffuse, tDepth; uniform vec2 uHalf, uNF; varying vec2 vUv;
+    float lz(vec2 uv){ float z = texture2D(tDepth, uv).r * 2.0 - 1.0; return 2.0 * uNF.x * uNF.y / (uNF.y + uNF.x - z * (uNF.y - uNF.x)); }
+    void main(){
+      vec2 hp = vUv * uHalf - 0.5, b = floor(hp), f = hp - b; float dc = lz(vUv);
+      vec4 acc = vec4(0.0); float ws = 0.0;
+      for (int i = 0; i < 4; i++) { vec2 o = vec2(float(i - (i / 2) * 2), float(i / 2)); vec2 uv = (b + o + 0.5) / uHalf;
+        float bw = (o.x > 0.5 ? f.x : 1.0 - f.x) * (o.y > 0.5 ? f.y : 1.0 - f.y);
+        float w = bw / (1e-3 + abs(lz(uv) - dc) / dc * 40.0) + 1e-5 * bw;
+        acc += texture2D(tDiffuse, uv) * w; ws += w; }
+      vec4 texel = acc / ws;
+      gl_FragColor = vec4(mix(vec3(1.), texel.rgb, intensity), texel.a); }`;
+  gtao.blendMaterial.needsUpdate = true;
+  const gR = gtao.render.bind(gtao);
+  gtao.render = (r, w, rb, dt, m) => { BU.tDepth.value = gtao.depthTexture; BU.uNF.value.set(camera.near, camera.far); return gR(r, w, rb, dt, m); };
+}
 composer.addPass(gtao);
 // volumetric lighting: the key spotlight (with its shadows), pooled lights and the holy beam scattering in the haze
 const volLight = new VolumetricLightPass(camera, gtao.depthTexture, { spot: focus, poolLights: [] }); volLight.enabled = !params.has('novol'); composer.addPass(volLight);
@@ -350,7 +377,7 @@ addEventListener('resize', () => {
   const pr = targetPR(); renderer.setPixelRatio(pr); composer.setPixelRatio(pr);
   if (typeof blood !== 'undefined') blood.setSize(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio());
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); gtao.setSize(innerWidth, innerHeight); sscsPass.setSize(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio()); for (const q of [nanKill, nanKillEarly]) q.uniforms.uTexel.value.set(1 / (innerWidth * renderer.getPixelRatio()), 1 / (innerHeight * renderer.getPixelRatio()));
+  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);   /* (composer.setSize already sizes every pass, gtao included, at the pixel ratio: the old gtao.setSize(css px) here dropped AO + the shared depth buffer to CSS resolution after any resize) */ sscsPass.setSize(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio()); for (const q of [nanKill, nanKillEarly]) q.uniforms.uTexel.value.set(1 / (innerWidth * renderer.getPixelRatio()), 1 / (innerHeight * renderer.getPixelRatio()));
 });
 
 // ---------------------------------------------------------------- game
@@ -583,7 +610,9 @@ function frame(now) {
   updateZone(dt);
   if (boss) boss.update(gdt); arena.update(gdt, performance.now() / 1000, player.pos);
   ghosts.update(gdt, player, bz.active);
-  skirt.update(gdt);
+  // the BeastShell skirt / plate cloth (and its per-vertex layering) only while the BeastShell is shown: in the human form it
+  // is hidden and its sim cost ~7 ms CPU a frame for nothing; on reveal it restarts from the authored pose (reset)
+  if (!char.beastSet || char.beastSet.visible) skirt.update(gdt); else skirt.inited = false;
   if (char.hair) char.hair.update(gdt);   // human hair strand physics (hair.js)
   weapons.update(gdt);
   deathDrop.update(gdt);
@@ -688,6 +717,10 @@ function frame(now) {
   distortPass.enabled = DISTORT_SCENE.children.some((m) => m.geometry.drawRange.count > 0);   // only while a trail exists
   volPass.enabled = (fire.alive && !fire.noFire) || fire.shock > 0.001;
   blastPass.enabled = (blast.alive && !blast.noFire) || blast.shock > 0.001;
+  // (perf) shadow maps render ONCE per frame: three re-renders every shadow map (the 8192 moon + the key spot) inside
+  // every renderer.render(scene) with autoUpdate on - the GTAO normal prepass and the motion-blur velocity pass each
+  // redrew them. needsUpdate is cleared by three after the first scene render of the frame.
+  renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
   blood.renderReflection([fx.gp.points]);
   updateLightPool(dt);
   if (--_sscsScan <= 0) { _sscsScan = 90; scanContactShadows(); }

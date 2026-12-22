@@ -25,6 +25,35 @@ export class CameraRig {
     this.kF = this.kFv = this.kD = this.kDv = 0; this.modeBlend = this.mode === 'iso' ? 1 : 0;
     this.distCur = this.mode === 'iso' ? this.isoDist : this.dist; this.fov = this.mode === 'iso' ? 34 : 55;
   }
+  // (perf) camera collision: nearest hit of the boom ray against the static world meshes through a 2D triangle grid
+  // (world space, built once) - the same answer as Raycaster.intersectObjects (front faces only for FrontSide
+  // materials), without testing all ~17k triangles and allocating an intersection per hit every frame (~1 ms CPU)
+  buildGrid() {
+    const C = 3, cells = new Map(), tris = [], a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    for (const m of this.world.meshes) {
+      m.updateWorldMatrix(true, false); const g = m.geometry, P = g.attributes.position, I = g.index, n = I ? I.count : P.count;
+      const cull = !Array.isArray(m.material) && m.material.side === THREE.FrontSide;
+      for (let i = 0; i < n; i += 3) {
+        const i0 = I ? I.getX(i) : i, i1 = I ? I.getX(i + 1) : i + 1, i2 = I ? I.getX(i + 2) : i + 2;
+        a.fromBufferAttribute(P, i0).applyMatrix4(m.matrixWorld); b.fromBufferAttribute(P, i1).applyMatrix4(m.matrixWorld); c.fromBufferAttribute(P, i2).applyMatrix4(m.matrixWorld);
+        const t = tris.length; tris.push({ a: a.clone(), b: b.clone(), c: c.clone(), cull, stamp: 0 });
+        const x0 = Math.floor(Math.min(a.x, b.x, c.x) / C), x1 = Math.floor(Math.max(a.x, b.x, c.x) / C), z0 = Math.floor(Math.min(a.z, b.z, c.z) / C), z1 = Math.floor(Math.max(a.z, b.z, c.z) / C);
+        for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) { const k = x * 100003 + z; let L = cells.get(k); if (!L) cells.set(k, L = []); L.push(t); }
+      }
+    }
+    this.grid = { C, cells, tris, n: this.world.meshes.length, stamp: 0, hit: new THREE.Vector3() };
+  }
+  castWorld(ray, far) {
+    if (!this.grid || this.grid.n !== this.world.meshes.length) this.buildGrid();
+    const G = this.grid, C = G.C, o = ray.origin, d = ray.direction, st = ++G.stamp;
+    const ex = o.x + d.x * far, ez = o.z + d.z * far;
+    const x0 = Math.floor(Math.min(o.x, ex) / C), x1 = Math.floor(Math.max(o.x, ex) / C), z0 = Math.floor(Math.min(o.z, ez) / C), z1 = Math.floor(Math.max(o.z, ez) / C);
+    let best = Infinity;
+    for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) { const L = G.cells.get(x * 100003 + z); if (!L) continue;
+      for (const ti of L) { const T = G.tris[ti]; if (T.stamp === st) continue; T.stamp = st;
+        if (ray.intersectTriangle(T.a, T.b, T.c, T.cull, G.hit)) { const dd = G.hit.distanceTo(o); if (dd <= far && dd >= this.ray.near && dd < best) best = dd; } } }
+    return best;
+  }
   toggleMode() { this.mode = this.mode === 'third' ? 'iso' : 'third'; return this.mode; }
   update(dt, player, input, fx) {
     const look = input.look;
@@ -90,8 +119,8 @@ export class CameraRig {
     const pivot = this.pivot.clone().addScaledVector(right, 0 * (1 - this.modeBlend)); pivot.y -= 0.6 * this.modeBlend;   // centred (no shoulder offset)
     // collision
     this.ray.set(pivot, dir); this.ray.far = dist + 0.3;
-    const hits = this.ray.intersectObjects(this.world.meshes, false);
-    let d = dist; if (hits.length && this.modeBlend < 0.5) d = Math.max(0.6, hits[0].distance - 0.3);
+    const hitD = this.castWorld(this.ray.ray, this.ray.far);
+    let d = dist; if (hitD < Infinity && this.modeBlend < 0.5) d = Math.max(0.6, hitD - 0.3);
     this.distCur = d < this.distCur ? d : damp(this.distCur, d, 4, dt);
     this.cam.position.copy(pivot).addScaledVector(dir, this.distCur);
     // shake

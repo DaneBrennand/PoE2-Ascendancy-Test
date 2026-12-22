@@ -433,10 +433,13 @@ export class World {
     if (ex >= ez) { const [wx, wz] = s.toWorldDir(Math.sign(ox) || 1, 0); return out.set(wx, 0, wz); }
     const [wx, wz] = s.toWorldDir(0, Math.sign(oz) || 1); return out.set(wx, 0, wz);
   }
-  collidePoint(p, r) {
+  // (perf) the solids whose footprint (+ margin) reaches within R of (x, z): callers that collide many points in a small
+  // region (the skirt sim: ~1800 points a frame) test only these instead of all ~250 solids
+  solidsNear(x, z, R, out = []) { out.length = 0; for (const s of this.solids) if (x >= s.bounds[0] - R && x <= s.bounds[1] + R && z >= s.bounds[2] - R && z <= s.bounds[3] + R) out.push(s); return out; }
+  collidePoint(p, r, solids = this.solids) {
     let contact = false;
     if (p.y < this.floorY + r) { p.y = this.floorY + r; contact = true; }
-    for (const s of this.solids) {
+    for (const s of solids) {
       if (p.x < s.bounds[0] - r || p.x > s.bounds[1] + r || p.z < s.bounds[2] - r || p.z > s.bounds[3] + r) continue;
       if (p.y > s.top + r || p.y < s.y - r) continue;
       const [lx, lz] = s.local(p.x, p.z);

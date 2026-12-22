@@ -384,6 +384,8 @@ export class Skirt {
       }
     }
     const fixedW = (ch, k) => (k === 0 || ch.plate ? 0 : 1 - ch.pin[k]);   // mobility (0 = held by the body / a plate)
+    // world solids near the hips (the cloth never reaches 1.6 m from them): ~1800 point tests a frame touch only these
+    const near = this.world.solidsNear(this.hipPrev.x, this.hipPrev.z, 1.6 + P.radius, this._near || (this._near = []));
     for (let it = 0; it < P.iterations; it++) {
       this.pin();
       // inextensible chains (parent-anchored)
@@ -438,7 +440,7 @@ export class Skirt {
         for (let k = 1; k < ch.n; k++) {
           if (!fixedW(ch, k)) continue;
           const p = ch.p[k];
-          if (this.world.collidePoint(p, P.radius)) {
+          if (this.world.collidePoint(p, P.radius, near)) {
             const pr = ch.prev[k]; _b.subVectors(p, pr); _b.y = Math.min(0, _b.y); pr.addScaledVector(_b, P.friction);
           }
         }

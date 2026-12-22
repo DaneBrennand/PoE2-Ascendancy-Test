@@ -36,6 +36,20 @@ export class Layering {
       S.ids.forEach((v, j) => { _w.fromArray(S.P0, v * 3).applyMatrix4(S.mesh.bindMatrix); for (let l = 0; l < nl; l++) a[j * nl + l] = Math.max(0, this.legs[l].depth(_w, margin)); }); return a; };
     this.C.allow = allow(this.C, this.clothMargin); this.O.allow = allow(this.O, this.plateMargin);
   }
+  // fast path (perf): world position of vertex v only - the 4 bone transforms applied to the bind-matrix-transformed
+  // rest position and blended (12 mults per bone, raw typed arrays). The full skin matrix (skin(), below) is only built
+  // for the few vertices that actually need a correction.
+  fastPrep(S) {
+    if (S.Q0) return; const n = S.P.count, bm = S.mesh.bindMatrix; S.Q0 = new Float32Array(n * 3); S.BI = new Int32Array(n * 4); S.BW = new Float32Array(n * 4);
+    for (let v = 0; v < n; v++) { _w.fromArray(S.P0, v * 3).applyMatrix4(bm).toArray(S.Q0, v * 3);
+      for (let k = 0; k < 4; k++) { S.BI[v * 4 + k] = S.SI.getComponent(v, k) * 16; S.BW[v * 4 + k] = S.SW.getComponent(v, k); } }
+  }
+  skinPos(S, v, out) {
+    const B = this.boneM, Q = S.Q0, x = Q[v * 3], y = Q[v * 3 + 1], z = Q[v * 3 + 2]; let X = 0, Y = 0, Z = 0, W = 0;
+    for (let k = 0; k < 4; k++) { const w = S.BW[v * 4 + k]; if (!w) continue; const o = S.BI[v * 4 + k]; W += w;
+      X += w * (B[o] * x + B[o + 4] * y + B[o + 8] * z + B[o + 12]); Y += w * (B[o + 1] * x + B[o + 5] * y + B[o + 9] * z + B[o + 13]); Z += w * (B[o + 2] * x + B[o + 6] * y + B[o + 10] * z + B[o + 14]); }
+    W = W || 1; return out.set(X / W, Y / W, Z / W);   // (same as applyMatrix4's divide by the summed weights)
+  }
   // world <- bind skin matrix of vertex v (linear blend of bone * boneInverse, times the mesh bind matrix)
   skin(S, v, out) {
     const e = out.elements, B = this.boneM; e.fill(0);
@@ -56,21 +70,22 @@ export class Layering {
     if (this.cloth.visible) this.pass(this.C, true); else this.restore(this.C);
   }
   pass(S, cloth) {
-    const { P, P0, ids } = S; const a = P.array; let changed = false;
+    const { P, P0, ids } = S; const a = P.array; let changed = false; this.fastPrep(S); this.fastPrep(this.O);
     for (let j = 0; j < ids.length; j++) {
       const v = ids[j];
-      this.skin(S, v, _M); _w0.fromArray(P0, v * 3).applyMatrix4(_M); _w.copy(_w0);
+      this.skinPos(S, v, _w0); _w.copy(_w0); let haveM = false;
       let moved = this.pushLegs(_w, S, j, cloth ? this.clothMargin : this.plateMargin);
       if (cloth) {
         const u = this.under.get(v);
         if (u) {   // stays under its plate
-          this.skin(this.O, u.pv, _Mq); _q.fromArray(this.O.P.array, u.pv * 3).applyMatrix4(_Mq);
+          this.skin(this.O, u.pv, _Mq); _q.fromArray(this.O.P.array, u.pv * 3).applyMatrix4(_Mq);   // (corrected plate position: full matrix)
           _n.copy(u.n).applyMatrix3(_N3.setFromMatrix4(_Mq)).normalize();
           const d = _t.subVectors(_w, _q).dot(_n) - (u.b0 + this.underSlack);
           if (d > 0) { _w.addScaledVector(_n, -d); moved = true; if (this.pushLegs(_w, S, j, this.clothMargin)) moved = true; }
         }
       }
       if (moved) {
+        if (!haveM) { this.skin(S, v, _M); haveM = true; }
         _t.subVectors(_w, _w0); _N3.setFromMatrix4(_M).invert(); _t.applyMatrix3(_N3);
         a[v * 3] = P0[v * 3] + _t.x; a[v * 3 + 1] = P0[v * 3 + 1] + _t.y; a[v * 3 + 2] = P0[v * 3 + 2] + _t.z; S.dirty[v] = 1; changed = true;
       } else if (S.dirty[v]) { a[v * 3] = P0[v * 3]; a[v * 3 + 1] = P0[v * 3 + 1]; a[v * 3 + 2] = P0[v * 3 + 2]; S.dirty[v] = 0; changed = true; }
