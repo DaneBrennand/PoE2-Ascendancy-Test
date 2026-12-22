@@ -767,3 +767,4 @@ UI
 - (23:35) Novas: the only reference is the user's original paint-over (ghostflame_target_atlas.png cells 7 + 8). (branch nova3)
 - ✅ (23:35, image nova_GOOD_xnova2_after_2335.png) User: the xnova2 X nova (bone) look is good — approved baseline; nova3 only refines toward paint-over cells 7/8 without losing it.
 - ❌ (23:36) Novas: no fibres and no bitsy dot particles — a clean ring of energy with smooth, heavily blurred particle flames trailing outward (and up) from it; dark interior. All five novas. (branch nova3)
+- ❌ (23:36) Novas = explosive OUTWARD energy: not running along the ground, no upward flames — a radially expanding blast volume of smooth blurred energy/flame leading with a glowing ring, shockwave distortion. (branch nova3)
