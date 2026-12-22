@@ -23,8 +23,8 @@ export default async function (T) {
   const blastT = () => { const b = G.fx.wind.pool.find((q) => q.on); return b ? b.t : -1; };
   async function run(tier, view, times, doPerf = false) {
     P.pos.copy(sp0); P.vel.set(0, 0, 0); P.yaw = yaw0; P.action = null;
-    const side = view === 'side';
-    rig.yaw = yaw0 + Math.PI + (side ? 1.45 : 0.3); rig.pitch = side ? 0.22 : 0.38; rig.dist = rig.distCur = side ? 6.0 : 4.75; if (rig.snap) rig.snap(P, rig.yaw, rig.pitch);
+    const side = view === 'side' || view === 'close', close = view === 'close';
+    rig.yaw = yaw0 + Math.PI + (side ? 1.45 : 0.3); rig.pitch = side ? 0.22 : 0.38; rig.dist = rig.distCur = close ? 3.6 : side ? 6.0 : 4.75; if (close) { rig.yaw = yaw0 + Math.PI + 1.15; rig.pitch = 0.12; } if (rig.snap) rig.snap(P, rig.yaw, rig.pitch);
     await sleep(0.7);
     M(`t${tier}_${view}`);
     hold = true; P.startAction('gs/splitter', { btn: 'heavy' }); const a = P.action;
@@ -38,6 +38,7 @@ export default async function (T) {
   }
   for (const tier of [0, 1, 2]) await run(tier, 'game', [0.03, 0.12, 0.25, 0.45, 0.7]);
   for (const tier of [0, 1, 2]) await run(tier, 'side', [0.08, 0.25, 0.5]);
+  await run(2, 'close', [0.05, 0.12, 0.22]);
   await run(2, 'game', [], true);
   await log('programs after human runs', progs0, '->', G.renderer.info.programs.length);
   // particle subkind check: 4.03 / 4.07 visible (and plain 4.0 dust, for the report)
