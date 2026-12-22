@@ -313,7 +313,7 @@ export class GhostArms {
         _v.copy(a.jw[i]); if (c >= 0) _v.lerp(a.jw[c], u); _v.applyMatrix4(M); if (_v.y < a.pos.y + 0.05) continue;
         const r = (i < 2 ? 0.06 : 0.025) * sc; _v.x += rnd(r); _v.y += rnd(r); _v.z += rnd(r);
         const q = Math.random();
-        if (q < (burnT > 0 ? 0.06 : 0.025)) gp.emit(_v.clone(), _w.set(rnd(0.2), 0.5 + Math.random() * 0.8, rnd(0.2)).clone(), 0.4 + Math.random() * 0.35, 12, (0.007 + Math.random() * 0.006) * kz);   // flipbook lick (fluid-sim fire, ghost-lit)
+        if (burnT > 0 && q < 0.05) gp.emit(_v.clone(), _w.set(rnd(0.1), 0.15 + Math.random() * 0.3, rnd(0.1)).clone(), 0.3 + Math.random() * 0.25, 12, (0.005 + Math.random() * 0.004) * kz);   // flipbook lick (fluid-sim fire, ghost-lit)
         else if (q < 0.9) gp.emit(_v.clone(), _w.set(rnd(0.25), 0.8 + Math.random() * 1.6, rnd(0.25)).clone(), 0.3 + Math.random() * 0.45, 20.4, 0.018 + Math.random() * 0.012);
         else gp.emit(_v.clone(), _w.set(rnd(0.6), 0.6 + Math.random() * 1.6, rnd(0.6)).clone(), 0.7 + Math.random() * 0.8, 21, 0.002 + Math.random() * 0.002);
       }
