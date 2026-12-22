@@ -28,6 +28,7 @@ function segSeg(p0, p1, q0, q1) {
 
 // attack table. hits: [t0, t1, dmg, opts]; moves: [t0, t1, metres toward the target]; track: windows where he turns to you
 const P1 = 1, P2 = 2;
+const GRAND_R = 4.5, GRAND_SLAM = [-0.57, -0.8];   // the grand combo's dive slam: radius (= its sigil = its crater); the planted spear tip in his frame at 5.03 (right, forward; PC boss2_obs)
 const BLINK_R = 2.2;   // Storm Blink: the strike where he lands
 const ASCEND_R = 5;   // Soul Release: the blast as he ascends
 const HEAVEN_R = 3.4, SPEAR_FLIGHT = 0.42;   // Spear of Heaven: blast radius, flight time of the hurled spear
@@ -37,7 +38,7 @@ const ATTACKS = {
               hits: [[0.25, 0.38, 140], [0.84, 0.98, 160]], recover: 0.75, sfx: 'spear' },
   sweep:    { clip: 'attack_02', ph: [P1], range: [0, 3.6], cd: 3.2, w: 2.5, track: [[0, 0.3], [0.62, 0.82]], moves: [[0.25, 0.5, 1.2]],
               hits: [[0.34, 0.56, 170, { low: true }], [0.85, 1.0, 150]], recover: 0.85, sfx: 'spear' },
-  swoop:    { clip: 'swooping_dash_01', ph: [P1, P2], range: [5.5, 40], cd: 10, w: 3, track: [[0, 2.45]], swoop: true,
+  swoop:    { clip: 'swooping_dash_01', ph: [P1, P2], range: [5.5, 40], cd: 10, w: 3, track: [[0, 2.3]], swoop: true,
               hits: [[2.45, 2.9, 260, { lane: 1.7, heavy: true }], [3.92, 4.06, 220, { slam: 3.0, heavy: true }]], recover: 1.1 },
   heaven:   { clip: 'spear_throw_01', ph: [P1, P2], range: [6, 40], cd: 16, w: 2, track: [[0, 3.7]], ev: { 3.84: 'release' }, air: [1.1, 4.9], recover: 0.9 },
   ire:      { ire: true, ph: [P1, P2], range: [4, 40], cd: 22, w: 1.6 },
@@ -273,7 +274,7 @@ export class Arbiter {
     if (d.swoop) this.swoopMove(t0, t, dt);
     // strike windows
     const hits = d.hits ? d.hits : d.auto ? (d._hits || (d._hits = (this.model.meta.clips[d.clip].hits || []).filter((h) => h[2] > 18).map((h) => [h[0], h[1] + 0.03, d.dmg,
-      Object.assign({ spd: h[2] }, d.slamAt !== undefined && Math.abs(h[0] - d.slamAt) < 0.06 ? { slam: 3.6, heavy: true, crater: 6.2 } : {})]))) : [];
+      Object.assign({ spd: h[2] }, d.slamAt !== undefined && Math.abs(h[0] - d.slamAt) < 0.06 ? { slam: GRAND_R, heavy: true, crater: GRAND_R } : {})]))) : [];
     if (d.grand) this.grandFx(t0, t, dt);
     hits.forEach((h, i) => {
       if (t >= h[0] && t <= h[1] && !A.hit.has(i)) { if (this.strike(h[2], h[3] || {})) A.hit.add(i); }
@@ -336,7 +337,7 @@ export class Arbiter {
     // a flash of holy light rides the spear's edge as it strikes
     this.gp.flowBurst(p1, 260, 3.5, 0.45, { radius: 0.06, size: 0.0018, kind: 19, per: 16 });
     for (let i = 0; i < 8; i++) this.gp.emit(p1.clone(), new THREE.Vector3((Math.random() - 0.5) * 4, Math.random() * 2, (Math.random() - 0.5) * 4), 0.2 + Math.random() * 0.2, 18, 0.005);
-    if (o.crater) { this.craterFx(p1.clone().setY(this.pos.y), o.crater); return; }
+    if (o.crater) { this.craterFx((this.act && this.act.slamC ? this.act.slamC.clone() : p1.clone()).setY(this.pos.y), o.crater); return; }
     if (o.slam) this.slamFx((this.act && this.act.slamC ? this.act.slamC.clone() : p1.clone()).setY(this.pos.y), o.slam);
     if ((o.spd || 0) > 45 || o.heavy) {
       // a heavy cut: the burning blade throws a fan of embers and gold crackle off its edge; low cuts chip the floor
@@ -346,16 +347,27 @@ export class Arbiter {
       if (p1.y < this.pos.y + 0.9) { this.debris.burst(p1.clone(), 8, { speed: 3, up: 3, size: 0.06, groundY: this.pos.y, heat: 0.5, life: 3 }); this.smoke(p1.clone().setY(this.pos.y), 14, 0.6, 1.5); }
     }
   }
+  // a tongue of holy fire as a stream of fine burning points (no flame sprites on the floor - standing order 23:34):
+  // a cluster of hot embers + motes sharing one upward velocity, which the curl flow threads into a licking ribbon
+  fireTongue(p, up, life, n = 9, spread = 0.07) {
+    const v = new THREE.Vector3((Math.random() - 0.5) * 0.5, up, (Math.random() - 0.5) * 0.5);
+    for (let i = 0; i < n; i++) this.gp.emit(new THREE.Vector3(p.x + (Math.random() - 0.5) * spread, p.y + Math.random() * 0.06, p.z + (Math.random() - 0.5) * spread),
+      v.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.25, (Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.25)), life * (0.6 + Math.random() * 0.6), Math.random() < 0.6 ? 22 : 17, 0.0018 + Math.random() * 0.0022);
+  }
   // dark smoke puffs rolling out along the floor (soft dark field particles)
   smoke(c, n, r0, speed, life = 1.6) {
-    // rock dust driven out along the floor by the shockwave: thin, velocity-stretched, noise-eroded grey wisps hugging the
-    // ground (particle kind 4), short-lived - never puffs
-    n = Math.round(n * 1.6);
-    for (let i = 0; i < n; i++) {
-      const a = Math.random() * 6.28, r = r0 * (0.4 + Math.random() * 0.8), v = speed * (0.6 + Math.random() * 0.9);
-      const p = new THREE.Vector3(c.x + Math.cos(a) * r, c.y + 0.04 + Math.random() * 0.18, c.z + Math.sin(a) * r);
-      this.gp.emit(p, new THREE.Vector3(Math.cos(a) * v, 0.05 + Math.random() * 0.25, Math.sin(a) * v), life * (0.4 + Math.random() * 0.35), 4, 0.035 + Math.random() * 0.045);
+    // rock dust driven out along the floor by the shockwave: clusters of fine grains (4.03, like the World Splitter's
+    // stone dust) that the curl flow threads into streams hugging the ground - filaments with gaps, never big pale wisps
+    // (the old kind-4 wisps read as white smudges / confetti on the PC captures)
+    const ns = Math.random() * 6.28, fr = this.gp.forceRed; this.gp.forceRed = null;
+    for (let i = 0, N = Math.round(n * 1.2); i < N; i++) {
+      const a = Math.random() * 6.28, st = 0.5 + 0.5 * Math.sin(a * 7 + ns + Math.sin(a * 3 + ns) * 1.5); if (Math.random() > 0.25 + 0.75 * st) continue;
+      const r = r0 * (0.4 + Math.random() * 0.8), sp = speed * (0.6 + Math.random() * 0.9), l = life * (0.45 + Math.random() * 0.35);
+      const cx = c.x + Math.cos(a) * r, cz = c.z + Math.sin(a) * r, cy = c.y + 0.03 + Math.pow(Math.random(), 2) * 0.3;
+      const v = new THREE.Vector3(Math.cos(a) * sp, 0.12 + Math.random() * 0.35, Math.sin(a) * sp);
+      for (let m = 0; m < 12; m++) this.gp.emit(new THREE.Vector3(cx + (Math.random() - 0.5) * 0.16, cy + (Math.random() - 0.5) * 0.08, cz + (Math.random() - 0.5) * 0.16), v.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 0.24, (Math.random() - 0.5) * 0.6)), l * (0.8 + Math.random() * 0.4), 4.03, 0.008 + Math.random() * 0.007);
     }
+    this.gp.forceRed = fr;
   }
 
   // the grand slam: a blinding white-gold flash, then a scorched crater (HolyGround type 4: char, embers, molten cracks,
@@ -388,7 +400,7 @@ export class Arbiter {
         const np = age > 0.8 ? 5 : 9, k = Math.floor(Math.random() * np), a = (k + 0.35 * Math.sin(k * 7.3 + q.t0)) * (6.283 / np) + q.t0 * 3.1 + (Math.random() - 0.5) * (0.12 + 0.2 * Math.abs(Math.sin(k * 3.7)));   // irregular burning patches with gaps (never a ring)
         const r = q.R * (0.88 + Math.random() * 0.12), p = new THREE.Vector3(q.c.x + Math.cos(a) * r, q.c.y + 0.04, q.c.z + Math.sin(a) * r);
         const big = Math.exp(-age / 0.8);
-        if (Math.random() < 0.75) this.gp.emit(p, new THREE.Vector3(Math.cos(a) * 0.6, 1.0 + Math.random() * 1.6, Math.sin(a) * 0.6), 0.35 + Math.random() * 0.45, 16, (0.016 + Math.random() * 0.02) * (0.45 + 0.55 * big));
+        if (Math.random() < 0.75) this.fireTongue(p, 1.0 + Math.random() * 1.6, 0.35 + Math.random() * 0.45, Math.round(5 + 7 * big));
         else this.gp.emit(p, new THREE.Vector3((Math.random() - 0.5) * 1.5, 1.5 + Math.random() * 2.5, (Math.random() - 0.5) * 1.5), 0.6 + Math.random() * 0.8, 22, 0.002 + Math.random() * 0.002);
       }
     }
@@ -396,12 +408,21 @@ export class Arbiter {
   }
   // per-frame choreography of the grand combo (see ATTACKS.grand)
   grandFx(t0, t, dt) {
-    const A = this.act, at = (x) => t >= x && t0 < x, gy = this.pos.y;
+    const A = this.act, at = (x) => t >= x && t0 < x, gy = this.pos.y, d0slam = A.def.slamAt;
     // wind-up: gold crackle on the floor around him and up the spear
     if (t > 0.25 && t < 1.3 && Math.random() < dt * 16) {
       const a = Math.random() * 6.28, r = 0.8 + Math.random() * 2.2; const p = this.pos.clone().add(new THREE.Vector3(Math.cos(a) * r, 0.04, Math.sin(a) * r));
       this.bolts.strike(p, p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.6, 0, (Math.random() - 0.5) * 1.6)), { life: 0.14, width: 0.025, forks: 1, restrikes: 1, jitter: 0.3, gold: 1, depth: 4 });
       if (Math.random() < 0.4) { const p0 = V(), p1 = V(); this.spearSeg(p0, p1); this.bolts.strike(p1.clone(), p0.clone().lerp(p1, 0.4), { life: 0.12, width: 0.02, forks: 1, restrikes: 1, jitter: 0.25, gold: 1, depth: 4 }); }
+    }
+    // the dive slam's sigil: laid as he takes off, it follows where the planted spear will land (his own drift and lunge
+    // included) and the slam lands exactly on it (strike / craterFx use A.slamC)
+    if (t >= 4.3 && t < d0slam) {
+      const f = this.fwd(V()), r = new THREE.Vector3(f.z, 0, -f.x);
+      const rem = Math.min(Math.max(0, this.dist() - 1.25), 1.8 * THREE.MathUtils.clamp((5.05 - Math.max(t, 4.8)) / 0.25, 0, 1));
+      const want = this.pos.clone().addScaledVector(r, GRAND_SLAM[0]).addScaledVector(f, GRAND_SLAM[1] + rem); want.y = gy;
+      if (!A.slamC) { A.slamC = want; A.slamK = this.ground.telegraph(A.slamC, GRAND_R, (d0slam - t) / A.rate, 1.4); }
+      else { A.slamC.lerp(want, 1 - Math.exp(-dt * 12)); this.ground.move(A.slamK, A.slamC); }
     }
     // take-off: dark smoke blasts out along the floor, rock chips thrown up
     if (at(4.22)) {
@@ -426,7 +447,7 @@ export class Arbiter {
       const h = this.model.bonePos('hip_jntBnd', V()); const dx = h.x - A.craterC.x, dz = h.z - A.craterC.z, r = Math.hypot(dx, dz);
       if (Math.abs(r - A.craterR) < 2.4 && h.y < gy + 3.2 && Math.abs(Math.sin(Math.floor(Math.atan2(dz, dx) * 2.2) * 12.9898) * 43758.5) % 1 > 0.35) {   // flares in separate patches as he passes, never a continuous ring
         const a0 = Math.atan2(dz, dx);
-        for (let i = 0, n = Math.floor(dt * 120 + Math.random()); i < n; i++) { const a = a0 + (Math.random() - 0.6) * 0.3, rr = A.craterR * (0.88 + Math.random() * 0.14); this.gp.emit(new THREE.Vector3(A.craterC.x + Math.cos(a) * rr, gy + 0.05, A.craterC.z + Math.sin(a) * rr), new THREE.Vector3(0, 1.5 + Math.random() * 2.4, 0), 0.45 + Math.random() * 0.5, 16, 0.024 + Math.random() * 0.02); }
+        for (let i = 0, n = Math.floor(dt * 120 + Math.random()); i < n; i++) { const a = a0 + (Math.random() - 0.6) * 0.3, rr = A.craterR * (0.88 + Math.random() * 0.14); this.fireTongue(new THREE.Vector3(A.craterC.x + Math.cos(a) * rr, gy + 0.05, A.craterC.z + Math.sin(a) * rr), 1.5 + Math.random() * 2.4, 0.45 + Math.random() * 0.5, 10); }
         if (Math.random() < dt * 6) this.fx.flashLight(h.clone().setY(gy + 0.8), 0xffc880, 8, 6, 0.3);
       }
     }
@@ -517,7 +538,7 @@ export class Arbiter {
     for (let i = 0; i < (big ? 9 : 4); i++) { const a = Math.random() * 6.28, r = R * (0.5 + Math.random() * 0.6); this.bolts.strike(c.clone().setY(c.y + 0.2), c.clone().add(new THREE.Vector3(Math.cos(a) * r, 0.15, Math.sin(a) * r)), { life: 0.35, width: 0.08, forks: 3 }); }
     this.bolts.strike(c.clone().setY(c.y + 30), c.clone(), { life: 0.4, width: 0.11, forks: 7 });
     this.gp.flowBurst(c.clone().setY(c.y + 0.2), big ? 800 : 450, big ? 8 : 5, 0.8, { ring: true, radius: 0.5, size: 0.0024, kind: 19, per: 40 });
-    for (let i = 0; i < 40; i++) this.gp.emit(c.clone().add(new THREE.Vector3((Math.random() - 0.5) * R, 0.1, (Math.random() - 0.5) * R)), new THREE.Vector3(0, 0.8 + Math.random() * 1.4, 0), 0.6 + Math.random() * 0.6, 16, 0.024);   // a low sheet of holy flame over the scar
+    for (let i = 0; i < 40; i++) { const a = Math.random() * 6.28, r = R * Math.sqrt(Math.random()) * 0.9; this.fireTongue(c.clone().add(new THREE.Vector3(Math.cos(a) * r, 0.04, Math.sin(a) * r)), 0.8 + Math.random() * 1.4, 0.6 + Math.random() * 0.6, 8, 0.12); }   // the scar breathes fire: fine burning streams (no ground flame sprites)
     this.fx.flashLight(c.clone().setY(c.y + 1.5), 0xffe6c0, big ? 12 : 7, R * 3, 0.3);
     this.fx.addShake(big ? 0.4 : 0.22); this.fx.post.flash = Math.max(this.fx.post.flash || 0, big ? 0.06 : 0.03);
     const P = this.ppos; if (Math.hypot(P.x - c.x, P.z - c.z) < R + PLAYER_R && P.y < c.y + 2) this.combat.playerHit(dmg * BOSS_DMG, c, { heavy: big, knock: 1.5 });
@@ -644,6 +665,7 @@ export class Arbiter {
       const to = B.p ? B.p.clone() : this.blinkSpot(); to.y = ARENA_C.y;
       this.bolts.strike(from.clone().setY(from.y + 1), from.clone().setY(30), { life: 0.35, width: 0.18, forks: 4 });
       this.pos.copy(to); this.yaw = this.faceTo(this.ppos); this.model.resetPhysics();
+      this.swipe.hist.length = 0; this._sw = 0; this._cut = null;   // (no slash ribbon stretched across the teleport)
       this.bolts.strike(to.clone().setY(30), to.clone(), { life: 0.4, width: 0.22, forks: 6 });
       this.detonate(to.clone(), BLINK_R, 150, false);
       this.act = null; this.state = 'neutral'; this.stateT = 0.4; const k = Math.random() < 0.5 ? 'aThrust' : 'aSweep'; if (this.model.clips[ATTACKS[k].clip]) this.start(k);
