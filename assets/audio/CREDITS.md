@@ -152,3 +152,7 @@ CC0 1.0:
 - None (v4: every layer is a real recording; the low-end weight is low-passed real impacts).
 
 CC BY 3.0 files are listed with their authors above. No CC-BY-SA or GPL material is included.
+
+## Berserk ignition (`sfx_bz.flac`, `tools/audio/gen_bz.py`)
+CC BY 4.0: "Oculus Audio Pack 01" by Oculus VR, LLC (https://developers.meta.com/vr/downloads/package/oculus-audio-pack-1/), edited (pitched, layered, distorted): VOXMale_Male01DeathScream, VOXMale_Male02DeathScream, CREAHmn_Troll / Ogre DeathScream, CREAHmn_GiantDeath_OS_01.
+CC0: "80 CC0 RPG SFX" by rubberduck (https://opengameart.org/content/80-cc0-rpg-sfx): creature_roar_03; freesound 750251 "Explosion 6" (Leszek_Szary), 855898 "Fire Explosion" (qubodup), 856174 "Subterranean Deep Sub-Bass Rumble Drop" (brktkrgll), 260555 "Basic Fire Whoosh 2" (LookIMadeAThing), 212768 "Bass Drop" (qubodup, an edit of pepe2's freesound 149837), 567249 "Bricks/Stones/Rocks/Gravel Falling" (iwanPlays); OpenGameArt chunky-explosion, flare-ignition (https://opengameart.org/content/flare-ignition), heartbeat-sounds.
