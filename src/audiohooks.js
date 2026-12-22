@@ -5,7 +5,7 @@
 // automatically when they appear (guarded: nothing breaks while they are absent).
 import * as THREE from 'three';
 import { MOVES } from './moves.js';
-import { lanceMove } from './lunge.js';
+import { lanceMove, lanceFire } from './lunge.js';
 
 const V = () => new THREE.Vector3();
 // the Arbiter's walk / run plant times (clip seconds), measured from the clips' ankle heights
@@ -129,7 +129,7 @@ export function installAudioHooks(audio, g) {
   // Lunging Strike beam (bone frost / Berserk red): ONE sound per cast - charge-in, ignition, a short roar that tails out
   // with the beam (gen_lance.py). Started LANCE_IG s ahead of the ignition (lunge.js FIRE, move time) so its hit lands
   // on the lance igniting; a cast entered late starts it part-way in. lungeCheck: the fallback at the ignition itself.
-  const LANCE_FIRE = 0.62, LANCE_IG = 0.24;
+  const LANCE_IG = 0.24;   // (ignition time per move: lunge.js lanceFire)
   function lanceSound(a, late) {
     if (H.lanceAct === a) return; H.lanceAct = a;
     const off = late ? LANCE_IG : Math.max(0, LANCE_IG - lanceIn(a));
@@ -139,7 +139,7 @@ export function installAudioHooks(audio, g) {
   }
   function lanceIn(a) {   // real seconds until the move clock reaches the ignition (the clip warp's rate changes on the way)
     let t = a.t, s = 0; const k = P.berserk ? 1.15 : 1;   // k: Berserk runs the player 15 % faster (main.js player.update)
-    for (let i = 0; i < 80 && t < LANCE_FIRE; i++) { const h = Math.min(0.01, LANCE_FIRE - t); s += h / Math.max(0.05, P.rateAt(a.mv, t) * k); t += h; }
+    const F = lanceFire(P, a); for (let i = 0; i < 80 && t < F; i++) { const h = Math.min(0.01, F - t); s += h / Math.max(0.05, P.rateAt(a.mv, t) * k); t += h; }
     return s;
   }
   function lungeCheck() {
@@ -201,7 +201,7 @@ export function installAudioHooks(audio, g) {
         if (a.t < mid - PEAK[name] * rate) return;
         H.sw.add(i);
         if (a.t > h[1]) return;   // started past this swing (skipped wind-up): no late whoosh
-        if (!lanceMove(P, a)) {   // (Lunging Strike's beam: its own sound carries the thrust - a whoosh peaking after the ignition read as a stray late sound)
+        if (!lanceMove(P, a) || h[0] > lanceFire(P, a) + 0.3) {   // (dash_skill: only its first swing is the beam; the second keeps its whoosh)   // (Lunging Strike's beam: its own sound carries the thrust - a whoosh peaking after the ignition read as a stray late sound)
           A.play(name, { follow: ppos });
           if (P.berserk) A.play('sw_fire', { follow: ppos });
         }
@@ -250,7 +250,7 @@ export function installAudioHooks(audio, g) {
     // lock-on
     if (P.lock !== H.lock) { if (P.lock && !H.lock) A.play('ui_lock'); else if (!P.lock && H.lock) A.play('ui_unlock'); H.lock = P.lock; }
     // Lunging Strike beam: its one sound, started just ahead of the ignition
-    if (a && lanceMove(P, a) && H.lanceAct !== a && a.t < LANCE_FIRE + 0.05 && lanceIn(a) <= LANCE_IG + 0.008) lanceSound(a, false);
+    if (a && lanceMove(P, a) && H.lanceAct !== a && a.t < lanceFire(P, a) + 0.05 && lanceIn(a) <= LANCE_IG + 0.008) lanceSound(a, false);
     lungeCheck();
     // Berserk: heartbeat + the body burning; bone form: soft ghostfire (not in the human base form)
     const alive = !combat.dead;
