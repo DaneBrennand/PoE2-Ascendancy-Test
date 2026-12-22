@@ -70,7 +70,7 @@ const TRAIL_GF = GF_GLSL + /* glsl */`
     // varying per filament so the old end frays into wisps; concentrated on the outer half of the blade
     float back = max(uArcNow - vArc, 0.0);
     float wv = (gfF(vec2(vArc * 0.9, u * 0.7 + uTime * 0.25), 0.0) - 0.5) * 3.2;
-    vec2 b1 = gfFire(u * 4.8 + wv * (0.4 + back * 0.5), back / 2.6, uTime * 1.3, 0.0);
+    vec2 b1 = gfFire(u * 4.8 + wv * (1.0 + back * 0.6) + vArc * 0.35, back / 2.6, uTime * 1.3, 0.0);
     float m1 = smoothstep(0.3, 0.75, u) * (1.0 - smoothstep(1.02, 1.22, u + wv * 0.05));
     // licks curling up off the cutting edge, fixed in the world along the arc
     vec2 b2 = gfFire(vArc * 3.5 + 2.0, max(tipD + 0.03, 0.0) / 0.25, uTime * 1.6 + 4.0, 0.0);
@@ -459,7 +459,7 @@ export class FX {
               const u = 0.35 + Math.pow(Math.random(), 0.55) * 0.65, k = Math.min(N1 - 1e-3, u * N1), i0 = Math.floor(k), f = k - i0;
               q.copy(b.pts[i0]).lerp(b.pts[i0 + 1], f); if (P0) { q2.copy(P0[i0]).lerp(P0[i0 + 1], f); q.lerp(q2, Math.random()); }
               vv.copy(v).multiplyScalar(0.05 + Math.random() * 0.05); vv.x += (Math.random() - 0.5) * 0.5; vv.y += 0.5 + Math.random() * 0.9; vv.z += (Math.random() - 0.5) * 0.5;
-              GF.tongue(this.gp, q, vv, { n: 16, len: 0.12, life: 0.32 + Math.random() * 0.22, size: 0.0014 + 0.0008 * u, jitter: 0.04 });
+              GF.tongue(this.gp, q, vv, { n: 12, len: 0.1, life: 0.32 + Math.random() * 0.22, size: 0.0012 + 0.0007 * u, jitter: 0.12 });
             }
             for (let i = 0, n = Math.floor(dt * 70 * sk * nm + Math.random()); i < n; i++) {   // flipbook flame licks (the baked fluid-sim fire atlas) rising off the outer arc, random t along the swept band
               const u = 0.55 + Math.random() * 0.45, k = Math.min(N1 - 1e-3, u * N1), i0 = Math.floor(k), f = k - i0;
