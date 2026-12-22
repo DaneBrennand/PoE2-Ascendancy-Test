@@ -52,7 +52,7 @@
   @keyframes drift3{0%{transform:translate3d(-6%,3%,0) rotate(4deg) scale(1.1)}100%{transform:translate3d(6%,-3%,0) rotate(-4deg) scale(1.0)}}
   @keyframes grainjit{0%{transform:translate(0,0)}20%{transform:translate(-3%,2%)}40%{transform:translate(2%,-3%)}60%{transform:translate(-2%,-1%)}80%{transform:translate(3%,3%)}100%{transform:translate(0,0)}}
   #loading .title{position:relative;text-align:center}
-  #loading .logo{display:block;width:min(80vw,1100px,110vh);height:auto;image-rendering:auto;margin:0 auto 10px;filter:drop-shadow(0 6px 24px rgba(0,0,0,.6))}
+  #loading .logo{display:block;width:min(80vw,1100px,100vh);height:auto;image-rendering:auto;margin:-7% auto -6%;filter:drop-shadow(0 6px 24px rgba(0,0,0,.6))}
   #loading .sub .dash{color:#8d6a6e;margin:0 .35em}
   #loading h1{margin:0;font-family:var(--caps);font-weight:600;font-size:clamp(54px,8.2vw,124px);letter-spacing:.055em;line-height:1;
     background:linear-gradient(180deg,#e9cfcf 0%,#c99a9d 46%,#8f5d63 100%);-webkit-background-clip:text;background-clip:text;color:transparent;
@@ -162,7 +162,7 @@
 <div id="loading">
   <div class="smoke"></div><div class="smoke2"></div><div class="smoke3"></div><div class="dim"></div><div class="vig"></div><img class="knight l" src="assets/ui/load_skullknight.webp" alt=""><img class="knight r" src="assets/ui/load_demonknight.webp" alt=""><div class="grain" style="background:#888"></div>
   <div class="title">
-    <img class="logo" src="assets/ui/poe2_logo_1100.webp" alt="Path of Exile 2">
+    <img class="logo" src="assets/ui/poe2_logo2_1100.webp" alt="Path of Exile 2">
     <div class="game">Soulslayer</div>
     <div class="sub"><em>Secret</em> Duelist Ascendancy <span class="dash">-</span> <i>Concept Vertical Slice</i></div>
     <div class="status" id="load-status">Loading</div>
@@ -178,8 +178,8 @@
   const L = document.querySelector('#loading .logo'); if (!L) return;
   function snap() {
     const dpr = window.devicePixelRatio || 1, vw = innerWidth, vh = innerHeight;
-    const w = Math.round(Math.min(vw * 0.8, 1100, vh * 1.1)), h = Math.round(w * 766 / 1400), px = w * dpr;
-    const src = px <= 880 ? 'assets/ui/poe2_logo_880.webp' : px <= 1100 ? 'assets/ui/poe2_logo_1100.webp' : 'assets/ui/poe2_logo.webp';
+    const w = Math.round(Math.min(vw * 0.8, 1100, vh * 1.0)), h = Math.round(w * 1600 / 1867), px = w * dpr;
+    const src = px <= 880 ? 'assets/ui/poe2_logo2_880.webp' : px <= 1100 ? 'assets/ui/poe2_logo2_1100.webp' : 'assets/ui/poe2_logo2.webp';
     if (!L.src.endsWith(src)) L.src = src;
     L.style.width = w + 'px'; L.style.height = h + 'px';
     for (const el of document.querySelectorAll('#loading .logo, #loading .knight')) {
