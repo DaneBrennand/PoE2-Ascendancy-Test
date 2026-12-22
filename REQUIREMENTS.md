@@ -697,3 +697,4 @@ UI
 - (17:53) Stopgap: the 23.4 red blood-mist motes (cotton balls) on bone swings/beam disabled in the build until ready3's fine-point streams land.
 - 🟡 (18:02/18:04) Opening screen: S O U L S L A Y E R (regular weight, tighter spacing .32em) on its own line, then 'Secret Duelist Ascendancy - Concept Vertical Slice' with 'Secret' in red and 'Concept Vertical Slice' in italics; tab title updated.
 - 🟡 (18:04) All opening-screen text has a 0-distance blurred drop shadow (soft dark glow).
+- 🟡 (18:05) Opening subtitle 'Secret Duelist Ascendancy - Concept Vertical Slice' not bold (regular weight).
