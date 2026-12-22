@@ -157,7 +157,7 @@ export class GhostRibbons {
     this.U = { uTime: { value: 0 }, uRise: { value: rise }, uWidth: { value: width }, uBillow: { value: billow }, uIntensity: { value: intensity }, uDist: { value: 0 }, uSoft: { value: soft }, uRed: { value: 0 }, ...GF_DEPTH };
     this.mat = new THREE.ShaderMaterial({ vertexShader: RIB_VS, fragmentShader: RIB_FS, uniforms: this.U, transparent: true, depthWrite: false, side: THREE.DoubleSide,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
-    this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.userData.noVelocity = true; this.geo = g; scene.add(this.mesh);
+    this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.userData.noVelocity = true; this.geo = g; g.setDrawRange(0, 0); scene.add(this.mesh);   // (starts empty: update() opens the range)
     if (distortScene) {   // heat shimmer: the same ribbons drawn into the distortion pass (fx.js DISTORT_SCENE)
       this.dmat = new THREE.ShaderMaterial({ vertexShader: RIB_VS, fragmentShader: RIB_FS, uniforms: { ...this.U, uDist: { value: 1 } }, transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
       this.dmesh = new THREE.Mesh(g, this.dmat); this.dmesh.frustumCulled = false; distortScene.add(this.dmesh);
@@ -181,9 +181,12 @@ export class GhostRibbons {
   update(dt) {
     this.time += dt; this.U.uTime.value = this.time;
     const A = this.A, RW = this.RW, C = this.C; let any = false;
+    for (let k = 0; k < this.n; k++) { const H = this.hist[k]; while (H.length && this.time - H[H.length - 1].t > this.life) H.pop(); if (H.length > C) H.length = C; if (H.length >= 2) any = true; }
+    // (perf2) nothing to draw: no vertex rebuild / attribute upload (an empty draw range draws nothing either way)
+    if (!any) { if (this.mesh.visible || this.geo.drawRange.count) { this.mesh.visible = false; this.geo.setDrawRange(0, 0); } if (this.dmesh) this.dmesh.visible = false; return; }
     for (let k = 0; k < this.n; k++) {
-      const H = this.hist[k]; while (H.length && this.time - H[H.length - 1].t > this.life) H.pop(); if (H.length > C) H.length = C;
-      const m = H.length; if (m >= 2) any = true;
+      const H = this.hist[k];
+      const m = H.length;
       for (const h of H) { if (!h.q) h.q = new THREE.Vector3(); h.q.copy(h.p); if (h.d) h.q.addScaledVector(h.d, this.time - h.t); }
       for (let c = 0; c < C; c++) {
         const i = Math.min(c, Math.max(0, m - 1)), h = H[i], dead = c >= m || m < 2;
@@ -197,5 +200,6 @@ export class GhostRibbons {
     }
     for (const nm in A) this.geo.attributes[nm].needsUpdate = true;
     this.mesh.visible = any; this.geo.setDrawRange(0, any ? Infinity : 0);   // (empty: the distortion pass stays off)
+    if (this.dmesh) this.dmesh.visible = true;
   }
 }
