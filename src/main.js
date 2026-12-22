@@ -389,7 +389,7 @@ const gradePass = new ShaderPass({ uniforms: { ...filmUniforms, uThemeRed: { val
         c.rgb += ghostify((vec3(0.9, 0.2, 0.12) * core * 0.55 + vec3(1.0, 0.12, 0.05) * streak + vec3(0.9, 0.05, 0.03) * gh) * I + vec3(0.35, 0.06, 0.04) * I * 0.6 * bv, 1.0 - uThemeRed);   // + exposure flash; bone form: ghost cyan
       }   // lens response happens in the lens: after the scene, unaffected by vignette
       c.rgb += (h(gl_FragCoord.xy) - 0.5) / 255.0; gl_FragColor = c; }` });
-composer.addPass(gradePass); film.attach(gradePass);
+composer.addPass(gradePass);
 const radialPass = new RadialBurstPass(); composer.addPass(radialPass);   // Berserk ignition: radial blur burst over the whole graded frame (skipped at rest)
 const _radialFocus = new THREE.Vector3();
 // final edge anti-aliasing on the graded image (the scene itself is already 4x MSAA; this catches post / thin-edge aliasing)
@@ -426,6 +426,7 @@ const hud = new HUD(document.getElementById('hud'));
 const player = new Player({ char, lib, world, input, fx, weapons, scene, hud });
 weapons.initHumanStow(lib, char.meta);   // human weapon stow sockets (hips / back) from the swap clips' first frames
 const photo = new PhotoMode({ camera, dom: renderer.domElement, player, char, weapons, input });
+film.attach(gradePass, photo.ui);   // film look + lens controls: the 'Look' panel in photo mode (Esc)
 const skirt = new Skirt(char, world);
 const rig = new CameraRig(camera, world);
 player.human = true; char.setHuman(true);   // the game starts in the human base form; the Ascendancy (transformation) reveals the BeastShell
