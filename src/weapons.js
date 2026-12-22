@@ -50,7 +50,7 @@ export class Weapons {
     for (const p of swordPts) { p[0] *= HS; p[1] *= HS; }
     this.sheathCfg = {
       hipPos: [0.25, 0.106, 0.164], hipDir: [-0.08, -0.76, -0.45], falchionRoll: Math.PI,   // (user 11:18: hung ON the belt at the side of the hip, the body lying against the thigh: fitted on the bind-pose skin + outfit surface - throat / buckle gaps 0.4 / 0.8 cm, tip leaning ~5 deg in toward the leg; ~30 deg back)
-      backOff: [0, 0, -0.02], backRoll: 0.8,   // Montante mount: socket-space offset, roll about the blade axis (rad)
+      backOff: [0, 0, -0.035], backRoll: 1.0, backLift: 0.02,   // Montante mount: socket-space offset, roll about the blade axis (rad)
       hipRoll: Math.PI,   // (user 10:18: the hip scabbards read upside down) turned 180 deg about the blade axis, sword re-seated with it
       R1: { pivot: 0.13 * HS, com: 0.45 * HS, out: 0.91 * HS, freq: 1.5, zeta: 0.42, ka: 0.45, kal: 0.25, twist: 0.3, max: 0.21, lim: [0.21, 0.02, 0.17, 0.07], hardMax: 0.45, rad: 0.03, samples: swordPts },
       L1: { pivot: 0.13 * HS, com: 0.45 * HS, out: 0.925 * HS, freq: 1.5, zeta: 0.42, ka: 0.45, kal: 0.25, twist: 0.3, max: 0.21, lim: [0.21, 0.02, 0.17, 0.07], hardMax: 0.45, rad: 0.03, samples: swordPts },
@@ -103,7 +103,7 @@ export class Weapons {
     const S = new THREE.Matrix4().makeScale(-1, 1, 1), Zf = new THREE.Matrix4().makeScale(1, 1, -1);
     const L1 = S.clone().multiply(R1).multiply(Zf).multiply(new THREE.Matrix4().makeRotationY(this.sheathCfg.falchionRoll));
     const GS0 = rel(Wg, 'aux_Back_attachment', 'aux_R_Weapon_attachment_jntBnd');   // the hand at the draw clip's first frame,
-    GS0.premultiply(new THREE.Matrix4().makeTranslation(...this.sheathCfg.backOff)).multiply(new THREE.Matrix4().makeRotationY(this.sheathCfg.backRoll));   // off the back, guard turned flatter to it (clears the tunic's shoulder piece)
+    GS0.premultiply(new THREE.Matrix4().makeTranslation(...this.sheathCfg.backOff)).multiply(new THREE.Matrix4().makeRotationY(this.sheathCfg.backRoll)).multiply(new THREE.Matrix4().makeTranslation(0, -this.sheathCfg.backLift, 0));   // off the back, guard turned flatter to it (clears the tunic's shoulder piece)
     this.stowLocal = { R1, L1, GS0: GS0.multiply(this.hgrip.GS0) };
     this.stowSock = { R1: this.sockHip, L1: this.sockHip, GS0: this.sockBack };
     this.stowHand = { R1: this.handR, L1: this.handL, GS0: this.handR };
@@ -229,11 +229,12 @@ export class Weapons {
         if (dl >= R || dl < 1e-6) continue;
         if (record) { allow[si * nc + ci] = Math.min(0.04, R - dl); continue; }
         const pen = R - dl - (S.allow ? S.allow[si * nc + ci] : 0); if (pen <= 0) continue;
+        if (this.debugCaps) this.debugCaps.push(k + ':c' + ci + ':s' + si + ':' + (pen * 100).toFixed(1));
         d.multiplyScalar(pen / dl); const r = u[3].subVectors(p, piv), rl2 = Math.max(0.02, r.lengthSq());
         out.add(u[4].crossVectors(r, d).divideScalar(rl2)); n++;
       }
     }
-    if (n) { out.divideScalar(Math.max(1, n * 0.5)).applyQuaternion(iq); if (out.length() > 0.2) out.setLength(0.2); if (this.debugCaps) this.debugCaps.push(k + ':' + n); }
+    if (n) { out.divideScalar(Math.max(1, n * 0.5)).applyQuaternion(iq); if (out.length() > 0.2) out.setLength(0.2); }
     return n;
   }
   _ax(th) { const a = this._axv || (this._axv = new THREE.Vector3()); const L = th.length(); return L > 1e-9 ? a.copy(th).divideScalar(L) : a.set(1, 0, 0); }

@@ -563,5 +563,10 @@ UI
 - 🟡 (11:42) User says the wrong takes were removed: all 19 human swing takes restored in the manifest; user re-auditioning individual raw files H01-H19 to decide.
 - 🟡 (11:46) User re-audition of human swings (individual files): removed H03, H07, H12, H14, H17 (bad) and H04, H09 (TERRIBLE - never use a sound like these again; sources blacklisted in the generator). Kept: H01, H02, H05, H06 (twin light), H08, H10 (twin heavy), H11, H13, H15 (greatsword), H16, H18, H19 (greatsword heavy).
 - ✅ (12:00) User: back (two-handed) scabbard not a concern; some clipping is acceptable - only avoid really bad clipping on the hip scabbards.
-- ❌ (12:02) Global mix EQ on all sounds: more low-mid, less high-mid (less trebly/silly), keeping sharp treble, bass and low-mid. (branch voices3)
+- 🟡 (12:02) Global mix EQ on all sounds: more low-mid, less high-mid (less trebly/silly), keeping sharp treble, bass and low-mid. (branch voices3) (see the 12:02 / 12:03 build note)
 - 🟡 (12:02 / 12:03, user) Global mix: scooped mids, punchier, less high-mid / treble. (branch voices3) Master EQ on foley, about half on the voice: +2.5 dB low shelf, +1 dB at 230 Hz, -4.5 dB wide cut at 1.9 kHz; -1 dBFS ceiling. PC capture: peak -1.17 dBFS, no clipped samples. Not listened to.
+- 🟡 (12:03) Clarified: a global mix adjustment - sounds are generally too high-mid/treble; apply a gentle mid scoop on the master for punch (bass up, low-mid body kept, mids/high-mids cut, crisp top kept). (branch voices3) (see the 12:02 / 12:03 build note)
+
+## 22 Dec 11:18-12:00 - scabbards round 3 (branch scabbard3)
+- ✅ (11:18) Hip scabbards hang on the belt against the thigh (fitted to the body + outfit surface; rest-pose overlap tolerated so they rest against the leg, legs swinging into them still push them away). PC: rest push-off 0, idle 0 frame jumps > 0.3 deg in both stances (max 0.055 deg), 0 play-time programs.
+- 🟡 Montante back mount rolled 1.0 rad / 3.5 cm off / lifted 2 cm: resting push-off gone, tunic overlap while moving <= ~2.8 cm. Known limitation (user 12:00: acceptable): brief 4-5 cm hilt / throat overlaps with trousers / hands / tunic flaps in hard moves near the fixed belt point; no blades or scabbards seen passing through thigh or torso in the run / sprint / turn / roll / flip / attack captures.
