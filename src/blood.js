@@ -167,7 +167,12 @@ export class BloodField {
   }
   // render the mirrored scene for reflections in the blood (call before the main render)
   renderReflection(hide = []) {
-    if (!this.any) { BLOOD.uReflOn.value = 0; return; }
+    if (!this.any) { BLOOD.uReflOn.value = 0; this._reflAge = 0; return; }
+    // (perf) the mirrored scene is a full second scene render (~1.5-2.5 ms CPU + ~0.6 ms GPU in Berserk at 1440p): refresh it
+    // every other frame. The texture and its projection matrix (uReflMat) stay a matched pair, so the reflection is only one
+    // frame old, never misplaced; under the film's normal distortion this is not visible. The first frame always renders.
+    if (this._reflAge === 1 && !this.reflEveryFrame) { this._reflAge = 2; BLOOD.uReflOn.value = 1; return; }
+    this._reflAge = 1;
     const r = this.renderer, cam = this.camera, rc = this.reflCam;
     cam.updateMatrixWorld();
     // mirrored virtual camera (same approach as three's Reflector), with an oblique near plane = the ground plane

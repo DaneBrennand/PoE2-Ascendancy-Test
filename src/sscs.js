@@ -99,16 +99,20 @@ export class ContactShadowPass extends Pass {
     // coordinates (gl_FragCoord / full frame size), so it lines up with the full-res frame regardless of its size
     if (fb) { const hw = Math.max(4, fb.width >> 1), hh = Math.max(4, fb.height >> 1); if (hw !== this.mRT.width || hh !== this.mRT.height) this.setSize(hw, hh); SSCS.uSSCSInv.value.set(1 / fb.width, 1 / fb.height); }
     const cam = this.camera, S = this._swap; S.length = 0;
-    // 1. depth prepass (opaque surfaces only)
-    this.scene.traverseVisible((o) => {
+    // 1. depth prepass (opaque surfaces only). (perf) With a shared prepass hook (main.js: the GTAO normal/depth prepass,
+    // rendered here instead of later, then reused by GTAO) this saves a whole scene render (~0.5-1 ms CPU) per frame;
+    // the half-res trace reads the full-res depth (same surfaces, cutouts included).
+    const shared = this.prepass ? this.prepass(renderer) : null;
+    const dTex = shared || this.dRT.depthTexture; this.trace.material.uniforms.tDepth.value = dTex; this.blur.material.uniforms.tDepth.value = dTex;
+    if (!shared) this.scene.traverseVisible((o) => {
       const m = o.material; if (!m || Array.isArray(m)) return;
       if (o.isPoints || o.isLine || o.isSprite || m.transparent || m.depthWrite === false || m.colorWrite === false || m.blending === THREE.AdditiveBlending) { S.push(o, m, 1); o.visible = false; return; }
       if (!o.isMesh) return; S.push(o, m, 0); o.material = this.depthFor(m);
     });
-    const bg = this.scene.background; this.scene.background = null;
-    const sAuto = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false;
-    renderer.setRenderTarget(this.dRT); renderer.clear(); renderer.render(this.scene, cam);
-    renderer.shadowMap.autoUpdate = sAuto; this.scene.background = bg;
+    if (!shared) { const bg = this.scene.background; this.scene.background = null;
+      const sAuto = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false;
+      renderer.setRenderTarget(this.dRT); renderer.clear(); renderer.render(this.scene, cam);
+      renderer.shadowMap.autoUpdate = sAuto; this.scene.background = bg; }
     for (let i = 0; i < S.length; i += 3) { const o = S[i]; if (S[i + 2]) o.visible = true; else o.material = S[i + 1]; }
     // 2. trace
     const U = this.trace.material.uniforms;

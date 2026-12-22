@@ -189,6 +189,18 @@ const volLight = new VolumetricLightPass(camera, gtao.depthTexture, { spot: focu
     renderer.autoClear = oac; renderer.setClearColor(this.originalClearColor); renderer.setClearAlpha(oa);
   };
 }
+// (perf) GTAO's own overrideVisibility()/restoreVisibility() walk the WHOLE scene (every bone, hidden or not) twice a
+// frame through a Map just to hide points/lines - renderOverride above already leaves those out: no-ops
+gtao.overrideVisibility = gtao.restoreVisibility = () => {};
+// (perf) one opaque depth prepass per frame instead of two: the contact-shadow pass (first in the chain) renders the
+// GTAO normal/depth prepass and traces against its depth; GTAO then skips its own. ?sscsold: separate half-res prepass.
+if (!params.has('sscsold')) {
+  let gbufDone = false;
+  sscsPass.prepass = (r) => { if (!gtao.enabled) return null;
+    gtao.renderOverride(r, gtao.normalMaterial, gtao.normalRenderTarget, 0x7777ff, 1.0); gbufDone = true; return gtao.depthTexture; };
+  const gR3 = gtao.render.bind(gtao);
+  gtao.render = (...a) => { gtao._renderGBuffer = !gbufDone; gbufDone = false; try { return gR3(...a); } finally { gtao._renderGBuffer = true; } };
+}
 const fire = new VolumeFire(renderer, undefined, { emitLift: 0.9 });
 // heat-haze refraction from sword trails: trails write a height field at half resolution, and the frame is
 // refracted through its gradient with a slight chromatic split (like modern action-RPG slash distortion)
@@ -409,7 +421,7 @@ const lib = await libReady; await Promise.all([loadAscendClips(lib), loadJumpCli
 const feetBaked = fetch('assets/foot_tables.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);   // baked foot-matching tables
 setStatus('Loading');
 const world = new World(scene);
-const blood = new BloodField(renderer, scene, camera); blood.setSize(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio());
+const blood = new BloodField(renderer, scene, camera); blood.setSize(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio()); blood.reflEveryFrame = params.has('reflall');   // dev A/B: ?reflall = mirror every frame
 for (const m of world.limeMats) applyBloodToMaterial(m);
 const input = new Input(renderer.domElement);
 const fx = new FX(scene, camera);
