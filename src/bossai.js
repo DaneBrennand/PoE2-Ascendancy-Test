@@ -241,6 +241,7 @@ export class Arbiter {
     for (const [k, w] of opts) { s -= w; if (s <= 0) return k; }
     return opts[0][0];
   }
+  dropMarks() { const A = this.act; if (A && A.marks) { for (const k of A.marks) this.ground.cancel(k); A.marks = null; } }
   force(key) { if (!this.engaged) this.intro(); this.hover = 0; HOLY.uDissolve.value = 0; this.introT = 99; this.act = null; this.ireS = null; this.state = 'neutral'; this.start(key); }
   start(key) {
     const a = ATTACKS[key]; this.cd[key] = a.cd * (this.phase === P2 ? 0.75 : 1);
@@ -249,6 +250,7 @@ export class Arbiter {
     this.doAct(a, key);
   }
   doAct(def, key) {
+    this.dropMarks();
     const clip = this.model.clips[def.clip];
     this.act = { def, key, t: def.t0 || 0, end: def.end || (clip ? clip.dur : 1), hit: new Set(), ev: new Set(), rate: def.rate || (this.phase === P2 && !def.intro && !def.down ? 1.12 : 1), recovering: false };
     if (key !== 'flinch' && key !== 'down' && key !== 'intro' && key !== 'phase' && key !== 'death') this.state = 'attack';
@@ -288,7 +290,7 @@ export class Arbiter {
       if (ev === 'release' && !A.ev.has(k)) {
         const aimFrom = Math.max(0, at - 0.9);
         const want = this.ppos.clone().add(this.player.vel.clone().setY(0).multiplyScalar(0.35)); want.y = this.pos.y;
-        if (t >= aimFrom && A.aimK === undefined) { A.aimP = want.clone(); A.aimK = this.ground.telegraph(A.aimP, HEAVEN_R, (at - t) / rate + SPEAR_FLIGHT, 1.3); }
+        if (t >= aimFrom && A.aimK === undefined) { A.aimP = want.clone(); A.aimK = this.ground.telegraph(A.aimP, HEAVEN_R, (at - t) / rate + SPEAR_FLIGHT, 1.3); A.marks = [A.aimK]; }
         else if (A.aimK !== undefined) { A.aimP.lerp(want, 1 - Math.exp(-dt * 10)); this.ground.move(A.aimK, A.aimP); }
       }
       if (t >= at && !A.ev.has(k)) { A.ev.add(k); this.event(ev); }
@@ -421,7 +423,7 @@ export class Arbiter {
       const f = this.fwd(V()), r = new THREE.Vector3(f.z, 0, -f.x);
       const rem = Math.min(Math.max(0, this.dist() - 1.25), 1.8 * THREE.MathUtils.clamp((5.05 - Math.max(t, 4.8)) / 0.25, 0, 1));
       const want = this.pos.clone().addScaledVector(r, GRAND_SLAM[0]).addScaledVector(f, GRAND_SLAM[1] + rem); want.y = gy;
-      if (!A.slamC) { A.slamC = want; A.slamK = this.ground.telegraph(A.slamC, GRAND_R, (d0slam - t) / A.rate, 1.4); }
+      if (!A.slamC) { A.slamC = want; A.slamK = this.ground.telegraph(A.slamC, GRAND_R, (d0slam - t) / A.rate, 1.4); A.marks = [A.slamK]; }
       else { A.slamC.lerp(want, 1 - Math.exp(-dt * 12)); this.ground.move(A.slamK, A.slamC); }
     }
     // take-off: dark smoke blasts out along the floor, rock chips thrown up
@@ -481,13 +483,13 @@ export class Arbiter {
       A.swoopTo = this.pos.clone().addScaledVector(dir, reach); A.swoopFrom = this.pos.clone(); this.yaw = Math.atan2(dir.x, dir.z);
       // the lane sigil: exactly the strip his body sweeps (half width = the dive's damage radius), its charge front
       // racing along in step with him; it completes as he lands (2.86)
-      this.ground.lane(A.swoopFrom, A.swoopTo, 1.7, (2.86 - t) / A.rate, 1.2);
+      A.marks = [this.ground.lane(A.swoopFrom, A.swoopTo, 1.7, (2.86 - t) / A.rate, 1.2)];
       // the slam that follows (3.92) lands about a fixed point of the clip: his spear tip, 0.91 m right / 2.64 m behind
       // his landing spot. Its sigil is laid as he rises from the landing
       const f = new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw)), r = new THREE.Vector3(f.z, 0, -f.x);
       A.slamC = A.swoopTo.clone().addScaledVector(r, SWOOP_SLAM[0]).addScaledVector(f, SWOOP_SLAM[1]);
     }
-    if (A.slamC && t >= 3.22 && t0 < 3.22) this.ground.telegraph(A.slamC, 3.0, (3.92 - t) / A.rate, 1.2);
+    if (A.slamC && t >= 3.22 && t0 < 3.22) (A.marks || (A.marks = [])).push(this.ground.telegraph(A.slamC, 3.0, (3.92 - t) / A.rate, 1.2));
     if (A.swoopTo && t > 2.4 && t < 2.86) {
       const k = THREE.MathUtils.smoothstep((t - 2.4) / 0.46, 0, 1);
       this.pos.lerpVectors(A.swoopFrom, A.swoopTo, k);
@@ -503,7 +505,7 @@ export class Arbiter {
   throwSpear() {
     const p0 = V(), p1 = V(); this.spearSeg(p0, p1);
     const A = this.act; let target;
-    if (A && A.aimP) target = A.aimP.clone();   // the sigil that has been following you locks here
+    if (A && A.aimP) { target = A.aimP.clone(); A.marks = []; }   // the sigil that has been following you locks here (the spear is away: it stays)
     else { target = this.ppos.clone().add(this.player.vel.clone().setY(0).multiplyScalar(0.35)); target.y = this.pos.y; this.ground.telegraph(target, HEAVEN_R, SPEAR_FLIGHT, 1.3); }
     const from = p1.clone(); const dur = SPEAR_FLIGHT;
     this.proj.push({ from, to: target, t: 0, dur, kind: 'spear' });
@@ -626,6 +628,7 @@ export class Arbiter {
   }
   // ------------------------------------------------------------------ death
   die() {
+    this.dropMarks();
     this.state = 'dead'; this.act = null; this.ireS = null; this.storm = []; this.fireOn = false; this.deathT = 0;
     this.model.play('death_bwd_01', { fade: 0.25 });
     this.fx.post.slow = 1.6; this.fx.post.flash = 0.15; this.fx.addShake(0.6);

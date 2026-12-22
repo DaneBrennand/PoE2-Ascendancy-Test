@@ -375,6 +375,8 @@ export class HolyGround {
     HOLYG.uHgA.value[k].set((a.x + b.x) / 2, (a.z + b.z) / 2, L, 6); HOLYG.uHgB.value[k].set(this.time, charge, I, Math.atan2(dz, dx) + 8 * Math.round(hw * 100));
     return k;
   }
+  // an attack that is interrupted (knocked down, phase change, death) takes its unfinished warnings with it
+  cancel(k) { if (k === undefined || k < 0) return; const A = HOLYG.uHgA.value[k]; if (A.w < 1.5 || A.w > 5.5) A.w = 0; }
   // a charging sigil can follow its target until it locks (the Spear of Heaven marks you as he takes aim)
   move(k, p) { if (k < 0) return; const A = HOLYG.uHgA.value[k]; if (A.w > 0.5) { A.x = p.x; A.y = p.z; } }
   scar(p, R, life = 14, I = 1) { const k = this.slot(); HOLYG.uHgA.value[k].set(p.x, p.z, R, 2); HOLYG.uHgB.value[k].set(this.time, life, I, Math.random() * 10); return k; }
