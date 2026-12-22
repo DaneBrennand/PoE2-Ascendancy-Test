@@ -8,7 +8,7 @@
 //   Berserk    -> the same small nova in the Berserk red
 //   human form -> WAR CRY: a physical force blast (no element, no glow): a screen-space refraction shock (radialburst.js),
 //                 fine rock dust driven out along the floor in a ring (gpuparticles kind 4.03 fine grains), a small shake,
-//                 a shove + flinch on whatever is near (token damage), then stamina recovers faster for WARCRY_DUR s.
+//                 a shove + flinch on whatever is near (token damage), then health recovers faster for WARCRY_DUR s (it was stamina - gone 23 Dec).
 // Both novas hit / knock back through world.hitTarget ('nova'), like the big one. Nothing here creates a shader program.
 import * as THREE from 'three';
 import { ELEMENT } from './theme.js';

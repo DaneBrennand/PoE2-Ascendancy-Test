@@ -1,7 +1,7 @@
-// Dark-fantasy HUD: the ornate player frame at the bottom (skill slots with live input prompts, liquid HP / stamina
-// bars, Berserk lights the frame up red) and the boss frame at the top (hudframe.js), World Splitter charge tiers,
+// Dark-fantasy HUD: the ornate player frame at the bottom (skill slots with live input prompts, the liquid Berserk +
+// stun bars, Berserk lights the frame up red), the health / energy shield globe (left) and mana / spirit globe (right) and the boss frame at the top (hudframe.js), World Splitter charge tiers,
 // quiet notices, the help overlay, the debug panel and the lock-on reticle.
-import { PlayerHUD, BossHUD } from './hudframe.js';
+import { PlayerHUD, BossHUD, GlobeHUD } from './hudframe.js';
 
 const GLYPH = {
   xbox: { arena: 'D←', light: 'RB', heavy: 'RT', dodge: 'B', swap: 'Y', lock: 'R3', skill: 'LT', guard: 'LB', jump: 'A', buff: 'X', move: 'LS', look: 'RS', help: '☰', debug: 'D→', cam: 'D↓', berserk: 'D↑', slow: '⧉' },
@@ -27,8 +27,8 @@ export class HUD {
       <div id="lockmark"></div>`;
     this.el = (id) => root.querySelector('#' + id);
     this.toastT = 0;
-    this.frame = new PlayerHUD(root); this.boss = new BossHUD(root);
-    this.combat = null;   // set by main (health, stamina, the boss)
+    this.frame = new PlayerHUD(root); this.boss = new BossHUD(root); this.hpGlobe = new GlobeHUD(root, 'hp'); this.mpGlobe = new GlobeHUD(root, 'mp');
+    this.combat = null;   // set by main (health, mana, shield, stun, the boss)
     const q = new URLSearchParams(location.search); this.prParam = q.has('hudpr') ? +q.get('hudpr') : q.has('pr') ? +q.get('pr') : 0;
   }
   get pr() { return this.prParam || devicePixelRatio || 1; }
@@ -42,7 +42,7 @@ export class HUD {
       ['light', 'Light Attack', 'chain for combos'], ['heavy', 'Dashing Thrust', 'press again: 2nd thrust'],
       ['guard', 'Ready Stance', 'hold · move & turn'], ['skill', 'Sword Arts', 'hold'],
       ['dodge', 'Roll / Backstep', 'hold: sprint'], ['swap', 'Weapon Swap', ''], ['lock', 'Lock On', ''],
-      ['jump', 'Jump', ''], ['buff', 'War Cry / Nova', 'stamina / frost / blood'],
+      ['jump', 'Jump', ''], ['buff', 'War Cry / Nova', 'health / frost / blood'],
     ];
     let h = rows.map(([a, n, s]) => `<div class="row">${glyph(dev, a)}<span class="n">${n}</span>${s ? `<span class="s">${s}</span>` : ''}</div>`).join('');
     if (dev === 'kbm') h += `<div class="row">${glyph(dev, 'sprint')}<span class="n">Sprint</span></div><div class="row">${glyph(dev, 'walk')}<span class="n">Walk</span><span class="s">Caps: toggle</span></div>`;
@@ -65,7 +65,7 @@ export class HUD {
         <p>${L('jump')} Jump</p>
         <h3>Stances</h3>
         <p>${L('swap')} Weapon Swap: twin blades ↔ greatsword. Works mid-movement and between combo hits.</p>
-        <p>${L('buff')} War Cry (human form: a force blast that quickens stamina recovery) / Nova (bone form: a frost ghostflame nova, Berserk: a blood-red nova)</p>
+        <p>${L('buff')} War Cry (human form: a force blast that quickens health recovery) / Nova (bone form: a frost ghostflame nova, Berserk: a blood-red nova)</p>
         <h3>Utility</h3>
         <p>${L('cam')} Camera: third-person / isometric${d === 'kbm' ? ' (or ↓)' : ''} — hold in isometric to zoom in / out</p>
         <p>${L('arena')} Warp: test area ⇄ Boss Sanctum${d === 'kbm' ? ' (or ←)' : ''}</p>
@@ -112,13 +112,19 @@ export class HUD {
     const st = {
       dev, stance: player.stance, bz: !!bz.active, bzReady: !!(bz.ready && !bz.active), bzMeter: bz.meter || 0, bzTimer: bz.active ? bz.timer / bz.DURATION : 0,
       mod: !!player.modifier, ready: !!(a && (a.mv.stanceHold || a.mv.toStance)),
-      hp: C ? Math.max(0, C.hp / C.maxHp) : 1, hpGhost: C ? C.hpChip / C.maxHp : 1, stam: C ? Math.max(0, C.st) / C.maxSt : 1,
+      hp: C ? Math.max(0, C.hp / C.maxHp) : 1, hpGhost: C ? C.hpChip / C.maxHp : 1, stun: C ? Math.min(1, C.stun) : 0, stunFlash: C ? C.stunFlash : 0,
       low: !!(C && C.hp < C.maxHp * 0.25 && !C.dead), pr: this.pr,
       inArena: !!this.inArena, debugOn: this.showDebug, iso: !!(this.rig && this.rig.mode === 'iso'),
       jumping: !!(a && /jump/.test(a.key)), buffed: !!(player.warcryT > 0 || (a && /buff/.test(a.key))), buffFrac: player.xFrac || 0, splitFrac: player.splitCd > 0 ? player.splitCd / player.splitCdMax : 0, warcry: player.warcryT || 0,
       human: !!player.human, ascending: !!(a && /\/ascend$/.test(a.key)), revertHold: player.revertHold || 0,   // human base form: D↑ / V is Ascend (transform.js), Berserk after
     };
     this.frame.update(dt, st);
+    // the globes: health + the ghostflame shield (bone form only), mana + spirit
+    const bone = !player.human && !player.berserk;
+    this.hpGlobe.update(dt, { fill: st.hp, ghost: st.hpGhost, low: st.low, glow: C ? Math.min(1, C.healGlow || 0) * 0.6 : 0,
+      arc: C ? C.es / C.maxEs : 0, arcOn: bone, flash: C ? C.esHit || 0 : 0 }, this.pr);
+    this.mpGlobe.update(dt, { fill: C ? C.mana / C.maxMana : 1, ghost: C ? C.manaChip / C.maxMana : 1, blink: C ? Math.min(1, C.manaBlink * 1.6) * (0.5 + 0.5 * Math.sin(performance.now() * 0.03)) : 0,
+      arc: C ? C.spirit / C.maxSpirit : 1, arcOn: true }, this.pr);
     const B = C && C.boss;
     this.boss.update(dt, B && B.engaged && !B.gone ? { name: B.displayName, hp: Math.max(0, B.hp / B.maxHp), ghost: B.hpChip / B.maxHp } : null, this.pr);
   }

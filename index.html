@@ -112,7 +112,15 @@
 
   /* the ornate HUD frames (hudframe.js): player at the bottom centre, boss at the top centre - one WebGL canvas each,
      drawn at the device pixel ratio from the full-resolution art. Player frame ~50% of the screen width. */
-  #phud{position:absolute;left:50%;bottom:.4vh;width:min(50vw,88vh);aspect-ratio:2356/424;transform:translateX(-50%)}
+  /* the bottom HUD as laid out in the user's mockup (tools/hud_src/HUD_mockup.png: a 4000 x 560 strip, the frame's own
+     art units): health globe in the bottom-left corner, mana globe bottom-right, the skill frame centred between them.
+     One scale for all three, the strip fitted to the screen width (16:9 at most: wider screens push the globes out
+     into the corners). */
+  :root{--hs:min(.025vw,.04444vh)}
+  #phud{position:absolute;left:50%;bottom:0;width:calc(2356 * var(--hs));aspect-ratio:2356/424;transform:translateX(-50%)}
+  .globe{position:absolute;bottom:0;width:calc(750 * var(--hs));aspect-ratio:750/560;pointer-events:none}
+  #hpglobe{left:0} #mpglobe{right:0}
+  .globe canvas{display:block;width:100%;height:100%}
   #bhud{position:absolute;left:50%;top:1.2vh;width:min(45vw,79vh);aspect-ratio:1332/230;transform:translateX(-50%);opacity:0;transition:opacity 1.2s}
   #bhud.on{opacity:1}
   #phud canvas,#bhud canvas{display:block;width:100%;height:100%}

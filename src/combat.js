@@ -1,5 +1,7 @@
-// Combat core: player health + stamina (Souls rules: every attack/dodge costs stamina, it regenerates after a short
-// pause, at zero you can't act), damage taken (i-frames from the authored dodge windows, hit reactions, knockback,
+// Combat core: player resources (user 23 Dec: no stamina any more) - health (regenerates after a short pause), mana
+// (bone form: its magic projectiles - waves, the nova, World Splitter - cost mana, every slash a little; regenerates
+// quickly), the ghostflame energy shield (bone form only: soaks damage before health, recharges after a pause),
+// spirit (kept full: shown, not used yet), the stun meter (hits build it, it ebbs away; full = a heavy stun), damage taken (i-frames from the authored dodge windows, hit reactions, knockback,
 // heavy hits knock you down), Berserk earned by landed blows and broken by damage, death (ragdoll + YOU DIED, then a
 // full reset), and the values the HUD frames show (player bars bottom, boss bar top; the boss stun meter is never shown).
 import { XS } from './xskill.js';
@@ -8,11 +10,19 @@ import { MOVES } from './moves.js';
 import { Ragdoll } from './ragdoll.js';
 
 const FREE = /\/(swap|calm|berserk|stance|hurt|hurt_big)$/;
+// resource tuning (user 23 Dec: health + mana regenerate "moderately fast")
+export const MANA = { WAVE: 6, NOVA: 22, SPLITTER: 30, SLASH: 1.5, SKILL_MIN: 10, DELAY: 0.6 };
+export const REGEN = { HP: 0.03, HP_DELAY: 2.5, MANA: 0.12, ES: 0.3, ES_DELAY: 2.0 };   // fractions of the max per second
+export const STUN = { PER_HP: 2.4, HEAVY: 1.5, EBB: 0.3, EBB_DELAY: 1.5, LOCK: 1.1 };   // a blow of 1/2.4 of your health fills it
 
 export class Combat {
   constructor({ player, bz, hud, fx, world, input, scene, onReset }) {
     Object.assign(this, { player, bz, hud, fx, world, input, scene, onReset });
-    this.maxHp = 1000; this.hp = 1000; this.maxSt = 100; this.st = 100; this.stDelay = 0; this.hpChip = 1000;
+    this.maxHp = 1000; this.hp = 1000; this.hpChip = 1000; this.hurtT = 9;
+    this.maxMana = 100; this.mana = 100; this.manaDelay = 0; this.manaChip = 100; this.manaBlink = 0;
+    this.maxEs = 300; this.es = 0; this.esDelay = 0;   // ghostflame energy shield (bone form)
+    this.maxSpirit = 100; this.spirit = 100;
+    this.stun = 0; this.stunT = 9; this.stunnedT = 0; this.stunFlash = 0;
     this.dead = false; this.deathT = 0; this.flash = 0; this.lowHpPulse = 0;
     this.ragdoll = new Ragdoll(player, world);
     this.boss = null;
@@ -23,14 +33,16 @@ export class Combat {
     this.veil = document.createElement('div'); this.veil.id = 'veil'; document.body.appendChild(this.veil);
     this.felledEl = document.createElement('div'); this.felledEl.id = 'felled'; this.felledEl.innerHTML = '<div class="band"></div><div class="txt">ENEMY FELLED</div>'; document.body.appendChild(this.felledEl);
     this.hurtV = document.createElement('div'); this.hurtV.id = 'hurtv'; document.body.appendChild(this.hurtV);
-    // stamina: gate + spend on every action that costs
+    // mana (bone form): the magic skills need it up front (refused without - the orb flickers), every slash pays a
+    // little (never refused); a heavy stun locks out everything but the hit reactions
     const orig = player.startAction.bind(player);
     player.startAction = (key, opts = {}) => {
       if (this.dead) return false;
-      const cost = this.staminaRules ? this.costOf(key) : 0;   // stamina is a Sanctum rule; the test area is unlimited
-      if (cost > 0 && this.st <= 0) { this.exhaustBlink = 0.6; return false; }
+      if (this.stunnedT > 0 && !FREE.test(key)) return false;
+      const cost = this.boneForm() ? this.manaCostOf(key) : 0;
+      if (cost >= MANA.SKILL_MIN && this.mana < cost) { this.manaBlink = 0.7; return false; }
       const ok = orig(key, opts);
-      if (ok && cost > 0) this.spend(cost);
+      if (ok && cost > 0) this.useMana(Math.min(cost, this.mana));
       return ok;
     };
     // Berserk is built by hits that LAND (any source), never by whiffs
@@ -47,18 +59,19 @@ export class Combat {
       }
     });
   }
-  heal(amt) { if (this.dead || amt <= 0) return; this.hp = Math.min(this.maxHp, this.hp + amt); if (this.hpChip < this.hp) this.hpChip = this.hp; this.healGlow = Math.min(1, (this.healGlow || 0) + amt / 80); }
-  costOf(key) {
+  heal(amt, quiet = false) { if (this.dead || amt <= 0) return; this.hp = Math.min(this.maxHp, this.hp + amt); if (this.hpChip < this.hp) this.hpChip = this.hp; if (!quiet) this.healGlow = Math.min(1, (this.healGlow || 0) + amt / 80); }
+  boneForm() { const P = this.player; return !P.human && !P.berserk; }
+  manaCostOf(key) {
     if (FREE.test(key)) return 0;
     const mv = MOVES[key] || {};
-    if (mv.stamina !== undefined) return mv.stamina;
-    if (/dodge|side_|bz_dash|bz_side|roll/.test(key)) return 18;
-    if (mv.skill || /execute|leap|splitter|unleash|lacerate/.test(key)) return 30;
-    if (/heavy|thrust|r_dash|dash_skill|upward/.test(key)) return 22;
-    if (mv.hits) return 13;
+    if (/\/buff$/.test(key)) return MANA.NOVA;          // X: the ghostflame nova
+    if (mv.splitter) return MANA.SPLITTER;               // World Splitter
+    if (mv.hits) return MANA.SLASH;                      // any slash: a little
     return 0;
   }
-  spend(n) { this.st = Math.max(-8, this.st - n); this.stDelay = 0.75; }
+  useMana(n) { if (n <= 0) return true; if (this.mana < n) { this.manaBlink = 0.7; return false; } this.mana -= n; this.manaDelay = MANA.DELAY; return true; }
+  // a magic projectile (wave) about to fire: paid from the mana pool in bone form, refused (no wave) without
+  payProjectile() { return !this.boneForm() || this.useMana(MANA.WAVE); }
   invulnerable() {
     const a = this.player.action;
     if (this.dead) return true;
@@ -70,8 +83,14 @@ export class Combat {
     if (this.dead || this.invulnerable()) { if (!this.dead && this.invulnerable()) this.dodged = (this.dodged || 0) + 1; return false; }
     if (this.grace > 0) return false;
     const P = this.player;
-    this.hp = Math.max(0, this.hp - dmg); this.grace = opts.grace ?? 0.35; this.flash = 1;
+    // the ghostflame shield (bone form) soaks the blow first; the stun meter builds from the whole blow
+    let hpDmg = dmg;
+    if (this.boneForm() && this.es > 0) { const a = Math.min(this.es, dmg); this.es -= a; hpDmg -= a; this.esHit = 1; }
+    this.esDelay = REGEN.ES_DELAY; this.hurtT = 0;
+    this.hp = Math.max(0, this.hp - hpDmg); this.grace = opts.grace ?? 0.35; this.flash = 1;
     this.bz.takeDamage(dmg / this.maxHp);
+    this.stun += dmg / this.maxHp * STUN.PER_HP * (opts.heavy || dmg >= 90 ? STUN.HEAVY : 1) * (opts.tick ? 0.5 : 1); this.stunT = 0;
+    let heavyStun = false; if (this.stun >= 1) { this.stun = 0; heavyStun = true; this.stunFlash = 1; }
     const dir = new THREE.Vector3(P.pos.x - from.x, 0, P.pos.z - from.z); if (dir.lengthSq() < 1e-6) dir.copy(P.facingVec()).negate(); dir.normalize();
     // blood from the wound + impact feel
     const chest = new THREE.Vector3(); P.b.chest.getWorldPosition(chest);
@@ -85,11 +104,13 @@ export class Combat {
     this.recoil = { dir: dir.clone(), side: Math.sign(dir.dot(new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), P.facingVec()))) || 1, t: 0, amp: Math.min(1, 0.45 + dmg / 120) * (opts.tick ? 0.5 : 1) };
     // a real stagger only for a fresh, non-ticking hit - never chained: after a stagger you have 1.4 s of poise in
     // which further hits only flinch, and every stagger can be dodged/moved out of early, so nothing can lock you
-    if (!opts.tick && this.staggerLock <= 0) {
+    if (heavyStun || (!opts.tick && this.staggerLock <= 0)) {
       const S = P.stance;
-      P.startAction(S + (heavy ? '/hurt_big' : '/hurt'), { blendIn: 0.04 });
+      // the stun meter filled: a HEAVY STUN - the big reaction, through any poise, and no actions for a moment
+      if (heavyStun) { this.stunnedT = STUN.LOCK; P.action = null; }
+      P.startAction(S + (heavy || heavyStun ? '/hurt_big' : '/hurt'), { blendIn: 0.04 });
       if (P.action && /hurt/.test(P.action.key)) { P.action.hurtDir = dir.clone(); }
-      P.vel.copy(dir).multiplyScalar(heavy ? 6.5 : 3.2);
+      P.vel.copy(dir).multiplyScalar(heavy || heavyStun ? 6.5 : 3.2);
       this.staggerLock = 1.4;
     } else P.vel.addScaledVector(dir, opts.tick ? 0.6 : 1.6);
     return true;
@@ -104,8 +125,10 @@ export class Combat {
   }
   // the boss falls: gold ENEMY FELLED, then it fades
   felled() { this.felledEl.classList.add('on'); clearTimeout(this._fT); this._fT = setTimeout(() => this.felledEl.classList.remove('on'), 6500); this.hp = this.maxHp; }
+  // everything full again (respawn, entering / leaving the Sanctum); the shield refills only in bone form
+  refill() { this.hp = this.maxHp; this.hpChip = this.maxHp; this.mana = this.maxMana; this.manaChip = this.maxMana; this.es = this.boneForm() ? this.maxEs : 0; this.stun = 0; this.stunnedT = 0; this.hurtT = 9; }
   reset() {
-    this.dead = false; this.hp = this.maxHp; this.hpChip = this.maxHp; this.st = this.maxSt; this.grace = 0;
+    this.dead = false; this.hp = this.maxHp; this.hpChip = this.maxHp; this.grace = 0; this.refill();
     this.ragdoll.stop(); this.bz.reset();
     this.died.classList.remove('on');
     if (this.onReset) this.onReset();
@@ -138,11 +161,20 @@ export class Combat {
     const P = this.player;
     this.staggerLock = Math.max(0, (this.staggerLock || 0) - dt); if (this.recoil) { this.recoil.t += dt; if (this.recoil.t > 1) this.recoil.amp = 0; }
     this.grace = Math.max(0, (this.grace || 0) - dt);
-    // stamina regen (pauses briefly after spending; slower while blocking in stance / sprinting drains it)
-    this.stDelay = Math.max(0, this.stDelay - dt);
-    if (P.sprinting) { this.st = Math.max(0, this.st - dt * 11); this.stDelay = Math.max(this.stDelay, 0.3); }
-    else if (this.stDelay <= 0 && !(P.action && P.action.mv.hits && !P.action.moving)) this.st = Math.min(this.maxSt, this.st + dt * (this.bz.active ? 62 : 48) * (P.warcryT > 0 ? XS.WARCRY_REGEN : 1));   // War Cry (human X, xskill.js): faster recovery while it lasts
-    P.exhausted = this.st <= 0;
+    // regeneration: health after a short pause since the last hit (War Cry, human X, quickens it - it used to quicken
+    // stamina), mana after a shorter one since the last spend (no health regen in Berserk: its drain + lifesteal stay as they were); the shield recharges after a pause in bone form and
+    // fades away in the other forms; the stun meter ebbs once you stop being hit
+    this.hurtT += dt; this.stunT += dt; this.stunnedT = Math.max(0, this.stunnedT - dt);
+    this.manaDelay = Math.max(0, this.manaDelay - dt); this.esDelay = Math.max(0, this.esDelay - dt);
+    this.manaBlink = Math.max(0, this.manaBlink - rawDt); this.stunFlash = Math.max(0, this.stunFlash - rawDt * 1.5); this.esHit = Math.max(0, (this.esHit || 0) - rawDt * 3); this.healGlow = Math.max(0, (this.healGlow || 0) - rawDt * 1.5);
+    if (!this.dead) {
+      if (this.hurtT > REGEN.HP_DELAY && this.hp < this.maxHp && !this.bz.active) this.heal(this.maxHp * REGEN.HP * dt * (P.warcryT > 0 ? XS.WARCRY_REGEN : 1), true);
+      if (this.manaDelay <= 0) this.mana = Math.min(this.maxMana, this.mana + this.maxMana * REGEN.MANA * dt);
+      if (this.boneForm()) { if (this.esDelay <= 0) this.es = Math.min(this.maxEs, this.es + this.maxEs * REGEN.ES * dt); }
+      else this.es = Math.max(0, this.es - this.maxEs * 1.6 * dt);
+      if (this.stunT > STUN.EBB_DELAY) this.stun = Math.max(0, this.stun - STUN.EBB * dt);
+    }
+    if (this.manaChip > this.mana) this.manaChip = Math.max(this.mana, this.manaChip - dt * this.maxMana * 0.5); else this.manaChip = this.mana;
     // health chip (the lost chunk lingers, then drains - Souls style)
     if (this.hpChip > this.hp) { this.chipT = (this.chipT || 0) + dt; if (this.chipT > 0.7) this.hpChip = Math.max(this.hp, this.hpChip - dt * this.maxHp * 0.6); } else { this.hpChip = this.hp; this.chipT = 0; }
     this.flash = Math.max(0, this.flash - rawDt * 2.2);

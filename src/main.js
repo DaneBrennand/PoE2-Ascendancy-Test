@@ -585,8 +585,8 @@ const DOOR_Z = MAP.doorZ;
 function updateZone(dt, snap = false) {
   const p = player.pos;
   const inside = zone === 'arena' ? MAP.inTemple(p, 0.3) : MAP.inTemple(p, -0.3);
-  if (inside && zone !== 'arena') { applyZone('arena'); combat.hp = combat.maxHp; combat.st = combat.maxSt; }
-  else if (!inside && zone === 'arena') { applyZone('hub'); if (boss) { boss.reset(); combat.boss = null; } combat.hp = combat.maxHp; combat.st = combat.maxSt; }   // walking back out: the fight resets
+  if (inside && zone !== 'arena') { applyZone('arena'); combat.refill(); }
+  else if (!inside && zone === 'arena') { applyZone('hub'); if (boss) { boss.reset(); combat.boss = null; } combat.refill(); }   // walking back out: the fight resets
   blood.planeY = p.y > -3.2 ? ARENA_C.y : MAP.F;   // the level the blood lies on (reflection plane): terrace or sanctum level
   arena.awake = zone === 'arena' || (p.z < DOOR_Z + 30 && p.y > -4.5 && Math.abs(p.x - MAP.X0) < MAP.stylo.hw + 4);   // the sanctum's fires burn once it can be seen (from the upper staircase / portico on)
 }
@@ -604,6 +604,8 @@ let boss = null;
 const combat = new Combat({ player, bz, hud, fx, world, input, scene, onReset: () => {
   if (zone === 'arena') { teleport(ARENA_SPAWN, Math.PI); if (boss) boss.reset(); } else teleport(HUB_SPAWN, Math.PI);
 } });
+// mana (user 23 Dec): a magic wave in bone form is paid for from the mana pool - without enough, no wave (the orb flickers)
+{ const ws = fx.waveSlash.bind(fx); fx.waveSlash = (pl, ...a) => (pl === player && !combat.payProjectile() ? null : ws(pl, ...a)); }
 combat.bloodHit = (p, dir, dmg) => { if (!bz.drops) return; for (let i = 0; i < 4 + dmg / 60; i++) bz.drops.fling(p.clone(), dir.clone().multiplyScalar(1.5 + Math.random() * 2).add(new THREE.Vector3((Math.random() - 0.5) * 2, Math.random() * 2, (Math.random() - 0.5) * 2)), 0.006); };
 const deathDrop = new DeathDrop({ weapons, world, combat, scene, audio });   // weapons fall from the hands on death
 let warp = null;   // DEBUG shortcut only (B / D-left): fade through black between the temple spawn and the sanctum entrance - the real route is on foot
@@ -615,7 +617,7 @@ function updateWarp(dt) {
     warp.done = true; warp.t = 0;
     if (warp.to === 'arena') { teleport(ARENA_SPAWN, Math.PI); if (boss) boss.reset(); } else { teleport(HUB_SPAWN, Math.PI); if (boss) { boss.reset(); combat.boss = null; } }
     updateZone(0, true);   // the doorway trigger + light profile follow the new position at once (under the veil)
-    combat.hp = combat.maxHp; combat.st = combat.maxSt;
+    combat.refill();
   } } else { v.style.opacity = Math.max(0, 1 - Math.max(0, warp.t - 0.25) / 0.8); if (warp.t > 1.05) warp = null; }   // hold black a beat after the cut, then fade in
 }
 const bossReady = bossModelReady.then((m) => {
@@ -714,7 +716,7 @@ function frame(now) {
   if (bz.active && !_bzWas) { combat.hp = combat.maxHp; combat.hpChip = combat.maxHp; }
   if (bz.active && !combat.dead && !PH) combat.hp = Math.max(Math.min(combat.hp, 1), combat.hp - combat.maxHp * 0.015 * dt * slow);
   _bzWas = bz.active;
-  bz.arenaRules = arena.active; combat.staminaRules = arena.active; if (!arena.active) combat.st = combat.maxSt;   // hit-based Berserk only in the Sanctum; swing-based in the test area
+  bz.arenaRules = arena.active;   // hit-based Berserk only in the Sanctum; swing-based in the test area
   if (!PH && input.pressed('warp')) startWarp();
   // A: Jump · X: Blade Buff (player actions from the moves branch; inert until player.jump / player.buff exist)
   if (!PH && input.pressed('jump') && typeof player.jump === 'function') player.jump();
