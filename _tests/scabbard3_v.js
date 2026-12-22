@@ -74,7 +74,7 @@ export default async function (T) {
     if (!pick && Math.max(...sw) < 1.5 && Math.max(c.R1.depth, c.L1.depth) <= 1.5) pick = cfg.hipPos.slice();
   }
   cfg.hipPos = pick || base; reinit(); await log('hip pick', JSON.stringify(cfg.hipPos));
-  await idle('gs', 6); await seq('gs', ['R1', 'L1']);
+  W.debugCaps = []; await idle('gs', 6); { const h = {}; for (const x of W.debugCaps) { const kk = x.split(':').slice(0, 3).join(':'); h[kk] = (h[kk] || 0) + 1; } await log('gs idle contacts (slot:capsule:sample -> substeps)', JSON.stringify(h), 'sheath th deg', Object.values(W.sheath).map((S) => (S.th.length() * 57.3).toFixed(2)).join('/')); } W.debugCaps = null; await seq('gs', ['R1', 'L1']);
   key('KeyF'); await sleep(0.1); key('KeyF', false); await sleep(1.8);
   await idle('dual', 10); await seq('dual', ['GS0', 'R1', 'L1']);
   key('KeyF'); await sleep(0.1); key('KeyF', false); await sleep(1.8);

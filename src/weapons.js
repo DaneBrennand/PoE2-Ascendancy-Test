@@ -229,11 +229,12 @@ export class Weapons {
         if (dl >= R || dl < 1e-6) continue;
         if (record) { allow[si * nc + ci] = Math.min(0.04, R - dl); continue; }
         const pen = R - dl - (S.allow ? S.allow[si * nc + ci] : 0); if (pen <= 0) continue;
+        if (this.debugCaps) this.debugCaps.push(k + ':c' + ci + ':s' + si + ':' + (pen * 100).toFixed(1));
         d.multiplyScalar(pen / dl); const r = u[3].subVectors(p, piv), rl2 = Math.max(0.02, r.lengthSq());
         out.add(u[4].crossVectors(r, d).divideScalar(rl2)); n++;
       }
     }
-    if (n) { out.divideScalar(Math.max(1, n * 0.5)).applyQuaternion(iq); if (out.length() > 0.2) out.setLength(0.2); if (this.debugCaps) this.debugCaps.push(k + ':' + n); }
+    if (n) { out.divideScalar(Math.max(1, n * 0.5)).applyQuaternion(iq); if (out.length() > 0.2) out.setLength(0.2); }
     return n;
   }
   _ax(th) { const a = this._axv || (this._axv = new THREE.Vector3()); const L = th.length(); return L > 1e-9 ? a.copy(th).divideScalar(L) : a.set(1, 0, 0); }
