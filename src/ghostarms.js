@@ -272,7 +272,7 @@ export class GhostArms {
     const q = _q.setFromEuler(new THREE.Euler(lean, twist, swipe, 'YXZ'));
     W[0].makeRotationFromQuaternion(q).multiply(R.A).multiply(R.L[0]);
     const rot = (i, ax, ang) => W[i].multiply(_m.makeRotationAxis(ax, ang));
-    W[1].multiplyMatrices(W[0], R.L[1]); rot(1, R.elbow, 0.95 - 0.4 * reach + 0.12 * grip);   // the elbow always keeps a bend (~25-60 deg)
+    W[1].multiplyMatrices(W[0], R.L[1]); rot(1, R.elbow, 0.38 - 0.3 * reach + 0.1 * grip);   // the elbow always keeps a bend (the bind pose has ~32 deg: total ~35-60 deg)
     W[2].multiplyMatrices(W[1], R.L[2]); rot(2, R.wristAx, 0.1 - 0.15 * reach + 0.3 * grip); rot(2, R.wristTw, swipe * 0.5);
     for (let d = 0; d < 5; d++) for (let k = 0; k < 3; k++) {
       const i = 3 + d * 3 + k, p = R.par[i];
