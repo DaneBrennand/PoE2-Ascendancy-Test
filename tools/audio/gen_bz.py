@@ -120,30 +120,32 @@ def choir():
     return _choir
 
 
+def vari(x, semis):
+    """pitch by plain resampling (varispeed: lower is also longer), like a tape slowed down - no phase vocoder, no grain"""
+    return S.pitch(x, semis)
+
+
+HELL_LAYERS = {}   # name -> the placed layer (for per-layer previews / spectrograms)
+
+
 def bz_hell():
-    n = N(2.9); t = np.arange(n) / SR; g = np.random.default_rng(13)
-    # the whump
-    boom = nrm(lp(cut('150-combat-sound-effects__low_frequency_explosion_000*', 1.4, b=0.9), 260))
+    """hell opening under the blast. bzsound4 (user 14:15: this layer was the TV static): the synthesised noise hiss, the
+    flare spit, the rubberband-stretched + amplitude-rattled debris 'rift' and the tanh drive are gone. Every layer is now
+    a clean real recording, full range (no darkening low-pass on the mix), pitched only by varispeed."""
+    n = N(2.9)
+    boom = nrm(lp(cut('150-combat-sound-effects__low_frequency_explosion_000*', 1.4, b=0.9), 260))          # the whump
     deep = nrm(cut('horror-hit-soundpack-1__Very_Bassy_2*', 2.6, b=1.4))
-    # the rift: stone and earth tearing, dragged an octave down, with a ragged edge
-    tear = warp(trim(load('issen_freesound/debris__freesound_567249*'), 0.04)[:N(2.0)], -11.0, 0.8)
-    tear = nrm(lp(tear, 2400)); tear = V.growl(tear, 24, 0.7); tear = fade(tear[:N(2.4)], 0.02, 1.4)
-    rend = nrm(cut('horror-hit-soundpack-1__Mid_10*', 2.6, b=1.5))
-    # the hiss: steam and sulphur venting - noise with an unsteady pressure, fire catching in it
-    noise = lp(hp(g.standard_normal(n), 2600, 3), 9500, 2)
-    noise += 0.6 * filt(g.standard_normal(n), [1100, 2600], 'bandpass', 2)
-    flutter = 1 + 0.45 * nrm(lp(g.standard_normal(n), 14, 2))
-    hiss = nrm(noise * flutter * np.minimum(1, t / 0.07) * np.exp(-np.maximum(t - 0.3, 0) / 0.65))
-    hiss = fade(hiss, 0.003, 0.5)
-    spit = fade(nrm(hp(cut('flare-ignition__ignition*', 1.1, a=0.01, b=0.4), 900)), 0.01, 0.3)
-    breath_ = warp(trim(load(K + 'TellBrute/fs135752*'), 0.05), -7.0, 0.55)
-    breath_ = fade(nrm(lp(breath_, 3200))[:N(2.0)], 0.04, 1.0)
-    roar = nrm(lp(cut(K + 'ColossusSwing/fs244926*', 2.4, a=0.04, b=1.4), 3000))
-    y = add(n, (boom, 0, -1), (sub_drop(1.6, 62, 24), 0, -9), (deep, 0.0, -7), (tear, 0.03, 0), (rend, 0.0, -6), (hiss, 0.035, -2), (spit, 0.03, -7),
-            (breath_, 0.08, 0), (roar, 0.05, -2))
-    y = y + 0.5 * filt(y, [300, 2500], 'bandpass', 2)
-    y = np.tanh(nrm(hp(y, 36, 2)) * 2.8) / np.tanh(2.8)
-    return fade(y, 0.001, 0.8)
+    rift = nrm(vari(cut('horror-hit-soundpack-1__Mid_13*', 2.0, b=1.2), -3.0))                              # the ground tearing open
+    rend = nrm(cut('horror-hit-soundpack-1__Mid_15*', 2.6, b=1.5))
+    vent = nrm(vari(cut(K + 'ColossusSwing/fs260555*', 1.6, a=0.02, b=0.9), -2.0))                          # the vent: a real fire whoosh
+    roar = nrm(cut(K + 'ColossusSwing/fs178886*', 2.2, a=0.04, b=1.2))                                       # flame roaring up
+    breath_ = nrm(vari(cut(O + 'CREAHmn_GiantDeath_OS_01.ogg', 1.6, a=0.03, b=0.9), -5.0))                  # something huge exhaling below
+    L = [('boom', boom, 0, -1), ('sub', sub_drop(1.6, 62, 24), 0, -9), ('deep', deep, 0.0, -6), ('rift', rift, 0.02, -3),
+         ('rend', rend, 0.0, -6), ('vent', vent, 0.03, -4), ('roar', roar, 0.05, -8), ('breath', breath_, 0.10, -7)]
+    for k, x, at, g in L: HELL_LAYERS[k] = add(n, (x, at, g))
+    y = add(n, *[(x, at, g) for _, x, at, g in L])
+    y = y + 0.35 * filt(y, [300, 2500], 'bandpass', 2)                                                       # body / presence (linear EQ, no drive)
+    return fade(hp(y, 36, 2), 0.001, 0.8)
 
 
 def bz_choir(): return choir()
@@ -154,6 +156,11 @@ SETS = {'bz_gather': (bz_gather, -20), 'bz_enter': (bz_enter, -10.5), 'vo_bz_scr
         'bz_hell': (bz_hell, -11), 'bz_choir': (bz_choir, -14)}
 
 if __name__ == '__main__':
+    import sys
     out = {}
+    if '--only' in sys.argv:   # re-render just these sounds into their own small atlas; every other sound keeps its committed audio
+        names = sys.argv[sys.argv.index('--only') + 1].split(',')
+        for name in names: fn, target = SETS[name]; out[name] = [S.level(hp(fn(), 30, 2), target)]
+        S.write_atlas('sfx_bzh.flac', out); sys.exit(0)
     for name, (fn, target) in SETS.items(): out[name] = [S.level(hp(fn(), 30, 2), target)]
     S.write_atlas('sfx_bz.flac', out)
