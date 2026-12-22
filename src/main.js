@@ -91,7 +91,6 @@ const setStatus = (s) => { const e = document.getElementById('load-status'); if 
 // ---------------------------------------------------------------- renderer
 // the canvas itself is not multisampled: the scene renders into the composer's 4x MSAA target and the frame ends with SMAA
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-if (new URLSearchParams(location.search).has('nocheck')) renderer.debug.checkShaderErrors = false;   // (perf3 A/B) no sync link-status / info-log queries on first use
 // Render resolution: never more than ~1440p worth of pixels however big the window / DPI (the full-res passes scale
 // with pixel count), times a dynamic scale that drops when frames run long and recovers when there is headroom.
 const PIX_BUDGET = 3.7e6; let renderScale = 1;
@@ -544,19 +543,6 @@ for (const m of world.limeMats) applyScorchToMaterial(m);   // body surface samp
 const arena = new Arena(scene, world, fx.gp);
 const fogPass = new FogWallPass(arena.fog, camera, gtao.depthTexture); composer.insertPass(fogPass, composer.passes.indexOf(volLight) + 1);   // the gate's fog wall (needs this frame's depth)
 applyScorchToMaterial(arena.floorMat); for (const m of arena.stoneMats) { if (!params.has('limevariants')) applyBloodToMaterial(m, 0); applyScorchToMaterial(m); }   // (perf3) blood layer gated OFF: same program as the temple stone (?limevariants: the old separate program)   // (pillars / walls / plinths take blade scuffs)
-// (perf3 dev, ?dg=wea,ash,sc,scf,bl - load-time bisect only) strip parts of the environment shader to time their D3D compile
-if (params.get('dg')) { const dg = params.get('dg').split(','); const cut = (fs, sig, ret) => { const k = fs.indexOf(sig); if (k < 0) return fs; const b = fs.indexOf('{', k + sig.length - 1); return fs.slice(0, b + 1) + ret + fs.slice(b + 1); };
-  for (const m of [...world.limeMats, arena.floorMat, ...arena.stoneMats]) { const prev = m.onBeforeCompile; m.onBeforeCompile = (sh, r) => { prev(sh, r); let f = sh.fragmentShader;
-    if (dg.includes('wea')) f = cut(f, 'vec4 limeWeather(', ' return vec4(0.0); ');
-    if (dg.includes('ash')) f = cut(f, 'vec3 limeAshlar(', ' cell = vec2(0.0); tilt = vec2(0.0); return vec3(0.0); ');
-    if (dg.includes('sc')) f = cut(f, 'vec4 scorchAt(', ' emberE = vec3(0.0); fr = vec4(0.0); bx = vec3(0.0); sk = vec3(0.0); return vec4(0.0, 0.0, 0.0, 99.0); ');
-    if (dg.includes('scf')) f = cut(f, 'vec4 scFract(', ' dmin = 9.0; return vec4(0.0); ');
-    if (dg.includes('scuff')) f = f.replace('if (E.x > 1.5) {', 'if (E.x > 1.5) { continue;');
-    if (dg.includes('heart')) f = f.replace('float heart = 0.0;\n      if (rad) {', 'float heart = 0.0;\n      if (false) {');
-    if (dg.includes('glint')) f = f.replace('float glint = step(0.72, eh)', 'float glint = 0.0 * step(0.72, eh)');
-    if (dg.includes('rad')) f = f.replace('bool rad = E.x > 0.5;', 'bool rad = false;');
-    if (dg.includes('bl')) f = f.replace('float bWet = smoothstep', 'float bWet = 0.0 * smoothstep');
-    sh.fragmentShader = f; }; const k0 = m.customProgramCacheKey.bind(m); m.customProgramCacheKey = () => k0() + '_dg'; m.needsUpdate = true; } }
 // ---- ONE lighting setup for the whole map (test area, temple, Sanctum): the moon, the fill, the rim, the key light,
 // fog, sky, environment and exposure are set once here and NEVER change with where you stand or where the camera
 // looks (there used to be a per-zone profile blended across the doorway: the moon swung overhead and dimmed as you
