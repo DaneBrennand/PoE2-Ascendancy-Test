@@ -691,3 +691,4 @@ UI
 - ❌ (17:39) Bone-form blade slices still show a silly pink streak — remove it; slices stay cyan frost, with the fine-point deep-red streams following when Berserk is ready. (branch ready3)
 - ❌ (17:42) Berserk greatsword running attack fires the red Berserk beam instead of the wave. (branch ready3, separate commit)
 - ❌ (17:42) Berserk greatsword running (forward-thrust) attack fires the red Berserk beam instead of the wave. (branch ready3)
+- ❌ (17:46) Beams (bone + Berserk, all beam moves): energy fades in along the blade grip→tip, then the beam shoots from the tip — no beam just starting at the tip. (branch ready3)
