@@ -77,7 +77,7 @@ const FRAG = /* glsl */`
         // touch shimmer: a soft ripple where the player presses into the wall
         float r = length(p.xy - uTouch.xy); float rip = uTouch.z * exp(-r * r * 0.9) * (0.65 + 0.35 * sin(r * 8.0 - uTime * 7.0));
         float lead = uRiseGlow * smoothstep(uTop - 2.2, uTop, p.y);                                                 // the rising front glows hot
-        vec3 col = mix(vec3(1.0, 0.72, 0.4), vec3(1.0, 0.93, 0.82), smoothstep(0.35, 0.8, det)) * (0.35 + 0.65 * smoothstep(0.0, 1.5, d) + 1.5 * lead + 1.6 * rip) * uGlow;
+        vec3 col = mix(vec3(1.0, 0.84, 0.6), vec3(1.0, 0.96, 0.9), smoothstep(0.3, 0.8, det)) * (0.45 + 0.65 * smoothstep(0.0, 1.5, d) + 1.2 * lead + 1.4 * rip) * uGlow;   // pale gold -> white, self-lit (scattering albedo ~1: thin fog glows, never muddies)
         float a = 1.0 - exp(-d * uExt * dt);
         acc += Tr * a * col; Tr *= 1.0 - a;
         if (Tr < 0.02) break;
@@ -94,7 +94,7 @@ export class FogWall {
     this.scene = new THREE.Scene();   // drawn by FogWallPass (after the depth prepass), not with the opaque scene
     this.U = { tNoise: { value: noiseTex() }, tDepth: { value: null }, uScreen: { value: new THREE.Vector2(1, 1) }, uNear: { value: 0.05 }, uFar: { value: 600 },
       uC: { value: this.c.clone() }, uHalf: { value: this.half.clone() }, uFwd: { value: new THREE.Vector3(0, 0, -1) }, uTime: { value: 0 }, uTop: { value: 0 }, uDens: { value: 0 },
-      uRiseGlow: { value: 0 }, uFade: { value: 1 }, uGlow: { value: 0.22 }, uExt: { value: 0.6 }, uSteps: { value: 40 }, uTouch: { value: new THREE.Vector4() } };
+      uRiseGlow: { value: 0 }, uFade: { value: 1 }, uGlow: { value: 0.42 }, uExt: { value: 0.55 }, uSteps: { value: 40 }, uTouch: { value: new THREE.Vector4() } };
     const mat = new THREE.ShaderMaterial({ uniforms: this.U, transparent: true, depthTest: false, depthWrite: false, side: THREE.BackSide,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
       vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }', fragmentShader: FRAG });
