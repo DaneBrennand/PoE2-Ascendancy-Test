@@ -136,11 +136,15 @@ export const CLOUD_GLSL = /* glsl */`
       base = clamp(cRemap(base, df * 0.7, 1.0, 0.0, 1.0), 0.0, 1.0); }
     return pow(base, 1.6) * uCloudDens; }
   // the cloud layer's shadow on the ground at world position w (metres), light direction L (toward the light)
+  // (user 13:49) art-directed so the shadows read on a 200 m map: the cloud field sampled at ~6x its sky scale,
+  // projected along the moonlight, so soft-edged patches of shade drift across the ground at a walking pace
   float cloudShadow(vec3 w, vec3 L){
     if (L.y < 0.02) return 1.0;
-    vec3 p = vec3(w.x * 0.001, 0.0, w.z * 0.001); float od = 0.0;
-    for (int i = 0; i < 4; i++) { float alt = CB + (CT - CB) * (float(i) + 0.5) / 4.0; vec3 q = p + L * (alt / L.y); q.y = alt; od += cloudDensity(q, false); }
-    return exp(-od * (CT - CB) / 4.0 * 18.0 / max(L.y, 0.25)); }`;
+    vec2 g = (w.xz + L.xz / L.y * 60.0) * 0.0065;
+    float c = cloudCoverage(g);
+    float s = texture(tCloudShape, vec3(g * 0.9 + uCloudWind.xz * 0.5, 0.5)).r;
+    float occ = smoothstep(0.15, 0.85, c * (0.55 + 0.6 * s));
+    return 1.0 - 0.85 * occ; }`;
 
 const CLOUD_FS = ATMO_GLSL + CLOUD_GLSL + /* glsl */`
   uniform sampler2D tHist, tSkyView, tSceneDepth; uniform float uDepthOn; uniform mat4 uInvPV, uPrevPV; uniform vec3 uLightDir, uLightE, uAmbTop, uAmbBot, uSunDir; uniform float uFrame, uHistOK, uScale;
@@ -291,9 +295,9 @@ const DOME_FS = ATMO_GLSL + /* glsl */`
       vec2 q = cp + wv * 2.4;
       vec2 r = vec2(q.x * 0.82 + q.y * 0.57, -q.x * 0.57 + q.y * 0.82);   // streak axis
       float n = vn(vec3(r.x * 0.35, r.y * 2.6, 3.1)) * 0.55 + vn(vec3(r.x * 0.9, r.y * 6.5, 5.7)) * 0.3 + vn(vec3(r.x * 2.4, r.y * 15.0, 9.3)) * 0.15;
-      float a = smoothstep(0.62 - 0.2 * uCirrus, 0.92, n) * smoothstep(0.0, 0.18, d.y) * uCirrus;
+      float a = smoothstep(0.5 - 0.15 * uCirrus, 0.88, n) * smoothstep(0.0, 0.12, d.y) * uCirrus;
       float ck = max(dot(d, uKeyDir), 0.0);
-      vec3 lc = uKeyE * (0.03 + 0.3 * pow(ck, 6.0) + 1.2 * pow(ck, 60.0)) * Tv;
+      vec3 lc = uKeyE * (0.06 + 0.45 * pow(ck, 6.0) + 1.6 * pow(ck, 60.0)) * Tv;
       lc = mix(lc, dot(lc, vec3(0.2126, 0.7152, 0.0722)) * ramp, uStyle * 0.6);
       col = mix(col, col * 0.55 + lc, a * 0.8);
     }
@@ -317,7 +321,7 @@ function transmittanceCPU(h, mu) {
 
 const DEG = Math.PI / 180, LAT = 38 * DEG;
 // the cloud field's uniforms, shared with the contact-shadow pass (cloud shadows on the world)
-export const CLOUD_U = { tCloudShape: { value: null }, tCloudDetail: { value: null }, uCloudWind: { value: new THREE.Vector3() }, uCloudCov: { value: SKY_DEFAULTS_C }, uCloudDens: { value: 1 }, uCloudShadow: { value: 0.45 } };   // the cloud shadow never takes all the light (the moonlit look stays)
+export const CLOUD_U = { tCloudShape: { value: null }, tCloudDetail: { value: null }, uCloudWind: { value: new THREE.Vector3() }, uCloudCov: { value: SKY_DEFAULTS_C }, uCloudDens: { value: 1 }, uCloudShadow: { value: 0.6 } };   // the cloud shadow never takes all the light (the moonlit look stays)
 // local sky direction (x = east, y = up, z = north) for a body at declination dec and hour angle H
 function bodyDir(dec, H) {
   const sinEl = Math.sin(LAT) * Math.sin(dec) + Math.cos(LAT) * Math.cos(dec) * Math.cos(H);
@@ -456,7 +460,7 @@ export class Sky {
     // clouds: wind drift (km), coverage
     this.wind.x += dt * 0.006 * S.wind; this.wind.z += dt * 0.0035 * S.wind; this.wind.y += dt * 0.002 * S.wind;
     this.CU.uCloudWind.value.copy(this.wind); this.CU.uCloudCov.value = S.clouds;
-    U.uWind2.value.set(this.wind.x * 0.25, this.wind.z * 0.25); U.uCirrus.value = Math.min(1, 0.12 + 0.45 * S.clouds);
+    U.uWind2.value.set(this.wind.x * 0.25, this.wind.z * 0.25); U.uCirrus.value = 0.85;   // (13:49) the sky is never clear: thin wisps everywhere
     const cl = this.cU; cl.uLightDir.value.copy(L);
     const Ecl = useSun ? SUN_I * sunK : moonI * moonK; const tc = transmittanceCPU(2.5, Math.max(L.y, -0.1));
     cl.uLightE.value.set(tc[0], tc[1], tc[2]).multiplyScalar(Ecl * (useSun ? 1 : 1)).multiply(useSun ? new THREE.Vector3(1, 1, 1) : new THREE.Vector3(0.82, 0.9, 1.08));
