@@ -282,7 +282,7 @@ export class PlayerHUD {
     });
     const bars = tex('bars.webp');
     const bar = (x, y, w, h, win, hi, gh, gl, seed) => F.quad(x, y, w, h, F.mat(BAR_FRAG + '', { map: { value: bars }, rect: { value: new THREE.Vector4(x, y, w, h) }, win: { value: new THREE.Vector2(...win) },
-      texSize: { value: new THREE.Vector2(F.W, F.H) }, fill: { value: 1 }, ghost: { value: 1 }, time: { value: 0 }, low: { value: 0 }, seed: { value: seed },
+      texSize: { value: new THREE.Vector2(F.W, F.H) }, fill: { value: 0 }, ghost: { value: 0 }, time: { value: 0 }, low: { value: 0 }, seed: { value: seed },   // (12:23) start empty: no drain-down animation at load
       hiCol: { value: new THREE.Color(...hi) }, ghostCol: { value: new THREE.Color(...gh) }, glowCol: { value: new THREE.Color(...gl) } }));
     // (user 23 Dec) the top bar is the STUN meter (yellow; stamina is gone), the long bottom bar the BERSERK meter (red;
     // health moved to the left globe)
@@ -688,11 +688,11 @@ export class GlobeHUD {
       hiCol: { value: C(G.hi) }, glowCol: { value: C(G.glow) } }));
     this.arc = F.quad(0, 0, F.W, F.H, F.mat(ARC_FRAG, { map: { value: map }, texSize: { value: V2([F.W, F.H]) }, c: { value: V2(G.c) }, R: { value: G.R },
       rIn: { value: G.arc.rIn }, rOut: { value: G.arc.rOut }, a0: { value: G.arc.a0 }, a1: { value: G.arc.a1 }, wrap: { value: G.arc.wrap },
-      fill: { value: 1 }, ghost: { value: 1 }, time: { value: 0 }, seed: { value: G.seed + 3.3 }, flash: { value: 0 },
+      fill: { value: 0 }, ghost: { value: 0 }, time: { value: 0 }, seed: { value: G.seed + 3.3 }, flash: { value: 0 },
       hiCol: { value: C(G.arcHi) }, ghostCol: { value: C(G.arcGhost) }, glowCol: { value: C(G.arcGlow) } }));
     F.image(G.pre + '_front.webp');
     F.warm();
-    this.t = 0; this.lvl = 1; this.vel = 0; this.sh = new Float32Array(SURF_N); this.sv = new Float32Array(SURF_N); this.acc = 0; this.prevFill = 1; this.arcGhost = 1; this.arcGhostT = 0;
+    this.t = 0; this.lvl = 1; this.vel = 0; this.sh = new Float32Array(SURF_N); this.sv = new Float32Array(SURF_N); this.acc = 0; this.prevFill = 1; this.arcGhost = null; this.arcGhostT = 0;   // (12:23) the arc's trailing ghost snaps to the first value (no drain-down at load)
   }
   // v: { fill, ghost, arc, arcOn, low, blink, glow, flash }
   update(dt, v, pr) {
@@ -721,6 +721,7 @@ export class GlobeHUD {
     o.uH.value.set(H); o.low.value += ((v.low ? 1 : 0) - o.low.value) * Math.min(1, dt * 4);
     o.blink.value = v.blink || 0; o.glow.value = v.glow || 0;
     const a = this.arc.material.uniforms, af = v.arcOn ? v.arc : 0;
+    if (this.arcGhost === null) this.arcGhost = af;
     if (af < this.arcGhost) { this.arcGhostT += dt; if (this.arcGhostT > 0.5) this.arcGhost = Math.max(af, this.arcGhost - dt * 0.9); } else { this.arcGhost = af; this.arcGhostT = 0; }
     a.fill.value = af; a.ghost.value = this.arcGhost; a.time.value = this.t; a.flash.value = v.flash || 0;
     F.render();
