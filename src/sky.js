@@ -320,6 +320,9 @@ const DOME_FS = ATMO_GLSL + /* glsl */`
       for (int k = 0; k < 4; k++) { ivec2 o = ivec2(k & 1, k >> 1); vec4 t = texelFetch(tClouds, clamp(c0 + o, ivec2(0), cm), 0);
         float w = (o.x == 1 ? cf.x : 1.0 - cf.x) * (o.y == 1 ? cf.y : 1.0 - cf.y) * step(t.a, 1.5); cl += t * w; cw += w; }
       cl = cw > 1e-4 ? cl / cw : vec4(0.0, 0.0, 0.0, 1.0); vec3 cr = mix(cl.rgb, dot(cl.rgb, vec3(0.2126, 0.7152, 0.0722)) * ramp, uStyle * 0.7); col = col * cl.a + cr; }
+    // (user 18:06 / 18:10, an in-between) the visible sky a little darker and more contrasted: a contrast curve about a pivot (dim sky and cloud bodies
+    // drop, lit cloud edges / the moon hold), then darkened overall. (Not the environment map: lighting stays as set.)
+    if (uEnv < 0.5) { float Ls = dot(col, vec3(0.2126, 0.7152, 0.0722)); col *= 0.85 * clamp(pow(max(Ls, 1e-6) / 0.03, 0.18), 0.0, 1.25); }
     gl_FragColor = vec4(col, 1.0); }`;
 
 // ---------------------------------------------------------------------------------------------------------------------

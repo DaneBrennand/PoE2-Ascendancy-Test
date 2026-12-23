@@ -66,8 +66,10 @@ const MARCH = /* glsl */`
         if ((i & 3) == 0) cvis = cloudShadow(p, uSunL);
         float ct = dot(rd, uSunL);
         // moonlit air reaches well above the ground haze (tall shafts between the columns), not only the floor mist
-        float mdens = uDensity * (0.55 + 0.45 * exp(-hgt * 0.12)) / max(dens, 1e-5);
-        L += uSunCol * svis * cvis * mdens * (mix(hg(ct, uShaftG), 0.0796, 0.45));
+        // (user 18:06 / 18:10) a little more falloff (an in-between): the moonlit air thins somewhat faster with height and
+        // gently with distance, a little less uniform glow - the volumetrics stay, the haze over the scene eases
+        float mdens = uDensity * (0.35 + 0.65 * exp(-hgt * 0.18)) * exp(-(float(i) + j) * dt * 0.012) / max(dens, 1e-5);
+        L += uSunCol * svis * cvis * mdens * (mix(hg(ct, uShaftG), 0.0796, 0.38));
       }
       for (int k = 0; k < uNPL; k++) {
         vec3 tl = uPL[k].xyz - p; float dl2 = dot(tl, tl); float R = uPL[k].w;
