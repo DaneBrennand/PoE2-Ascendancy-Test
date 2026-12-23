@@ -23,7 +23,8 @@ export class TempleBraziers {
       const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.62, 0.16, 32), iron); foot.position.set(x, y + 0.08, z);
       const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.2, 1.35, 24), iron); stem.position.set(x, y + 0.83, z);
       const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.28, 0.4, 32, 1, true), bronze); bowl.position.set(x, y + 1.66, z);
-      const bed = coalBed(0.33, 'orange', this.pos.length + 11); bed.position.set(x, y + 1.5, z);   // (user 15:28) textured burning coals
+      // (user 15:41) the coal bed sits at the bowl's bottom and stays inside its cone
+      const bed = coalBed(0.28, 'orange', this.pos.length + 11, 0.3 / 0.4); bed.position.set(x, y + 1.66 - 0.2, z);   // (user 15:28) textured burning coals
       for (const m of [foot, stem, bowl]) { m.castShadow = true; m.receiveShadow = true; G.add(m); }
       G.add(bed);
       world.addCollider({ x, z, y, w: 1.15, d: 1.15, h: 1.9 });

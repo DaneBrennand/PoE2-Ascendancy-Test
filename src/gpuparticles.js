@@ -231,7 +231,12 @@ export class GPUParticles {
             if (fract(kind) > 0.35) {   // 23.4: Berserk-ready blood streams (bone form): very fine crisp points (~1-2 px, full-res pass) riding the flow
               // in sheets - density makes the colour; deep crimson cooling to near-black red, a few sparse brighter glints
               float gl = step(0.965, fract(seed * 91.7));
-              c = mix(vec3(0.42, 0.0, 0.016), vec3(0.1, 0.0, 0.006), smoothstep(0.0, 0.7, age)) * (1.0 + gl * 2.2);
+              // (15:39) born as ghostflame (the bone form's own fire) and cooling into deep blood red as they age and fall away,
+              // so the Berserk-ready streams grow out of the cyan instead of a separate red layer; in Berserk itself (formRed) born red
+              float rk = max(formRed, smoothstep(0.06, 0.42, age));
+              vec3 cyan = ${gv(0.5, 1.45, 1.6)} * 0.55 * (1.0 + gl * 1.6);
+              vec3 blood = mix(vec3(0.34, 0.004, 0.0), vec3(0.07, 0.0, 0.002), smoothstep(0.35, 0.85, age)) * (1.0 + gl * 2.2);
+              c = mix(cyan, blood, rk);
               if (fract(kind) > 0.43) c = mix(${gv(0.7, 1.9, 2.1)}, ${gv(0.08, 0.6, 0.7)}, smoothstep(0.0, 0.7, age)) * 0.55 * (1.0 + gl * 1.6);   // 23.45: the same fine points in frost cyan (bone beam's charge along the blade)
               a = smoothstep(0.0, 0.06, age) * (1.0 - smoothstep(0.45, 1.0, age)); stretch = 0.0; }
           } else if (kind > 20.55 && kind < 20.95) { // ghostflame.js: 20.6 flame tongue / 20.75 ember spark - colour by age: mint-white core -> aqua body -> deep emerald edge (Berserk-born: the red twin)
@@ -303,7 +308,7 @@ export class GPUParticles {
             c = mix(c, vec3(0.35, 0.0, 0.015), smoothstep(0.55, 1.0, age));
             a = fadeIn * (1.0 - smoothstep(0.4, 1.0, age)); stretch = 0.02;
           }
-          vCol = kind > 20.8 && kind < 20.95 ? vec4(c * a, a * 0.08) : kind > 20.55 && kind < 20.95 ? vec4(c * a, a * 0.04) : kind > 23.35 && kind < 23.5 ? vec4(c * a, a * 0.08) : kind > 22.5 ? vec4(c * a, a) : ((kind > 5.5 && kind < 9.5) || (kind > 16.5 && kind < 19.5) || (kind > 20.5 && kind < 21.5)) ? vec4(c * a, a * 0.06) : (kind > 15.5 && kind < 16.5) || kind > 19.5 ? vec4(c * a, a * mix(0.18, 0.8, smoothstep(0.45, 0.8, age))) : kind > 11.5 ? vec4(c * a, a * mix(0.22, 0.85, smoothstep(0.45, 0.8, age))) : kind > 10.5 ? vec4(c * a, a * 0.1) : vec4(c * a, a);   // filaments are (almost) purely additive
+          vCol = kind > 20.8 && kind < 20.95 ? vec4(c * a, a * 0.08) : kind > 20.55 && kind < 20.95 ? vec4(c * a, a * 0.04) : kind > 23.35 && kind < 23.5 ? vec4(c * a, a * (fract(kind) > 0.43 ? 0.08 : mix(0.08, 0.5, max(formRed, smoothstep(0.06, 0.42, age))))) : kind > 22.5 ? vec4(c * a, a) : ((kind > 5.5 && kind < 9.5) || (kind > 16.5 && kind < 19.5) || (kind > 20.5 && kind < 21.5)) ? vec4(c * a, a * 0.06) : (kind > 15.5 && kind < 16.5) || kind > 19.5 ? vec4(c * a, a * mix(0.18, 0.8, smoothstep(0.45, 0.8, age))) : kind > 11.5 ? vec4(c * a, a * mix(0.22, 0.85, smoothstep(0.45, 0.8, age))) : kind > 10.5 ? vec4(c * a, a * 0.1) : vec4(c * a, a);   // filaments are (almost) purely additive
           if (kind > 3.1 && kind < 3.4) vCol.a *= 0.08;   // hot sparks add light (almost no occlusion)
           vKind = kind; vAgeK = age; vSeed = seed; vAge = age;
           if ((kind < 2.5 || kind > 4.5) && kind < 13.5) vCol.rgb = ghostify(vCol.rgb, 1.0 - formRed);   // (17:39: no longer leaves 30 % of the arc motes red when Berserk is ready - read as a pink streak on the bone slices)   // per-particle element (stamped at birth); kind 14/15 = always red   // bone form: ghostfire cyan (blood stays blood)
@@ -485,7 +490,10 @@ export class GPUParticles {
           vec2 uv = vUv; if (fract(vSeed * 3.17) > 0.5) uv.x = 1.0 - uv.x;
           float f0 = floor(vFrame), fb = vFrame - f0;
           vec4 s = mix(frameAt(mod(f0, 64.0), uv), frameAt(mod(f0 + 1.0, 64.0), uv), fb);
-          float T = pow(s.r, 1.333), D = pow(s.g, 1.333);
+          // (user 15:24 / 15:37) a round soft window over every flame sprite: the flipbook frames do not fall fully to zero at
+          // their edges, and dozens of overlapping sprites summed those edges into a SQUARE glow (which the bloom then spread)
+          float win = 1.0 - smoothstep(0.62, 1.0, length((vUv - 0.5) * 2.0));
+          float T = pow(s.r, 1.333) * win, D = pow(s.g, 1.333) * win;
           // burn-out: the thin cool parts erode first, the tongue breaks up into licks, then gutters
           float er = smoothstep(0.25, 1.0, vAge) * 0.6;
           float Te = clamp((T - er) / max(1.0 - er, 1e-3), 0.0, 1.0);

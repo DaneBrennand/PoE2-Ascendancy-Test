@@ -51,19 +51,26 @@ export function goldMaterial() {
 // they are charred near-black with thin glowing cracks, the glow strongest low in the pile and in the crevices, and it
 // breathes. r: the bowl's radius at the pile's height; `hot` picks the fire's colour.
 function rnd(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
-export function coalBed(r, hot = 'orange', seed = 1) {
+export function coalBed(r, hot = 'orange', seed = 1, slope = 0.75) {
+  // (user 15:41) r = the bowl's inner radius at its bottom (the bed sits there); slope = how fast the cone widens per metre
+  // up. Every lump is kept inside the cone at its own height (centre + its size), so nothing pokes through the wall.
   const R = rnd(seed * 7919 + 13), parts = [];
-  const n = Math.round(70 * (r / 0.5) * (r / 0.5));
+  const n = Math.round(70 * (r / 0.5) * (r / 0.5) * 1.3);
   for (let i = 0; i < n; i++) {
-    const a = R() * Math.PI * 2, d = Math.sqrt(R()) * r * 0.92, size = 0.03 + R() * 0.05;
+    const a = R() * Math.PI * 2, size = 0.03 + R() * 0.045, u = Math.sqrt(R());
     const g = new THREE.IcosahedronGeometry(size, 0); const p = g.attributes.position;
     for (let k = 0; k < p.count; k++) { const f = 0.65 + R() * 0.6; p.setXYZ(k, p.getX(k) * f, p.getY(k) * f * (0.6 + R() * 0.3), p.getZ(k) * f); }   // jagged, flattish
     g.rotateX(R() * 6.28); g.rotateY(R() * 6.28);
-    const h = (1 - d / r) * 0.07 + R() * 0.03;   // a low heap: highest in the middle
+    const h = size * 0.5 + (1 - u) * 0.06 + R() * 0.03;   // a low heap: highest in the middle
+    const dMax = Math.max(0, r + slope * Math.max(0, h - size) - size * 1.25);   // inside the cone wall at this height
+    const d = u * dMax;
     g.translate(Math.cos(a) * d, h, Math.sin(a) * d);
     const heat = new Float32Array(p.count).fill(0.25 + R() * 0.75); g.setAttribute('aHeat', new THREE.BufferAttribute(heat, 1));
     parts.push(g.index ? g.toNonIndexed() : g);
   }
+  { const g = new THREE.CircleGeometry(r * 0.98, 24).rotateX(-Math.PI / 2).translate(0, 0.004, 0);   // charred floor under the lumps (closes the open-bottomed bowl)
+    const nn = g.attributes.position.count; g.setAttribute('aHeat', new THREE.BufferAttribute(new Float32Array(nn).fill(0.15), 1));
+    parts.push(g.index ? g.toNonIndexed() : g); }
   const geo = mergeAll(parts); geo.computeVertexNormals();
   const holy = hot === 'holy';
   const m = new THREE.MeshStandardMaterial({ color: 0x0d0b0a, roughness: 0.92, metalness: 0, flatShading: true });

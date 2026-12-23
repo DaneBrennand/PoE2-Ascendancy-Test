@@ -180,7 +180,8 @@ export class Arena {
       const a = i / 8 * Math.PI * 2 + 0.2, R = ARENA_R - 2.4; const x = C.x + Math.cos(a) * R, z = C.z + Math.sin(a) * R;
       const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.32, 1.5, 24), dark); stem.position.set(x, C.y + 0.75, z); stem.castShadow = true; G.add(stem);
       const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.3, 0.42, 32, 1, true), gold); bowl.position.set(x, C.y + 1.65, z); bowl.material.side = THREE.DoubleSide; bowl.castShadow = true; G.add(bowl);
-      { const bed = coalBed(0.38, 'holy', i + 1); bed.position.set(x, C.y + 1.48, z); G.add(bed); }   // (user 15:28) a burning coal bed, not an empty bowl
+      // (user 15:41) the coal bed sits at the bowl's bottom and stays inside its cone
+      { const bed = coalBed(0.3, 'holy', i + 1, 0.32 / 0.42); bed.position.set(x, C.y + 1.65 - 0.21, z); G.add(bed); }   // (user 15:28) a burning coal bed, not an empty bowl
       this.world.addCollider({ x, z, w: 1.2, d: 1.2, h: 1.9 });   // (the 1.24 m bowl: a 0.7 m box let the torso pass into it)
       this.braziers.push(new THREE.Vector3(x, C.y + 1.62, z));   // (the flames rise off the coals)
     }

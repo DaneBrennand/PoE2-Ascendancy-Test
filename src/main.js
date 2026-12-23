@@ -341,6 +341,15 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.
     float lerpBloomFactor`);
   for (let k = 1; k <= 5; k++) cm.fragmentShader = cm.fragmentShader.replace('texture2D(blurTexture' + k + ', vUv)', 'bsp(blurTexture' + k + ', vUv)');
   cm.needsUpdate = true; }   // (12:51) a little softer and wider than before (the moon, fires, effects)
+// (user 15:37) still square: three's separable blur stops its Gaussian at ONE sigma (the edge tap still weighs 60 %),
+// so each mip's glow has a hard box support - a hot point (the stair braziers' fire) shows it as a soft square.
+// Same sigma (a touch tighter), taps out to ~2.6 sigma: the tails fall off to nothing and the glow is round.
+{ const radii = [3, 5, 7, 9, 11];
+  bloom.separableBlurMaterials.forEach((old, i) => {
+    const sg = radii[i] * 0.85, R = Math.ceil(sg * 2.6) + 1, m = bloom.getSeperableBlurMaterial(R);
+    m.uniforms.gaussianCoefficients.value = Array.from({ length: R }, (_, k) => Math.exp(-0.5 * k * k / (sg * sg)));
+    m.uniforms.invSize = old.uniforms.invSize;   // same uniform object, so setSize keeps updating it
+    bloom.separableBlurMaterials[i] = m; old.dispose(); }); }
 const outputPass = new OutputPass(); composer.addPass(outputPass);
 // (perf) the tone map + sRGB encode (OutputPass) is folded into the grade below (one full-res HalfFloat read + write less,
 // ~0.35 ms at 1440p): the grade tone-maps each of its three chromatic-aberration taps itself, exactly as OutputPass would
