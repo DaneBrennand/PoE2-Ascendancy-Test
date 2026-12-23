@@ -225,7 +225,7 @@ export class Berserk {
     this.char = char; this.fx = fx; this.world = world; this.active = false; this.k = 0; this.t = 0;
     // unlock mechanic (demo tuning): swings in bone form build the rage; at SWINGS_NEEDED Berserk is unlocked (red eye
     // flare + red tracer threads), and Berserk itself burns for DURATION seconds then dissipates on its own
-    this.START = 0.5; this.SWINGS_NEEDED = 10; this.NOTCHES = 12;   // (user 10:41) the playtest starts with the meter half full
+    this.START = 0; this.SWINGS_NEEDED = 10; this.NOTCHES = 12;   // (user 10:41) (12:23: now starts empty)
     this.DURATION = 12; this.pauseT = 0; this.BREAK = 0.3; this.meter = this.START; this.hurt = 0; this.broken = false;   // (user 23 Dec 10:25) the meter is 12 notches (the HUD bar's 12 segments); while Berserk burns it drains a notch a second
     this.swings = 0; this.ready = false; this.flashT = 9; this.eyeFlash = 0; this.eyeLin = 0; this.eyeK = 0; this.formK = 1; this.timer = 0; this.onReady = null;
     this.blood = null;   // BloodField (set by main)

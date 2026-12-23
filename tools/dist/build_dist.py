@@ -46,7 +46,7 @@ def main():
     # the bundle too
     d = open(js, 'rb').read(); open(js, 'wb').write(gzip.compress(d, 9, mtime=0))
     # 4. launcher + readme
-    for src, dst in (('launch.ps1', os.path.join(GAME, 'launch.ps1')), ('../centerwin.ps1', os.path.join(GAME, 'centerwin.ps1')), ('Play SLAYER.bat', os.path.join(OUT, 'Play SLAYER.bat')), ('README.txt', os.path.join(OUT, 'README.txt'))):
+    for src, dst in (('launch.ps1', os.path.join(GAME, 'launch.ps1')), ('Play SLAYER.bat', os.path.join(OUT, 'Play SLAYER.bat')), ('README.txt', os.path.join(OUT, 'README.txt'))):
         t = open(os.path.join(DIST, src), encoding='utf-8').read().replace('\r\n', '\n')
         assert t.isascii(), src + ': keep it ASCII (Windows PowerShell 5.1 reads BOM-less files as ANSI)'
         open(dst, 'w', encoding='ascii', newline='\r\n').write(t)   # Windows line endings

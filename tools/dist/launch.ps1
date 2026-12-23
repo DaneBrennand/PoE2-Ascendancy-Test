@@ -57,16 +57,28 @@ $exe = $cands | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 # the window: 2560x1400 real pixels, centred, never maximised (same as tools/resetwin.ps1 in the source tree)
 $W = 2560; $H = 1400; $X = 0; $Y = 0
 try {
-  Add-Type -AssemblyName System.Windows.Forms
-  $log = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Width   # scaled units (this process is not DPI aware yet)
-  Add-Type -Namespace W32 -Name Dpi -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();'
-  [W32.Dpi]::SetProcessDPIAware() | Out-Null
-  $phys = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Width   # real pixels
-  $s = [Math]::Max(1.0, $phys / [double]$log)
-  $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea        # real pixels now
-  $pw = [Math]::Min(2560, $wa.Width); $ph = [Math]::Min(1400, $wa.Height)
-  $W = [int][Math]::Round($pw / $s); $H = [int][Math]::Round($ph / $s)
-  $X = [int][Math]::Round(($wa.X + ($wa.Width - $pw) / 2) / $s); $Y = [int][Math]::Round(($wa.Y + ($wa.Height - $ph) / 2) / $s)
+  # (12:23) the real fix: work out the screen in real pixels and the display scale straight from Windows, then hand Chrome
+  # its flags in its own scaled units, so it OPENS at 2560x1400 real pixels, centred (no move / resize after it appears).
+  # (The old way read the scale through WinForms, which was already DPI-aware and cached, so it saw no scaling and a
+  # 125 % screen got a 3200x1750 window off to the right.)
+  Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class SlayerDpi {
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+  [DllImport("user32.dll")] public static extern IntPtr SetProcessDpiAwarenessContext(IntPtr v);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern uint GetDpiForSystem();
+  [DllImport("user32.dll")] public static extern bool SystemParametersInfo(int a, int b, ref RECT r, int c);
+}
+'@
+  if ([SlayerDpi]::SetProcessDpiAwarenessContext([IntPtr](-4)) -eq [IntPtr]::Zero) { [SlayerDpi]::SetProcessDPIAware() | Out-Null }
+  $s = [Math]::Max(1.0, [SlayerDpi]::GetDpiForSystem() / 96.0)              # 1.25 at 125 %, 1.5 at 150 %
+  $wa = New-Object SlayerDpi+RECT; [SlayerDpi]::SystemParametersInfo(0x30, 0, [ref]$wa, 0) | Out-Null   # work area, real pixels
+  $aw = $wa.R - $wa.L; $ah = $wa.B - $wa.T
+  if ($aw -gt 0 -and $ah -gt 0) {
+    $pw = [Math]::Min(2560, $aw); $ph = [Math]::Min(1400, $ah)
+    $W = [int][Math]::Round($pw / $s); $H = [int][Math]::Round($ph / $s)
+    $X = [int][Math]::Round(($wa.L + ($aw - $pw) / 2) / $s); $Y = [int][Math]::Round(($wa.T + ($ah - $ph) / 2) / $s) }
 } catch { }
 try {
   $pref = Join-Path $BrowserProfile 'Default\Preferences'
@@ -77,8 +89,6 @@ try {
 } catch { }
 $flags = @("--app=$url", "--user-data-dir=`"$BrowserProfile`"", "--window-size=$W,$H", "--window-position=$X,$Y", '--ignore-gpu-blocklist', '--disable-features=Translate', '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required')
 if ($NoBrowser) { $proc = $null; $exe = $null } elseif ($exe) { $proc = Start-Process -FilePath $exe -ArgumentList $flags -PassThru } else { Start-Process $url; $proc = $null }
-# (11:58) centre the real window on the screen once it is up (centerwin.ps1: real pixels, beats any restored placement)
-if ($exe -and (Test-Path "$PSScriptRoot\centerwin.ps1")) { Start-Process powershell -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSScriptRoot\centerwin.ps1`"") | Out-Null }
 
 # ---- serve until the game window is gone (the profile's browser processes have all exited)
 $lastCheck = [DateTime]::Now; $started = [DateTime]::Now

@@ -931,3 +931,6 @@ warm launches were already ~4 s (the browser keeps the compiled shaders) and are
 - ✅ (11:58) Launch window centred: tools/centerwin.ps1 (and game/centerwin.ps1 in the builds) waits for the game window and places it 2560x1400 real pixels centred in the primary work area (the old flags misread 125 % scaling -> 3200x1751 off-centre). Dry-run verified on the PC (work area 3840x2100 -> target 640,350).
 - 🟡 (12:00/12:06) Mana globe: much lighter shadowing than health (no extra bottom caustics).
 - 🟡 (12:08) Globe residue streaks follow the sphere: meridian-bowed, sliding down in latitude (both globes). Captures globe_ghost_1.
+- ✅ (12:23) Launch window - real fix: the launchers read the display scale (GetDpiForSystem) and the work area in real pixels straight from Windows and give Chrome its flags in scaled units, so it OPENS at 2560x1400 real pixels centred - no move / resize afterwards (centerwin.ps1 removed). Verified wintest_1: flags 2048,1120 @ 512,280 -> window at 640,350, 2560x1400 on the 3840x2100 (125 %) screen.
+- 🟡 (12:23) HUD bars / arcs start at their real values (stun, energy shield and the bars no longer drain down from full at load).
+- 🟡 (12:23) The Berserk meter starts empty (and resets to empty on respawn).
