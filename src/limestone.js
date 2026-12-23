@@ -271,6 +271,25 @@ export const OCC_GLSL = /* glsl */`
     return s;
   }`;
 
+// (15:24) the same isometric cut on a non-stone material (the arena's gold capitals): discard above the cut only - no
+// cap, no darkening (pieces that sit wholly above the cut, so nothing is left floating). Prepasses / motion blur follow via
+// userData.occ (character.js cutoutVariant, motionblur.js matOcc).
+export function addOccCut(mat) {
+  const prev = mat.onBeforeCompile;
+  mat.userData.occ = true;
+  mat.onBeforeCompile = (sh, r) => {
+    if (prev) prev(sh, r);
+    Object.assign(sh.uniforms, OCC);
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vOccCW;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvOccCW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vOccCW;\n' + OCC_GLSL)
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n { float occIn; if (occCut(vOccCW, occIn, 1.0) > 0.0) discard; }');
+  };
+  const pk = mat.customProgramCacheKey.bind(mat);
+  mat.customProgramCacheKey = () => pk() + '|occcut';
+  return mat;
+}
+
 // opts: tint [r,g,b] (multiplies the pale limestone), seam {course, len, y0, jw}, top [lx, lz] (horizontal joints),
 // normal (strength), macro (breakup strength), rough (offset), extra: { header, pre (before map_fragment, may change
 // limeAlb / limeR / limeMetal), key } for materials that layer more on top (the sanctum floor's gold sigil)

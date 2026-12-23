@@ -6,6 +6,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { limeMat } from './limestone.js';
 import { FogWall } from './fogwall.js';
+import { addOccCut } from './limestone.js';
+import { goldMaterial, coalBed } from './brazierfx.js';
 
 export const ARENA_C = new THREE.Vector3(-24, 0, -58.6);   // north of the Temple of Trials, reached on foot (world.js MAP)
 export const ARENA_R = 24;
@@ -103,7 +105,8 @@ export class Arena {
     const stone2 = limeMat('column', { tint: [0.56, 0.54, 0.52], seam: { course: 0, len: 0, jw: 0.01 } });     // (no joints: curved / rotated work)
     const dark = limeMat('dark', { tint: [0.34, 0.325, 0.31] });                                                 // weathered darker limestone
     this.stoneMats = [stone, stone2, dark];   // (main.js gives them the surface-damage layer: blade scuffs on pillars / walls)
-    const gold = new THREE.MeshStandardMaterial({ color: 0xd9b26a, metalness: 1, roughness: 0.24, envMapIntensity: 1 });   // polished gold, lit only by real light
+    const gold = goldMaterial();   // (user 15:28) the one worn, grimy gold of the level (brazierfx.js), lit only by real light
+    addOccCut(gold);   // (15:24) the pillar capitals are cut away with their shafts in the isometric view (never left floating)
     this.gold = gold;
     // outer terraces (the sanctum is a raised disc in a sea of darkness)
     // (the terraces step down to the temple's sunken court at y = -1.4, world.js MAP.courtY; each has its own riser -
@@ -154,6 +157,9 @@ export class Arena {
           this.world.addCollider({ x: d.position.x, z: d.position.z, y: C.y, w: 1.7, d: 1.4 + k * 0.4, h: 1.7, yaw: a + k });   // (the fallen drums block: the body ran straight through them)
         }
       }
+      // (15:24) the isometric cut-away's cap shapes (occlusion.js): this fluted shaft (12 flutes) and its base
+      this.world.occShapes.push({ x, z, cyl: true, r0: 0.95, r1: 0.85, y0: C.y + 0.8, y1: C.y + 0.8 + H, fl: 12, fa: 0.05, fp: 0.6 });
+      this.world.occShapes.push({ x, z, cyl: true, r0: 1.4, r1: 1.25, y0: C.y, y1: C.y + 0.8, fl: 1, fa: 0, fp: 1 });
       const pc = this.world.addCollider({ x, z, w: 2.0, d: 2.0, h: 1.6 + H });
       pc.cyl = { y0: C.y - 3, y1: C.y + 0.8 + H, r: 0.92 }; pc.vTop = C.y + 0.8 + H + (broken ? 0 : 0.9);   // blade contact: the round shaft (the base is wider: see cylBase)
       pc.cylBase = { y1: C.y + 0.8, r: 1.3 };
@@ -164,7 +170,8 @@ export class Arena {
     // (no floating ring, no open tube end showing)
     for (const [ax, w, h] of [[-9, 6, 12], [0, 8, 17], [9, 6, 12]]) {
       const zA = C.z - ARENA_R - 9, yTop = C.y + h - 1, dl = 0.14;
-      for (const sx of [-1, 1]) { const p = new THREE.Mesh(new THREE.BoxGeometry(1.6, h + 0.45, 1.8), stone); p.position.set(C.x + ax + sx * w / 2, yTop - (h + 0.45) / 2, zA); p.castShadow = true; G.add(p); }   // (piers reach down into the sunken court)
+      for (const sx of [-1, 1]) { const p = new THREE.Mesh(new THREE.BoxGeometry(1.6, h + 0.45, 1.8), stone); p.position.set(C.x + ax + sx * w / 2, yTop - (h + 0.45) / 2, zA); p.castShadow = true; G.add(p);
+        this.world.occShapes.push({ x: C.x + ax + sx * w / 2, z: zA, hw: 0.8, hd: 0.9, c: 1, s: 0, y0: yTop - (h + 0.45), y1: yTop, h: h + 0.45, rise: 0 }); }   // (the cut-away's cap shape)   // (piers reach down into the sunken court)
       const arch = new THREE.Mesh(new THREE.TorusGeometry(w / 2, 0.75, 16, 48, Math.PI + 2 * dl), stone2); arch.position.set(C.x + ax, yTop, zA); arch.rotation.z = -dl; arch.castShadow = true; G.add(arch);
     }
     // braziers of righteous fire
@@ -173,8 +180,9 @@ export class Arena {
       const a = i / 8 * Math.PI * 2 + 0.2, R = ARENA_R - 2.4; const x = C.x + Math.cos(a) * R, z = C.z + Math.sin(a) * R;
       const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.32, 1.5, 24), dark); stem.position.set(x, C.y + 0.75, z); stem.castShadow = true; G.add(stem);
       const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.3, 0.42, 32, 1, true), gold); bowl.position.set(x, C.y + 1.65, z); bowl.material.side = THREE.DoubleSide; bowl.castShadow = true; G.add(bowl);
+      { const bed = coalBed(0.55, 'holy'); bed.position.set(x, C.y + 1.79, z); G.add(bed); }   // (user 15:28) a burning coal bed, not an empty bowl
       this.world.addCollider({ x, z, w: 1.2, d: 1.2, h: 1.9 });   // (the 1.24 m bowl: a 0.7 m box let the torso pass into it)
-      this.braziers.push(new THREE.Vector3(x, C.y + 1.75, z));
+      this.braziers.push(new THREE.Vector3(x, C.y + 1.9, z));   // (the flames sit on the coal bed)
     }
     // brazier light (a few, flickering) - shadows off: the key light carries shadows
     this.lights = [];

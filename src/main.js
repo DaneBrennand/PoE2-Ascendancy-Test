@@ -36,6 +36,7 @@ import { Music } from './music.js';
 import { FogWallPass } from './fogwall.js';
 import { TempleBraziers } from './braziers.js';
 import { OccLens } from './occlusion.js';
+import { FIRE_T } from './brazierfx.js';
 import { BladeFire } from './bladefire.js';
 import { BloodField, applyBloodToMaterial } from './blood.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
@@ -327,7 +328,19 @@ composer.insertPass(nanKillEarly, composer.passes.findIndex((q) => q instanceof 
 // repair on its fetch, so the separate full-res early pass (~0.35 ms at 1440p) is dropped. ?nanold: the separate pass.
 if (!params.has('nanold') && composer.passes.indexOf(sssPass) === composer.passes.indexOf(nanKillEarly) + 1) {
   nanKillEarly.enabled = false; sssPass.comp.material.defines = { NANFIX: '' }; sssPass.comp.material.needsUpdate = true; }
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.36, 0.62, 0.72); composer.addPass(bloom);   // (12:51) a little softer and wider than before (the moon, fires, effects)
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.36, 0.62, 0.72); composer.addPass(bloom);
+// (user 15:24) round bloom: the composite read its small mips with plain bilinear filtering, so the widest glows
+// (fires, the moon) came out as soft SQUARES. Each mip is now read with a 4-tap cubic B-spline (smooth, round).
+{ const cm = bloom.compositeMaterial;
+  cm.fragmentShader = cm.fragmentShader.replace('float lerpBloomFactor', `vec4 bsp(sampler2D t, vec2 uv){
+      vec2 sz = vec2(textureSize(t, 0)), p = uv * sz - 0.5, f = fract(p), i = floor(p);
+      vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0, w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0, w3 = f * f * f / 6.0, w2 = 1.0 - w0 - w1 - w3;
+      vec2 g0 = w0 + w1, g1 = w2 + w3, h0 = (w1 / g0) - 1.0 + i + 0.5, h1 = (w3 / g1) + 1.0 + i + 0.5;
+      return (texture2D(t, vec2(h0.x, h0.y) / sz) * g0.x + texture2D(t, vec2(h1.x, h0.y) / sz) * g1.x) * g0.y
+           + (texture2D(t, vec2(h0.x, h1.y) / sz) * g0.x + texture2D(t, vec2(h1.x, h1.y) / sz) * g1.x) * g1.y; }
+    float lerpBloomFactor`);
+  for (let k = 1; k <= 5; k++) cm.fragmentShader = cm.fragmentShader.replace('texture2D(blurTexture' + k + ', vUv)', 'bsp(blurTexture' + k + ', vUv)');
+  cm.needsUpdate = true; }   // (12:51) a little softer and wider than before (the moon, fires, effects)
 const outputPass = new OutputPass(); composer.addPass(outputPass);
 // (perf) the tone map + sRGB encode (OutputPass) is folded into the grade below (one full-res HalfFloat read + write less,
 // ~0.35 ms at 1440p): the grade tone-maps each of its three chromatic-aberration taps itself, exactly as OutputPass would
@@ -790,6 +803,7 @@ function frame(now) {
   } else { input.mouseDX = input.mouseDY = 0; input.wheel = 0; photo.updateCamera(); }
   // (14:31-14:41) isometric camera: tall stone in the camera's way crumbles out above the clearance line (occlusion.js)
   occLens.update(dt, player, rig.modeBlend);
+  FIRE_T.value += dt;   // (brazierfx.js) the coal beds' breathing heat
   updateWarp(dt); sky.update(dt); sky.dome.position.copy(camera.position); gradePass.uniforms.toneMappingExposure.value = renderer.toneMappingExposure;
   const gdtF = PH ? 0 : gdt;
   sfx.update(dt, gdtF, camera);   // before player.events are cleared below

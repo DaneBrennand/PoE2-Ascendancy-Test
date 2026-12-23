@@ -21,8 +21,8 @@ const CAP_PARS = OCC_GLSL + /* glsl */`
       if (p.y < b.z || p.y > b.w) continue;
       vec2 q = p.xz - a.xy;
       if (a.z < 0.0) {   // shaft (world.js flutedShaft): radius tapers r0 -> r1 up its height, 20 flutes
-        float r = mix(-a.z, a.w, clamp((p.y - b.z) / max(b.w - b.z, 1e-3), 0.0, 1.0));
-        r *= 1.0 - 0.045 * pow(abs(sin(atan(q.y, q.x) * 10.0)), 0.7);
+        float r = mix(-a.z, a.w, clamp((p.y - b.z) / max(b.w - b.z, 1e-3), 0.0, 1.0)); vec4 e = uOE[i];   // e: flutes, depth, sharpness
+        r *= 1.0 - e.y * pow(abs(sin(atan(q.y, q.x) * e.x)), e.z);
         if (dot(q, q) < r * r) return true;
       } else {
         vec2 l = vec2(q.x * b.x - q.y * b.y, q.x * b.y + q.y * b.x);
@@ -109,7 +109,7 @@ export class OccLens {
     }
     const order = C.map((_, i) => i).sort((a, b) => D[a] - D[b]), n = Math.min(MAXS, order.length);
     for (let k = 0; k < n; k++) { const sh = C[order[k]];
-      if (sh.cyl) { this.SU.uOS.value[k].set(sh.x, sh.z, -sh.r0, sh.r1); this.SU.uOR.value[k].set(1, 0, sh.y0, sh.y1); this.SU.uOE.value[k].set(0, 0, 0, 0); }
+      if (sh.cyl) { this.SU.uOS.value[k].set(sh.x, sh.z, -sh.r0, sh.r1); this.SU.uOR.value[k].set(1, 0, sh.y0, sh.y1); this.SU.uOE.value[k].set(sh.fl || 10, sh.fa ?? 0.045, sh.fp || 0.7, 0); }
       else { this.SU.uOS.value[k].set(sh.x, sh.z, sh.hw, sh.hd); this.SU.uOR.value[k].set(sh.c, sh.s, sh.y0, sh.y1); this.SU.uOE.value[k].set(sh.h, sh.rise, 0, 0); } }
     this.SU.uOccN.value = n;
     // (user 15:00 / 15:03) basic black smoke streaming up off the cut faces (gpuparticles kind 10.4)
