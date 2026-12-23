@@ -87,7 +87,7 @@ try {
     $n = [regex]::Replace($n, '"window_placement":\{[^{}]*\}', '"window_placement":{}')
     if ($n -ne $j) { [IO.File]::WriteAllText($pref, $n, (New-Object Text.UTF8Encoding $false)) } }
 } catch { }
-$flags = @("--app=$url", "--user-data-dir=`"$BrowserProfile`"", "--window-size=$W,$H", "--window-position=$X,$Y", '--ignore-gpu-blocklist', '--disable-features=Translate', '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required')
+$flags = @("--app=$url", "--user-data-dir=`"$BrowserProfile`"", "--window-size=$W,$H", "--window-position=$X,$Y", '--ignore-gpu-blocklist', '--disable-features=Translate', '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--default-background-color=000000ff', '--force-dark-mode')
 if ($NoBrowser) { $proc = $null; $exe = $null } elseif ($exe) { $proc = Start-Process -FilePath $exe -ArgumentList $flags -PassThru } else { Start-Process $url; $proc = $null }
 
 # ---- serve until the game window is gone (the profile's browser processes have all exited)

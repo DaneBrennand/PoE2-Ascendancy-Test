@@ -475,6 +475,7 @@ export class Player {
     if (this.splitCd > 0) this.splitCd = Math.max(0, this.splitCd - dt);
     const inp = this.input;
     const moveDir = this.moveWorld(cam); const mag = Math.min(1, moveDir.length());
+    this.moveMag = mag;   // (14:17) read by the foot planter (a roll steered into a run hands its feet straight to the gait)
     this.modifier = inp.down('skill');
     const act0 = this.action;
     const inSegments = act0 && act0.mv.segments;
@@ -1182,7 +1183,10 @@ export class Player {
     let pwT;
     if (!a || a.mv.lower || a.mv.legs) pwT = 1;
     else if (a.mv.ik === 'plant') pwT = 1;
-    else if (a.mv.plantAt !== undefined && a.t >= a.mv.plantAt) pwT = 1;   // landed out of the roll: feet stay put while rising
+    // landed out of the roll: feet stay put while rising - unless the stick is held (rolling into a run): then the feet
+    // keep following the clip until the gait takes over and its walking plant eases in from unlocked feet. (user 14:17:
+    // locking them here while the roll's travel and the run carried the body on made them snap and re-step)
+    else if (a.mv.plantAt !== undefined && a.t >= a.mv.plantAt) pwT = a.mv.carry && (this.moveMag || 0) > 0.25 ? 0 : 1;
     else if (a.mv.ik === 'jump') pwT = a.air ? 0 : 1;   // planted through the crouch, released at take-off
     else if (a.mv.ik === 'ground' || a.mv.ik === 'air' || a.mv.roll || a.mv.backstep) pwT = 0;
     else pwT = 1;
@@ -1195,7 +1199,10 @@ export class Player {
     const stopPlant = !!(a && a.mv.stop);
     this.planterMode = locoMoving || stopPlant || ((this.planterMode === 'loco') && (this.feet.L.rstep || this.feet.R.rstep) && pwT > 0) ? 'loco' : 'stand';   // a re-placing step in flight always finishes
     if (!this.debug.planter) pwT = 0;
-    this.planterW = damp(this.planterW, pwT, pwT > this.planterW ? 8 : (this.jumpAir ? 40 : 16), dt);
+    // (user 14:17) a roll / backstep lets go of the planted run feet at once: fading the plant out over ~0.4 s while the
+    // roll threw the body forward dragged the feet ~15-20 cm per frame toward the clip (the snapping, finding footing)
+    const fastRel = !!(a && (a.mv.roll || a.mv.backstep) && pwT === 0);
+    this.planterW = damp(this.planterW, pwT, pwT > this.planterW ? 8 : (this.jumpAir || fastRel ? 40 : 16), dt);
     const contactClip = a && !a.mv.upperOnly && !a.moving && !(a.mv.lower && this.speed > 0.3) && !(a.mv.legs && this.legW > 0.5) ? a.clip : null;
     const ct = a ? Math.min(a.t, a.clip.dur) : 0;
     // movement dir in world for stride warp

@@ -20,7 +20,7 @@ if errorlevel 1 (
 REM 2560x1400 real pixels, centred (tools\resetwin.ps1 converts for display scaling and forgets a saved maximised state)
 set WS=2560,1400& set WP=0,0
 for /f "tokens=1,2" %%a in ('powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\resetwin.ps1" "%PROFILE%"') do (set WS=%%a& set WP=%%b)
-set FLAGS=--app=%URL% --user-data-dir="%PROFILE%" --window-size=%WS% --window-position=%WP% --ignore-gpu-blocklist --disable-features=Translate --no-first-run --no-default-browser-check --autoplay-policy=no-user-gesture-required
+set FLAGS=--app=%URL% --user-data-dir="%PROFILE%" --window-size=%WS% --window-position=%WP% --ignore-gpu-blocklist --disable-features=Translate --no-first-run --no-default-browser-check --autoplay-policy=no-user-gesture-required --default-background-color=000000ff --force-dark-mode
 
 set "CHROME=%ProgramFiles%\Google\Chrome\Application\chrome.exe"
 if not exist "%CHROME%" set "CHROME=%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"

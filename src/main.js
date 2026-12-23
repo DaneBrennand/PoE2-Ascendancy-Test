@@ -34,6 +34,7 @@ import { BladeContact } from './contact.js';
 import { VolumeFire, VolumePass } from './volume.js';
 import { Music } from './music.js';
 import { FogWallPass } from './fogwall.js';
+import { TempleBraziers } from './braziers.js';
 import { BladeFire } from './bladefire.js';
 import { BloodField, applyBloodToMaterial } from './blood.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
@@ -538,6 +539,7 @@ const contact = new BladeContact({ scene, world, weapons, fx, player, audio }); 
 for (const m of world.limeMats) applyScorchToMaterial(m);   // body surface samples (used by the dash streak)
 // ---- the Sanctum of the Arbiter (boss arena), combat (health / stamina / death), the boss
 const arena = new Arena(scene, world, fx.gp);
+const templeBraziers = new TempleBraziers(scene, world, fx.gp);   // (user 14:20) torch braziers on the grand staircase outside the boss room
 const fogPass = new FogWallPass(arena.fog, camera, gtao.depthTexture); composer.insertPass(fogPass, composer.passes.indexOf(volLight) + 1);   // the gate's fog wall (needs this frame's depth)
 applyScorchToMaterial(arena.floorMat); for (const m of arena.stoneMats) { if (!params.has('limevariants')) applyBloodToMaterial(m, 0); applyScorchToMaterial(m); }   // (perf3) blood layer gated OFF: same program as the temple stone (?limevariants: the old separate program)   // (pillars / walls / plinths take blade scuffs)
 // ---- ONE lighting setup for the whole map (test area, temple, Sanctum): the moon, the fill, the rim, the key light,
@@ -766,7 +768,7 @@ function frame(now) {
   world.artsMul = bz.active ? 1.5 : 1;   // Berserk: everything about you runs ~15% faster
   combat.update(gdt, dt);
   updateZone(dt);
-  if (boss) boss.update(gdt); arena.update(gdt, performance.now() / 1000, player.pos);
+  if (boss) boss.update(gdt); arena.update(gdt, performance.now() / 1000, player.pos); templeBraziers.update(gdt);
   ghosts.update(gdt, player, bz.active);
   // the BeastShell skirt / plate cloth (and its per-vertex layering) only while the BeastShell is shown: in the human form it
   // is hidden and its sim cost ~7 ms CPU a frame for nothing; on reveal it restarts from the authored pose (reset)
