@@ -83,7 +83,9 @@ export class CameraRig {
     if (iso) {
       // isometric: fixed high angle, right stick / mouse rotates around the character
       if (input.lookIsRate) this.isoYaw -= look.x * 2.0 * dt; else this.isoYaw -= look.x;
-      this.yaw = dampAngle(this.yaw, this.isoYaw, 6, dt); this.pitch = damp(this.pitch, 0.68, 6, dt);   // iso pitch ~39 deg (was 0.88 ~50 deg: user 13:30 "a little too top down")
+      // (01:07) keyboard + mouse: a middle-button drag also tilts it (mouse only; the pad keeps the fixed tilt)
+      if (!input.lookIsRate && input.cursorMode) this.isoPitch = Math.min(1.25, Math.max(0.3, (this.isoPitch ?? 0.68) + look.y));
+      this.yaw = dampAngle(this.yaw, this.isoYaw, 6, dt); this.pitch = damp(this.pitch, this.isoPitch ?? 0.68, 6, dt);   // iso pitch ~39 deg (was 0.88 ~50 deg: user 13:30 "a little too top down")
     }
     let dist = this.dist;
     if (player.lock && !iso) {

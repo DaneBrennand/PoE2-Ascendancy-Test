@@ -803,6 +803,7 @@ function frame(now) {
   // (00:37) cursor mode: keyboard + mouse in the isometric camera plays like PoE2's WASD - a free arrow cursor, the
   // character always faces the point on the ground under it (player.aim) and WASD walks / strafes relative to it
   input.setCursorMode(rig.mode === 'iso' && input.device === 'kbm' && !PH);
+  if (input.cursorMode && player.lock) player.lock = null;   // (01:07) no target lock in cursor mode
   if (input.cursorMode && input.cursorSeen && !combat.dead) {
     const r = renderer.domElement.getBoundingClientRect(), A = _aim || (_aim = { ray: new THREE.Raycaster(), v: new THREE.Vector2(), p: new THREE.Vector3() });
     A.v.set(((input.cx - r.left) / r.width) * 2 - 1, -((input.cy - r.top) / r.height) * 2 + 1); A.ray.setFromCamera(A.v, camera);

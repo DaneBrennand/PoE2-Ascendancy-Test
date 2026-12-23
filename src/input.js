@@ -29,7 +29,7 @@ export class Input {
     this.pointerLocked = false;
     // (00:37) cursor mode (keyboard + mouse in the isometric camera, PoE2's WASD): no pointer lock, the game's own arrow
     // cursor, the character faces where it points. cx / cy: the cursor in client px (main.js turns it into a ground point)
-    this.cursorMode = false; this.cx = innerWidth / 2; this.cy = innerHeight / 2; this.cursorSeen = false;
+    this.cursorMode = false; this.cx = innerWidth / 2; this.cy = innerHeight / 2; this.cursorSeen = false; this.dragDX = 0; this.dragDY = 0;
     this.makeCursor(dom);
     addEventListener('keydown', (e) => {
       if (e.repeat) return; this.keys.add(e.code); this.latch.add(e.code); this.device = 'kbm';
@@ -48,7 +48,11 @@ export class Input {
     // hundreds of px (cursor re-centre / lock glitch) that snapped the camera: an event far larger than the recent
     // typical motion is dropped (a genuine fast flick builds up over several events, so it still passes)
     this.mAvg = 8;
-    addEventListener('mousemove', (e) => { this.cx = e.clientX; this.cy = e.clientY; this.cursorSeen = true; if (!this.pointerLocked) return;
+    addEventListener('mousemove', (e) => {
+      // (01:07) cursor mode: a middle-button drag turns / tilts the isometric camera (the cursor stays a cursor)
+      if (this.cursorMode && this.mouseBtn.has(1) && this.cursorSeen) { this.dragDX += e.clientX - this.cx; this.dragDY += e.clientY - this.cy; }
+      if (Math.abs(e.clientX - this.cx) + Math.abs(e.clientY - this.cy) > 6 && !this.pointerLocked) this.device = 'kbm';   // the mouse moved: keyboard + mouse again (the arrow comes back)
+      this.cx = e.clientX; this.cy = e.clientY; this.cursorSeen = true; if (!this.pointerLocked) return;
       const dx = e.movementX || 0, dy = e.movementY || 0, m = Math.hypot(dx, dy);
       if (m > 120 && m > this.mAvg * 6) return;   // spike: ignore
       this.mAvg += (Math.min(m, 400) - this.mAvg) * 0.2; if (this.mAvg < 8) this.mAvg = 8;
@@ -68,9 +72,18 @@ export class Input {
       const c = document.createElement('canvas'); c.width = c.height = px; const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, px, px);
       const url = c.toDataURL('image/png'), k = (px / css).toFixed(3);
       const st = document.createElement('style');
-      st.textContent = `html, body, canvas { cursor: url("${url}") 0 0, default; cursor: -webkit-image-set(url("${url}") ${k}x) 0 0, default; }`;
-      document.head.appendChild(st);
+      st.textContent = `html, body, canvas { cursor: url("${url}") 0 0, default; cursor: -webkit-image-set(url("${url}") ${k}x) 0 0, default; }
+        html.nocur, html.nocur * { cursor: none !important; }`;
+      document.head.appendChild(st); this.curStyle = st;
     };
+    // (01:05) coming back to the window (alt-tab, leaving it): the arrow is re-applied (re-inserting the rule makes Chrome
+    // re-evaluate the cursor - it could stay hidden) and a stale pointer lock is let go in cursor mode
+    const back = () => {
+      if (this.cursorMode && document.pointerLockElement) { try { document.exitPointerLock(); } catch (e) {} }
+      if (this.curStyle) { this.curStyle.remove(); document.head.appendChild(this.curStyle); }
+    };
+    addEventListener('focus', back); document.addEventListener('visibilitychange', () => { if (!document.hidden) back(); });
+    document.addEventListener('mouseenter', back);
     img.src = 'assets/ui/cursor.png';
   }
   setCursorMode(on) {
@@ -81,8 +94,9 @@ export class Input {
     if (!on && !this.pointerLocked && this.device === 'kbm' && document.hasFocus()) this.lock(this.dom);
   }
   lock(dom) {   // prefer raw input (no OS acceleration, no Windows re-centre spikes); fall back where unsupported
-    try { const r = dom.requestPointerLock({ unadjustedMovement: true }); if (r && r.catch) r.catch(() => { try { dom.requestPointerLock(); } catch (e) {} }); }
-    catch (e) { try { dom.requestPointerLock(); } catch (e2) {} }
+    const plain = () => { try { const r2 = dom.requestPointerLock(); if (r2 && r2.catch) r2.catch(() => {}); } catch (e) {} };   // (no user gesture yet: it simply waits for the next click)
+    try { const r = dom.requestPointerLock({ unadjustedMovement: true }); if (r && r.catch) r.catch(plain); }
+    catch (e) { plain(); }
   }
   detectPad(gp) {
     const id = (gp && gp.id || '').toLowerCase();
@@ -127,7 +141,7 @@ export class Input {
       if (k('CapsLock') && !(this.prev.capsDown)) this.walkToggle = !this.walkToggle; s.capsDown = k('CapsLock');
       if (walk !== this.walkToggle) { mx *= 0.45; my *= 0.45; }
       s.light = mb(0); s.heavy = mb(2); s.dodge = k('Space'); s.sprintKey = k('ShiftLeft') || k('ShiftRight');
-      s.swap = k('KeyF'); s.lock = mb(1) || k('Tab'); s.guard = k('KeyQ'); s.skill = k('KeyE');
+      s.swap = k('KeyF'); s.lock = !this.cursorMode && (mb(1) || k('Tab'));   // (01:07) no lock-on in cursor mode: the middle button turns the camera s.guard = k('KeyQ'); s.skill = k('KeyE');
       s.s1 = k('Digit1'); s.s2 = k('Digit2'); s.s3 = k('Digit3'); s.s4 = k('Digit4');
       // utility row: letter keys (shown on the HUD) + the arrow keys mirroring the D-pad (↑ Berserk, → debug, ↓ camera, ← warp)
       s.help = k('KeyH') || k('F1'); s.slow = k('KeyP'); s.mblur = k('KeyM');
@@ -135,8 +149,11 @@ export class Input {
       s.camMode = k('KeyC') || k('ArrowDown'); s.warp = k('KeyB') || k('ArrowLeft');
       s.jump = k('KeyX'); s.buff = k('KeyR');   // Space stays Roll / Sprint (the core action, unchanged)
       lx = this.mouseDX * 0.0022; ly = this.mouseDY * 0.0022;
+      if (this.cursorMode) { lx = this.dragDX * 0.006; ly = this.dragDY * 0.004; }
     }
-    this.mouseDX = 0; this.mouseDY = 0; this.latch.clear(); this.mlatch.clear();
+    this.mouseDX = 0; this.mouseDY = 0; this.dragDX = 0; this.dragDY = 0; this.latch.clear(); this.mlatch.clear();
+    // (01:05) no arrow while playing on a gamepad
+    const nc = this.device === 'pad'; if (nc !== this._nocur) { this._nocur = nc; document.documentElement.classList.toggle('nocur', nc); }
     this.move.x = mx; this.move.y = my; this.move.mag = Math.min(1, Math.hypot(mx, my));
     this.look.x = lx; this.look.y = ly; this.lookIsRate = padActive;
     this.state = s;

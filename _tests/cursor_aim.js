@@ -34,7 +34,7 @@ export default async function (T) {
   const deg = (x) => Math.round(x * 180 / Math.PI);
   const tr = []; let slideMax = 0; const fp = { L: null, R: null };
   async function run(label, frames, fn, every = 4) {
-    begin(label, Math.ceil(frames / every));
+    begin(label, Math.ceil(frames / every)); fp.L = fp.R = null;   // (frames between segments run in real time)
     for (let n = 0; n < frames; n++) {
       fn && fn(n / frames, n); place(); window.__fixedDt = 1 / 60; await frame();
       const A = P.aimT || {}; const rel = (P.yaw - y0), aimRel = ang - y0;

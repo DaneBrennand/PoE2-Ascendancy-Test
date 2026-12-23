@@ -8,6 +8,7 @@ set CUR=32
 for /f "usebackq" %%v in (`powershell -NoProfile -Command "try { (Get-ItemProperty 'HKCU:\Control Panel\Cursors' -Name CursorBaseSize -ErrorAction Stop).CursorBaseSize } catch { 32 }"`) do set CUR=%%v
 set URL=http://127.0.0.1:8765/index.html?cur=%CUR%
 set PROFILE=%~dp0.appprofile
+if not exist "%PROFILE%" mkdir "%PROFILE%"
 
 REM make sure the local server is running (the Maya worker normally serves port 8765)
 netstat -ano | find ":8765" | find "LISTENING" >nul
@@ -28,7 +29,7 @@ set FLAGS=--app=%URL% --user-data-dir="%PROFILE%" --window-size=%WS% --window-po
 REM (user 14:26) a black cover where the window opens (tools\dist\cover.ps1) so the browser's grey empty window is never seen
 for /f "tokens=1,2 delims=," %%a in ("%WS%") do (set CW=%%a& set CH=%%b)
 for /f "tokens=1,2 delims=," %%a in ("%WP%") do (set CX=%%a& set CY=%%b)
-set "RDY=%TEMP%\slayer_cover_bat.ready"
+set "RDY=%PROFILE%\cover.ready"
 del "%RDY%" >nul 2>&1
 start "" /min powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0tools\dist\cover.ps1" -X %CX% -Y %CY% -W %CW% -H %CH% -Ready "%RDY%"
 powershell -NoProfile -Command "$t=[DateTime]::Now; while(-not (Test-Path $env:RDY) -and ([DateTime]::Now-$t).TotalSeconds -lt 3){Start-Sleep -Milliseconds 15}"

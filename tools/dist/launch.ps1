@@ -5,7 +5,17 @@ param([int]$UsePort = 0, [switch]$NoBrowser, [int]$Seconds = 0)   # (-NoBrowser 
 $ErrorActionPreference = 'Stop'
 try { Add-Type -AssemblyName System.Windows.Forms } catch { }
 $Root = $PSScriptRoot   # (this script lives in the game folder it serves)
-$BrowserProfile = Join-Path $env:LOCALAPPDATA 'SlayerAscendancyDemo\browser'   # browser profile (keeps its shader cache between runs)
+# (01:12) fully portable: everything the game keeps between runs (the browser profile with its compiled-shader cache and
+# settings, the launcher's small handshake files) lives in the 'cache' folder next to the game folder - nothing in
+# AppData / Temp. A profile an older version left in AppData is moved over once (and AppData cleared). Only if the game
+# sits somewhere it cannot write (e.g. a read-only drive) does it fall back to AppData.
+$Data = Join-Path (Split-Path $Root -Parent) 'cache'
+try { New-Item -ItemType Directory -Force -Path $Data | Out-Null; $probe = Join-Path $Data '.w'; [IO.File]::WriteAllText($probe, ''); Remove-Item $probe -ErrorAction SilentlyContinue }
+catch { $Data = Join-Path $env:LOCALAPPDATA 'SlayerAscendancyDemo' }
+$BrowserProfile = Join-Path $Data 'browser'   # browser profile (keeps its shader cache between runs)
+$old = Join-Path $env:LOCALAPPDATA 'SlayerAscendancyDemo'
+if ($Data -ne $old -and (Test-Path (Join-Path $old 'browser')) -and -not (Test-Path $BrowserProfile)) {
+  try { Move-Item (Join-Path $old 'browser') $BrowserProfile -ErrorAction Stop; Remove-Item $old -Recurse -Force -ErrorAction SilentlyContinue } catch { } }
 New-Item -ItemType Directory -Force -Path $BrowserProfile | Out-Null
 
 # ---- a free port on 127.0.0.1
@@ -93,7 +103,7 @@ try {
 $flags = @("--app=$url", "--user-data-dir=`"$BrowserProfile`"", "--window-size=$W,$H", "--window-position=$X,$Y", '--ignore-gpu-blocklist', '--disable-features=Translate', '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--default-background-color=000000ff', '--force-dark-mode')
 # (user 14:26) black cover first (cover.ps1), so the browser's grey empty window is never seen; then the browser
 if (-not $NoBrowser -and $exe) { try {
-  $rdy = Join-Path $env:TEMP ('slayer_cover_' + $PID + '.ready'); Remove-Item $rdy -ErrorAction SilentlyContinue
+  $rdy = Join-Path $Data ('cover_' + $PID + '.ready'); Remove-Item $rdy -ErrorAction SilentlyContinue
   Start-Process powershell -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $PSScriptRoot 'cover.ps1')`"", '-X', $X, '-Y', $Y, '-W', $W, '-H', $H, '-Ready', "`"$rdy`"") | Out-Null
   $tw = [DateTime]::Now; while (-not (Test-Path $rdy) -and ([DateTime]::Now - $tw).TotalSeconds -lt 3) { Start-Sleep -Milliseconds 15 }
   Remove-Item $rdy -ErrorAction SilentlyContinue } catch { } }

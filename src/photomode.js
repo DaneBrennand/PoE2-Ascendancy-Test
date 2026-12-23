@@ -26,7 +26,7 @@ export class PhotoMode {
     addEventListener('keydown', (e) => { if (e.code === 'Escape' && !e.repeat) { e.preventDefault(); if (performance.now() - (this.enteredAt || 0) > 350) this.toggle(); } });
     // in pointer lock the browser takes Esc to release the mouse (the page never sees the key): losing the lock while
     // playing is the pause
-    document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && !this.on && document.hasFocus() && !this._resuming) this.enter(); });
+    document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && !this.on && document.hasFocus() && !this._resuming && !this.input.cursorMode) this.enter(); });   // (01:04) not the release for the isometric cursor mode (Esc still pauses there: the page sees it)
     dom.addEventListener('mousedown', (e) => { if (!this.on) return; e.stopImmediatePropagation(); this.drag = e.button === 2 ? 2 : 1; this.lx = e.clientX; this.ly = e.clientY; }, true);
     addEventListener('mouseup', () => { this.drag = 0; });
     addEventListener('mousemove', (e) => {

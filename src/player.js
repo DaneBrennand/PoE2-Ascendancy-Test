@@ -274,16 +274,16 @@ export class Player {
   }
   // Facing the cursor. Moving: the body turns onto it like lock-on (and walks / strafes). Standing still the turn is
   // layered (the twist itself is in evaluatePose: head first, then the chest, then the hips), and only once the cursor
-  // has gone past what that can reach (~74 deg) does the body pivot round on its feet - a turn with angular momentum,
+  // has gone past what that can reach (~100 deg: head ~53, chest ~29, hips ~18 of it) does the body pivot round on its feet - a turn with angular momentum,
   // the feet re-placed in quick shuffle steps as it goes (standing planter, see this.aimT.piv) - until it faces it again.
   aimTurn(dt, idle) {
     const T = this.aimT || (this.aimT = { piv: false, rate: 0, w: 0, head: 0, spine: 0, hip: 0 });
     const r = angleDiff(this.yaw, this.aimYaw);
     if (!idle) { T.piv = false; T.rate = 0; this.yaw = dampAngle(this.yaw, this.aimYaw, 10, dt); return; }
-    if (!T.piv && Math.abs(r) > 1.3) T.piv = true;
+    if (!T.piv && Math.abs(r) > 1.75) T.piv = true;   // (01:03) only once the hips have joined in
     let want = 0;
-    if (T.piv) { want = Math.sign(r) * Math.min(3.9, Math.abs(r) * 5 + 0.5); if (Math.abs(r) < 0.05) T.piv = false; }
-    const acc = 20 * dt; T.rate += Math.max(-acc, Math.min(acc, want - T.rate));
+    if (T.piv) { want = Math.sign(r) * Math.min(6.2, Math.abs(r) * 8 + 0.8); if (Math.abs(r) < 0.05) T.piv = false; }
+    const acc = 42 * dt; T.rate += Math.max(-acc, Math.min(acc, want - T.rate));
     let step = T.rate * dt; if (T.piv && Math.abs(step) > Math.abs(r)) { step = r; T.rate = 0; T.piv = false; }   // lands on it, no overshoot
     if (!T.piv && Math.abs(T.rate) < 0.05) T.rate = 0;
     this.yaw += step;
@@ -297,9 +297,10 @@ export class Player {
     T.w = damp(T.w, wT, wT > T.w ? 6 : 10, dt);
     const r = this.aimOn ? angleDiff(this.yaw, this.aimYaw) : 0;
     const cl = (x, m) => Math.max(-m, Math.min(m, x));
-    const h = cl(r, 0.5), s1 = cl(r - h, 0.48), hp = cl(r - h - s1, 0.42);
-    // the chest takes a share of every head turn (a neck-only turn looks robotic) and the head keeps a little of it back
-    T.head = damp(T.head, h * 0.8, 15, dt); T.spine = damp(T.spine, s1 + h * 0.2, 9, dt); T.hip = damp(T.hip, hp, 6, dt);
+    const h = cl(r, 0.92), s1 = cl(r - h, 0.5), hp = cl(r - h - s1, 0.4);   // (01:03) head alone to ~53 deg, chest to ~81, hips to ~104
+    // (01:03) clearly separated: in front of the eyes only the head turns (the chest takes a sliver so it isn't a neck-only
+    // pivot), the chest only past the head's reach, the hips only past the chest's; each layer quick to follow
+    T.head = damp(T.head, h * 0.96, 24, dt); T.spine = damp(T.spine, s1 + h * 0.04, 16, dt); T.hip = damp(T.hip, hp, 12, dt);
     if (T.w < 1e-3) return;
     if (!this.aimChain) {
       const ch = []; for (let o = this.b.head; o && o !== this.b.hip; o = o.parent) ch.unshift(o);
@@ -1879,7 +1880,7 @@ export class Player {
       const AT = this.aimT, piv = !!(AT && AT.piv && !this.action), atw = !!(AT && AT.w > 0.3 && !piv);
       const errMax = trav ? 0.16 : piv ? 0.065 : ((this.idleNarrowW ?? 0) > 0.5 ? (F.landPlant ? 0.09 : atw ? 0.11 : 0.035) : 0.2);
       if (!jumpCrouch && !landHold && !pl && (err > errMax || yawErr > (piv ? 0.38 : atw ? 0.85 : 0.75) || Math.abs(F.pos.y - desired.y) > 0.12) && !other.step) {
-        F.step = { from: F.pos.clone(), to: desired.clone(), t: 0, dur: trav ? Math.min(0.2, 0.12 + err * 0.15) : piv ? Math.min(0.2, 0.13 + err * 0.3) : Math.min(0.28, 0.16 + err * 0.25), h: Math.min(0.12, 0.04 + err * 0.2), q0: F.quat.clone(), chase: piv };   // (a pivot's shuffle follows the turning body to touchdown)
+        F.step = { from: F.pos.clone(), to: desired.clone(), t: 0, dur: trav ? Math.min(0.2, 0.12 + err * 0.15) : piv ? Math.min(0.17, 0.11 + err * 0.25) : Math.min(0.28, 0.16 + err * 0.25), h: Math.min(0.12, 0.04 + err * 0.2), q0: F.quat.clone(), chase: piv };   // (a pivot's shuffle follows the turning body to touchdown)
       }
     } else {
       // animation lifts the foot: release smoothly
