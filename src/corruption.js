@@ -79,7 +79,8 @@ class Bolts {
       if (b) k = bi + 1;
     }
     this.geo.setDrawRange(0, k * this.segs * 6);
-    for (const n of ['position', 'uv', 'aA']) this.geo.attributes[n].needsUpdate = true;
+    // (perf) only the drawn bolts' vertices go to the GPU (nothing while there are none)
+    for (const n of ['position', 'uv', 'aA']) { const a = this.geo.attributes[n]; a.clearUpdateRanges(); if (k) { a.addUpdateRange(0, k * S * 2 * a.itemSize); a.needsUpdate = true; } }
   }
 }
 

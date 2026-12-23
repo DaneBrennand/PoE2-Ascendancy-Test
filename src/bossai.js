@@ -62,6 +62,8 @@ export class Arbiter {
     this.maxHp = 3400; this.hp = this.maxHp; this.hpChip = this.maxHp; this.staggerMax = 520; this.stagger = 0;
     this.pos = ARENA_C.clone().add(new THREE.Vector3(0, 0, -6)); this.yaw = 0; this.hover = 0;
     scene.add(model.root); model.root.visible = false;
+    // (perf) outside an active Sanctum nothing reads the boss: main.js skips its world-matrix walk while it is hidden
+    model.root.userData.mwSkipIf = () => !this.arena.active;
     this.ground = new HolyGround(); applyHolyGround(arena.floorMat);
     this.bolts = new HolyLightning(scene, camera); this.trail = new SpearTrail(scene); this.swipe = new SwipeTrail(scene, 7, 64, { holy: true }); this.swipe.life = 0.4; this.blade = new BladeFire(scene); this.spearFx = new BladeFire(scene); this.debris = new Debris(scene); this.later = []; this.beam = new DivineBeam(scene, fx.gp); this.ground.shafts = new LightShafts(scene); this.ground.gp = fx.gp; this.ground.groundY = ARENA_C.y;
     this.light = new THREE.PointLight(0xffd7a0, 0, 12, 2); scene.add(this.light);

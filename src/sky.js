@@ -117,8 +117,10 @@ export const CLOUD_GLSL = /* glsl */`
   uniform highp sampler3D tCloudShape, tCloudDetail; uniform vec3 uCloudWind; uniform float uCloudCov, uCloudDens;
   const float CB = 1.9, CT = 3.0;   // cloud layer: base / top altitude (km)
   float cRemap(float v, float a, float b, float c, float d){ return c + (v - a) / (b - a) * (d - c); }
+  // (perf) explicit LOD 0 (the noise volumes have no mips, so the same texels): implicit-derivative fetches inside the
+  // march's loops make the D3D compiler flatten its branches - every texel ran the whole march, sky or not
   float cloudCoverage(vec2 xz){ vec2 q = xz + uCloudWind.xz;
-    float c = texture(tCloudShape, vec3(q * 0.032, 0.37)).g * 0.6 + texture(tCloudShape, vec3(q * 0.09 + 0.3, 0.71)).b * 0.4;
+    float c = textureLod(tCloudShape, vec3(q * 0.032, 0.37), 0.0).g * 0.6 + textureLod(tCloudShape, vec3(q * 0.09 + 0.3, 0.71), 0.0).b * 0.4;
     return smoothstep(0.62 - 0.5 * uCloudCov, 0.78 - 0.4 * uCloudCov, c); }
   float cloudDensity(vec3 p, bool detail){   // p: km, xz around the eye, y = altitude
     float hf = (p.y - CB) / (CT - CB); if (hf <= 0.0 || hf >= 1.0) return 0.0;
@@ -127,14 +129,14 @@ export const CLOUD_GLSL = /* glsl */`
     vec3 q = p + uCloudWind + vec3(0.0, 0.0, hf * 0.6);   // tops sheared downwind
     // (13:54) larger forms, stretched hard along the wind: long smeared veils, not heaps
     vec3 qs = vec3(q.x * 0.045 + q.z * 0.02, q.y * 0.22, q.z * 0.16 - q.x * 0.018);
-    vec4 s = texture(tCloudShape, qs);
+    vec4 s = textureLod(tCloudShape, qs, 0.0);
     float fb = s.g * 0.625 + s.b * 0.25 + s.a * 0.125;
     float base = cRemap(s.r, fb - 1.0, 1.0, 0.0, 1.0);
     base = clamp(cRemap(base * prof, 1.0 - cov * 0.8, 1.0, 0.0, 1.0), 0.0, 1.0) * cov;
     if (detail && base > 0.0) {
       // (13:54) inverted Worley erosion at every height, sampled in streaks along the wind: torn, fibrous wisps
       // instead of billowed cotton-ball tops
-      vec3 d = texture(tCloudDetail, vec3(q.x * 0.5, q.y * 2.5, q.z * 2.6) + vec3(0.0, uCloudWind.y * 4.0, 0.0)).rgb;
+      vec3 d = textureLod(tCloudDetail, vec3(q.x * 0.5, q.y * 2.5, q.z * 2.6) + vec3(0.0, uCloudWind.y * 4.0, 0.0), 0.0).rgb;
       float df = 1.0 - (d.r * 0.625 + d.g * 0.25 + d.b * 0.125);
       base = clamp(cRemap(base, df * 0.85, 1.0, 0.0, 1.0), 0.0, 1.0); }
     return pow(base, 1.6) * uCloudDens; }
@@ -145,7 +147,7 @@ export const CLOUD_GLSL = /* glsl */`
     if (L.y < 0.02) return 1.0;
     vec2 g = (w.xz + L.xz / L.y * 60.0) * 0.0065;
     float c = cloudCoverage(g);
-    float s = texture(tCloudShape, vec3(g * 0.9 + uCloudWind.xz * 0.5, 0.5)).r;
+    float s = textureLod(tCloudShape, vec3(g * 0.9 + uCloudWind.xz * 0.5, 0.5), 0.0).r;
     float occ = smoothstep(0.15, 0.85, c * (0.55 + 0.6 * s));
     return 1.0 - 0.85 * occ; }`;
 
@@ -199,7 +201,7 @@ const CLOUD_FS = ATMO_GLSL + CLOUD_GLSL + /* glsl */`
         }
         // into the haze with distance: far clouds take the atmosphere's colour and thin out (aerial perspective)
         float fade = exp(-max(t0 - 6.0, 0.0) / 34.0);
-        vec3 haze = texture2D(tSkyView, svUV(rd)).rgb * uScale;
+        vec3 haze = textureLod(tSkyView, svUV(rd), 0.0).rgb * uScale;
         float a = 1.0 - (T.r + T.g + T.b) / 3.0;
         scat = mix(haze * a, scat, fade); a *= mix(0.6, 1.0, fade);
         cur = vec4(scat, 1.0 - a);

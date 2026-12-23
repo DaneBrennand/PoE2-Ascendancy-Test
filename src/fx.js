@@ -270,6 +270,8 @@ export const DISTORT_SCENE = new THREE.Scene();
 export const TRAIL_DEPTH = GF_DEPTH;   // (the ghostflame ribbons' soft depth fade reads it)
 export const DIST_DEPTH = { tDepth: { value: null }, uScreen: { value: new THREE.Vector2(1, 1) }, uNear: { value: 0.05 }, uFar: { value: 600 } };
 
+// (perf) upload only the first n vertices of a dynamic attribute (nothing when n is 0: its draw range is empty then)
+function upRange(a, n) { a.clearUpdateRanges(); if (n <= 0) return; a.addUpdateRange(0, Math.min(a.count, n) * a.itemSize); a.needsUpdate = true; }
 class SwipeTrail {
   constructor(scene, rows = 7, maxCols = 96, { holy = false } = {}) {
     this.rows = rows; this.max = maxCols; this.hist = []; // [{pts:[Vector3], t}]
@@ -361,10 +363,11 @@ class SwipeTrail {
       this._cw = 0; this._ca = last.arc; writeCol(1);
     }
     for (let c = 0; c < col; c++) { const f = col > 1 ? 1 - c / (col - 1) : 1; for (let r = 0; r < RO; r++) this.tail[c * RO + r] = f; }
-    this.geo.attributes.aTail.needsUpdate = true;
     this.geo.setDrawRange(0, Math.max(0, (col - 1)) * (RO - 1) * 6);
     if (this.strands.length) this.buildStrands(this.gsOn ? Math.min(col, this.gsC) : 0);
-    this.geo.attributes.position.needsUpdate = true; this.geo.attributes.aAge.needsUpdate = true; this.geo.attributes.aSpan.needsUpdate = true; this.geo.attributes.aW.needsUpdate = true; this.geo.attributes.aArc.needsUpdate = true;
+    // (perf) only the columns written this frame go to the GPU (the drawn range never reaches past them); an idle trail
+    // uploads nothing (was every trail's whole buffers, every frame: ~1-2 MB a frame across the trails)
+    const ga = this.geo.attributes; for (const a of [ga.position, ga.aAge, ga.aSpan, ga.aW, ga.aArc, ga.aTail]) upRange(a, col * RO);
   }
   buildStrands(col) {   // camera-facing strand ribbons: spine + tangent per column (5 vertices across, spread in the vertex shader)
     const RW = this.gsRW, M = this.gsMeta;
@@ -378,7 +381,7 @@ class SwipeTrail {
           P[v * 3] = A[c * 3]; P[v * 3 + 1] = A[c * 3 + 1]; P[v * 3 + 2] = A[c * 3 + 2]; T[v * 3] = tx; T[v * 3 + 1] = ty; T[v * 3 + 2] = tz;
           AG[v] = M[c * 3]; AR[v] = M[c * 3 + 1]; W[v] = M[c * 3 + 2]; TL[v] = tail; }
       }
-      for (const nm of ['position', 'aTan', 'aAge', 'aArc', 'aTail', 'aW']) g.attributes[nm].needsUpdate = true;
+      for (const nm of ['position', 'aTan', 'aAge', 'aArc', 'aTail', 'aW']) upRange(g.attributes[nm], col * RW);
       g.setDrawRange(0, Math.max(0, col - 1) * (RW - 1) * 6);
     }
   }
@@ -428,7 +431,8 @@ class Particles {
       j++;
     }
     S.n = j; S.geo.setDrawRange(0, j);
-    for (const k of ['position', 'aCol', 'aSize', 'aAlpha']) S.geo.attributes[k].needsUpdate = true;
+    // (perf) the live particles only
+    for (const k of ['position', 'aCol', 'aSize', 'aAlpha']) upRange(S.geo.attributes[k], j);
   }
 }
 Particles.Sub = class {

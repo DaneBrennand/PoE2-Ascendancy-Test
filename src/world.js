@@ -38,6 +38,8 @@ function flutedShaft(r0, r1, h) {
   g.computeVertexNormals(); return g;
 }
 // A solid: oriented box with optional sloped top (ramp along local +z)
+// (?stoneold: the all-shapes point-in-stone test, A/B only)
+const STONE_OLD = typeof location !== 'undefined' && /[?&]stoneold\b/.test(location.search);
 class Solid {
   constructor({ x, z, y = 0, w, d, h, yaw = 0, rise = 0, kind = 'box' }) {
     // (x,z) centre, y = base height, w (local x), d (local z), h = height at low end, rise = extra height at +z end
@@ -66,7 +68,38 @@ export class World {
   }
   // (user 15:15) is a point inside any stone (colliders AND the mesh-only pieces: roofs, entablatures, capitals),
   // within a margin m? Used to keep the floating key light out of walls, pillars and roofs.
+  // (perf) point-in-stone through a 4 m grid over the ground plane: only the shapes whose footprint (+1 m, the largest
+  // margin asked for) touches the point's cell are tested - the same answer as testing them all (the key light's
+  // search asks ~1600 times at once: it was a 20-70 ms hitch ten times a second). Rebuilt when the shape lists change.
+  _stoneGrid() {
+    const G = this._sg;
+    if (G && G.sol === this.solids && G.ns === this.solids.length && G.occ === this.occShapes && G.no === this.occShapes.length) return G;
+    const cell = 4, pad = 1.0, map = new Map(), key = (i, j) => i * 73856093 ^ j * 19349663;
+    const put = (x0, x1, z0, z1, kind, o) => { for (let i = Math.floor((x0 - pad) / cell); i <= Math.floor((x1 + pad) / cell); i++) for (let j = Math.floor((z0 - pad) / cell); j <= Math.floor((z1 + pad) / cell); j++) {
+      const k = key(i, j); let c = map.get(k); if (!c) map.set(k, c = { s: [], o: [] }); c[kind].push(o); } };
+    for (const s of this.solids) put(s.bounds[0], s.bounds[1], s.bounds[2], s.bounds[3], 's', s);
+    for (const o of this.occShapes) {
+      let ex, ez; if (o.cyl) ex = ez = Math.max(o.r0, o.r1); else { const c = Math.abs(o.c), sn = Math.abs(o.s); ex = o.hw * c + o.hd * sn; ez = o.hw * sn + o.hd * c; }
+      put(o.x - ex, o.x + ex, o.z - ez, o.z + ez, 'o', o); }
+    return (this._sg = { sol: this.solids, ns: this.solids.length, occ: this.occShapes, no: this.occShapes.length, map, cell, key, pad, empty: { s: [], o: [] } });
+  }
   inStone(x, y, z, m = 0.3) {
+    if (STONE_OLD || m > 1.0) return this._inStoneAll(x, y, z, m);
+    const G = this._stoneGrid(), c = G.map.get(G.key(Math.floor(x / G.cell), Math.floor(z / G.cell))) || G.empty;
+    for (const s of c.s) {
+      if (s.dummy || x < s.bounds[0] - m || x > s.bounds[1] + m || z < s.bounds[2] - m || z > s.bounds[3] + m || y < s.y - m || y > s.top + m) continue;
+      const [lx, lz] = s.local(x, z); if (s.inside2D(lx, lz, m) && y <= s.topAt(lz) + m) return true;
+    }
+    for (const o of c.o) {
+      if (y < o.y0 - m || y > o.y1 + m) continue;
+      const dx = x - o.x, dz = z - o.z;
+      if (o.cyl) { const r = Math.max(o.r0, o.r1) + m; if (dx * dx + dz * dz < r * r) return true; continue; }
+      const lx = dx * o.c - dz * o.s, lz = dx * o.s + dz * o.c;
+      if (Math.abs(lx) <= o.hw + m && Math.abs(lz) <= o.hd + m && y <= o.y0 + o.h + o.rise * (lz / (2 * o.hd) + 0.5) + m) return true;
+    }
+    return false;
+  }
+  _inStoneAll(x, y, z, m = 0.3) {
     for (const s of this.solids) {
       if (s.dummy || x < s.bounds[0] - m || x > s.bounds[1] + m || z < s.bounds[2] - m || z > s.bounds[3] + m || y < s.y - m || y > s.top + m) continue;
       const [lx, lz] = s.local(x, z); if (s.inside2D(lx, lz, m) && y <= s.topAt(lz) + m) return true;

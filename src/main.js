@@ -302,6 +302,8 @@ const particlePass = new (class extends Pass { constructor(){ super(); this.need
 composer.addPass(particlePass);
 const mblur = new MotionBlurPass(scene, camera, renderer, { strength: 1.2, cameraStrength: 0.6 });
 mblur.enabled = !params.has('nomb');
+// (perf 18:24) the still world's depth for the velocity pass: the frame's shared opaque prepass (?mbold: draw everything)
+if (!params.has('mbold')) mblur.sceneDepth = () => (gtao.enabled && sscsPass.enabled ? gtao.depthTexture : null);
 composer.addPass(mblur);
 // NaN / Inf kill before bloom: one bad pixel otherwise spreads through the bloom mip chain into a white square
 const NANKILL = { uniforms: { tDiffuse: { value: null }, uTexel: { value: new THREE.Vector2(1 / (innerWidth * renderer.getPixelRatio()), 1 / (innerHeight * renderer.getPixelRatio())) } }, vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -720,7 +722,7 @@ const lockScreen = new THREE.Vector3();
 // (bone texture) in EACH of them, though nothing moves between the passes. During composer.render the scene's world
 // matrices are updated once up front and each skeleton once (the first pass that draws it). Identical output.
 // ?mwold: the per-render updates.
-const _mwOnce = !params.has('mwold'); let _skelLock = 0, _skelFrame = 0;
+const _mwOnce = !params.has('mwold'); const _hidOld = params.has('hidold'); let _skelLock = 0, _skelFrame = 0;
 { const su = THREE.Skeleton.prototype.update;
   THREE.Skeleton.prototype.update = function () { if (_skelLock) { if (this._lk === _skelLock) return; this._lk = _skelLock; } return su.call(this); }; }
 function frame(now) {
@@ -953,6 +955,9 @@ function frame(now) {
   const reflIn = _mwOnce && !params.has('reflold') && !debugView.active; if (!reflIn) blood.renderReflection([fx.gp.points]);
   if (debugView.active) debugView.render();
   else if (_mwOnce) {   // (perf) see _skelLock: world matrices + skinning matrices once for all the composer's scene renders
+    // (perf) a hidden top-level group that opts in (the afterimage pool; the boss while the Sanctum is inactive: ~600
+    // objects) draws nothing and nothing reads it, so its world matrices are not walked every frame; it is brought up to date the frame it is shown again
+    if (!_hidOld) for (const c of scene.children) if (!c._mwHid && (c.userData.mwSkip || c.userData.mwSkipIf)) { c._mwHid = true; const f = c.updateMatrixWorld; c.updateMatrixWorld = function (force) { if (this.visible || (this.userData.mwSkipIf && !this.userData.mwSkipIf())) f.call(this, force); }; }
     scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate = false; _skelLock = ++_skelFrame;
     try { if (reflIn) blood.renderReflection([fx.gp.points]); composer.render(); } finally { scene.matrixWorldAutoUpdate = true; _skelLock = 0; }
   } else composer.render();

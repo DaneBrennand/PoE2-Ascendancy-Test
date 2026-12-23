@@ -108,11 +108,17 @@ const COMMON = /* glsl */`
     return v;
   }`;
 
+const GP_OLD = typeof location !== 'undefined' && /[?&]gpold\b/.test(location.search);
 export class GPUParticles {
   get forceRed() { return ELEMENT.force; }
   set forceRed(v) { ELEMENT.force = v; }
   constructor(renderer, scene) {
     this.renderer = renderer; this.head = 0; this.time = 0; this.enabled = true;
+    // (perf 18:24) the LIVE window of the ring: spawns are written at the head and a slot is only reused once the ring wraps,
+    // so every living particle sits in one contiguous stretch [oldest live spawn batch, head). The simulation passes, the
+    // neighbourhood splat and every draw touch only that stretch (dead slots draw nothing anyway): identical result, a
+    // fraction of the work when few particles are alive.
+    this.uBase = { value: 0 }; this.absHead = 0; this.batches = []; this._frameLife = 0; this.liveCount = 0;
     const opt = { type: THREE.FloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false };
     this.rt = [0, 1].map(() => ({ pos: new THREE.WebGLRenderTarget(W, H, opt), vel: new THREE.WebGLRenderTarget(W, H, opt), attr: new THREE.WebGLRenderTarget(W, H, opt) }));
     this.cur = 0;
@@ -157,8 +163,11 @@ export class GPUParticles {
     const sg = new THREE.BufferGeometry(); const sref = new Float32Array(N * 2); for (let i = 0; i < N; i++) { sref[i * 2] = (i % W + 0.5) / W; sref[i * 2 + 1] = (Math.floor(i / W) + 0.5) / H; }
     sg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3)); sg.setAttribute('aRef', new THREE.BufferAttribute(sref, 2));
     this.splatMat = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor,
-      uniforms: { tPos: { value: null }, tVel: { value: null }, tAttr: { value: null }, uGMin: this.grid.uGMin, uGSize: this.grid.uGSize },
-      vertexShader: `uniform sampler2D tPos, tVel, tAttr; uniform vec3 uGMin; uniform float uGSize; attribute vec2 aRef; varying vec4 vV;
+      uniforms: { tPos: { value: null }, tVel: { value: null }, tAttr: { value: null }, uGMin: this.grid.uGMin, uGSize: this.grid.uGSize, uBase: this.uBase },
+      vertexShader: `uniform sampler2D tPos, tVel, tAttr; uniform vec3 uGMin; uniform float uGSize; varying vec4 vV;
+        uniform int uBase;
+        vec2 _sRef(){ int i = gl_VertexID + uBase; i -= (i / ${N}) * ${N}; return (vec2(float(i - (i / ${W}) * ${W}), float(i / ${W})) + 0.5) / vec2(${W}.0, ${H}.0); }
+        #define aRef _sRef()
         void main(){ vec4 P = texture2D(tPos, aRef); vec4 A = texture2D(tAttr, aRef);
           gl_PointSize = 1.0;
           if (P.w <= 0.0 || A.y < 5.5 || (A.y > 7.5 && A.y < 8.5)) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vV = vec4(0.0); return; }
@@ -185,8 +194,11 @@ export class GPUParticles {
     g.setAttribute('aRef', new THREE.InstancedBufferAttribute(ref, 2)); g.instanceCount = N;
     this.mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
-      uniforms: { uSharp: { value: 0 }, uThemeRed: THEME.uThemeRed, uReady: THEME.uReady, tPos: { value: null }, tVel: { value: null }, tAttr: { value: null }, uAspect: { value: 1 }, uTime: { value: 0 }, uPx: { value: 0.002 }, tDepth: { value: null }, uScreen: { value: new THREE.Vector2(1, 1) }, uNear: { value: 0.05 }, uFar: { value: 600 } },
-      vertexShader: `uniform sampler2D tPos, tVel, tAttr; uniform float uAspect, uPx, uThemeRed, uSharp; attribute vec2 aRef;
+      uniforms: { uBase: this.uBase, uSharp: { value: 0 }, uThemeRed: THEME.uThemeRed, uReady: THEME.uReady, tPos: { value: null }, tVel: { value: null }, tAttr: { value: null }, uAspect: { value: 1 }, uTime: { value: 0 }, uPx: { value: 0.002 }, tDepth: { value: null }, uScreen: { value: new THREE.Vector2(1, 1) }, uNear: { value: 0.05 }, uFar: { value: 600 } },
+      vertexShader: `uniform sampler2D tPos, tVel, tAttr; uniform float uAspect, uPx, uThemeRed, uSharp;
+        uniform int uBase;
+        vec2 _pRef(){ int i = gl_InstanceID + uBase; i -= (i / ${N}) * ${N}; return (vec2(float(i - (i / ${W}) * ${W}), float(i / ${W})) + 0.5) / vec2(${W}.0, ${H}.0); }
+        #define aRef _pRef()
         uniform float uReady;
         ${GHOST_GLSL}
         varying vec4 vCol; varying vec2 vUv; varying float vKind; varying float vSeed; varying float vAge; varying float vAgeK;
@@ -419,8 +431,11 @@ export class GPUParticles {
     ftex.colorSpace = THREE.NoColorSpace; ftex.generateMipmaps = true; ftex.minFilter = THREE.LinearMipmapLinearFilter; ftex.magFilter = THREE.LinearFilter; ftex.anisotropy = 4;
     this.flameMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
-      uniforms: { tPos: this.mat.uniforms.tPos, tVel: this.mat.uniforms.tVel, tAttr: this.mat.uniforms.tAttr, tFlame: { value: ftex }, tDepth: { value: null }, uScreen: { value: new THREE.Vector2(1, 1) }, uNear: { value: 0.05 }, uFar: { value: 600 }, uFlameI: { value: 1 }, uViewH: { value: 900 } },
-      vertexShader: /* glsl */`uniform sampler2D tPos, tVel, tAttr; attribute vec2 aRef;
+      uniforms: { uBase: this.uBase, tPos: this.mat.uniforms.tPos, tVel: this.mat.uniforms.tVel, tAttr: this.mat.uniforms.tAttr, tFlame: { value: ftex }, tDepth: { value: null }, uScreen: { value: new THREE.Vector2(1, 1) }, uNear: { value: 0.05 }, uFar: { value: 600 }, uFlameI: { value: 1 }, uViewH: { value: 900 } },
+      vertexShader: /* glsl */`uniform sampler2D tPos, tVel, tAttr;
+        uniform int uBase;
+        vec2 _pRef(){ int i = gl_InstanceID + uBase; i -= (i / ${N}) * ${N}; return (vec2(float(i - (i / ${W}) * ${W}), float(i / ${W})) + 0.5) / vec2(${W}.0, ${H}.0); }
+        #define aRef _pRef()
         varying vec2 vUv; varying float vFrame, vAge, vSeed, vKind, vRed, vSoft, vFade, vEnergy; uniform float uViewH;
         void main(){
           vEnergy = 1.0;
@@ -570,12 +585,37 @@ export class GPUParticles {
     // the particle's element is stamped at birth (seed's upper half = Berserk red, lower = bone ghostfire), so effects
     // already in the world keep their own colour through a transformation instead of re-colouring
     const red = elementRed();
+    if (life > this._frameLife) this._frameLife = life;
     const o2 = (SPAWN * 2 + i) * 4; D[o2] = size; D[o2 + 1] = Math.random() * 0.4999 + (red ? 0.5 : 0); D[o2 + 2] = 0; D[o2 + 3] = 0;
+  }
+  // (perf) only this frame's spawn columns go to the GPU (count x 3 texels) instead of the whole 8192 x 3 float texture
+  // (384 KB every frame something emits); same texels, same result
+  _uploadSpawns(r) {
+    const tp = r.properties.get(this.spawnTex).__webglTexture;
+    if (!tp || GP_OLD) { this.spawnTex.needsUpdate = true; return; }
+    const gl = r.getContext(), n = Math.min(SPAWN, this.count);
+    r.state.bindTexture(gl.TEXTURE_2D, tp);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, SPAWN);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, n, 3, gl.RGBA, gl.FLOAT, this.spawnData);
+    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
   }
   update(dt, pixelRatio = 1, viewH = 900) {
     this.time += dt; this._feed();
+    {   // live window: batches of spawns with the time their longest-lived particle dies (a small margin over its life)
+      const B = this.batches;
+      if (this.count) { B.push({ start: this.absHead, death: this.time + this._frameLife + 0.1 }); this._frameLife = 0; }
+      while (B.length && B[0].death < this.time) B.shift();
+      if (B.length && this.absHead + this.count - B[0].start > N) { while (B.length > 1 && this.absHead + this.count - B[0].start > N) B.shift(); }
+      this.liveStart = B.length ? B[0].start : this.absHead + this.count;
+      // (?gpold: the whole ring, A/B only)
+      if (GP_OLD) this.liveStart = this.absHead + this.count - N;
+      this.liveCount = Math.min(N, this.absHead + this.count - this.liveStart);
+      this.uBase.value = this.liveStart % N;
+      this.points.geometry.instanceCount = this.liveCount; this.splatPts.geometry.setDrawRange(0, this.liveCount);
+    }
     const r = this.renderer; const prev = r.getRenderTarget(); const src = this.rt[this.cur], dst = this.rt[1 - this.cur];
-    if (this.count) this.spawnTex.needsUpdate = true;
+    if (this.count) this._uploadSpawns(r);
     {   // neighbourhood grid for cohesion/alignment
       const sm = this.splatMat.uniforms; sm.tPos.value = src.pos.texture; sm.tVel.value = src.vel.texture; sm.tAttr.value = src.attr.texture;
       const cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha(), ac = r.autoClear;
@@ -583,13 +623,19 @@ export class GPUParticles {
       this.gBlur.material.uniforms.tIn.value = this.gridRT.texture; r.setRenderTarget(this.gridRT2); this.gBlur.render(r);
       r.setClearColor(cc, ca); r.autoClear = ac; this.grid.tGrid.value = this.gridRT2.texture;
     }
+    // rows of the state textures holding the live window (this frame's spawns included): one or two scissor bands
+    const s0 = this.liveStart % N, n0 = this.liveCount, bands = this._bands || (this._bands = []); bands.length = 0;
+    if (n0 >= N) bands.push(0, H); else if (n0 > 0) { const r0 = Math.floor(s0 / W), r1 = Math.floor((s0 + n0 - 1) / W) + 1;
+      if (r1 <= H) bands.push(r0, r1 - r0); else bands.push(r0, H - r0, 0, r1 - H); }
     for (const [q, out] of [[this.posQ, dst.pos], [this.velQ, dst.vel], [this.attrQ, dst.attr]]) {
       const u = q.material.uniforms; u.tPos.value = src.pos.texture; u.tVel.value = src.vel.texture; u.tAttr.value = src.attr.texture;
       u.uDt.value = dt; u.uFloor.value = this.floorY || 0; u.uTime.value = this.time; u.uStart.value = this.head; u.uCount.value = this.count;
-      r.setRenderTarget(out); q.render(r);
+      r.setRenderTarget(out);
+      for (let b = 0; b < bands.length; b += 2) { out.scissor.set(0, bands[b], W, bands[b + 1]); out.scissorTest = bands[b + 1] < H; r.setRenderTarget(out); q.render(r); }
+      out.scissorTest = false;
     }
     r.setRenderTarget(prev);
-    this.head = (this.head + this.count) % N; this.count = 0; this.cur = 1 - this.cur;
+    this.head = (this.head + this.count) % N; this.absHead += this.count; this.count = 0; this.cur = 1 - this.cur;
     const U = this.mat.uniforms; U.tPos.value = this.rt[this.cur].pos.texture; U.tVel.value = this.rt[this.cur].vel.texture; U.tAttr.value = this.rt[this.cur].attr.texture;
     U.uAspect.value = innerWidth / innerHeight; U.uTime.value = this.time; U.uPx.value = 2 / (innerHeight * pixelRatio); this.flameMat.uniforms.uViewH.value = innerHeight * pixelRatio;
   }

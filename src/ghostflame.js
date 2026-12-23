@@ -184,9 +184,12 @@ export class GhostRibbons {
     for (let k = 0; k < this.n; k++) { const H = this.hist[k]; while (H.length && this.time - H[H.length - 1].t > this.life) H.pop(); if (H.length > C) H.length = C; if (H.length >= 2) any = true; }
     // (perf2) nothing to draw: no vertex rebuild / attribute upload (an empty draw range draws nothing either way)
     if (!any) { if (this.mesh.visible || this.geo.drawRange.count) { this.mesh.visible = false; this.geo.setDrawRange(0, 0); } if (this.dmesh) this.dmesh.visible = false; return; }
+    // (perf) ribbons dead now and last frame are already zero-weight on the GPU: not rebuilt, not re-uploaded
+    const live = this._live || (this._live = new Uint8Array(this.n)); let k0 = this.n, k1 = -1;
     for (let k = 0; k < this.n; k++) {
       const H = this.hist[k];
       const m = H.length;
+      const now = m >= 2 ? 1 : 0; if (!now && !live[k]) continue; live[k] = now; if (k < k0) k0 = k; k1 = k;
       for (const h of H) { if (!h.q) h.q = new THREE.Vector3(); h.q.copy(h.p); if (h.d) h.q.addScaledVector(h.d, this.time - h.t); }
       for (let c = 0; c < C; c++) {
         const i = Math.min(c, Math.max(0, m - 1)), h = H[i], dead = c >= m || m < 2;
@@ -198,7 +201,7 @@ export class GhostRibbons {
           A.aAge[v] = (this.time - h.t) / this.life; A.aArc[v] = h.arc; A.aTail[v] = 1 - i / (m - 1); A.aW[v] = h.w; }
       }
     }
-    for (const nm in A) this.geo.attributes[nm].needsUpdate = true;
+    for (const nm in A) { const a = this.geo.attributes[nm]; a.clearUpdateRanges(); if (k1 >= k0) { a.addUpdateRange(k0 * C * RW * a.itemSize, (k1 - k0 + 1) * C * RW * a.itemSize); a.needsUpdate = true; } }
     this.mesh.visible = any; this.geo.setDrawRange(0, any ? Infinity : 0);   // (empty: the distortion pass stays off)
     if (this.dmesh) this.dmesh.visible = true;
   }

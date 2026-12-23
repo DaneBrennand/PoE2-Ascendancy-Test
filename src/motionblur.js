@@ -98,12 +98,19 @@ export class MotionBlurPass extends Pass {
 
     // ---- combine: object velocity where dynamic, depth-weighted camera velocity elsewhere; output in pixels + view distance
     this.combQuad = new FullScreenQuad(new THREE.ShaderMaterial({ vertexShader: QUAD_VS,
-      uniforms: { tVel: { value: null }, tDepth: { value: null }, uInvVP: { value: new THREE.Matrix4() }, uPrevVP: { value: new THREE.Matrix4() },
+      uniforms: { tVel: { value: null }, tDepth: { value: null }, tScene: { value: null }, uUseScene: { value: 0 }, uInvVP: { value: new THREE.Matrix4() }, uPrevVP: { value: new THREE.Matrix4() },
         uCamPos: { value: new THREE.Vector3() }, uRes: { value: new THREE.Vector2() }, uCamScale: { value: 1 }, uShutter: { value: 1 }, uStrength: { value: strength }, uMaxPx: { value: 48 }, uObjMaxPx: { value: MAX_BLUR } },
-      fragmentShader: `uniform sampler2D tVel, tDepth; uniform mat4 uInvVP, uPrevVP; uniform vec3 uCamPos; uniform vec2 uRes; uniform float uCamScale, uShutter, uStrength, uMaxPx, uObjMaxPx; varying vec2 vUv;
+      fragmentShader: `uniform sampler2D tVel, tDepth, tScene; uniform float uUseScene; uniform mat4 uInvVP, uPrevVP; uniform vec3 uCamPos; uniform vec2 uRes; uniform float uCamScale, uShutter, uStrength, uMaxPx, uObjMaxPx; varying vec2 vUv;
         void main(){
           vec4 vo = texture2D(tVel, vUv);
           float d = texture2D(tDepth, vUv).r;
+          // (perf 18:24) the velocity pass draws only what MOVED this frame; the still world's depth comes from the
+          // frame's shared opaque prepass (the same depth). A mover's velocity counts only where it is in front.
+          if (uUseScene > 0.5) { float ds = texture2D(tScene, vUv).r;
+            vec4 wd = uInvVP * vec4(vUv * 2.0 - 1.0, min(d, 0.99995) * 2.0 - 1.0, 1.0); wd /= wd.w;
+            vec4 ws = uInvVP * vec4(vUv * 2.0 - 1.0, min(ds, 0.99995) * 2.0 - 1.0, 1.0); ws /= ws.w;
+            if (vo.z > 0.5 && (d >= 1.0 || distance(wd.xyz, uCamPos) > distance(ws.xyz, uCamPos) + 0.05)) vo = vec4(0.0);
+            d = ds; }
           float dd = min(d, 0.99995);                                   // sky: reproject as a far plane (rotation dominates)
           vec4 wp = uInvVP * vec4(vUv * 2.0 - 1.0, dd * 2.0 - 1.0, 1.0); wp /= wp.w;
           float dist = distance(wp.xyz, uCamPos);
@@ -218,17 +225,27 @@ export class MotionBlurPass extends Pass {
     const swapped = this._sw || (this._sw = []); swapped.length = 0;
     const recs = this._recs || (this._recs = new WeakMap());
     const bg = scene.background, fog = scene.fog; scene.background = null; scene.fog = null;
+    if (this._fr === undefined) this._fr = 0;
+    const useScene = !!(this.sceneDepth && this.sceneDepth());
+    this._useScene = useScene;
     const visit = this._visit || (this._visit = (o) => {
       if (!(o.isPoints || o.isLine || o.isSprite || o.isMesh)) return;
-      let R = recs.get(o); if (!R) { R = { o, mat: null, vm: null, obr: null, fn: null }; R.fn = () => this.prevUniforms(R); recs.set(o, R); }
+      let R = recs.get(o); if (!R) { R = { o, mat: null, vm: null, obr: null, fn: null, seen: -9 }; R.fn = () => this.prevUniforms(R); recs.set(o, R); }
       R.mat = null;
+      // (perf) last-frame matrices are kept for the meshes drawn last frame only; one that was hidden (or new) starts from
+      // its current matrix (as an object first shown always did)
+      if (o.isMesh && R.seen !== this._fr - 1) { const pm = this.prevModel.get(o); if (pm) pm.copy(o.matrixWorld); }
+      R.seen = this._fr;
       if (o.isMesh) {
         const mat = o.material;
         // masked surfaces (weapon dissolve / grip->tip materialise, the Ascension burn / reveal) would write their FULL
         // silhouette here (the velocity material has no mask) and smear it into the frame: left out while a mask is active
         const ud = mat && mat.userData, F = TR.uTrFront.value;
         const masked = ud && ((ud.rev && (ud.rev.value < 50 || (ud.dissolve && ud.dissolve.value > 0.001))) || (ud.trLayer !== undefined && (F.x > -0.5 || F.y > -0.5 || F.z > -0.5 || F.w < 8.0 || TR.uTrRig.value > -0.5)));
-        if (o.userData.velMat || !(!mat || Array.isArray(mat) || masked || (mat.transparent && !mat.alphaTest) || mat.isShaderMaterial || mat.blending === THREE.AdditiveBlending || o.userData.noVelocity)) {
+        // (perf 18:24) with the shared depth prepass, a mesh that did not move this frame is left out (its motion is the
+        // camera's, reconstructed from that depth in the combine pass)
+        let still = false; if (this._useScene && !o.isSkinnedMesh && !o.userData.velMat) { const pm = this.prevModel.get(o); still = !!pm && pm.equals(o.matrixWorld); }
+        if (!still && (o.userData.velMat || !(!mat || Array.isArray(mat) || masked || (mat.transparent && !mat.alphaTest) || mat.isShaderMaterial || mat.blending === THREE.AdditiveBlending || o.userData.noVelocity))) {
           R.mat = mat; R.vm = this.velMaterialFor(o); R.obr = Object.prototype.hasOwnProperty.call(o, 'onBeforeRender') ? o.onBeforeRender : undefined;
           o.material = R.vm; o.onBeforeRender = R.fn;
         }
@@ -246,6 +263,7 @@ export class MotionBlurPass extends Pass {
     // ---- 2. combine with depth-weighted camera velocity
     const cu = this.combQuad.material.uniforms;
     cu.tVel.value = this.velRT.texture; cu.tDepth.value = this.velRT.depthTexture;
+    cu.uUseScene.value = useScene ? 1 : 0; cu.tScene.value = useScene ? this.sceneDepth() : null;
     this.invCurVP.copy(this.curVP).invert(); cu.uInvVP.value.copy(this.invCurVP); cu.uPrevVP.value.copy(this.prevVP);
     cu.uCamPos.value.setFromMatrixPosition(this.camera.matrixWorld);
     cu.uStrength.value = this.strength; cu.uShutter.value = this.scale; cu.uCamScale.value = this.cameraStrength;
@@ -258,7 +276,8 @@ export class MotionBlurPass extends Pass {
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.blurQuad.render(renderer);
     // ---- remember this frame
     this.prevVP.copy(this.curVP); this.first = false;
-    scene.traverse(this._rem || (this._rem = (o) => { if (o.isMesh) { let m = this.prevModel.get(o); if (!m) { m = new THREE.Matrix4(); this.prevModel.set(o, m); } m.copy(o.matrixWorld); } }));
+    for (const R of swapped) { const o = R.o; if (!o.isMesh) continue; let m = this.prevModel.get(o); if (!m) { m = new THREE.Matrix4(); this.prevModel.set(o, m); } m.copy(o.matrixWorld); }
+    this._fr = (this._fr || 0) + 1;
     for (const [sk, tex] of this.prevBones) { tex.image.data.set(sk.boneTexture.image.data); tex.needsUpdate = true; }
   }
   reset() { this.first = true; }   // camera cut / teleport: no blur this frame

@@ -216,7 +216,8 @@ export class BloodDrops {   // (opts.geo / opts.mat: other wet bits, e.g. the as
       this.m4.compose(d.p, this.q, this.sc); this.mesh.setMatrixAt(n++, this.m4);
     }
     this.list = this.list.filter((d) => !d.dead && d.t < 6);
-    this.mesh.count = n; this.mesh.instanceMatrix.needsUpdate = true;
+    // (perf) the live drops only
+    this.mesh.count = n; { const a = this.mesh.instanceMatrix; a.clearUpdateRanges(); if (n) { a.addUpdateRange(0, n * 16); a.needsUpdate = true; } }
   }
 }
 

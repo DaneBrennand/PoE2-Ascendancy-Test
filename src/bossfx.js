@@ -482,7 +482,8 @@ export class HolyLightning {
     this.bolts = this.bolts.filter((b) => b.t < b.life);
     for (let i = s * 4; i < Math.min(this.al.length, (this.lastS || 0) * 4); i++) this.al[i] = 0;
     this.lastS = s; this.geo.setDrawRange(0, s * 6);
-    for (const n of ['position', 'uv', 'aA', 'aG']) this.geo.attributes[n].needsUpdate = true;
+    // (perf) only the drawn quads' vertices go to the GPU (nothing while no bolt is alive)
+    for (const n of ['position', 'uv', 'aA', 'aG']) { const a = this.geo.attributes[n]; a.clearUpdateRanges(); if (s) { a.addUpdateRange(0, s * 4 * a.itemSize); a.needsUpdate = true; } }
   }
 }
 

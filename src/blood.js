@@ -4,6 +4,8 @@
 // drops roughness to a glossy film, gets its own normal from the thickness gradient (meniscus edges), and shows
 // a planar reflection of the scene (rendered at half resolution each frame while blood exists).
 import * as THREE from 'three';
+// (A/B: the whole mirror every frame)
+const REFL_FULL = typeof location !== 'undefined' && /[?&]reflfull\b/.test(location.search);
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
 const SIZE = 2048, EXTENT = 64;   // 64 m square that travels with the player (re-centred in whole texels) -> ~3 cm per texel
@@ -183,6 +185,27 @@ export class BloodField {
       if (F.intersectsBox(B)) return true; }
     return false;
   }
+  // (perf) the screen rectangle (mirror camera NDC, [x0, y0, x1, y1]) covered by the blood cells in view, with a margin;
+  // null when it would be (nearly) the whole screen anyway
+  _reflRect(rc, py) {
+    const V = this._rv || (this._rv = new THREE.Vector3()), F = this._fr, B = this._fb, cam = this.camera;
+    F.setFromProjectionMatrix(this._fm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, any = false;
+    for (const c of this.cells.values()) { const pad = c[2] + 2;
+      B.min.set(c[0] - pad, py - 0.3, c[1] - pad); B.max.set(c[0] + 2 + pad, py + 0.6, c[1] + 2 + pad);
+      if (!F.intersectsBox(B)) continue;
+      for (let k = 0; k < 8; k++) {
+        V.set(k & 1 ? B.max.x : B.min.x, py, k & 2 ? B.max.z : B.min.z).applyMatrix4(rc.matrixWorldInverse);
+        // a cell reaches behind the mirror camera: render it all
+        if (V.z > -0.05) return null;
+        V.applyMatrix4(rc.projectionMatrix); any = true;
+        x0 = Math.min(x0, V.x); x1 = Math.max(x1, V.x); y0 = Math.min(y0, V.y); y1 = Math.max(y1, V.y); }
+    }
+    if (!any) return null;
+    const m = 0.12; x0 = Math.max(-1, x0 - m); y0 = Math.max(-1, y0 - m); x1 = Math.min(1, x1 + m); y1 = Math.min(1, y1 + m);
+    if (x1 <= x0 || y1 <= y0 || (x1 - x0) * (y1 - y0) > 3.4) return null;
+    return [x0, y0, x1, y1];
+  }
   // render the mirrored scene for reflections in the blood (call before the main render)
   renderReflection(hide = []) {
     if (!this.any) { BLOOD.uReflOn.value = 0; this._reflAge = 0; return; }
@@ -215,7 +238,31 @@ export class BloodField {
     const prevRT = r.getRenderTarget(), prevAuto = r.shadowMap.autoUpdate;
     r.shadowMap.autoUpdate = false;
     BLOOD.uReflOn.value = 0;                     // no recursive reflections
+    // (perf 18:24) the mirror is only ever read where blood lies: project the visible blood cells through the mirror
+    // camera, keep that screen rectangle (+ a margin for the ripple offset), leave out every object whose bounds are
+    // outside its sub-frustum and scissor the render to it. Pixels outside are never sampled: identical result.
+    const cut = !REFL_FULL && this.cells.size ? this._reflRect(rc, py) : null;
+    const hid = T.hid || (T.hid = []); hid.length = 0;
+    if (cut) {
+      const F = T.sf || (T.sf = new THREE.Frustum()), M = T.sm || (T.sm = new THREE.Matrix4()), S = T.ss || (T.ss = new THREE.Sphere());
+      const hx = (cut[2] - cut[0]) / 2, hy = (cut[3] - cut[1]) / 2, cx = (cut[0] + cut[2]) / 2, cy = (cut[1] + cut[3]) / 2;
+      // sub-rectangle of clip space: x' = (x - cx w) / hx, y' = (y - cy w) / hy
+      M.set(1 / hx, 0, 0, 0, 0, 1 / hy, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1); const O = T.so || (T.so = new THREE.Matrix4());
+      O.set(1, 0, 0, -cx, 0, 1, 0, -cy, 0, 0, 1, 0, 0, 0, 0, 1); M.multiply(O).multiply(rc.projectionMatrix).multiply(rc.matrixWorldInverse);
+      F.setFromProjectionMatrix(M);
+      this.scene.traverseVisible((o) => {
+        if (!(o.isMesh || o.isPoints) || o.frustumCulled === false || !o.geometry) return;
+        const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); if (!g.boundingSphere) return;
+        S.copy(g.boundingSphere).applyMatrix4(o.matrixWorld);
+        if (!F.intersectsSphere(S)) hid.push(o);
+      });
+      for (const o of hid) o.visible = false;
+      const W = this.reflRT.width, H = this.reflRT.height;
+      const x0 = Math.floor((cut[0] * 0.5 + 0.5) * W), y0 = Math.floor((cut[1] * 0.5 + 0.5) * H), x1 = Math.ceil((cut[2] * 0.5 + 0.5) * W), y1 = Math.ceil((cut[3] * 0.5 + 0.5) * H);
+      this.reflRT.scissor.set(x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0)); this.reflRT.scissorTest = true;
+    }
     r.setRenderTarget(this.reflRT); r.clear(); r.render(this.scene, rc);
+    this.reflRT.scissorTest = false; for (const o of hid) o.visible = true;
     r.setRenderTarget(prevRT); r.shadowMap.autoUpdate = prevAuto;
     for (let i = 0; i < hide.length; i++) hide[i].visible = vis[i];
     BLOOD.uReflOn.value = 1;

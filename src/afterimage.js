@@ -98,7 +98,8 @@ export class Afterimages {
         d.bind(skel, src.bindMatrix); d.frustumCulled = false; d.userData.noVelocity = true; d.renderOrder = 40 + s * 2;
         group.add(d); group.add(m); parts.push({ m, d, src, skel });
       }
-      group.visible = false; scene.add(group);
+      // (perf) main.js skips its matrix walk while hidden
+      group.visible = false; group.userData.mwSkip = true; scene.add(group);
       this.slots.push({ group, parts, uni, t: 9, life: 0.38 });
     }
     this.si = 0;

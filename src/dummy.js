@@ -303,14 +303,14 @@ class Bits {
   }
   spawn(p, v, { size = 0.08, life = 7, gy = 0, drag = 3, col = [0.6, 0.5, 0.3], flat = 1 } = {}) {
     const q = this.P[this.i]; const id = this.i; this.i = (this.i + 1) % this.N;
-    q.on = true; q.rest = false; q.t = 0; q.life = life * (0.75 + Math.random() * 0.5); q.gy = gy; q.drag = drag; q.p.copy(p); q.v.copy(v);
+    q.on = true; q.rest = false; q.up = false; q.t = 0; q.life = life * (0.75 + Math.random() * 0.5); q.gy = gy; q.drag = drag; q.p.copy(p); q.v.copy(v);
     // pulled out of the stuffing lengthwise: the stalk starts aligned (loosely) with its flight, then tumbles slowly
     _tq.setFromUnitVectors(_ty, _ta.copy(v).add(_tb.set(rnd(0.6), rnd(0.6), rnd(0.6)).multiplyScalar(v.length() + 0.5)).normalize()); q.r.setFromQuaternion(_tq, 'YXZ');
     q.w.set(rnd(7), rnd(7), rnd(7)); q.s = size; q.sx = flat;   // a slow, lazy tumble (light stalks catch the air)
     this.mesh.setColorAt(id, _c.setRGB(col[0], col[1], col[2])); this.mesh.instanceColor.needsUpdate = true; this.mesh.visible = true;
   }
   update(dt) {
-    if (!this.mesh.visible || dt <= 0) return; let any = false;
+    if (!this.mesh.visible || dt <= 0) return; let any = false, ch = false;
     for (let k = 0; k < this.N; k++) {
       const q = this.P[k]; if (!q.on) continue; any = true; q.t += dt;
       if (!q.rest) {
@@ -320,11 +320,13 @@ class Bits {
         q.p.addScaledVector(q.v, dt); q.r.x += q.w.x * dt; q.r.y += q.w.y * dt; q.r.z += q.w.z * dt;
         if (q.p.y < q.gy + 0.004) { q.p.y = q.gy + 0.004; if (Math.abs(q.v.y) < 1.5) { q.rest = true; q.v.set(0, 0, 0); q.r.set(Math.PI / 2 + rnd(0.12), Math.random() * 6.28, rnd(0.12)); } else { q.v.y *= -0.2; q.v.x *= 0.4; q.v.z *= 0.4; q.w.multiplyScalar(0.4); } }
       }
-      const fade = Math.min(1, (q.life - q.t) / 1.2); if (q.t >= q.life) { q.on = false; this.mesh.setMatrixAt(k, _m.makeScale(0, 0, 0)); continue; }
+      const fade = Math.min(1, (q.life - q.t) / 1.2); if (q.t >= q.life) { q.on = false; this.mesh.setMatrixAt(k, _m.makeScale(0, 0, 0)); ch = true; continue; }
+      // (perf) a bit lying still at full size is already on the GPU as it is
+      if (q.rest && fade >= 1 && q.up) continue; q.up = q.rest && fade >= 1; ch = true;
       const sc = q.s * Math.max(0, fade);   // wither away (shrink) at the end of its life
       this.mesh.setMatrixAt(k, _m.compose(q.p, _q.setFromEuler(_e.copy(q.r)), _s.set(sc * q.sx, sc, sc * q.sx)));
     }
-    this.mesh.instanceMatrix.needsUpdate = true; if (!any) this.mesh.visible = false;
+    if (ch) this.mesh.instanceMatrix.needsUpdate = true; if (!any) this.mesh.visible = false;
   }
 }
 
