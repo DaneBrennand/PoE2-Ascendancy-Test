@@ -25,6 +25,8 @@ set FLAGS=--app=%URL% --user-data-dir="%PROFILE%" --window-size=%WS% --window-po
 set "CHROME=%ProgramFiles%\Google\Chrome\Application\chrome.exe"
 if not exist "%CHROME%" set "CHROME=%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"
 if not exist "%CHROME%" set "CHROME=%LocalAppData%\Google\Chrome\Application\chrome.exe"
+REM (11:58) tools\centerwin.ps1 waits for the game window and centres it on the screen in real pixels
+start "" /min powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "%~dp0tools\centerwin.ps1"
 if exist "%CHROME%" (
   start "" "%CHROME%" %FLAGS%
   goto :eof

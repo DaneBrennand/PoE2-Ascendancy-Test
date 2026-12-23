@@ -10,7 +10,7 @@ export default async function (T) {
   bz.meter = 1; bz.ready = true; await sleep(0.5);
   const p0 = at(1.5, -3.2, 1.0), l0 = at(1.1, 0, 0); const un = fixedCam(() => [p0, l0]);
   hold = true; await sleep(0.65); hold = false;
-  for (let i = 0; i < 26; i++) { await sleep(0.25); const tag = 'f' + String(i).padStart(2, '0'); await cap(tag);
-    await log(tag, 'human', P.human, 'active', bz.active, 'action', P.action && P.action.key, 'asc', G.ascend.active, 'red', G.THEME ? G.THEME.uThemeRed.value.toFixed(2) : (bz.chainRed || 0).toFixed(2)); }
+  for (let i = 0; i < 14; i++) { await sleep(0.12); const tag = 'f' + String(i).padStart(2, '0'); await cap(tag);
+    await log(tag, 'human', P.human, 'active', bz.active, 'action', P.action && P.action.key, 'asc', G.ascend.active, 'gfBurn', (G.fx.gfBodyBurn || 0).toFixed(2), 'k', (bz.k || 0).toFixed(2)); }
   un();
 }
