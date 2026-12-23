@@ -619,7 +619,8 @@ const DOOR_Z = MAP.doorZ;
 // are now and where they were last frame) are cleared and redrawn, scissored. Everything that renders into the map is
 // still drawn, so the redrawn texels are exactly what a full render gives; the rest already holds it. A full render
 // whenever the light's placement changes. ?shadowfull: the whole map every frame (A/B).
-// (held back until the interleaved A/B confirms it on a quiet machine: ?shadowrect turns it on)
+// (OFF: the interleaved A/B (perf_shadow3) showed no net win - the shadow pass drops ~0.4 ms but the scene pass that
+// samples the partially redrawn map rises by the same; ?shadowrect turns it on)
 const _sdFull = params.has('shadowfull') || !params.has('shadowrect');
 const _sd = window.__sunShadow = { recs: new Map(), seen: 0, mat: new THREE.Matrix4(), ok: false, v: new THREE.Vector3(), sk: new Map(), r: [0, 0, 0, 0] };
 function _sdRect(o, out) {   // the object's footprint in shadow-map uv (x0, y0, x1, y1), from a world bounding sphere
