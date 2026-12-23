@@ -395,7 +395,7 @@ export class PlayerHUD {
 const SURF_N = 48;   // surface wave simulation columns across the orb (GlobeHUD)
 const GLOBE_FRAG = `#define SURF_N ${SURF_N}
 ` + NOISE + `
-uniform sampler2D map; uniform vec2 texSize, c; uniform float R, fill, ghost, time, low, seed, blink, glow; uniform float uH[SURF_N];
+uniform sampler2D map; uniform vec2 texSize, c; uniform float R, fill, ghost, time, low, seed, blink, glow, kind; uniform float uH[SURF_N];
 uniform vec3 hiCol, glowCol;
 varying vec2 vPos;
 // 3D simplex noise (Ashima / Gustavson) - the liquid's detail lives on the sphere, so it moves AROUND it
@@ -418,6 +418,32 @@ float snoise3(vec3 v){
   vec4 norm = inversesqrt(vec4(dot(p0, p0), dot(p1, p1), dot(p2, p2), dot(p3, p3))); p0 *= norm.x; p1 *= norm.y; p2 *= norm.z; p3 *= norm.w;
   vec4 m = max(0.6 - vec4(dot(x0, x0), dot(x1, x1), dot(x2, x2), dot(x3, x3)), 0.0); m = m * m;
   return 42.0 * dot(m * m, vec4(dot(p0, x0), dot(p1, x1), dot(p2, x2), dot(p3, x3)));
+}
+vec3 hash33(vec3 p){ p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
+// (11:00) sharp refracted-light caustics: an iterated warp whose 1/x response gives fine bright filaments that knot into a web
+float wcaus(vec2 uv, float t){
+  vec2 p = uv - 250.0; vec2 i = p; float c = 1.0;
+  for (int n = 0; n < 5; n++) { float tt = t * (1.0 - 3.5 / float(n + 1)); i = p + vec2(cos(tt - i.x) + sin(tt + i.y), sin(tt - i.y) + cos(tt + i.x));
+    c += 1.0 / length(vec2(p.x / (sin(i.x + tt) / 0.005), p.y / (cos(i.y + tt) / 0.005))); }
+  c /= 5.0; c = 1.17 - pow(c, 1.4); return pow(abs(c), 8.0);
+}
+// particles suspended in the liquid: jittered 3D cells around a point of a turning sphere (S, unit), each cell maybe
+// holding one particle that bobs on its own; returns (disc coverage, its rim, a per-particle random, the nearest
+// particle's centre-distance 0..1)
+vec4 motes(vec3 S, float sc, float t, float occ, float sz){
+  vec3 p = S * sc + vec3(0.0, -t * 0.06, 0.0); vec3 ip = floor(p), fp = p - ip;
+  float cov = 0.0, rim = 0.0, rnd = 0.0, dn = 1.0;
+  for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {
+    vec3 o = vec3(float(x), float(y), float(z)); vec3 h = hash33(ip + o);
+    if (h.x > occ) continue;
+    vec3 h2 = hash33(ip + o + 17.3);
+    vec3 cp = o + 0.2 + 0.6 * h2 + 0.12 * sin(t * (0.25 + 0.3 * h) + h * 6.2832);
+    float rr = sz * (0.55 + 0.7 * h.y);
+    float dd = length(cp - fp) / rr;
+    if (dd < dn) { dn = dd; rnd = h.z; }
+  }
+  cov = 1.0 - smoothstep(0.3, 1.0, dn); rim = exp(-pow((dn - 0.78) / 0.12, 2.0));
+  return vec4(cov, rim, rnd, dn);
 }
 mat3 rotY(float a){ float c0 = cos(a), s0 = sin(a); return mat3(c0, 0.0, -s0, 0.0, 1.0, 0.0, s0, 0.0, c0); }
 mat3 rotX(float a){ float c0 = cos(a), s0 = sin(a); return mat3(1.0, 0.0, 0.0, 0.0, c0, s0, 0.0, -s0, c0); }
@@ -467,14 +493,57 @@ void main(){
   float dens = 0.5 + 0.5 * snoise3(So * 0.9 + vec3(0.0, t * 0.03, seed));                              // big slow billows
   float tend = smoothstep(0.25, 0.75, snoise3(Si * 1.5 + vec3(seed, -t * 0.03, 0.0)) * 0.5 + 0.5);       // dark folds deeper in
   float vein = pow(1.0 - abs(snoise3(So * 2.0 + vec3(t * 0.05, 0.0, seed))), 9.0) * smoothstep(0.45, 0.8, dens);
-  float body = mix(0.42, 1.08, smoothstep(0.0, 0.65, z)) * (1.0 - 0.38 * tend * inner) * (0.7 + 0.55 * dens);
+  float isHp = 1.0 - kind;
+  vein *= kind;                                                              // (11:00) health: no traced veins
+  float body = mix(0.42, 1.08, smoothstep(0.0, 0.65, z)) * (1.0 - 0.38 * tend * inner) * mix(0.7 + 0.55 * dens, 0.86 + 0.22 * dens, isHp);
   float under = exp(-max(depth, 0.0) * 4.5);
   float c1 = 1.0 - abs(snoise3(So * 2.6 + vec3(0.0, t * 0.12, 1.0)));
   float c2 = 1.0 - abs(snoise3(So * 4.1 - vec3(t * 0.1, 0.0, 3.0)));
-  float caus = (pow(c1, 5.0) * 0.5 + pow(c2, 6.0) * 0.32) * smoothstep(0.35, 0.75, dens);
+  float caus = (pow(c1, 5.0) * 0.5 + pow(c2, 6.0) * 0.32) * smoothstep(0.35, 0.75, dens) * kind;
+  // (11:00) health: detailed caustics - light from above refracted through the surface into a fine filament web that
+  // rides the turning sphere (two webs at different depths, the deeper one finer and dimmer)
+  float wc = 0.0, wc2 = 0.0;
+  if (isHp > 0.5) {
+    wc = wcaus(So.xy * 5.5 + So.z * 1.2 + seed * 3.0, t * 0.22 + 23.0);
+    wc2 = wcaus(Si.xy * 9.0 - Si.z * 1.0 + seed * 7.0, t * 0.17 + 51.0);
+  }
   // fine motes riding the turning sphere, drifting up
   float mote = smoothstep(0.88, 0.98, snoise3(So * 11.0 + vec3(0.0, -t * 0.35, seed * 3.0))) * smoothstep(0.0, 0.25, depth) * z;
   vec3 col = base * body;
+  if (isHp > 0.5) {
+    float lit = (0.35 + 0.65 * under) * (0.55 + 0.45 * smoothstep(-0.2, 0.7, -d.y + 0.3)) * smoothstep(0.0, 0.5, z);
+    col += mix(hiCol, vec3(1.0, 0.78, 0.7), 0.35) * (min(wc, 1.6) * 1.4 + min(wc2, 1.6) * 0.6) * lit;
+    // blood cells drifting in the plasma at three depths: deep-red discs with a lit rim and the pale dished centre of a
+    // red cell; the deeper layers smaller, softer and dimmer (seen through more blood)
+    for (int L = 0; L < 3; L++) {
+      float rk = 1.0 - 0.17 * float(L); if (r >= rk) continue;
+      vec3 PL = vec3(d.x, -d.y, sqrt(rk * rk - r * r)) / rk;
+      mat3 ML = rotY(t * (0.09 - 0.05 * float(L)) + seed + float(L) * 1.7) * rotX(0.25 - 0.2 * float(L));
+      vec4 m = motes(ML * PL, 6.0 + 2.5 * float(L), t + float(L) * 9.0, 0.5, 0.3);
+      float fade = (1.0 - 0.3 * float(L)) * smoothstep(0.0, 0.35, PL.z) * smoothstep(0.0, 0.03, depth);
+      float dish = exp(-m.w * m.w * 9.0);
+      vec3 cell = base * (1.05 + 0.3 * m.z) * (1.0 - 0.4 * dish) * (0.8 + 0.4 * under);
+      col = mix(col, cell, m.x * m.x * 0.75 * fade);
+      col += mix(hiCol, vec3(1.0, 0.7, 0.62), 0.3) * m.y * (0.12 - 0.03 * float(L)) * fade * (0.6 + 0.4 * under);
+    }
+    // fine plasma specks catching the light
+    vec4 sp = motes(So, 18.0, t * 1.3, 0.35, 0.12);
+    col += vec3(1.0, 0.72, 0.62) * (1.0 - smoothstep(0.0, 1.0, sp.w)) * 0.6 * smoothstep(0.0, 0.03, depth) * z;
+  } else {
+    // (11:00) mana: a magical glimmer - glitter suspended through the orb at three depths, each fleck its own shade
+    // of the blue spectrum (ice cyan -> sapphire -> violet), twinkling as it turns past the light
+    for (int L = 0; L < 3; L++) {
+      float rk = 1.0 - 0.15 * float(L); if (r >= rk) continue;
+      vec3 PL = vec3(d.x, -d.y, sqrt(rk * rk - r * r)) / rk;
+      mat3 ML = rotY(t * (0.13 - 0.07 * float(L)) + seed + float(L) * 2.3) * rotX(-0.15 + 0.25 * float(L));
+      vec4 m = motes(ML * PL, 10.0 + 4.0 * float(L), t * 1.4 + float(L) * 5.0, 0.6, 0.16);
+      float tw = pow(0.5 + 0.5 * sin(t * (1.6 + 2.6 * m.z) + m.z * 40.0), 5.0);
+      vec3 hue = m.z < 0.4 ? mix(vec3(0.55, 0.95, 1.0), vec3(0.35, 0.6, 1.0), m.z / 0.4) : mix(vec3(0.35, 0.6, 1.0), vec3(0.68, 0.5, 1.0), (m.z - 0.4) / 0.6);
+      float pt = exp(-m.w * m.w * 9.0), halo = exp(-m.w * m.w * 2.2) * 0.25;
+      float fade = (1.0 - 0.28 * float(L)) * smoothstep(0.0, 0.4, PL.z) * smoothstep(0.0, 0.03, depth);
+      col += hue * (pt * (0.4 + 2.4 * tw) + halo * tw * 1.5) * 0.8 * fade;
+    }
+  }
   col += base * exp(-r * r * 2.6) * 0.45;                                  // light scattered out of the core
   col += hiCol * (vein * 0.5 + caus * 0.38 * (0.45 + 0.55 * under) + under * 0.2 + mote * 0.55);
   col += hiCol * pow(1.0 - z, 3.0) * 0.3;                                  // the curved wall's fresnel rim
@@ -570,7 +639,7 @@ export class GlobeHUD {
     F.image(G.pre + '_back.webp');
     const map = tex(G.pre + '_bars.webp'), V2 = (a) => new THREE.Vector2(...a), C = (a) => new THREE.Color(...a);
     this.orb = F.quad(0, 0, F.W, F.H, F.mat(GLOBE_FRAG, { map: { value: map }, texSize: { value: V2([F.W, F.H]) }, c: { value: V2(G.c) }, R: { value: G.R },
-      fill: { value: 1 }, ghost: { value: 1 }, time: { value: 0 }, uH: { value: new Float32Array(SURF_N) }, low: { value: 0 }, seed: { value: G.seed }, blink: { value: 0 }, glow: { value: 0 },
+      fill: { value: 1 }, ghost: { value: 1 }, time: { value: 0 }, uH: { value: new Float32Array(SURF_N) }, low: { value: 0 }, seed: { value: G.seed }, blink: { value: 0 }, glow: { value: 0 }, kind: { value: side === 'mp' ? 1 : 0 },
       hiCol: { value: C(G.hi) }, glowCol: { value: C(G.glow) } }));
     this.arc = F.quad(0, 0, F.W, F.H, F.mat(ARC_FRAG, { map: { value: map }, texSize: { value: V2([F.W, F.H]) }, c: { value: V2(G.c) }, R: { value: G.R },
       rIn: { value: G.arc.rIn }, rOut: { value: G.arc.rOut }, a0: { value: G.arc.a0 }, a1: { value: G.arc.a1 }, wrap: { value: G.arc.wrap },
