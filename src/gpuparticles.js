@@ -246,9 +246,12 @@ export class GPUParticles {
               // (15:39) born as ghostflame (the bone form's own fire) and cooling into deep blood red as they age and fall away,
               // so the Berserk-ready streams grow out of the cyan instead of a separate red layer; in Berserk itself (formRed) born red
               float rk = max(formRed, smoothstep(0.06, 0.42, age));
-              vec3 cyan = ${gv(0.5, 1.45, 1.6)} * 0.55 * (1.0 + gl * 1.6);
+              // (user 20:58) the young ghostflame is the bright part - a saturated spring-green, not a pale cyan that piles up
+              // to white where the sheets are dense - and the turn to blood passes through a darker step (green + red
+              // overlapping additively read as a hot white band in the middle)
+              vec3 cyan = vec3(${GHOST.mid.map(f3).join(', ')}) * 0.5 * (1.0 + gl * 1.2);
               vec3 blood = mix(vec3(0.34, 0.004, 0.0), vec3(0.07, 0.0, 0.002), smoothstep(0.35, 0.85, age)) * (1.0 + gl * 2.2);
-              c = mix(cyan, blood, rk);
+              c = mix(cyan, blood, rk) * (1.0 - 1.6 * rk * (1.0 - rk));
               if (fract(kind) > 0.43) c = mix(${gv(0.7, 1.9, 2.1)}, ${gv(0.08, 0.6, 0.7)}, smoothstep(0.0, 0.7, age)) * 0.55 * (1.0 + gl * 1.6);   // 23.45: the same fine points in frost cyan (bone beam's charge along the blade)
               a = smoothstep(0.0, 0.06, age) * (1.0 - smoothstep(0.45, 1.0, age)); stretch = 0.0; }
           } else if (kind > 20.55 && kind < 20.95) { // ghostflame.js: 20.6 flame tongue / 20.75 ember spark - colour by age: mint-white core -> aqua body -> deep emerald edge (Berserk-born: the red twin)

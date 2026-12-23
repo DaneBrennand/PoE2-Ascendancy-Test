@@ -3,6 +3,7 @@ import { BZ_LANCE } from './lunge.js';
 import { splitterCooldown } from './corruption.js';
 import * as THREE from 'three';
 import { Pose, PoseAccum, blendPose, applyPose } from './anim.js';
+import { buildSwingPath, swingTip } from './swingsmooth.js';
 // out = A -> B at c (c > 1 extrapolates past B: overshoot). Rotations by extrapolated slerp, translations linearly.
 const _mq0 = new THREE.Quaternion(), _mq1 = new THREE.Quaternion(), _md = new THREE.Quaternion();
 function morphPose(out, A, B, c) {
@@ -17,6 +18,9 @@ function morphPose(out, A, B, c) {
 import { MOVES, SKILLS, STANCE_MOVES, EVADE_MOVES } from './moves.js';
 import { BUFF_DURATION } from './bladebuff.js';
 import { solveTwoBone, rotateBoneWorld, setBoneWorldQuat, worldPos, damp, dampAngle, angleDiff, Spring } from './ik.js';
+// (?swingraw: the light attacks' blades exactly as authored, A/B)
+const SWING_RAW = typeof location !== 'undefined' && /[?&]swingraw\b/.test(location.search), SWING_L = 0.83;
+const _ssH = new THREE.Vector3(), _ssS = new THREE.Vector3(), _ssT = new THREE.Vector3(), _ssA = new THREE.Vector3(), _ssB = new THREE.Vector3(), _ssQ = new THREE.Quaternion(), _ssC = new THREE.Quaternion(), _ssL = new THREE.Quaternion(), _ssR = new THREE.Quaternion();
 
 const UP = new THREE.Vector3(0, 1, 0);
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -114,6 +118,32 @@ export class Player {
     return { dz: L.z - R.z, dh: L.y - R.y };   // forward split between the feet, and which one is lifted
   }
   // full joint transform in character (group) space from a pose (FK with rotations)
+  // (user 20:56 / 21:00) the light attacks' authored wrists flick between keys - a wavy blade path in slow motion. Each
+  // hand's blade is turned (at the wrist) toward its swing path smoothed in polar form (swingsmooth.js); the sweep's
+  // timing and extent stay as authored. ?swingraw: the clip as authored.
+  smoothSwing(clip, t, pose) {
+    const W = this.weapons, cache = clip._swingS || (clip._swingS = {});
+    for (const [side, att] of [['r', W.handR], ['l', W.handL]]) {
+      const ia = this.bones.indexOf(att), ih = this.bones.indexOf(att.parent); if (ia < 0 || ih < 0) continue;
+      let S = cache[side];
+      if (S === undefined) {
+        const tmp = this.P.tmp2, tips = [];
+        for (let f = 0; f < clip.frames; f++) { clip.sample(f / 30, tmp); this.fkMatrix(tmp, ia).decompose(_ssH, _ssQ, _ssS); tips.push(new THREE.Vector3(0, SWING_L, 0).applyQuaternion(_ssQ).add(_ssH)); }
+        S = cache[side] = buildSwingPath(tips, { sigma: 1.0 });
+      }
+      if (!S) continue;
+      const w = swingTip(S, t, _ssT); if (w < 1e-3) continue;
+      this.fkMatrix(pose, ia).decompose(_ssH, _ssQ, _ssS);
+      const d0 = _ssA.set(0, 1, 0).applyQuaternion(_ssQ), d1 = _ssB.subVectors(_ssT, _ssH).normalize();
+      d1.lerp(d0, 1 - w).normalize();
+      const qc = _ssC.setFromUnitVectors(d0, d1);
+      // hand local' = parentWorld^-1 * qc * parentWorld * hand local (character space)
+      const ip = this._fk.par[ih]; this.fkMatrix(pose, ip).decompose(_ssH, _ssQ, _ssS);
+      const qp = _ssQ, ql = _ssL.fromArray(pose.q, ih * 4);
+      const r = _ssR.copy(qp).invert().multiply(qc).multiply(qp).multiply(ql).normalize();
+      r.toArray(pose.q, ih * 4);
+    }
+  }
   fkMatrix(pose, idx) {
     if (!this._fk) this.footMetric(pose);
     const F = this._fk, M = new THREE.Matrix4(), L = new THREE.Matrix4(), q = new THREE.Quaternion(), t = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
@@ -1055,6 +1085,7 @@ export class Player {
     if (a) {
       const t = Math.min(a.t, a.clip.dur);
       a.clip.sample(a.mv.loop ? a.t : t, P.act);
+      if (!SWING_RAW && this.stance === 'dual' && /^dual\/light/.test(a.key)) this.smoothSwing(a.clip, t, P.act);
       if (a.mv.humanSwap) {
         // phase 1: outgoing draw clip reversed (stow) / pose blend between the two grips / phase 2: incoming draw clip
         const T = this.humanSwapTiming(a), e = a.el;
