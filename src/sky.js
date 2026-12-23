@@ -115,7 +115,7 @@ const SKYVIEW_FS = ATMO_GLSL + /* glsl */`
 // shared by the cloud march, the sky's cloud shadow and the contact-shadow pass (sscs.js): positions in km, y = altitude
 export const CLOUD_GLSL = /* glsl */`
   uniform highp sampler3D tCloudShape, tCloudDetail; uniform vec3 uCloudWind; uniform float uCloudCov, uCloudDens;
-  const float CB = 1.8, CT = 3.4;   // cloud layer: base / top altitude (km)
+  const float CB = 1.9, CT = 3.0;   // cloud layer: base / top altitude (km)
   float cRemap(float v, float a, float b, float c, float d){ return c + (v - a) / (b - a) * (d - c); }
   float cloudCoverage(vec2 xz){ vec2 q = xz + uCloudWind.xz;
     float c = texture(tCloudShape, vec3(q * 0.032, 0.37)).g * 0.6 + texture(tCloudShape, vec3(q * 0.09 + 0.3, 0.71)).b * 0.4;
@@ -125,15 +125,18 @@ export const CLOUD_GLSL = /* glsl */`
     float cov = cloudCoverage(p.xz); if (cov <= 0.001) return 0.0;
     float prof = smoothstep(0.0, 0.18, hf) * smoothstep(1.0, 0.35, hf);   // (13:15) soft, thin, smeared layers
     vec3 q = p + uCloudWind + vec3(0.0, 0.0, hf * 0.6);   // tops sheared downwind
-    vec3 qs = vec3(q.x * 0.11 + q.z * 0.05, q.y * 0.3, q.z * 0.34 - q.x * 0.04);   // stretched along the wind: streaks, not heaps
+    // (13:54) larger forms, stretched hard along the wind: long smeared veils, not heaps
+    vec3 qs = vec3(q.x * 0.045 + q.z * 0.02, q.y * 0.22, q.z * 0.16 - q.x * 0.018);
     vec4 s = texture(tCloudShape, qs);
     float fb = s.g * 0.625 + s.b * 0.25 + s.a * 0.125;
     float base = cRemap(s.r, fb - 1.0, 1.0, 0.0, 1.0);
     base = clamp(cRemap(base * prof, 1.0 - cov * 0.8, 1.0, 0.0, 1.0), 0.0, 1.0) * cov;
-    if (detail && base > 0.0) {   // Worley erosion: wispy, torn bases (inverted) -> billowed cauliflower tops
-      vec3 d = texture(tCloudDetail, vec3(q.x * 1.6, q.y * 3.5, q.z * 4.2) + vec3(0.0, uCloudWind.y * 4.0, 0.0)).rgb;
-      float df = d.r * 0.625 + d.g * 0.25 + d.b * 0.125; df = mix(1.0 - df, df, clamp(hf * 4.0, 0.0, 1.0));
-      base = clamp(cRemap(base, df * 0.7, 1.0, 0.0, 1.0), 0.0, 1.0); }
+    if (detail && base > 0.0) {
+      // (13:54) inverted Worley erosion at every height, sampled in streaks along the wind: torn, fibrous wisps
+      // instead of billowed cotton-ball tops
+      vec3 d = texture(tCloudDetail, vec3(q.x * 0.5, q.y * 2.5, q.z * 2.6) + vec3(0.0, uCloudWind.y * 4.0, 0.0)).rgb;
+      float df = 1.0 - (d.r * 0.625 + d.g * 0.25 + d.b * 0.125);
+      base = clamp(cRemap(base, df * 0.85, 1.0, 0.0, 1.0), 0.0, 1.0); }
     return pow(base, 1.6) * uCloudDens; }
   // the cloud layer's shadow on the ground at world position w (metres), light direction L (toward the light)
   // (user 13:49) art-directed so the shadows read on a 200 m map: the cloud field sampled at ~6x its sky scale,
@@ -179,9 +182,12 @@ const CLOUD_FS = ATMO_GLSL + CLOUD_GLSL + /* glsl */`
             // toward the light: 6 growing steps
             float od = 0.0, ls = 0.08; vec3 lp = p;
             for (int k = 0; k < 5; k++) { lp += uLightDir * ls; od += cloudDensity(lp, false) * ls; ls *= 1.9; }
-            float sig = d * 28.0;   // extinction per km
+            // (13:54) thin, translucent veils
+            float sig = d * 11.0;   // extinction per km
             float powder = 1.0 - exp(-d * 6.0);
-            vec3 Ld = uLightE * (exp(-od * 28.0) * ph0 + 0.45 * exp(-od * 28.0 * 0.35) * ph1 + 0.2 * exp(-od * 28.0 * 0.12) * ph2) * mix(1.0, powder * 2.0, 0.5);
+            // (13:54) the silver lining toward the moon stays; the side away from the moon stays dim (less
+            // isotropic multiple scattering, no powder boost)
+            vec3 Ld = uLightE * (exp(-od * 28.0) * ph0 + 0.22 * exp(-od * 28.0 * 0.35) * ph1 + 0.06 * exp(-od * 28.0 * 0.12) * ph2) * mix(1.0, powder * 1.4, 0.4);
             float hf = clamp((alt - CB) / (CT - CB), 0.0, 1.0);
             vec3 La = mix(uAmbBot, uAmbTop, hf * hf) * (0.35 + 0.65 * hf);   // darker bases
             vec3 S = (Ld + La) * sig;   // single albedo ~1
@@ -467,7 +473,7 @@ export class Sky {
     U.uKeyE.value.copy(cl.uLightE.value).multiplyScalar(0.9);
     // sky ambient on the clouds (zenith / horizon radiance estimates, art-matched to the LUT)
     const amb = useSun ? SUN_I * sunK : moonI * moonK;
-    cl.uAmbTop.value.set(0.07, 0.085, 0.11).multiplyScalar(amb * 1.2 + 0.0004); cl.uAmbBot.value.set(0.05, 0.055, 0.06).multiplyScalar(amb * 0.5 + 0.0002);
+    cl.uAmbTop.value.set(0.07, 0.085, 0.11).multiplyScalar(amb * 0.75 + 0.0003); cl.uAmbBot.value.set(0.05, 0.055, 0.06).multiplyScalar(amb * 0.35 + 0.00015);
     this.renderer.getDrawingBufferSize(this._rs || (this._rs = new THREE.Vector2())); U.uRes.value.copy(this._rs);
     if (o.sun) { this._sunC = o.sun.color.clone(); this._sunI = o.sun.intensity; }
     // env map: re-render the sky to the IBL when the light has changed (throttled)

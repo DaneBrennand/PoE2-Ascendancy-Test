@@ -128,7 +128,7 @@ const MAP_BOX = [MAP.X0 - 92, -8, ARENA_C.z - 64, MAP.X0 + 92, 32, 98];
 const hemi = new THREE.HemisphereLight(0x4a5a7a, 0x0c0d10, 0.12); scene.add(hemi);
 const rim = new THREE.DirectionalLight(0x8a9ab8, 0.55); rim.position.set(-20, 10, -25); scene.add(rim);
 // focus light: a soft overhead spot that follows the character and pulls the eye to them
-const focus = new THREE.SpotLight(0xe2e8f2, 120, 18, 0.95, 1.0, 2)   // wide cone, full penumbra: a soft pool with no visible edge;
+const focus = new THREE.SpotLight(0xffffff, 120, 18, 0.95, 1.0, 2)   // wide cone, full penumbra: a soft pool with no visible edge;
 focus.castShadow = true; focus.shadow.mapSize.set(1024, 1024); focus.shadow.bias = -0.0004; focus.shadow.normalBias = 0.02; focus.shadow.radius = 4;
 scene.add(focus, focus.target);
 
@@ -546,7 +546,8 @@ applyScorchToMaterial(arena.floorMat); for (const m of arena.stoneMats) { if (!p
 // walked in). The moody Sanctum look is the reference: near-black fill, sky and fog; the moon is the only broad light
 // and the follow key light keeps the character readable. Fires / braziers / effects are local point lights (pool below).
 const LIGHTING = { sun: { color: 0xa8bcdc, intensity: 0.55, dir: new THREE.Vector3(22, 9, 10) }, hemi: { sky: 0x2a303c, ground: 0x030304, intensity: 0.01 }, rim: { color: 0x9aa4b8, intensity: 0.04 },
-  focus: { color: 0xf2eee8, intensity: 100 }, fog: { color: 0x030405, density: 0.013 }, bg: 0x020304, sky: { a: [0.002, 0.0025, 0.004], b: [0.006, 0.008, 0.012], c: [0.014, 0.017, 0.023] }, envI: 0.012, haze: 0.022 };
+// (13:55) the player light is pure white (it was 0xf2eee8, slightly warm)
+  focus: { color: 0xffffff, intensity: 100 }, fog: { color: 0x030405, density: 0.013 }, bg: 0x020304, sky: { a: [0.002, 0.0025, 0.004], b: [0.006, 0.008, 0.012], c: [0.014, 0.017, 0.023] }, envI: 0.012, haze: 0.022 };
 {
   const Lt = LIGHTING;
   sun.color.set(Lt.sun.color); sun.intensity = Lt.sun.intensity;
