@@ -611,7 +611,10 @@ void main(){
   // recent loss: a translucent film still clinging to the glass, streaking down
   float yg = 1.0 - 2.0 * ghost;
   float inG = smoothstep(yg - px, yg + px, d.y) * (1.0 - inL) * step(fill + 0.002, ghost);
-  float streak = smoothstep(0.35, 0.85, fbm2(vec2(d.x * 7.0 + seed, d.y * 0.9 - t * 0.5)));
+  // (user 12:08) the residue runs down the curved glass: the streaks follow the sphere's meridians (x over the chord's
+  // half-width, so they bow in toward the top and bottom) and slide down in latitude, bunching where the glass curves away
+  float mer = d.x / sqrt(max(0.04, 1.0 - d.y * d.y)), lat = asin(clamp(d.y, -1.0, 1.0));
+  float streak = smoothstep(0.35, 0.85, fbm2(vec2(mer * 6.0 + seed, lat * 1.1 - t * 0.5)));
   vec3 gc = mix(base * 0.8, glowCol, 0.3);
   float ga = inG * (0.12 + 0.3 * streak) * smoothstep(0.0, 0.35, d.y - yg + 0.05);
   // light spilling up the glass above the surface
