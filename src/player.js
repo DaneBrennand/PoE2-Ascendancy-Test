@@ -218,7 +218,13 @@ export class Player {
     else { const f = this.facingVec(); dir = mv.sideStep ? (key.endsWith('l') ? new THREE.Vector3(f.z, 0, -f.x) : new THREE.Vector3(-f.z, 0, f.x)) : mv.backstep ? f.negate() : f; }
     this.action = { key, mv, clip, t: opts.t0 || 0, el: 0, dir, btn: opts.btn || null, travelP: (mv.travel || []).map(() => 0), hitDone: new Set(),
       seg: 0, queued: false, charge: mv.charge ? { time: 0, tier: 0, released: false, done: false } : null, impactDone: false, landDone: false };
-    if (opts.faceDir) this.yaw = Math.atan2(dir.x, dir.z);
+    if (opts.faceDir) {
+      const ny = Math.atan2(dir.x, dir.z), dy = angleDiff(this.yaw, ny);
+      // cursor mode: the body was twisted toward the cursor - the snapshot is turned back by the snap, so the crossfade
+      // whips the body round over ~0.1 s instead of the whole character jumping to the new heading in one frame
+      if (this.aimOn && Math.abs(dy) > 0.02) this.yawHips(this.P.snap, -dy, 0);
+      this.yaw = ny;
+    }
     // started while running/walking: the attack is layered on the upper body and locomotion keeps the legs, speed and
     // steering (seamless running attacks). From a standstill it keeps its full-body lunge and planted footwork.
     // Berserk greatsword (2nd phase at rest): World Splitter starts already at the 2nd phase, skipping the first stage
@@ -254,6 +260,70 @@ export class Player {
   rateAt(mv, t) {
     let r = 1; if (mv.warp) for (const [t0, rr] of mv.warp) if (t >= t0) r = rr;
     return r * (mv.rate || 1);
+  }
+  // ------------------------------------------------------------------ cursor mode (00:37)
+  // main.js sets this.aim (the ground point under the arrow cursor) in keyboard + mouse isometric play, else null.
+  get aimOn() { return !!this.aim && !this.lock && !this.jumpAir; }
+  aimDir() { return this.aimOn ? new THREE.Vector3(Math.sin(this.aimYaw), 0, Math.cos(this.aimYaw)) : null; }
+  updateAim() {
+    if (!this.aim) { this.aimYaw = this.yaw; return; }
+    // a cursor right on the character has no direction: the heading is held until it is 0.9 m clear again
+    const dx = this.aim.x - this.pos.x, dz = this.aim.z - this.pos.z;
+    if (this.aimYaw === undefined) this.aimYaw = this.yaw;
+    if (dx * dx + dz * dz > 0.81) this.aimYaw = Math.atan2(dx, dz);
+  }
+  // Facing the cursor. Moving: the body turns onto it like lock-on (and walks / strafes). Standing still the turn is
+  // layered (the twist itself is in evaluatePose: head first, then the chest, then the hips), and only once the cursor
+  // has gone past what that can reach (~74 deg) does the body pivot round on its feet - a turn with angular momentum,
+  // the feet re-placed in quick shuffle steps as it goes (standing planter, see this.aimT.piv) - until it faces it again.
+  aimTurn(dt, idle) {
+    const T = this.aimT || (this.aimT = { piv: false, rate: 0, w: 0, head: 0, spine: 0, hip: 0 });
+    const r = angleDiff(this.yaw, this.aimYaw);
+    if (!idle) { T.piv = false; T.rate = 0; this.yaw = dampAngle(this.yaw, this.aimYaw, 10, dt); return; }
+    if (!T.piv && Math.abs(r) > 1.3) T.piv = true;
+    let want = 0;
+    if (T.piv) { want = Math.sign(r) * Math.min(3.9, Math.abs(r) * 5 + 0.5); if (Math.abs(r) < 0.05) T.piv = false; }
+    const acc = 20 * dt; T.rate += Math.max(-acc, Math.min(acc, want - T.rate));
+    let step = T.rate * dt; if (T.piv && Math.abs(step) > Math.abs(r)) { step = r; T.rate = 0; T.piv = false; }   // lands on it, no overshoot
+    if (!T.piv && Math.abs(T.rate) < 0.05) T.rate = 0;
+    this.yaw += step;
+  }
+  // the layered twist toward the cursor at rest: each layer takes what the one before it cannot reach, the head fastest,
+  // the hips slowest (so the head looks first, the chest follows, then the hips): world-up turns down the hip -> head chain
+  aimTwist(out, dt) {
+    const T = this.aimT || (this.aimT = { piv: false, rate: 0, w: 0, head: 0, spine: 0, hip: 0 });
+    const a = this.action;
+    const wT = this.aimOn && (!a || a.mv.upperOnly) && !this.sprinting ? 1 - smooth(0.4, 1.6, this.speed) : 0;
+    T.w = damp(T.w, wT, wT > T.w ? 6 : 10, dt);
+    const r = this.aimOn ? angleDiff(this.yaw, this.aimYaw) : 0;
+    const cl = (x, m) => Math.max(-m, Math.min(m, x));
+    const h = cl(r, 0.5), s1 = cl(r - h, 0.48), hp = cl(r - h - s1, 0.42);
+    // the chest takes a share of every head turn (a neck-only turn looks robotic) and the head keeps a little of it back
+    T.head = damp(T.head, h * 0.8, 15, dt); T.spine = damp(T.spine, s1 + h * 0.2, 9, dt); T.hip = damp(T.hip, hp, 6, dt);
+    if (T.w < 1e-3) return;
+    if (!this.aimChain) {
+      const ch = []; for (let o = this.b.head; o && o !== this.b.hip; o = o.parent) ch.unshift(o);
+      this.aimChain = [this.hipIdx, ...ch.map((o) => this.bones.indexOf(o)).filter((i) => i >= 0)];
+      const nm = this.aimChain.map((i) => this.lib.joints[i]);
+      this.aimShare = nm.map((n) => (/spine_1/.test(n) ? 0.3 : /spine_2/.test(n) ? 0.33 : /chest/.test(n) ? 0.37 : 0));
+      this.aimHead = nm.map((n) => (/neck/.test(n) ? 0.4 : /head/.test(n) ? 0.6 : 0));
+    }
+    const w = T.w * T.w * (3 - 2 * T.w);
+    const ang = this.aimChain.map((_, i) => (i === 0 ? T.hip : 0) + T.spine * this.aimShare[i] + T.head * this.aimHead[i]).map((x) => x * w);
+    this.yawChain(out, this.aimChain, ang);
+  }
+  // world-up turns down a parent -> child joint chain starting at the hips (each joint by its own angle; the children
+  // inherit it, as in yawHips)
+  yawChain(pose, idx, ang) {
+    const ri = this.rootIdx ?? (this.rootIdx = this.lib.joints.indexOf('root_jntBnd'));
+    const pq = this.b.root.parent ? this.b.root.parent.getWorldQuaternion(new THREE.Quaternion()) : new THREE.Quaternion();
+    const upL = UP.clone().applyQuaternion(pq.multiply(new THREE.Quaternion().fromArray(pose.q, ri * 4)).invert()).normalize();
+    const M = new THREE.Quaternion(), R = new THREE.Quaternion(), q = new THREE.Quaternion(), Mi = new THREE.Quaternion();
+    for (let i = 0; i < idx.length; i++) {
+      const j = idx[i] * 4; q.fromArray(pose.q, j);
+      if (Math.abs(ang[i]) > 1e-5) { R.setFromAxisAngle(upL, ang[i]); Mi.copy(M).invert(); q.premultiply(M).premultiply(R).premultiply(Mi); q.toArray(pose.q, j); }
+      M.multiply(q);
+    }
   }
   inputDir(moveDir) { return moveDir.lengthSq() > 0.04 ? moveDir.clone().normalize() : null; }
 
@@ -318,7 +388,7 @@ export class Player {
     return true;
   }
   launch(key, btn, moveDir) {
-    const d = this.inputDir(moveDir);
+    const d = this.aimDir() || this.inputDir(moveDir);   // cursor mode: attacks go where the cursor points
     const mv = MOVES[key] || {};
     // from a run/sprint, lunges skip most of their standing wind-up and blend in longer, so the motion flows
     const fast = Math.hypot(this.vel.x, this.vel.z) > 3.5 && mv.runSkip;
@@ -507,6 +577,7 @@ export class Player {
   // ------------------------------------------------------------------ main update
   update(dt, cam) {
     this.time += dt; this._cam = cam;
+    this.updateAim();
     if (this.splitCd > 0) this.splitCd = Math.max(0, this.splitCd - dt);
     const inp = this.input;
     const moveDir = this.moveWorld(cam); const mag = Math.min(1, moveDir.length());
@@ -578,7 +649,7 @@ export class Player {
     if (mobile) {
       const walkCap = mag < 0.55 ? 1.6 : 4.5;
       maxSpeed = act ? (act.mv.landing && act.mv.legs ? (wantSprint ? 6.6 : walkCap) : act.mv.slowWalk || (act.mv.legs ? 1.5 : 1.6)) : (wantSprint ? 6.6 : walkCap);   // landing on the run: back into the gait at speed
-      if (this.lock && !wantSprint && !act) maxSpeed = Math.min(maxSpeed, 3.1);
+      if ((this.lock || this.aimOn) && !wantSprint && !act) maxSpeed = Math.min(maxSpeed, 3.1);
     }
     const sprintingNow = !act && wantSprint;
     if (this.sprinting && !sprintingNow) this.lastSprintEnd = this.time;
@@ -589,7 +660,7 @@ export class Player {
       targetVel.copy(moveDir).normalize().multiplyScalar(maxSpeed * analog);
     }
     const curSpeed = Math.hypot(this.vel.x, this.vel.z);
-    const freeFacing = !this.lock || this.sprinting;
+    const freeFacing = !(this.lock || this.aimOn) || this.sprinting;
     if (!this.action && freeFacing && curSpeed > 3.4) {
       const tSpeed = targetVel.length();
       if (tSpeed < 0.3) { this.startAction(curSpeed > 5.4 ? 'stop' : 'stop_run', { dir: this.vel.clone().normalize() }); this.action.stopSpeed = curSpeed; }
@@ -616,7 +687,8 @@ export class Player {
         this.vel.add(dv);
       }
       const prevYaw = this.yaw;
-      if (this.lock && !this.sprinting && !(a2 && a2.sideRoll && a2.t < (a2.mv.cancel ? a2.mv.cancel.move : 1.2) - 0.25)) {
+      if (this.aimOn && !this.lock && !this.sprinting && !a2) this.aimTurn(dt, targetVel.lengthSq() < 0.01 && curSpeed < 0.6);   // cursor mode: see aimTurn
+      else if (this.lock && !this.sprinting && !(a2 && a2.sideRoll && a2.t < (a2.mv.cancel ? a2.mv.cancel.move : 1.2) - 0.25)) {
         this.yaw = dampAngle(this.yaw, Math.atan2(this.lock.pos.x - this.pos.x, this.lock.pos.z - this.pos.z), a2 ? (a2.sideRoll ? 9 : 6) : 10, dt);
       } else if (targetVel.lengthSq() > 0.01 && (!a2 || a2.mv.turn)) {
         const sp = Math.hypot(this.vel.x, this.vel.z);
@@ -749,7 +821,7 @@ export class Player {
     if (mv.loop) {
       const held = a.btn ? inp.down(a.btn) : false;
       if ((!held && a.el > 0.15) || a.el > (mv.maxHold || 4)) {
-        const dir = this.lock ? new THREE.Vector3(this.lock.pos.x - this.pos.x, 0, this.lock.pos.z - this.pos.z).normalize() : (this.inputDir(moveDir) || this.facingVec());
+        const dir = this.lock ? new THREE.Vector3(this.lock.pos.x - this.pos.x, 0, this.lock.pos.z - this.pos.z).normalize() : (this.aimDir() || this.inputDir(moveDir) || this.facingVec());
         this.startAction(mv.release, { dir, faceDir: true, blendIn: 0.06 });
         return;
       }
@@ -812,13 +884,14 @@ export class Player {
     if (mv.track && trackOn && !mv.roll && !mv.backstep) {
       let want = null;
       if (this.lock) want = Math.atan2(this.lock.pos.x - this.pos.x, this.lock.pos.z - this.pos.z);
+      else if (this.aimOn) want = this.aimYaw;   // cursor mode: swings re-aim at the cursor
       else if (mag > 0.2) want = Math.atan2(moveDir.x, moveDir.z);
       if (want !== null) {
         const d = angleDiff(this.yaw, want); const maxStep = mv.track[2] * Math.PI / 180 * dt;
         this.yaw += Math.max(-maxStep, Math.min(maxStep, d)); a.dir.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
       }
     }
-    else if (mv.legs && !this.lock && mag > 0.2 && !a.travelling) {   // outside the aim window the body still drifts toward the stick
+    else if (mv.legs && !this.lock && !this.aimOn && mag > 0.2 && !a.travelling) {   // outside the aim window the body still drifts toward the stick
       const d = angleDiff(this.yaw, Math.atan2(moveDir.x, moveDir.z)); const maxStep = 2.2 * dt;
       this.yaw += Math.max(-maxStep, Math.min(maxStep, d)); a.dir.set(Math.sin(this.yaw), 0, Math.cos(this.yaw));
     }
@@ -989,7 +1062,7 @@ export class Player {
     if ((this.prevGaitSp ?? 0) > 0.35 && this.gaitSp <= 0.35 && !this.action) this.snapshot(0.35);   // coming to rest: crossfade
     this.prevGaitSp = this.gaitSp;
     const S = this.stance; const sp = this.gaitSp;
-    const strafe = (this.lock && !this.sprinting) || legsMove || !!this.locoYawOff;   // attacking / stance: legs step in any direction relative to the hips
+    const strafe = ((this.lock || this.aimOn) && !this.sprinting) || legsMove || !!this.locoYawOff;   // (cursor mode walks / strafes like lock-on)   // attacking / stance: legs step in any direction relative to the hips
     const acc = this.acc; acc.begin();
     // local velocity direction (character space, or pelvis space in Ready Stance)
     const lv = this.tmpv[0].copy(legsMove ? this.locoVel : this.vel).setY(0).applyAxisAngle(UP, -this.yaw - (this.locoYawOff || 0));
@@ -1145,6 +1218,7 @@ export class Player {
         this.yawHips(out, lag, -lag + lead);
       }
     }
+    this.aimTwist(out, dt);   // cursor mode at rest: head -> chest -> hips turn toward the cursor
     // crossfade from snapshot
     if (this.xf.w > 0) {
       this.xf.w = Math.max(0, this.xf.w - dt / this.xf.dur);
@@ -1608,7 +1682,7 @@ export class Player {
       const vax = (desired.x - pa.x) / dt, vaz = (desired.z - pa.z) / dt, vrx = (rp.x - pr.x) / dt, vrz = (rp.z - pr.z) / dt;
       pa.copy(desired); pr.copy(rp);
       F.vA = damp(F.vA ?? 0, Math.min(30, Math.hypot(vax, vaz)), 30, dt); F.vRel = damp(F.vRel ?? 0, Math.min(30, Math.hypot(vax - vrx, vaz - vrz)), 30, dt);
-      const la0 = this.action, exempt = this.planterMode === 'loco' || (la0 && la0.mv.jump && !la0.air) || (la0 && la0.mv.landing && this.landLockT !== undefined && this.time - this.landLockT < 0.6);
+      const la0 = this.action, exempt = this.planterMode === 'loco' || (this.aimT && this.aimT.piv && !la0) || (la0 && la0.mv.jump && !la0.air) || (la0 && la0.mv.landing && this.landLockT !== undefined && this.time - this.landLockT < 0.6);
       F.clipMove = !exempt && (F.clipMove ? F.vA > 0.6 : (F.vA > 1.4 && F.vRel > 1.0));
     }
     // standing planter, body bursting forward (see below): let go before anything else - an in-flight step included
@@ -1800,8 +1874,12 @@ export class Player {
       const err = F.pos.distanceTo(desired);
       const yawErr = 2 * Math.acos(Math.min(1, Math.abs(F.quat.dot(ankleQ))));
       const trav = this.action && this.action.travelling, jumpCrouch = this.action && this.action.mv.jump && !this.action.air;
-      if (!jumpCrouch && !landHold && !pl && (err > (trav ? 0.16 : ((this.idleNarrowW ?? 0) > 0.5 ? (F.landPlant ? 0.09 : 0.035) : 0.2)) || yawErr > 0.75 || Math.abs(F.pos.y - desired.y) > 0.12) && !other.step) {
-        F.step = { from: F.pos.clone(), to: desired.clone(), t: 0, dur: trav ? Math.min(0.2, 0.12 + err * 0.15) : Math.min(0.28, 0.16 + err * 0.25), h: Math.min(0.12, 0.04 + err * 0.2), q0: F.quat.clone() };
+      // cursor mode (aimTurn / aimTwist): while the hips twist toward the cursor the planted feet hold (the legs twist over
+      // them); once the body pivots round, the feet are re-placed early and often - quick alternating shuffle steps
+      const AT = this.aimT, piv = !!(AT && AT.piv && !this.action), atw = !!(AT && AT.w > 0.3 && !piv);
+      const errMax = trav ? 0.16 : piv ? 0.065 : ((this.idleNarrowW ?? 0) > 0.5 ? (F.landPlant ? 0.09 : atw ? 0.11 : 0.035) : 0.2);
+      if (!jumpCrouch && !landHold && !pl && (err > errMax || yawErr > (piv ? 0.38 : atw ? 0.85 : 0.75) || Math.abs(F.pos.y - desired.y) > 0.12) && !other.step) {
+        F.step = { from: F.pos.clone(), to: desired.clone(), t: 0, dur: trav ? Math.min(0.2, 0.12 + err * 0.15) : piv ? Math.min(0.2, 0.13 + err * 0.3) : Math.min(0.28, 0.16 + err * 0.25), h: Math.min(0.12, 0.04 + err * 0.2), q0: F.quat.clone(), chase: piv };   // (a pivot's shuffle follows the turning body to touchdown)
       }
     } else {
       // animation lifts the foot: release smoothly

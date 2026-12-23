@@ -557,6 +557,7 @@ const spirit = new Spirit(scene, char, fx, weapons, bz);   // bone form: ghostfi
 const ascend = new Ascension({ scene, char, player, fx, blood, bz, spirit, world, input, rig, params });   // human base form -> the bone Ascendancy (D↑ / V while human)
 player.onSwing = () => { bz.addSwing(player.human ? 1.3 : 1); }; /* (10:28) the human form builds Berserk too, a little faster */ hud.bz = bz; hud.rig = rig;
 bz.onReady = () => { player.input.rumble(0.8, 0.5, 260); };   // no banner: the eyes, embers and red tracers say it
+let _aim = null;   // (cursor-mode ground pick scratch)
 const ghosts = new Afterimages(char, scene, skirt.layering);   // (static authored positions: the live ones are re-solved per frame)
 fx.cx.splitFx = new SplitterFlame(scene, fxScene, fx.gp, camera, char);   // bone World Splitter: ghostflame wall + ghost arms
 const scorch = new ScorchField(); fx.cx.scorchField = scorch; loadCharTextures(); scorch.gp = fx.gp; scorch.world = world; scorch.cam = camera;   // rising embers / smoke off a fresh burn
@@ -799,6 +800,15 @@ function frame(now) {
   // camera button: TAP switches third-person / isometric; HOLD (0.35 s) in isometric toggles the close zoom (keyboard and pad; R3 stays lock-on)
   if (!PH && input.holdTime('camMode') > 0.35 && !rig._camHoldUsed) { rig._camHoldUsed = true; if (rig.mode === 'iso') { rig.toggleIsoZoom(); hud.toast(rig.isoZoom ? 'Camera: close' : 'Camera: wide'); } }
   if (!PH && input.released('camMode')) { if (!rig._camHoldUsed) { const m = rig.toggleMode(); hud.notice(m === 'iso' ? 'Isometric camera' : 'Third-person camera'); } rig._camHoldUsed = false; }
+  // (00:37) cursor mode: keyboard + mouse in the isometric camera plays like PoE2's WASD - a free arrow cursor, the
+  // character always faces the point on the ground under it (player.aim) and WASD walks / strafes relative to it
+  input.setCursorMode(rig.mode === 'iso' && input.device === 'kbm' && !PH);
+  if (input.cursorMode && input.cursorSeen && !combat.dead) {
+    const r = renderer.domElement.getBoundingClientRect(), A = _aim || (_aim = { ray: new THREE.Raycaster(), v: new THREE.Vector2(), p: new THREE.Vector3() });
+    A.v.set(((input.cx - r.left) / r.width) * 2 - 1, -((input.cy - r.top) / r.height) * 2 + 1); A.ray.setFromCamera(A.v, camera);
+    const o = A.ray.ray.origin, d = A.ray.ray.direction, gy = player.pos.y, t = d.y < -1e-3 ? (gy - o.y) / d.y : -1;
+    player.aim = t > 0 ? A.p.set(o.x + d.x * t, gy, o.z + d.z * t) : null;
+  } else player.aim = null;
   if (!PH && input.pressed('mblur')) { mblur.enabled = !mblur.enabled; hud.toast(mblur.enabled ? 'Motion blur on' : 'Motion blur off'); }
   if (!PH && input.pressed('slow')) { slow = slow === 1 ? 0.25 : 1; hud.toast(slow < 1 ? 'Slow motion' : 'Normal speed'); }
   const canStart = () => !player.action || (player.action.mv.cancel && player.action.t >= (player.action.mv.cancel.attack ?? 9));

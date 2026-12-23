@@ -3,7 +3,10 @@ REM Soulslayer - Duelist Ascendancy Prototype (Beast Shell = the ascended form)
 REM Launches the game in its own app window (no browser tabs / address bar), F11 toggles fullscreen.
 REM Uses a dedicated profile folder next to the game, so its compiled-shader cache persists between launches.
 setlocal
-set URL=http://127.0.0.1:8765/index.html
+REM (00:37) the Windows mouse pointer size (CursorBaseSize, 32 = default) for the game's own arrow cursor
+set CUR=32
+for /f "usebackq" %%v in (`powershell -NoProfile -Command "try { (Get-ItemProperty 'HKCU:\Control Panel\Cursors' -Name CursorBaseSize -ErrorAction Stop).CursorBaseSize } catch { 32 }"`) do set CUR=%%v
+set URL=http://127.0.0.1:8765/index.html?cur=%CUR%
 set PROFILE=%~dp0.appprofile
 
 REM make sure the local server is running (the Maya worker normally serves port 8765)

@@ -16,7 +16,10 @@ foreach ($p in $ports) {
   catch { $listener = $null }
 }
 if (-not $listener) { [System.Windows.Forms.MessageBox]::Show('No free local port (8790-8810).') | Out-Null; exit 1 }
-$url = "http://127.0.0.1:$port/index.html"
+# (00:37) the Windows mouse pointer size (Settings > Accessibility > Mouse pointer: CursorBaseSize, 32 = default), so the
+# game's own arrow cursor is drawn at the size the user has chosen for theirs
+$cur = 32; try { $v = (Get-ItemProperty 'HKCU:\Control Panel\Cursors' -Name CursorBaseSize -ErrorAction Stop).CursorBaseSize; if ($v -ge 16 -and $v -le 256) { $cur = [int]$v } } catch {}
+$url = "http://127.0.0.1:$port/index.html?cur=$cur"
 
 $mime = @{ '.html' = 'text/html; charset=utf-8'; '.js' = 'text/javascript'; '.json' = 'application/json'; '.webp' = 'image/webp'; '.png' = 'image/png';
   '.glb' = 'model/gltf-binary'; '.bin' = 'application/octet-stream'; '.ogg' = 'audio/ogg'; '.flac' = 'audio/flac'; '.woff2' = 'font/woff2'; '.txt' = 'text/plain; charset=utf-8'; '.md' = 'text/plain; charset=utf-8' }

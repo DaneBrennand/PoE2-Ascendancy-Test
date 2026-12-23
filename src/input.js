@@ -27,6 +27,10 @@ export class Input {
     this.buffer = []; // {btn, t}
     this.time = 0;
     this.pointerLocked = false;
+    // (00:37) cursor mode (keyboard + mouse in the isometric camera, PoE2's WASD): no pointer lock, the game's own arrow
+    // cursor, the character faces where it points. cx / cy: the cursor in client px (main.js turns it into a ground point)
+    this.cursorMode = false; this.cx = innerWidth / 2; this.cy = innerHeight / 2; this.cursorSeen = false;
+    this.makeCursor(dom);
     addEventListener('keydown', (e) => {
       if (e.repeat) return; this.keys.add(e.code); this.latch.add(e.code); this.device = 'kbm';
       if (['Space', 'Tab', 'AltLeft', 'F1', 'F2', 'Backquote', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
@@ -35,7 +39,7 @@ export class Input {
     addEventListener('blur', () => { this.keys.clear(); this.mouseBtn.clear(); });
     dom.addEventListener('mousedown', (e) => {
       this.mouseBtn.add(e.button); this.mlatch.add(e.button); this.device = 'kbm';
-      if (!this.pointerLocked) this.lock(dom);
+      if (!this.pointerLocked && !this.cursorMode) this.lock(dom);
       e.preventDefault();
     });
     addEventListener('mouseup', (e) => this.mouseBtn.delete(e.button));
@@ -44,7 +48,7 @@ export class Input {
     // hundreds of px (cursor re-centre / lock glitch) that snapped the camera: an event far larger than the recent
     // typical motion is dropped (a genuine fast flick builds up over several events, so it still passes)
     this.mAvg = 8;
-    addEventListener('mousemove', (e) => { if (!this.pointerLocked) return;
+    addEventListener('mousemove', (e) => { this.cx = e.clientX; this.cy = e.clientY; this.cursorSeen = true; if (!this.pointerLocked) return;
       const dx = e.movementX || 0, dy = e.movementY || 0, m = Math.hypot(dx, dy);
       if (m > 120 && m > this.mAvg * 6) return;   // spike: ignore
       this.mAvg += (Math.min(m, 400) - this.mAvg) * 0.2; if (this.mAvg < 8) this.mAvg = 8;
@@ -52,6 +56,29 @@ export class Input {
     addEventListener('wheel', (e) => { this.wheel += Math.sign(e.deltaY); }, { passive: true });
     document.addEventListener('pointerlockchange', () => { this.pointerLocked = document.pointerLockElement === dom; });
     addEventListener('gamepadconnected', (e) => { this.device = 'pad'; this.detectPad(e.gamepad); });
+  }
+  // the arrow cursor (assets/ui/cursor.png) sized like the Windows pointer: ?cur= is Windows' CursorBaseSize (32 at the
+  // default size, 48 / 64 / ... with Accessibility > Mouse pointer size), read by the launcher. The arrow fills its 128 px
+  // image, the Windows arrow ~2/3 of its box, so it is drawn at 0.7 x that size; a hardware cursor (CSS), so it never lags
+  makeCursor(dom) {
+    const base = Math.max(16, Math.min(256, +(new URLSearchParams(location.search).get('cur')) || 32));
+    const css = Math.round(base * 0.7), dpr = Math.min(4, devicePixelRatio || 1), px = Math.min(128, Math.round(css * dpr));
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas'); c.width = c.height = px; const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, px, px);
+      const url = c.toDataURL('image/png'), k = (px / css).toFixed(3);
+      const st = document.createElement('style');
+      st.textContent = `html, body, canvas { cursor: url("${url}") 0 0, default; cursor: -webkit-image-set(url("${url}") ${k}x) 0 0, default; }`;
+      document.head.appendChild(st);
+    };
+    img.src = 'assets/ui/cursor.png';
+  }
+  setCursorMode(on) {
+    if (on === this.cursorMode) return;
+    this.cursorMode = on;
+    if (on && this.pointerLocked) { try { document.exitPointerLock(); } catch (e) {} }
+    // back to the third-person camera: mouse-look again (the camera key press is still a recent user gesture)
+    if (!on && !this.pointerLocked && this.device === 'kbm' && document.hasFocus()) this.lock(this.dom);
   }
   lock(dom) {   // prefer raw input (no OS acceleration, no Windows re-centre spikes); fall back where unsupported
     try { const r = dom.requestPointerLock({ unadjustedMovement: true }); if (r && r.catch) r.catch(() => { try { dom.requestPointerLock(); } catch (e) {} }); }

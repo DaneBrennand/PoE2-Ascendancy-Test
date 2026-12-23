@@ -281,3 +281,4 @@ assets/sky/cloud_detail.bin
 assets/sky/moon_albedo.webp
 assets/sky/moon_normal.webp
 assets/sky/CREDITS.md
+assets/ui/cursor.png
