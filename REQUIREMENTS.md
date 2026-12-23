@@ -854,3 +854,4 @@ UI
 - 🟡 (11:59) Human -> Berserk as ONE transformation: opens on the ascension's anguish (hunch / scream, outfit hair weapons burning as in the ascension) with the fire blood red from the start; blends into the Berserk cast's blade thrust timed so its apex (ignition, red nova, form swap) lands on the burst - straight into the red Berserk form, no skull-knight beat, no ghost nova / cyan eye flare. hold_bz2_2 frames.
 - ✅ (11:58) Launch window centred: tools/centerwin.ps1 (and game/centerwin.ps1 in the builds) waits for the game window and places it 2560x1400 real pixels centred in the primary work area (the old flags misread 125 % scaling -> 3200x1751 off-centre). Dry-run verified on the PC (work area 3840x2100 -> target 640,350).
 - 🟡 (12:00/12:06) Mana globe: much lighter shadowing than health (no extra bottom caustics).
+- 🟡 (12:08) Globe residue streaks follow the sphere: meridian-bowed, sliding down in latitude (both globes). Captures globe_ghost_1.
