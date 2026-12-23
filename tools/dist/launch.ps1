@@ -77,6 +77,8 @@ try {
 } catch { }
 $flags = @("--app=$url", "--user-data-dir=`"$BrowserProfile`"", "--window-size=$W,$H", "--window-position=$X,$Y", '--ignore-gpu-blocklist', '--disable-features=Translate', '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required')
 if ($NoBrowser) { $proc = $null; $exe = $null } elseif ($exe) { $proc = Start-Process -FilePath $exe -ArgumentList $flags -PassThru } else { Start-Process $url; $proc = $null }
+# (11:58) centre the real window on the screen once it is up (centerwin.ps1: real pixels, beats any restored placement)
+if ($exe -and (Test-Path "$PSScriptRoot\centerwin.ps1")) { Start-Process powershell -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSScriptRoot\centerwin.ps1`"") | Out-Null }
 
 # ---- serve until the game window is gone (the profile's browser processes have all exited)
 $lastCheck = [DateTime]::Now; $started = [DateTime]::Now

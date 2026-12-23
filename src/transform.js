@@ -53,6 +53,8 @@ const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
 // timeline (seconds of the action, at the clip's own pacing). BURST is matched to the animation's release beat.
 // timeline in real (game) seconds from the press; BURST lands on the roar's release
 const B0 = realAt(SRC_BURST);
+// the Berserk cast's apex (its transformAt, 0.82 s of clip) in real seconds: 0.55 / 1.35 + 0.27 / 1.3 (moves.js warp)
+const CHAIN_LEAD = 0.55 / 1.35 + 0.27 / 1.3;
 // the outfit and hair burn CONCURRENTLY with the skin searing and tearing (never a naked human phase): at the burst about
 // half the outfit is still on the body, burning, and its remnants burn off over the tearing skin and the revealed bone
 export const TL = { glow: 0.2, ignite: [B0 - 1.3, B0 + 0.55], hair: [B0 - 1.1, B0 + 0.1], heat: [B0 - 1.1, B0], crack: [B0 - 0.55, B0], BURST: B0, tear: 0.5, wetFade: 6,
@@ -214,7 +216,7 @@ export class Ascension {
   start() {
     if (!this.canStart()) return false;
     if (!this.player.startAction(this.player.stance + '/ascend', { blendIn: 0.3 })) return false;
-    this.chainBz = false;
+    this.chainBz = false; this.chainThrust = false;
     this.active = true; this.t = 0; this.burst = false; this.done = false; this.boneStarted = false; this.lastF = { 0: -9, 1: -9, 2: -9 };
     this.input.rumble(0.25, 0.35, 300);
     this.sound();
@@ -261,14 +263,20 @@ export class Ascension {
       this.lights(dt, 0, 0); this.updateEyes(dt); return;
     }
     const a = P.action;
-    if (!a || !/\/ascend$/.test(a.key)) { this.finish(); return; }   // (interrupted - e.g. death)
+    if (!a || !(/\/ascend$/.test(a.key) || (this.chainBz && /\/berserk$/.test(a.key)))) { this.finish(); return; }   // (interrupted - e.g. death; the human -> Berserk chain runs on under the Berserk cast)
     this.t += dt; const t = this.t;   // real (game) time since the press: the effects keep their own pacing through the warp
     // (user 11:42 / 11:46) human -> Berserk in one go (hold with Berserk ready): the ascension's fire turns to blood as it
     // bursts (the ghostflame comes up red, building into the Berserk red), and the moment the bone body has torn free and
     // the blades are forming, the settle is cut short and the Berserk eruption takes over (main.js chains the cast)
+    // (user 11:59) human -> Berserk as ONE transformation: it opens on the ascension's anguish (the hunch, the scream, the
+    // outfit / hair / weapons catching and burning exactly as in the ascension) but the fire is the beast's from the
+    // start (blood red, not ghost cyan), and before the roar it blends into the Berserk cast's triumphant blade thrust
+    // (main.js: onChainThrust), timed so the thrust's apex - the Berserk ignition, its red nova and form swap - lands on
+    // the burst itself: the body tears open straight into the red Berserk form, no skull-knight beat in between.
     if (this.chainBz) {
-      if (this.bz) this.bz.chainRed = 0.35 * ss(TL.BURST - 1.0, TL.BURST + 0.6, t);
-      if (this.done && t >= TL.BURST + 0.7) { this.finish(); return; }
+      if (this.bz) this.bz.chainRed = ss(TL.BURST - 1.3, TL.BURST - 0.5, t);
+      if (!this.chainThrust && t >= TL.BURST - CHAIN_LEAD) { this.chainThrust = true; if (this.onChainThrust) this.onChainThrust(); }
+      if (t >= TL.BURST + 1.75) { this.finish(); return; }
     }
     // ---- fronts
     const pc = ss(TL.ignite[0], TL.ignite[1], t), ph = ss(TL.hair[0], TL.hair[1], t);
@@ -320,7 +328,7 @@ export class Ascension {
           else gp.emit(w, o.clone().multiplyScalar(0.3).add(new THREE.Vector3((Math.random() - 0.5) * 0.3, 0.3 + Math.random() * 0.4, (Math.random() - 0.5) * 0.3)), 1.5 + Math.random() * 1.0, 20, 0.012 + Math.random() * 0.012);   // ash (smouldering)
         }
       }
-      ELEMENT.force = false;   // the bared flesh: ghostflame
+      ELEMENT.force = this.chainBz ? null : false;   // the bared flesh: ghostflame (the human -> Berserk chain: the theme's red)
       if (behind.length) {
         const k = (L === 1 ? 0.6 : 1) * flesh, nG = this.rate('gf' + L, 560 * k, dt), nC = this.rate('ge' + L, 70 * k, dt);   // (PC 15:21: the flesh ghostflame read too sparse next to the orange cloth fire)
         for (let i = 0; i < nG + nC; i++) {
@@ -337,7 +345,7 @@ export class Ascension {
     // over ~1.4 s (fine-point tongues, kind 20.6: ghostflame.js)
     if (t > TL.BURST - 0.05 && t < TL.BURST + 1.6 && this.fx.surf && this.fx.surf.length) {
       const kk = Math.min(1, (t - TL.BURST + 0.05) / 0.1) * Math.max(0, 1 - (t - TL.BURST) / 1.6), q = this._gq || (this._gq = new THREE.Vector3()), vv = this._gv || (this._gv = new THREE.Vector3());
-      ELEMENT.force = false; this.fx.gfBodyBurn = kk;   // the body ribbons + caustic streams (fx.js) rise off the burning body
+      ELEMENT.force = this.chainBz ? null : false; this.fx.gfBodyBurn = kk;   // the body ribbons + caustic streams (fx.js) rise off the burning body
       for (let i = this.rate('gft', 500 * kk, dt); i > 0; i--) {
         const sm = this.fx.surf[(Math.random() * this.fx.surf.length) | 0]; if (!sm.mesh.visible) continue;
         sm.mesh.getVertexPosition(sm.i, q); sm.mesh.localToWorld(q); if (offBody(q)) continue;
@@ -384,7 +392,7 @@ export class Ascension {
     this.lights(dt, fire, this.burst ? Math.exp(-(t - TL.BURST) * 3.2) : 0);
     this.eyeI = ss(TL.glow, TL.BURST, t) * 0.6 + (this.burst ? 0.4 : 0);
     this.updateEyes(dt);
-    if (a.t >= (a.mv.end ?? a.clip.dur) - 0.02) this.finish();
+    if (/\/ascend$/.test(a.key) && a.t >= (a.mv.end ?? a.clip.dur) - 0.02) this.finish();
   }
   // ---- Revert: bone form -> human (hold D-up / V). Not during Berserk (it must burn out / be calmed first).
   canRevert() { const P = this.player, a = P.action; return this.real && !P.human && !this.active && !this.reverting && !(this.bz && this.bz.active) && !!P.clip('ascend', P.stance) && (!a || (a.mv.cancel && a.t >= (a.mv.cancel.attack ?? 9))); }
@@ -508,14 +516,14 @@ export class Ascension {
     else if (this.real && this.char.weaponSys && !this.boneStarted) { this.boneStarted = true; this.char.weaponSys.materialise(0.9); }   // (no human weapons: grow the bone blades now)
     for (const o of this.humanMeshes) o.visible = true;   // the burning human layers stay until their fronts finish
     if (this.char.humanSet) this.char.humanSet.visible = true;   // (human.js shows / hides the whole set as a group)
-    this.eyeBurst = 1.6; this.sizzleT = 0;   // the big flare burst + the sizzle spitting from the sockets (updateEyes)
+    this.eyeBurst = this.chainBz ? 0 : 1.6; this.sizzleT = 0;   // (the chain: no ghost-cyan eye flare - the Berserk ignition carries the beat)   // the big flare burst + the sizzle spitting from the sockets (updateEyes)
     this.fx.addShake(0.3); this.fx.hitstop = Math.max(this.fx.hitstop || 0, 0.05); this.input.rumble(1, 0.8, 420);
     // GHOSTFLAME NOVA (user 13:20): the Berserk nova in the bone form's palette at the culminating impact - the same blade
     // ring / spokes / shockwave / ground burst (frost-rimed instead of scorched), it strikes and pushes what it meets.
     // Same mesh and programs as the Berserk one (compiled at load); its element is stamped ghost at launch.
-    if (this.fx.cx && this.fx.cx.nova) { const tr = THEME.uThemeRed.value, ef = ELEMENT.force; THEME.uThemeRed.value = 0; ELEMENT.force = false;
+    if (!this.chainBz && this.fx.cx && this.fx.cx.nova) { const tr = THEME.uThemeRed.value, ef = ELEMENT.force; THEME.uThemeRed.value = 0; ELEMENT.force = false;
       try { this.fx.cx.nova(this.player.pos.clone().setY(this.player.pos.y + 1.0), this.player); } finally { THEME.uThemeRed.value = tr; ELEMENT.force = ef; } }
-    if (window.GAME && window.GAME.radialBurst) window.GAME.radialBurst(1, 0.65);   // the same screen-edge radial burst / shock ring the Berserk ignition fires with its nova (compiled at load)
+    if (!this.chainBz && window.GAME && window.GAME.radialBurst) window.GAME.radialBurst(1, 0.65);   // (the chain: the Berserk ignition fires its own, on this same beat)   // the same screen-edge radial burst / shock ring the Berserk ignition fires with its nova (compiled at load)
     TR.uTrWet.value = 1;
     // blood hits the floor around the feet: a pool under the body and smears flung outward
     const c = this.player.pos, g = this.world.groundAt(c.x, c.z, c.y + 0.5).y;
@@ -551,6 +559,7 @@ export class Ascension {
   reset() { this.finish(); this.player.human = true; this.setHuman(true); TR.uTrWet.value = 0; TR.uTrFront.value.set(-1, -1, -1, 9); this.eyeBurst = 0; this.eyeI = 0; this.sizzleT = undefined; this.formK = 0; if (this.spirit) this.spirit.formK = 0; }
   finish() {
     if (!this.active) return;
+    if (this.fx) this.fx.gfBodyBurn = 0;   // (user 12:01 bug: a cut-short ascension left the body ribbons burning forever)
     if (this.keepHumanWeapons) { this.keepHumanWeapons = false; if (this.char.weaponSys) this.char.weaponSys.setHuman(false); }
     this.active = false;
     if (this.audio && this.audio.loop) this.audio.loop('trSizzle', 'transform_sizzle', 0, {});

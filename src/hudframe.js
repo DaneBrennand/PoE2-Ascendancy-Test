@@ -587,7 +587,7 @@ void main(){
   // the base, with a broad soft sheen where the light meets the curve
   { vec3 N = normalize(vec3(d.x, -d.y, z + 0.05)), Ld = normalize(vec3(-0.55, 0.6, 0.6));
     float lam = dot(N, Ld);
-    col *= mix(0.3, 1.15, smoothstep(-0.7, 0.85, lam)) * mix(1.0, 0.6, smoothstep(0.15, 1.0, d.y));
+    col *= mix(mix(0.3, 0.58, kind), 1.15, smoothstep(-0.7, 0.85, lam)) * mix(1.0, mix(0.6, 0.9, kind), smoothstep(0.15, 1.0, d.y));   // (12:06) mana: much lighter shadowing than health
     col += mix(hiCol, vec3(1.0), 0.4) * pow(max(lam, 0.0), 10.0) * 0.12; }
   col *= 1.0 + low * (0.28 + 0.28 * sin(t * 6.5));
   // the surface cross-section (10:07): just under the surface a thin oily film rides on the liquid - lighter, marbled
