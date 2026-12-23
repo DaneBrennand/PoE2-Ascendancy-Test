@@ -117,6 +117,16 @@ void main(){
   float a = clamp(inL + ga + spill * 0.25, 0.0, 1.0);
   gl_FragColor = vec4(pc, a);
 }`;
+// (user 14:06) the Berserk meter full / ready: a small anamorphic red lens flare on the end of the bar - a thin
+// horizontal streak through a hot core (additive: premultiplied with alpha 0)
+const FLARE_FRAG = `uniform float uK, uTime; uniform vec2 uC, uAsp; varying vec2 vUv;
+void main(){ vec2 d = (vUv - uC) * uAsp; float ax = abs(d.x), ay = abs(d.y);
+  float shimmer = 0.92 + 0.08 * sin(uTime * 5.3) * sin(uTime * 3.1 + 1.7);
+  float streak = exp(-ay * ay / 9.0) * (exp(-ax / 260.0) * 0.55 + exp(-ax / 70.0) * 0.6);
+  float halo = exp(-dot(d, d) / 900.0) * 0.55;
+  float core = exp(-dot(d, d) / 60.0);
+  vec3 c = vec3(1.0, 0.12, 0.05) * (streak + halo) + vec3(1.0, 0.55, 0.42) * core * 0.9;
+  gl_FragColor = vec4(c * uK * shimmer, 0.0); }`;
 // Berserk light-up of the frame: the gold trim glows red (R = trim, G = its bloom), a red halo around the silhouette (B)
 const RIM_FRAG = `uniform sampler2D map; uniform float uRim, uTime; varying vec2 vUv;
 void main(){ vec3 m = texture2D(map, vUv, -0.4).rgb;
@@ -290,6 +300,8 @@ export class PlayerHUD {
     this.hpBar = bar(256, 351, 1847, 30, [265, 2091], [1.0, 0.42, 0.36], [1.0, 0.82, 0.7], [1.0, 0.15, 0.08], 0.0);
     F.image('front.webp');
     this.rim = F.quad(0, 0, F.W, F.H, F.mat(RIM_FRAG, { map: { value: glow }, uRim: { value: 0 }, uTime: { value: 0 } }));
+    // the ready flare at the end of the Berserk meter (bar end x 2091, centre y 366 in art units)
+    this.flare = F.quad(2091 - 900, 366 - 60, 1160, 120, F.mat(FLARE_FRAG, { uK: { value: 0 }, uTime: { value: 0 }, uC: { value: new THREE.Vector2(900 / 1160, 0.5) }, uAsp: { value: new THREE.Vector2(1160, 120) } }));
     F.overlay(); F.warm();
     // state
     // (user 13:45) the stun bar starts empty (it used to start full and drain)
@@ -360,25 +372,31 @@ export class PlayerHUD {
     if (st.bzReady && !this.wasReady) this.readyFlash = 1;
     this.wasReady = st.bzReady; this.readyFlash = Math.max(0, this.readyFlash - dt * 1.1);
     const pulse = 0.5 + 0.5 * Math.sin(this.t * 2.6);
-    const red = st.bz ? 0.95 + 0.05 * Math.sin(this.t * 7.0) : st.bzReady ? 0.45 + 0.4 * pulse : 0;
+    // (user 14:07) the UI glows red only IN Berserk; ready shows only on the bar (its flare + shimmer)
+    const red = st.bz ? 0.95 + 0.05 * Math.sin(this.t * 7.0) : 0;
     this.redK += (red - this.redK) * Math.min(1, dt * 8);
     B.uFill.value = st.human ? -1 : st.bz ? Math.max(0, st.bzTimer) : st.bzReady ? -1 : Math.min(1, st.bzMeter);   // human form: Ascend is always available (no meter)
     if (st.human) S.du.u.uLit.value = ease(S.du.u.uLit, st.ascending ? 1 : 0.25 + 0.15 * Math.sin(this.t * 2.2), 10);   // a slow cold pulse: the power waiting under the skin
-    B.uRed.value = Math.min(1.4, this.redK + this.readyFlash * 0.8);
+    B.uRed.value = Math.min(1.4, this.redK);
     B.uHold.value = st.revertHold > 0 ? Math.min(1, st.revertHold) : 0;   // hold D-up / V in bone form: Revert to human
     B.uDim.value = 1;
-    const rimTo = st.bz ? 0.9 : st.bzReady ? 0.22 + 0.3 * pulse : 0;
-    this.rim.material.uniforms.uRim.value += (rimTo + this.readyFlash * 0.9 - this.rim.material.uniforms.uRim.value) * Math.min(1, dt * 6);
+    const rimTo = st.bz ? 0.9 : 0;
+    this.rim.material.uniforms.uRim.value += (rimTo - this.rim.material.uniforms.uRim.value) * Math.min(1, dt * 6);
     this.rim.material.uniforms.uTime.value = this.t;
-    this.halo.material.uniforms.uHalo.value += ((st.bz ? 0.7 : st.bzReady ? 0.18 + 0.22 * pulse : 0) + this.readyFlash * 0.6 - this.halo.material.uniforms.uHalo.value) * Math.min(1, dt * 6);
+    this.halo.material.uniforms.uHalo.value += ((st.bz ? 0.7 : 0) - this.halo.material.uniforms.uHalo.value) * Math.min(1, dt * 6);
     // bars: Berserk meter (bottom, red: builds with landed hits, lights up when ready, drains with the timer while
     // active) and stun (top, yellow: builds as you are hit, ebbs away; full = a heavy stun, the bar flashes)
     const bb = this.hpBar.material.uniforms, sb = this.stBar.material.uniforms;
     const bzF = st.bz ? Math.max(0, st.bzTimer) : st.bzReady ? 1 : Math.min(1, st.bzMeter);
     if (bzF < (this.bzGhost ?? 0)) { this.bzGhostT = (this.bzGhostT || 0) + dt; if (this.bzGhostT > 0.5) this.bzGhost = Math.max(bzF, this.bzGhost - dt * 0.9); } else { this.bzGhost = bzF; this.bzGhostT = 0; }
     bb.fill.value = bzF; bb.ghost.value = st.bz ? bzF : this.bzGhost; bb.time.value = this.t;
-    bb.low.value += ((st.bz ? 0.6 : st.bzReady ? 0.35 + 0.35 * pulse : 0) + this.readyFlash - bb.low.value) * Math.min(1, dt * 6);
+    // ready: the full bar shimmers (a gentle pulse; the flare sits on its end)
+    bb.low.value += ((st.bz ? 0.6 : st.bzReady ? 0.2 + 0.25 * pulse : 0) + this.readyFlash * 0.6 - bb.low.value) * Math.min(1, dt * 6);
     bb.low.value = Math.max(bb.low.value, (st.notchFlash || 0) * 1.4);   // a notch knocked off by a hit: the bar flares
+    // the ready flare: shown only while the meter is full and Berserk is waiting (not in Berserk itself), with a burst
+    // the moment it fills
+    { const fu = this.flare.material.uniforms; fu.uTime.value = this.t;
+      fu.uK.value += ((st.bzReady ? 0.8 + 0.2 * pulse : 0) + this.readyFlash * 1.2 - fu.uK.value) * Math.min(1, dt * 7); }
     if (st.stun < (this.stGhost ?? 0)) { this.stGhostT += dt; if (this.stGhostT > 0.35) this.stGhost = Math.max(st.stun, this.stGhost - dt * 0.6); } else { this.stGhost = st.stun; this.stGhostT = 0; }
     sb.fill.value = st.stun; sb.ghost.value = this.stGhost; sb.time.value = this.t; sb.low.value = st.stunFlash * 1.5;
     if (st.stunFlash > 0.9) { this.stGhost = 1; this.stGhostT = -0.3; }   // the moment it fills: the whole bar flashes, then drains

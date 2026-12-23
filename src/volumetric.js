@@ -35,7 +35,7 @@ const MARCH = /* glsl */`
     vec3 ro = uCam, rv = wp.xyz - ro; float tEnd = min(length(rv), uMaxD); vec3 rd = rv / max(length(rv), 1e-4);
     int N = uSteps; float dt = tEnd / float(N); float j = ign(gl_FragCoord.xy + fract(uTime * 7.0) * 61.0);
     vec3 acc = vec3(0.0); float svis = 1.0;
-    float cvis = uSunOn > 0.5 ? cloudShadow(ro + rd * tEnd * 0.5, uSunL) : 1.0;   // (perf) the cloud layer's shadow once per ray (its pattern is kilometres wide)
+    float cvis = 1.0;
     for (int i = 0; i < N; i++) {
       vec3 p = ro + rd * (float(i) + j) * dt;
       // the haze lies on the ground, which is fixed in space (terrace -> staircase -> temple level): never tied to
@@ -61,9 +61,13 @@ const MARCH = /* glsl */`
         if ((i & 1) == 0) {   // (perf) the 8192 shadow map is read every other step (the march is jittered + blurred)
           vec4 sc = uSunMat * vec4(p, 1.0); sc.xyz /= sc.w; svis = 1.0;
           if (sc.x > 0.0 && sc.x < 1.0 && sc.y > 0.0 && sc.y < 1.0 && sc.z < 1.0) svis = step(sc.z - 0.0008, unpackRGBAToDepth(textureLod(tSunShadow, sc.xy, 0.0))); }
-        float vis = svis;
+        // (user 14:01) the cloud breaks too: the cloud shadow every 4th step, so shafts stream down where the
+        // clouds open and fade where they pass over (crepuscular rays)
+        if ((i & 3) == 0) cvis = cloudShadow(p, uSunL);
         float ct = dot(rd, uSunL);
-        L += uSunCol * vis * cvis * (mix(hg(ct, uShaftG), 0.0796, 0.35));
+        // moonlit air reaches well above the ground haze (tall shafts between the columns), not only the floor mist
+        float mdens = uDensity * (0.55 + 0.45 * exp(-hgt * 0.12)) / max(dens, 1e-5);
+        L += uSunCol * svis * cvis * mdens * (mix(hg(ct, uShaftG), 0.0796, 0.45));
       }
       for (int k = 0; k < uNPL; k++) {
         vec3 tl = uPL[k].xyz - p; float dl2 = dot(tl, tl); float R = uPL[k].w;
@@ -92,14 +96,14 @@ const COMP = /* glsl */`
 
 export class VolumetricLightPass extends Pass {
   constructor(camera, depthTexture, { spot, poolLights, sun }) {
-    super(); this.camera = camera; this.spot = spot; this.sun = sun; this.shaft = 0.1; this.poolLights = poolLights; this.needsSwap = true;
+    super(); this.camera = camera; this.spot = spot; this.sun = sun; this.shaft = 2.2;   // (user 14:01) real moonlight god rays (was 0.1: barely visible) this.poolLights = poolLights; this.needsSwap = true;
     this.rtA = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false });
     this.rtB = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false });
     this.U = { tDepth: { value: depthTexture }, tSpotShadow: { value: null }, uInvPV: { value: new THREE.Matrix4() }, uSpotMat: { value: new THREE.Matrix4() }, uCam: { value: new THREE.Vector3() },
       uSpotPos: { value: new THREE.Vector3() }, uSpotDir: { value: new THREE.Vector3() }, uSpotCol: { value: new THREE.Color() }, uSpotCos: { value: 0.8 }, uSpotRange: { value: 18 }, uSpotOn: { value: 1 },
       uPL: { value: Array.from({ length: 6 }, () => new THREE.Vector4()) }, uPLc: { value: Array.from({ length: 6 }, () => new THREE.Color()) }, uNPL: { value: 0 },
       uBeamA: { value: new THREE.Vector3() }, uBeamB: { value: new THREE.Vector3() }, uBeamC: { value: new THREE.Color() }, uBeamR: { value: 0 },
-      ...CLOUD_U, tSunShadow: { value: null }, uSunMat: { value: new THREE.Matrix4() }, uSunL: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color() }, uSunOn: { value: 0 }, uShaftG: { value: 0.6 },
+      ...CLOUD_U, tSunShadow: { value: null }, uSunMat: { value: new THREE.Matrix4() }, uSunL: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color() }, uSunOn: { value: 0 }, uShaftG: { value: 0.72 },
       uDensity: { value: 0.03 }, uFloorY: { value: 0 }, uTerr: { value: new THREE.Vector4(0, 0, 0, 0) }, uTerrZ: { value: new THREE.Vector2(1, 0) }, uTime: { value: 0 }, uMaxD: { value: 50 }, uSteps: { value: 28 } };
     this.march = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: this.U, vertexShader: VS, fragmentShader: MARCH }));
     this.blur = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: { tIn: { value: null }, tDepth: { value: depthTexture }, uDir: { value: new THREE.Vector2() }, uTexel: { value: new THREE.Vector2() }, uNear: { value: 0.1 }, uFar: { value: 600 } }, vertexShader: VS, fragmentShader: BLUR }));

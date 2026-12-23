@@ -206,10 +206,16 @@ const CLOUD_FS = ATMO_GLSL + CLOUD_GLSL + /* glsl */`
       }
     }
     // temporal accumulation: clouds sit at infinity, so the history is found by direction alone
-    if (covered) { gl_FragColor = uHistOK > 0.5 ? texture2D(tHist, vUv) : cur; return; }   // keep the history under the world
+    // (14:01 ghosting fix) a texel the world covers is marked invalid (alpha 2) instead of keeping a stale history:
+    // when a moving character / the boss uncovers it, it starts fresh rather than blending in what was there seconds
+    // ago (that was the ghost trail around objects moving against the sky). The dome skips invalid texels.
+    if (covered) { gl_FragColor = vec4(0.0, 0.0, 0.0, 2.0); return; }
     if (uHistOK > 0.5) {
       vec4 pc = uPrevPV * vec4(rd, 0.0); vec2 puv = pc.xy / pc.w * 0.5 + 0.5;
-      if (pc.w > 0.0 && puv.x > 0.0 && puv.y > 0.0 && puv.x < 1.0 && puv.y < 1.0) { vec4 h = texture2D(tHist, puv); cur = mix(h, cur, 0.12); }
+      if (pc.w > 0.0 && puv.x > 0.0 && puv.y > 0.0 && puv.x < 1.0 && puv.y < 1.0) {
+        // nearest history texel (no bilinear mixing with an invalid neighbour); rejected if it was under the world
+        vec4 h = texelFetch(tHist, ivec2(puv * vec2(textureSize(tHist, 0))), 0);
+        if (h.a < 1.5) cur = mix(h, cur, 0.12); }
     }
     gl_FragColor = cur; }`;
 
@@ -308,7 +314,12 @@ const DOME_FS = ATMO_GLSL + /* glsl */`
       col = mix(col, col * 0.55 + lc, a * 0.8);
     }
     // clouds (screen-space, quarter-res march, sky.js CloudPass)
-    if (uCloudOn > 0.5 && uEnv < 0.5) { vec4 cl = texture2D(tClouds, gl_FragCoord.xy / uRes); vec3 cr = mix(cl.rgb, dot(cl.rgb, vec3(0.2126, 0.7152, 0.0722)) * ramp, uStyle * 0.7); col = col * cl.a + cr; }
+    // (14:01) manual bilinear over the valid cloud texels only (a texel under the world carries alpha 2)
+    if (uCloudOn > 0.5 && uEnv < 0.5) { vec2 cs = vec2(textureSize(tClouds, 0)); vec2 cp = gl_FragCoord.xy / uRes * cs - 0.5;
+      ivec2 c0 = ivec2(floor(cp)); vec2 cf = cp - floor(cp); ivec2 cm = ivec2(cs) - 1; vec4 cl = vec4(0.0); float cw = 0.0;
+      for (int k = 0; k < 4; k++) { ivec2 o = ivec2(k & 1, k >> 1); vec4 t = texelFetch(tClouds, clamp(c0 + o, ivec2(0), cm), 0);
+        float w = (o.x == 1 ? cf.x : 1.0 - cf.x) * (o.y == 1 ? cf.y : 1.0 - cf.y) * step(t.a, 1.5); cl += t * w; cw += w; }
+      cl = cw > 1e-4 ? cl / cw : vec4(0.0, 0.0, 0.0, 1.0); vec3 cr = mix(cl.rgb, dot(cl.rgb, vec3(0.2126, 0.7152, 0.0722)) * ramp, uStyle * 0.7); col = col * cl.a + cr; }
     gl_FragColor = vec4(col, 1.0); }`;
 
 // ---------------------------------------------------------------------------------------------------------------------
