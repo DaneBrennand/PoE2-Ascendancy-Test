@@ -235,6 +235,8 @@ export class GPUParticles {
               c = airS ? vec3(0.62, 0.64, 0.66) * (1.0 - 0.3 * age) * shim : vec3(0.27, 0.25, 0.225) * (1.0 - 0.3 * age);
               a = smoothstep(0.0, airS ? 0.15 : 0.06, age) * (1.0 - smoothstep(airS ? 0.3 : 0.35, 1.0, age)) * (airS ? 0.03 * shim : 0.12);
               stretch = 0.012; size *= airS ? 0.8 + age * 1.4 : 1.0 + age * 1.8;   // soft motes, never stretched into sticks
+              // 4.08: golden holy wind (the Arbiter's vortex, 23:04) - the same soft gusting air, lit gold from within
+              if (fract(kind) > 0.075) { c = mix(vec3(2.0, 1.45, 0.62), vec3(1.25, 0.62, 0.16), smoothstep(0.0, 0.7, age)) * shim; a = smoothstep(0.0, 0.12, age) * (1.0 - smoothstep(0.35, 1.0, age)) * 0.22 * shim; stretch = 0.055; size *= 0.7; }
             }
           } else if (kind < 5.5) { c = vec3(0.0); a = 0.0; stretch = 0.0;
           } else if (kind > 22.5) { // blood mist (the ascension's gore burst): a fine arterial-red spray that billows, darkens and sinks

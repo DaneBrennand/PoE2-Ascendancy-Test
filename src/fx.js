@@ -726,10 +726,30 @@ export class FX {
       target.impacts.hit(target, pos, dir || new THREE.Vector3(0, -1, 0), Math.min(2, 0.6 + dmg * 0.3));
       this.hitstop = Math.max(this.hitstop, 0.045 + dmg * 0.012); this.addShake(0.15 + dmg * 0.08); return;
     }
+    // (22:48) the Arbiter: blade on holy plate and the flesh beneath - hot metal sparks, a spurt of golden holy blood
+    // and a burst of light out of the wound (never the stone dust / grit of the vanilla hit)
+    if (target && target.isBoss) { this.holyWound(pos, dir || new THREE.Vector3(0, -1, 0), Math.min(2, 0.6 + dmg * 0.3)); this.hitstop = Math.max(this.hitstop, 0.05 + dmg * 0.012); this.addShake(0.16 + dmg * 0.08); return; }
     if (player && player.human) { if (target) this.van.hit(pos, dir || new THREE.Vector3(0, -1, 0), Math.min(2, 0.6 + dmg * 0.3), target); }   // vanilla: dust + grit, no energy
     else this.cx.hit(pos, dir || new THREE.Vector3(0, -1, 0), Math.min(2, 0.6 + dmg * 0.3), target);
     this.hitstop = Math.max(this.hitstop, 0.045 + dmg * 0.012);
     this.addShake(0.15 + dmg * 0.08);
+  }
+  holyWound(pos, dir, power) {
+    const gp = this.gp; if (!gp) return;
+    const d = dir.clone().normalize(), out = d.clone().negate(), R = () => Math.random() - 0.5, v = new THREE.Vector3();
+    // the steel's sparks off the plate: ballistic hot metal, sprayed back along the swing and out of the cut
+    for (let i = 0, n = Math.round(46 * power); i < n; i++) {
+      v.copy(Math.random() < 0.6 ? d : out).multiplyScalar(3 + Math.random() * 6).add(new THREE.Vector3(R() * 5, 1 + Math.random() * 4, R() * 5));
+      gp.emit(pos, v, 0.25 + Math.random() * 0.45, 3.25, 0.0016 + Math.random() * 0.0016);
+    }
+    // golden holy blood: thrown spurts (falling sparks of light) + light bleeding out of the wound
+    for (let i = 0, n = Math.round(60 * power); i < n; i++) {
+      v.copy(out).multiplyScalar(1.5 + Math.random() * 4).add(new THREE.Vector3(R() * 3, 0.5 + Math.random() * 3, R() * 3));
+      gp.emit(pos.clone().add(new THREE.Vector3(R() * 0.12, R() * 0.12, R() * 0.12)), v, 0.4 + Math.random() * 0.6, 18, 0.003 + Math.random() * 0.004);
+    }
+    for (let i = 0, n = Math.round(30 * power); i < n; i++) gp.emit(pos, new THREE.Vector3(R() * 2.5, Math.random() * 2.2, R() * 2.5), 0.5 + Math.random() * 0.7, 17, 0.004 + Math.random() * 0.005);
+    gp.flowBurst(pos, Math.round(220 * power), 2.6, 0.45, { radius: 0.06, size: 0.0016, kind: 19, per: 12 });
+    this.flashLight(pos.clone(), 0xffd890, 6 + power * 6, 4, 0.12);
   }
   ring(pos, r0, r1, dur, color, op = 0.9) {
     const m = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));

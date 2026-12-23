@@ -129,8 +129,8 @@ const HG_GLSL = /* glsl */`
         float behind = step(d, fr) * exp(-(fr - d) / (R * 0.07));
         float fill = step(d, fr) * (0.02 + 0.045 * k) * (0.5 + 0.5 * hgF(q * (3.0 / R) + seed - t * 0.4)) * (0.4 + 0.6 * rn);
         float glow = hgGlow(d - Rb, R * 0.022) * 0.45 * ap + hgGlow(d - fr, R * 0.03) * 0.5 * smoothstep(0.0, 0.04, k) + hgGlow(d - R * 0.795, R * 0.02) * 0.15 * revR;
-        float lines = bnd * 1.3 + rings * 0.75 + (tick * 0.8 + rune + bandL * 0.8 + st1.x * 0.85 + st2.x * 0.85 + node + inner * 0.8 + core * 0.8) * wear + front * 1.1;
-        float head = headT + headR * 0.8 + (st1.y + st2.y) * 1.5;
+        float lines = bnd * 1.3 + rings * 0.75 + (tick * 0.8 + bandL * 0.8 + st1.x * 0.85 + st2.x * 0.85 + node + inner * 0.8 + core * 0.8) * wear + front * 1.1;
+        float head = headT + (st1.y + st2.y) * 1.5;
         float hot = 0.6 + 0.4 * k + 0.4 * smoothstep(0.82, 1.0, k);                              // brightens toward the strike
         float pk = post > 0.0 ? exp(-post / 0.05) * (1.0 + 0.6 * exp(-post / 0.025)) : 1.0;     // a last blaze, gone in ~0.15 s (never a white-out)
         vec3 cLine = mix(vec3(1.3, 0.98, 0.56), vec3(1.85, 1.68, 1.36), smoothstep(0.55, 1.0, k) * 0.8 + 0.2 * rn);
@@ -185,7 +185,7 @@ const HG_GLSL = /* glsl */`
         float fill = step(u, uf) * inside * (0.03 + 0.07 * k) * (0.5 + 0.5 * hgF(w.xz * 0.9 + seed - dr * t * 1.5));
         float glow = hgGlow(sd, hw * 0.025) * 0.45 * ap + hgGlow(u - uf, hw * 0.05) * inside * 0.5 * step(0.001, f);
         float flow = 0.55 + 0.75 * smoothstep(0.5, 0.92, hgN(vec2(u * 1.3 - t * 6.0, av * 2.0 + seed)));
-        float lines = bnd * 1.3 + rings * 0.75 + (rune + chev * 0.8) * wear + front * 1.1;
+        float lines = bnd * 1.3 + rings * 0.75 + (chev * 0.8) * wear + front * 1.1;
         float hot = 0.6 + 0.4 * k + 0.4 * smoothstep(0.82, 1.0, k);
         float pkf = post > 0.0 ? exp(-post / 0.05) * (1.0 + 0.6 * exp(-post / 0.025)) : 1.0;
         vec3 cLine = mix(vec3(1.3, 0.98, 0.56), vec3(1.85, 1.68, 1.36), smoothstep(0.55, 1.0, k) * 0.8);
@@ -272,7 +272,7 @@ const HG_GLSL = /* glsl */`
         float cu = (ang + rot + 3.14159) / 6.28318 * 28.0; float gsel = hgH(vec2(floor(cu), 3.0));
         float runes = gsel > 0.4 ? hgLine(fract(cu) - 0.5, 0.07, px * 28.0 / max(d * 6.28318, 0.1)) * step(abs(d - R * 0.79), R * 0.025) : 0.0;
         r.x = max(r.x, pool * on * 0.12);
-        E += (vec3(1.1, 0.62, 0.2) * pool * 0.42 + vec3(1.5, 1.1, 0.55) * (ring + runes * 0.6) * 0.6) * on * B.z;
+        E += (vec3(1.1, 0.62, 0.2) * pool * 0.42 + vec3(1.5, 1.1, 0.55) * ring * 0.6) * on * B.z;
       }
     }
     return r;
@@ -733,7 +733,7 @@ export const BEAM_PALETTES = {
   ice: { core: [1.9, 2.5, 2.6], body: [0.18, 1.35, 1.5], haze: [0.06, 0.55, 0.62], fil: [1.2, 2.3, 2.5], fCore: [2.4, 2.9, 3.0], fHalo: [0.2, 1.25, 1.4], fStreak: [0.45, 1.9, 2.1], light: 0x5ff4ff, vol: [0.32, 0.95, 1.0], kinds: { stream: [21, 21], spark: 21, wisp: 21 } },
 };
 export class DivineBeam {
-  constructor(scene, gp = null, palette = 'holy') {
+  constructor(scene, gp = null, palette = 'holy', lights = true) {
     this.gp = gp; this.palette = null; this.hitK = 1; this.flareK = 1;   // hitK: impact flare/sparks (0 = the beam ends in open air)
     const SEG = 96, pos = [], along = [], side = [], idx = [];
     for (let i = 0; i <= SEG; i++) for (const sd of [-1, 1]) { pos.push(0, 0, 0); along.push(i / SEG); side.push(sd); }
@@ -749,8 +749,10 @@ export class DivineBeam {
       m.frustumCulled = false; m.visible = false; m.renderOrder = 12; m.userData.noVelocity = true; scene.add(m); return { m, U };
     };
     this.src = mkFlare(0); this.hit = mkFlare(1);
-    this.light = new THREE.PointLight(0xffe2b0, 0, 16, 2); scene.add(this.light);
-    this.hitLight = new THREE.PointLight(0xffd090, 0, 10, 2); scene.add(this.hitLight);
+    // (a pooled beam can go without its own lights: fans of beams would each add two point lights to every lit material)
+    const noLight = () => ({ intensity: 0, position: new THREE.Vector3(), color: new THREE.Color() });
+    this.light = lights ? new THREE.PointLight(0xffe2b0, 0, 16, 2) : noLight(); if (lights) scene.add(this.light);
+    this.hitLight = lights ? new THREE.PointLight(0xffd090, 0, 10, 2) : noLight(); if (lights) scene.add(this.hitLight);
     this._d = new THREE.Vector3(); this._p = new THREE.Vector3(); this.acc = 0;
     this.setPalette(palette);
   }

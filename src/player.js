@@ -266,7 +266,9 @@ export class Player {
   tryDodge(moveDir) {
     const d = this.inputDir(moveDir);
     if (this.berserk) return this.tryBzDash(d);
-    if (d && this.lock) { const ang = this.sideAngle(d); if (Math.abs(ang) > 0.8 && Math.abs(ang) < 2.35) return this.startSide('side_', d); }
+    // (22:51) locked on, stick sideways: a real side ROLL - the forward roll taken toward the side (the body turns into
+    // it), the lock pulls the facing back onto the target as the roll comes up (the old strafe-jog dash read as a slide)
+    if (d && this.lock) { const ang = this.sideAngle(d); if (Math.abs(ang) > 0.8 && Math.abs(ang) < 2.35) { const ok = this.startAction('dodge_f', { dir: d, faceDir: true, blendIn: 0.05 }); if (ok && this.action) this.action.sideRoll = true; return ok; } }
     if (!d) return this.startAction('dodge_b', { dir: this.facingVec().negate(), blendIn: 0.06 });
     // locked on and pulling back -> back roll while keeping the target in front
     if (this.lock && d.dot(this.facingVec()) < -0.55) return this.startAction('dodge_b', { dir: d, blendIn: 0.06 });
@@ -612,8 +614,8 @@ export class Player {
         this.vel.add(dv);
       }
       const prevYaw = this.yaw;
-      if (this.lock && !this.sprinting) {
-        this.yaw = dampAngle(this.yaw, Math.atan2(this.lock.pos.x - this.pos.x, this.lock.pos.z - this.pos.z), a2 ? 6 : 10, dt);
+      if (this.lock && !this.sprinting && !(a2 && a2.sideRoll && a2.t < (a2.mv.cancel ? a2.mv.cancel.move : 1.2) - 0.25)) {
+        this.yaw = dampAngle(this.yaw, Math.atan2(this.lock.pos.x - this.pos.x, this.lock.pos.z - this.pos.z), a2 ? (a2.sideRoll ? 9 : 6) : 10, dt);
       } else if (targetVel.lengthSq() > 0.01 && (!a2 || a2.mv.turn)) {
         const sp = Math.hypot(this.vel.x, this.vel.z);
         const turnRate = a2 ? 7 : sp < 0.5 ? 14 : sp < 2 ? 12 : sp < 4.8 ? 11 : 8;

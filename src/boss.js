@@ -162,6 +162,7 @@ export class BossModel {
     // leaps (and the ascended throw slides it 6 m) - the animator's stand-in for the root motion of the dive onto it.
     // That slide becomes his travel (rootDelta, clip space): the boss moves, the spear stays where it landed in the world
     for (const c of Object.values(this.clips)) c._slide = this.spearSlide(c);
+    for (const c of Object.values(this.clips)) c._planted = this.spearPlantedFrames(c);
     this.prevSlide = null;
     // (21:58) the wings: the source files only animate them in some clips (attacks, spellcast, the long combo, dodges,
     // flinches, walk...). In every ascended clip, idle, run, death, the blinks and the triangulates the wing rig has no
@@ -194,6 +195,17 @@ export class BossModel {
     for (let f = 0; f < F; f++) { dy[f] = out[f] - Y[f]; held[f] = Math.abs(WY[f] - Y[f]) < 2.2 ? 1 : 0; }
     return { dy, held };
   }
+  // frames where the spear stands planted in the floor (rotation frozen, height unchanged for 4+ frames, away from him)
+  spearPlantedFrames(c) {
+    const F = c.frames, nj = this.nj, T = c.T, Q = c.Q, iw = this.iwpn, ih = this.ihip; if (iw < 0 || ih < 0) return null;
+    const at = (f, k) => T[(f * nj + iw) * 3 + k], still = new Uint8Array(F), out = new Uint8Array(F); let any = false;
+    for (let f = 1; f < F; f++) { const a = (f * nj + iw) * 4, b = ((f - 1) * nj + iw) * 4;
+      const dq = Math.abs(Q[a] * Q[b] + Q[a + 1] * Q[b + 1] + Q[a + 2] * Q[b + 2] + Q[a + 3] * Q[b + 3]) / Math.sqrt((Q[a] ** 2 + Q[a + 1] ** 2 + Q[a + 2] ** 2 + Q[a + 3] ** 2) * (Q[b] ** 2 + Q[b + 1] ** 2 + Q[b + 2] ** 2 + Q[b + 3] ** 2));
+      still[f] = dq > 0.99999 && Math.abs(at(f, 1) - at(f - 1, 1)) < 0.005 && at(f, 1) < 1.5 && Math.hypot(at(f, 0) - T[(f * nj + ih) * 3], at(f, 2) - T[(f * nj + ih) * 3 + 2]) > 0.8 ? 1 : 0; }
+    for (let f = 0; f < F; f++) { let a = f, b = f; while (a > 0 && still[a]) a--; while (b < F - 1 && still[b + 1]) b++; if (still[f] && b - a >= 4) { out[f] = 1; any = true; } }
+    return any ? out : null;
+  }
+  spearPlanted() { const c = this.cur; if (!c || !c.clip._planted) return false; const f = THREE.MathUtils.clamp(Math.round((c.loop ? c.t % c.clip.dur : c.t) * 30), 0, c.clip.frames - 1); return !!c.clip._planted[f]; }
   spearSlide(c) {
     // planted = the spear's rotation frozen and its height unchanged for 4+ frames, far from his hips; any xz change
     // inside such a run is the slide. A step > 0.5 m in one frame is a blink (the ascended throw): flagged for its FX
@@ -313,9 +325,26 @@ export class BossModel {
   }
   resetPhysics() { if (this.strands) for (const s of this.strands) s.inited = false; }
   // play a clip: crossfades from the current pose
-  play(name, { fade = 0.2, t = 0, rate = 1, loop } = {}) {
+  // (22:48) the body's own heading inside a clip (root x hip, forward), radians - a clip can end turned (the swoop
+  // ends 180 deg round, having dived past you)
+  bodyYaw(name, t) {
+    const c = this.clips[name]; if (!c || this.ihip < 0) return 0;
+    const f = THREE.MathUtils.clamp(Math.round(t * 30), 0, c.frames - 1), Q = c.Q, nj = this.nj, a = (f * nj + this.iroot) * 4, b = (f * nj + this.ihip) * 4;
+    const q = _wq.set(Q[a], Q[a + 1], Q[a + 2], Q[a + 3]).normalize().multiply(_wq2.set(Q[b], Q[b + 1], Q[b + 2], Q[b + 3]).normalize());
+    const v = _wv.set(0, 0, 1).applyQuaternion(q); return Math.atan2(v.x, v.z);
+  }
+  play(name, { fade = 0.2, t = 0, rate = 1, loop, yawFix = 0 } = {}) {
     const c = this.clips[name]; if (!c) { console.warn('no boss clip', name); return null; }
     if (this.cur) { this.P.snap.copy(this.P.out); this.xf = 1; this.xfDur = Math.max(0.01, fade); }
+    // the boss's own yaw was just turned by -yawFix to take over a clip's turned ending: the pose we blend away from
+    // turns the other way about his origin, so nothing moves on screen at the hand-off
+    if (yawFix && this.cur) {
+      const R = _wq.setFromAxisAngle(_wv.set(0, 1, 0), yawFix), sn = this.P.snap, P = this.meta.parents;
+      for (let j = 0; j < this.nj; j++) if (P[j] < 0) {
+        _wq2.fromArray(sn.q, j * 4).premultiply(R).toArray(sn.q, j * 4);
+        _wl.fromArray(sn.t, j * 3).applyQuaternion(R).toArray(sn.t, j * 3);
+      }
+    }
     this.cur = { name, clip: c, t, rate, loop: loop ?? c.loop }; this.prevRoot = null;
     return this.cur;
   }
