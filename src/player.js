@@ -280,7 +280,9 @@ export class Player {
     const T = this.aimT || (this.aimT = { piv: false, rate: 0, w: 0, head: 0, spine: 0, hip: 0 });
     const r = angleDiff(this.yaw, this.aimYaw);
     if (!idle) { T.piv = false; T.rate = 0; this.yaw = dampAngle(this.yaw, this.aimYaw, 10, dt); return; }
-    if (!T.piv && Math.abs(r) > 1.75) T.piv = true;   // (01:03) only once the hips have joined in
+    // (01:19) a pivot only starts once the body has settled from walking (the head / chest / hips can already look)
+    T.still = this.speed < 0.06 && (this.gaitSp ?? 0) < 0.12 ? (T.still || 0) + dt : 0;
+    if (!T.piv && Math.abs(r) > 1.75 && T.still > 0.12) T.piv = true;   // (01:03) only once the hips have joined in
     let want = 0;
     if (T.piv) { want = Math.sign(r) * Math.min(6.2, Math.abs(r) * 8 + 0.8); if (Math.abs(r) < 0.05) T.piv = false; }
     const acc = 42 * dt; T.rate += Math.max(-acc, Math.min(acc, want - T.rate));
@@ -661,7 +663,10 @@ export class Player {
       targetVel.copy(moveDir).normalize().multiplyScalar(maxSpeed * analog);
     }
     const curSpeed = Math.hypot(this.vel.x, this.vel.z);
-    const freeFacing = !(this.lock || this.aimOn) || this.sprinting;
+    // (01:19) cursor mode coming out of a sprint: faster than the strafe gaits it still faces where it is going (and
+    // brakes with the normal run stop); it turns to the cursor once it has slowed or settled - never swung round mid-slide
+    this.aimCoast = this.aimOn && !this.sprinting && curSpeed > 3.4 && (this.aimCoast || this.time - this.lastSprintEnd < 0.1);
+    const freeFacing = !(this.lock || this.aimOn) || this.sprinting || this.aimCoast;
     if (!this.action && freeFacing && curSpeed > 3.4) {
       const tSpeed = targetVel.length();
       if (tSpeed < 0.3) { this.startAction(curSpeed > 5.4 ? 'stop' : 'stop_run', { dir: this.vel.clone().normalize() }); this.action.stopSpeed = curSpeed; }
@@ -688,7 +693,7 @@ export class Player {
         this.vel.add(dv);
       }
       const prevYaw = this.yaw;
-      if (this.aimOn && !this.lock && !this.sprinting && !a2) this.aimTurn(dt, targetVel.lengthSq() < 0.01 && curSpeed < 0.6);   // cursor mode: see aimTurn
+      if (this.aimOn && !this.lock && !this.sprinting && !this.aimCoast && !a2) this.aimTurn(dt, targetVel.lengthSq() < 0.01 && curSpeed < 0.6);   // cursor mode: see aimTurn
       else if (this.lock && !this.sprinting && !(a2 && a2.sideRoll && a2.t < (a2.mv.cancel ? a2.mv.cancel.move : 1.2) - 0.25)) {
         this.yaw = dampAngle(this.yaw, Math.atan2(this.lock.pos.x - this.pos.x, this.lock.pos.z - this.pos.z), a2 ? (a2.sideRoll ? 9 : 6) : 10, dt);
       } else if (targetVel.lengthSq() > 0.01 && (!a2 || a2.mv.turn)) {
@@ -1061,9 +1066,12 @@ export class Player {
     // the gait blend follows a smoothed speed: slowing down finishes the current step rather than snapping to idle
     this.gaitSp = damp(this.gaitSp ?? rawSp, rawSp, rawSp < (this.gaitSp ?? 0) ? 3.5 : 9, dt);
     if ((this.prevGaitSp ?? 0) > 0.35 && this.gaitSp <= 0.35 && !this.action) this.snapshot(0.35);   // coming to rest: crossfade
+    // (01:19) setting off into a strafe / backpedal: its clips carry the hips turned to the side, which the gait blend reached
+    // in ~4 frames (25 deg a frame) - eased in over 0.2 s instead
+    else if ((this.prevGaitSp ?? 0) <= 0.03 && this.gaitSp > 0.03 && !this.action && (this.lock || this.aimOn) && !this.sprinting) this.snapshot(0.2);
     this.prevGaitSp = this.gaitSp;
     const S = this.stance; const sp = this.gaitSp;
-    const strafe = ((this.lock || this.aimOn) && !this.sprinting) || legsMove || !!this.locoYawOff;   // (cursor mode walks / strafes like lock-on)   // attacking / stance: legs step in any direction relative to the hips
+    const strafe = ((this.lock || this.aimOn) && !this.sprinting && !this.aimCoast) || legsMove || !!this.locoYawOff;   // (cursor mode walks / strafes like lock-on)   // attacking / stance: legs step in any direction relative to the hips
     const acc = this.acc; acc.begin();
     // local velocity direction (character space, or pelvis space in Ready Stance)
     const lv = this.tmpv[0].copy(legsMove ? this.locoVel : this.vel).setY(0).applyAxisAngle(UP, -this.yaw - (this.locoYawOff || 0));
@@ -1083,7 +1091,12 @@ export class Player {
     // directional weights for strafe sets
     let dirW = null;
     if (strafe) {
-      const ang = Math.atan2(lv.x, lv.z); // 0=fwd, +90=left(+x)
+      // 0=fwd, +90=left(+x). (01:19) Below 0.15 m/s the travel direction is noise - and at a dead stop atan2(0, 0) read
+      // as 'forward': a strafe / backpedal coming to rest swapped its fading side / back clip for the forward one in a
+      // single frame (the hips snapped ~60 deg). The last real direction is held instead.
+      const lvL = Math.hypot(lv.x, lv.z);
+      if (lvL > 0.15 || this.strafeAng === undefined) this.strafeAng = lvL > 1e-4 ? Math.atan2(lv.x, lv.z) : (this.strafeAng ?? 0);
+      const ang = this.strafeAng;
       const clipDirs = DIRS.map((d) => { const c = this.clip('walk_' + d); return Math.atan2(c.loco.dir[0], c.loco.dir[1]); });
       dirW = DIRS.map(() => 0);
       // find bracketing pair
