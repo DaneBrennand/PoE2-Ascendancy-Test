@@ -552,7 +552,7 @@ void main(){
       float core = exp(-dot(lc, lc) * 2.4);
       vec3 Sn = Si * 1.3 + vec3(0.0, t * 0.02, seed);
       float dk = smoothstep(0.35, 0.85, snoise3(Sn) * 0.5 + 0.5);
-      col *= mix(0.5, 1.0, lim) * (1.0 - 0.28 * dk * inner);
+      col *= mix(0.7, 1.0, lim) * (1.0 - 0.28 * dk * inner);
       col += base * core * 0.38 * smoothstep(0.0, 0.05, depth);
       col += mix(base, hiCol, 0.5) * pow(1.0 - z, 4.0) * 0.35 * smoothstep(-0.2, 0.6, -d.x - d.y * 0.6 + 0.2); }
     // fine plasma specks catching the light
@@ -583,6 +583,12 @@ void main(){
   col += base * exp(-r * r * 2.6) * 0.45;                                  // light scattered out of the core
   col += hiCol * (vein * 0.5 + caus * 0.38 * (0.45 + 0.55 * under) + under * 0.2 + mote * 0.55);
   col += hiCol * pow(1.0 - z, 3.0) * 0.3;                                  // the curved wall's fresnel rim
+  // (user 11:51) spherical shading over the whole ball: lit from the top left, shadowed to the bottom right, darker at
+  // the base, with a broad soft sheen where the light meets the curve
+  { vec3 N = normalize(vec3(d.x, -d.y, z + 0.05)), Ld = normalize(vec3(-0.55, 0.6, 0.6));
+    float lam = dot(N, Ld);
+    col *= mix(0.3, 1.15, smoothstep(-0.7, 0.85, lam)) * mix(1.0, 0.6, smoothstep(0.15, 1.0, d.y));
+    col += mix(hiCol, vec3(1.0), 0.4) * pow(max(lam, 0.0), 10.0) * 0.12; }
   col *= 1.0 + low * (0.28 + 0.28 * sin(t * 6.5));
   // the surface cross-section (10:07): just under the surface a thin oily film rides on the liquid - lighter, marbled
   // streaks drawn out along the surface with a faint thin-film sheen - parted from the body by a fine dark line

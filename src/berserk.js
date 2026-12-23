@@ -395,6 +395,7 @@ export class Berserk {
     // pulse and the inflowing streams are red from the first moment of the cast)
     { const a = player.action; if (a && /\/berserk$/.test(a.key) && a.mv.transformAt) THEME.uThemeRed.value = Math.max(THEME.uThemeRed.value, 0.35 * THREE.MathUtils.smoothstep(a.t, a.mv.transformAt * 0.55, a.mv.transformAt)); }   // a red undertone builds into the thrust; full red lands with the transform
     if (this.active) { this.pauseT = Math.max(0, this.pauseT - dt); this.slowT = Math.max(0, (this.slowT || 0) - dt); this.timer = Math.max(0, this.timer - dt * (this.pauseT > 0 ? 0 : this.slowT > 0 ? 0.4 : 1)); }   // a notch a second; (10:50) a landed hit pauses it, a whiff slows it; stop attacking and it runs down
+    if (this.chainRed > 0) { THEME.uThemeRed.value = Math.max(THEME.uThemeRed.value, this.chainRed); if (this.active) this.chainRed = 0; }   // (11:46) human -> Berserk: the red builds through the ascension
     this.notchFlash = Math.max(0, (this.notchFlash || 0) - dt * 3);
     // the "Berserk is ready" flash: a one-shot envelope, 65 ms attack, ~0.6 s decay
     this.flashT += dt; const ft = this.flashT;
