@@ -427,6 +427,23 @@ float wcaus(vec2 uv, float t){
     c += 1.0 / length(vec2(p.x / (sin(i.x + tt) / 0.005), p.y / (cos(i.y + tt) / 0.005))); }
   c /= 5.0; c = 1.17 - pow(c, 1.4); return pow(abs(c), 8.0);
 }
+vec2 hash22(vec2 p){ vec3 a = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); a += dot(a, a.yzx + 33.33); return fract((a.xx + a.yz) * a.zy); }
+// (11:10) pool-style caustics: the light network of a moving cell pattern - bright where neighbouring cells meet, so it
+// forks into a web of fine branching filaments; warped so the strands curve, and two layers at different scales and
+// speeds laid together so the junctions flare and the web shimmers as they slide over each other
+float vlayer(vec2 p, float t){
+  vec2 i = floor(p), f = p - i; float f1 = 8.0, f2 = 8.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec2 g = vec2(float(x), float(y)), o = hash22(i + g); o = 0.5 + 0.42 * sin(t * (0.6 + 0.5 * o) + 6.2832 * o);
+    float d = length(g + o - f); if (d < f1) { f2 = f1; f1 = d; } else if (d < f2) f2 = d;
+  }
+  return exp(-(f2 - f1) * 14.0);
+}
+float vcaus(vec2 p, float t){
+  p += 0.35 * vec2(snoise(p * 0.45 + vec2(t * 0.07, 0.0)), snoise(p * 0.45 + vec2(5.2, -t * 0.06)));
+  float a = vlayer(p, t), b = vlayer(mat2(0.8, -0.6, 0.6, 0.8) * p * 1.6 + 3.7, t * 1.3);
+  return a * 0.75 + b * 0.45 + a * b * 1.6;
+}
 // particles suspended in the liquid: jittered 3D cells around a point of a turning sphere (S, unit), each cell maybe
 // holding one particle that bobs on its own; returns (disc coverage, its rim, a per-particle random, the nearest
 // particle's centre-distance 0..1)
@@ -494,25 +511,27 @@ void main(){
   float tend = smoothstep(0.25, 0.75, snoise3(Si * 1.5 + vec3(seed, -t * 0.03, 0.0)) * 0.5 + 0.5);       // dark folds deeper in
   float vein = pow(1.0 - abs(snoise3(So * 2.0 + vec3(t * 0.05, 0.0, seed))), 9.0) * smoothstep(0.45, 0.8, dens);
   float isHp = 1.0 - kind;
-  vein *= kind;                                                              // (11:00) health: no traced veins
-  float body = mix(0.42, 1.08, smoothstep(0.0, 0.65, z)) * (1.0 - 0.38 * tend * inner) * mix(0.7 + 0.55 * dens, 0.86 + 0.22 * dens, isHp);
+  vein = 0.0;                                                                // (11:00 / 11:10) no traced vein lines in either globe
+  float body = mix(0.42, 1.08, smoothstep(0.0, 0.65, z)) * (1.0 - 0.38 * tend * inner) * (0.86 + 0.22 * dens);   // soft billows only
   float under = exp(-max(depth, 0.0) * 4.5);
   float c1 = 1.0 - abs(snoise3(So * 2.6 + vec3(0.0, t * 0.12, 1.0)));
   float c2 = 1.0 - abs(snoise3(So * 4.1 - vec3(t * 0.1, 0.0, 3.0)));
-  float caus = (pow(c1, 5.0) * 0.5 + pow(c2, 6.0) * 0.32) * smoothstep(0.35, 0.75, dens) * kind;
+  float caus = (pow(c1, 5.0) * 0.5 + pow(c2, 6.0) * 0.32) * smoothstep(0.35, 0.75, dens) * 0.0;   // (11:10) the old noise-ridge caustics are gone from both
   // (11:00) health: detailed caustics - light from above refracted through the surface into a fine filament web that
   // rides the turning sphere (two webs at different depths, the deeper one finer and dimmer)
   float wc = 0.0, wc2 = 0.0;
-  if (isHp > 0.5) {
-    wc = wcaus(So.xy * 5.5 + So.z * 1.2 + seed * 3.0, t * 0.22 + 23.0);
-    wc2 = wcaus(Si.xy * 9.0 - Si.z * 1.0 + seed * 7.0, t * 0.17 + 51.0);
+  {
+    wc = vcaus(So.xy * 4.2 + So.z * 0.9 + seed * 3.0, t * 0.5 + 23.0);
+    wc2 = vcaus(Si.xy * 6.5 - Si.z * 0.7 + seed * 7.0, t * 0.4 + 51.0);
   }
   // fine motes riding the turning sphere, drifting up
   float mote = smoothstep(0.88, 0.98, snoise3(So * 11.0 + vec3(0.0, -t * 0.35, seed * 3.0))) * smoothstep(0.0, 0.25, depth) * z;
   vec3 col = base * body;
-  if (isHp > 0.5) {
+  {
     float lit = (0.35 + 0.65 * under) * (0.55 + 0.45 * smoothstep(-0.2, 0.7, -d.y + 0.3)) * smoothstep(0.0, 0.5, z);
-    col += mix(hiCol, vec3(1.0, 0.78, 0.7), 0.35) * (min(wc, 1.6) * 1.4 + min(wc2, 1.6) * 0.6) * lit;
+    col += mix(hiCol, isHp > 0.5 ? vec3(1.0, 0.78, 0.7) : vec3(0.75, 0.95, 1.0), 0.35) * (min(wc, 2.0) * 0.55 + min(wc2, 2.0) * 0.2) * lit;
+  }
+  if (isHp > 0.5) {
     // blood cells drifting in the plasma at three depths: deep-red discs with a lit rim and the pale dished centre of a
     // red cell; the deeper layers smaller, softer and dimmer (seen through more blood)
     for (int L = 0; L < 3; L++) {
