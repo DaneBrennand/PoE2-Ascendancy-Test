@@ -737,7 +737,7 @@ function frame(now) {
   const PH = photo.on; let gdt = 0;   // photo mode: the whole game is frozen, only the free camera moves
   // camera button: TAP switches third-person / isometric; HOLD (0.35 s) in isometric toggles the close zoom (keyboard and pad; R3 stays lock-on)
   if (!PH && input.holdTime('camMode') > 0.35 && !rig._camHoldUsed) { rig._camHoldUsed = true; if (rig.mode === 'iso') { rig.toggleIsoZoom(); hud.toast(rig.isoZoom ? 'Camera: close' : 'Camera: wide'); } }
-  if (!PH && input.released('camMode')) { if (!rig._camHoldUsed) { const m = rig.toggleMode(); hud.toast(m === 'iso' ? 'Isometric camera' : 'Third-person camera'); } rig._camHoldUsed = false; }
+  if (!PH && input.released('camMode')) { if (!rig._camHoldUsed) { const m = rig.toggleMode(); hud.notice(m === 'iso' ? 'Isometric camera' : 'Third-person camera'); } rig._camHoldUsed = false; }
   if (!PH && input.pressed('mblur')) { mblur.enabled = !mblur.enabled; hud.toast(mblur.enabled ? 'Motion blur on' : 'Motion blur off'); }
   if (!PH && input.pressed('slow')) { slow = slow === 1 ? 0.25 : 1; hud.toast(slow < 1 ? 'Slow motion' : 'Normal speed'); }
   const canStart = () => !player.action || (player.action.mv.cancel && player.action.t >= (player.action.mv.cancel.attack ?? 9));
@@ -804,6 +804,7 @@ function frame(now) {
   weapons.update(gdt);
   deathDrop.update(gdt);
   world.update(gdt);
+  fx.shakeMul = player.berserk ? 0.75 : 1;   // (user 17:08) Berserk shake at 75 %
   fx.update(gdt, player, weapons);
   spirit.update(gdt, player); bz.update(gdt, player);
   bladeFire.update(gdt, player, bz);

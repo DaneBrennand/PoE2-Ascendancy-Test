@@ -33,8 +33,11 @@ export class HUD {
   }
   get pr() { return this.prParam || devicePixelRatio || 1; }
   // quiet notices above the bar (the game's own effects carry the big moments)
-  toast(msg, t = 1.6) {
-    const e = this.el('toast'); e.innerHTML = msg;
+  // (user 17:00) no text pops up in game ('Greatsword only', camera / mode notices...): toasts are switched off
+  toast(msg, t = 1.6) { }
+  // (user 17:09) the camera-mode notice stays (the only one), shown higher - clear of the HUD
+  notice(msg, t = 1.6) {
+    const e = this.el('toast'); e.innerHTML = msg; e.style.bottom = '30vh';
     e.style.opacity = 1; this.toastT = t;
   }
   keymapHTML(dev, stance) {

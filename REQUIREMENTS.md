@@ -977,3 +977,8 @@ warm launches were already ~4 s (the browser keeps the compiled shaders) and are
 - 🟡 (16:32) Cut-away rebuilt as ONE smooth, large, round mask around the player on screen (stretched downward toward the camera, gently wobbling rim): everything on the camera's side inside it is cut low (1.6 m over the player's ground), rising smoothly to the rim; beside / behind fades out over depth. No per-object decisions (no pops, no fast drops, no hard fall-off at walls); insides black & unlit; no cap mesh (183 programs, 0 new). Verified occ_yard_2 / occ_iso_12 / occ_arena_4.
 - 🟡 (16:32) Entering the isometric camera keeps your current heading (only pitch / distance ease in).
 - 🟡 (16:32) New health / mana globe front art (HUD_HP_Front / HUD_MP_Front -> globe_hp_front.webp / globe_mp_front.webp, lossless).
+- 🟡 (16:56-17:06) Cut-away as the user's Unreal demo: WORLD space, by how near stone physically is to the camera, culling DOWNWARD. x = metres nearer the camera than the player; r = metres off the camera->player line. The cut height lowers from the top down from x0 = 0.6 + 0.6 r to flat ~1.6 m over the player's ground 1.5 m later (beside the player: never). Continuous, gently noisy, black insides. Verified occ_sweep_3: pillars between camera and player cut, player visible, beside whole.
+- 🟡 (17:00) No pop-up text in game (toasts off); (17:09) except the camera-mode notice, shown higher (30 vh) clear of the HUD.
+- 🟡 (17:02) The beam (lance) pierces: runs on to the wall and strikes every foe along it once per cast.
+- 🟡 (17:03) Ready Stance -> R1 dash locked on: travel measured once at the dash start (was re-measured every frame - it crawled and stopped short, the strike missed); ends ~1 m from the target in range.
+- 🟡 (17:08) Berserk: screen shake at 75 %.

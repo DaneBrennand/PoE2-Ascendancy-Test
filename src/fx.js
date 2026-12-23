@@ -692,7 +692,8 @@ export class FX {
       this.parts.emit(this.tmp.set(p.x + Math.cos(a) * r, p.y + 0.1 + Math.random() * 0.7, p.z + Math.sin(a) * r), new THREE.Vector3((Math.random() - 0.5) * 0.2, 0.25 + Math.random() * 0.4, (Math.random() - 0.5) * 0.2), 1.2 + Math.random(), 0.035, new THREE.Color(2.2, 0.5, 0.1), { gravity: -0.02 });
     }
   }
-  addShake(a) { this.shake = Math.min(1.6, this.shake + a); }
+  // (user 17:08) in Berserk the shake is 75 % of its usual strength (spamming attacks stacked it up too much)
+  addShake(a) { this.shake = Math.min(1.6 * (this.shakeMul ?? 1), this.shake + a * (this.shakeMul ?? 1)); }
   flashLight(pos, color, intensity, dist, dur) {
     let L = this.lights[0]; for (const l of this.lights) if (l.light.intensity < L.light.intensity) L = l;   // reuse the dimmest
     themeColor(color, L.light.color, this.gp ? this.gp.forceRed : null); L.light.distance = dist;   // lights follow the element of whatever made them

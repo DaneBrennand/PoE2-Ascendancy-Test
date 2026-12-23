@@ -212,32 +212,39 @@ export class LungeBeam {
     this.from.copy(this.aim);
     // reach: unlimited in open air; the lance stops where it actually meets solid geometry (wall, column, rising
     // stairs/ground) or the first foe in its path
-    let L = REACH, struck = null, wall = false;
+    let L = REACH, wall = false;
     { const p = this._p, W = player.world;
       for (let s = 0.4; s < REACH; s += 0.25) { p.copy(this.from).addScaledVector(this.dir, s);
         if (W.hitSolid(p) || W.groundAt(p.x, p.z, p.y + 0.05).y > p.y) {   // refine the surface crossing (the lance must end ON it)
           let lo = s - 0.25, hi = s; for (let k = 0; k < 6; k++) { const m = (lo + hi) / 2; p.copy(this.from).addScaledVector(this.dir, m); if (W.hitSolid(p) || W.groundAt(p.x, p.z, p.y + 0.05).y > p.y) hi = m; else lo = m; }
           L = hi; wall = true; break; } } }
+    // (user 17:02) the lance PIERCES: it runs on to the wall / ground and strikes every foe along its path (each once
+    // per cast), not just the first one it meets
+    const struckAll = this._struck || (this._struck = []); struckAll.length = 0; let first = null, firstAlong = 1e9;
     for (const d of player.world.dummies) {
       if (d.dead || (d.group && !d.group.visible)) continue;
       const q = this._q.copy(d.pos).sub(this.from); const along = q.x * this.dir.x + q.z * this.dir.z;
       if (along < 0 || along > L + 0.6) continue;
       const lat = Math.hypot(q.x - this.dir.x * along, q.z - this.dir.z * along), r = (d.radius || 0.5) + (d.extra || 0) * 0.5;
-      if (lat < r + RADIUS && Math.abs(q.y + (d.extraH || 0.8) - 0.8) < 2.4) { L = Math.max(0.6, along - r * 0.6); struck = d; wall = false; }
+      if (lat < r + RADIUS && Math.abs(q.y + (d.extraH || 0.8) - 0.8) < 2.4) { struckAll.push(d); if (along < firstAlong) { firstAlong = along; first = d; } }
     }
+    const struck = first;
     this.to.copy(this.from).addScaledVector(this.dir, L);
-    const impact = struck || wall;
+    const impact = !!struck || wall;
     // the lance lies back along the blade (fading in toward the tip) and shoots out from the tip over LAUNCH s
     this.grow = Math.min(1, (this.grow ?? 1) + dt / LAUNCH); const grown = this.grow >= 1;
     const back = this.bladeLen(player) * 0.85, start = this._s.copy(this.from).addScaledVector(this.dir, -back);
-    this.beam.set(start, this.to, this.I * 0.95, time, { hit: impact && grown ? 1 : 0, open: !impact, back, grow: this.grow });
-    if (struck && grown && this.I > 0.5 && this.act && !this.hit.has(struck)) {
-      this.hit.add(struck); player.world.hitTarget(struck, DMG, this.to.clone(), 'beam', player);
-      struck.flash = 1.4; player.fx.hitstop = Math.max(player.fx.hitstop, 0.05); player.input.rumble(0.8, 1, 180);
+    this.beam.set(start, this.to, this.I * 0.95, time, { hit: wall && grown ? 1 : 0, open: !wall, back, grow: this.grow });
+    if (grown && this.I > 0.5 && this.act) for (const d of struckAll) {
+      if (this.hit.has(d)) continue;
+      const along = this._q.copy(d.pos).sub(this.from), a = along.x * this.dir.x + along.z * this.dir.z;
+      const hp = this.from.clone().addScaledVector(this.dir, a);   // where the lance passes through this foe
+      this.hit.add(d); player.world.hitTarget(d, DMG, hp, 'beam', player);
+      d.flash = 1.4; player.fx.hitstop = Math.max(player.fx.hitstop, 0.05); player.input.rumble(0.8, 1, 180);
     }
-    // the detonation: once per cast, where the lance first strikes something
-    if (impact && grown && this.I > 0.5 && !this.blasted) { this.blasted = true; this.detonate(player, this.to.clone(), struck); }
-    this.stream(dt, L, impact);
+    // the detonation: once per cast - on the first foe it pierces (at the point it passes through), else where it meets the wall
+    if (impact && grown && this.I > 0.5 && !this.blasted) { this.blasted = true; this.detonate(player, struck ? this.from.clone().addScaledVector(this.dir, firstAlong) : this.to.clone(), struck); }
+    this.stream(dt, L, wall);   // (the end splash: where the lance actually ends - it pierces foes)
     if (!this.bz) {   // GHOSTFLAME: six flame ribbons running down the lance (each spine point travels from the hands along the axis and
       // respawns), spiralling round it; + the dense caustic stream layer along it (distance LOD)
       const d = this.dir, Lv = Math.min(L, 30), e1 = this._ge1 || (this._ge1 = new THREE.Vector3()), e2 = this._ge2 || (this._ge2 = new THREE.Vector3());

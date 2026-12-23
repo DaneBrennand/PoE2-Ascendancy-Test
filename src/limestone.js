@@ -245,35 +245,35 @@ const SPEC_AA = /* glsl */`
 // isometric camera (OCC.uOccK). The same height-field test runs in the depth / normal prepasses (character.js
 // cutoutVariant). Shadows are untouched (the moon still sees whole pillars). Pieces with no registered shape (arena
 // arches) show their back faces as a flat cut face instead.
-// (user 16:32) ONE smooth, large, round mask around the player as the camera sees it - stretched downward on screen
-// (toward the camera, where the obstructions are), its edge wobbling gently with noise. Everything that stands on the
-// camera's side of the player inside it is cut low (~1.6 m over the player's ground); the cut rises smoothly toward the
-// mask's rim (no per-object decisions, so nothing pops or drops fast). Beside / behind the player fades out over a few
-// metres of depth. The insides of the cut stone are black and unlit; the stone darkens downward from the cut.
-export const OCC = { uOccCam: { value: new THREE.Vector3() }, uOccTgt: { value: new THREE.Vector3() }, uOccK: { value: 0 }, uOccT: { value: 0 },
-  uOccVP: { value: new THREE.Matrix4() }, uOccPS: { value: new THREE.Vector2() }, uOccAsp: { value: 1 } };
-export const OCC_H = 1.6;              // the cut over the player's ground at the mask's centre (m)
-export const OCC_R0 = 0.30, OCC_R1 = 0.95, OCC_DOWN = 0.55, OCC_RISE = 18.0;   // mask: full cut inside R0, rising to +18 m by R1 (screen half-heights); downward stretch
+// (user 16:56 / 16:57) the cut-away, like the user's Unreal demo: in WORLD space, by how near a point physically is to
+// the camera, and it culls DOWNWARD. x = how much nearer the camera (horizontally) a point is than the player. The cut
+// is a height: everything 4 m+ nearer the camera than the player is cut flat at ~1.6 m over the player's ground; from
+// level with the player toward the camera the cut lowers smoothly from the top down (a pillar coming between the camera
+// and the player is eaten downward as it nears the camera); level with / beyond the player nothing is touched.
+// Continuous in space (no per-object decisions, no pops), gently noisy. The insides of cut stone are black and
+// unlit; the stone darkens downward from the cut. Ground-following target (a jump never moves it).
+export const OCC = { uOccCam: { value: new THREE.Vector3() }, uOccTgt: { value: new THREE.Vector3() }, uOccK: { value: 0 }, uOccT: { value: 0 } };
+export const OCC_H = 1.6;
 export const OCC_GLSL = /* glsl */`
-  uniform vec3 uOccCam, uOccTgt; uniform float uOccK, uOccT, uOccAsp; uniform mat4 uOccVP; uniform vec2 uOccPS;
+  uniform vec3 uOccCam, uOccTgt; uniform float uOccK, uOccT;
   float occH2(vec2 p){ p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
   float occN2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(occH2(i), occH2(i + vec2(1, 0)), f.x), mix(occH2(i + vec2(0, 1)), occH2(i + vec2(1, 1)), f.x), f.y); }
-  // the point's distance from the player on screen: round (aspect-corrected), stretched downward, the rim wobbling
-  float occR(vec3 p){
-    vec4 c = uOccVP * vec4(p, 1.0); vec2 q = c.xy / max(c.w, 1e-3) - uOccPS; q.x *= uOccAsp; if (q.y < 0.0) q.y *= ${OCC_DOWN.toFixed(2)};
-    return length(q) + (occN2(p.xz * 0.45 + vec2(uOccT * 0.05, -uOccT * 0.04)) - 0.5) * 0.08 + (occN2(p.xz * 1.3 + vec2(3.1, uOccT * 0.03)) - 0.5) * 0.03; }
-  float occHeightAt(vec3 p){
-    vec2 d = uOccTgt.xz - uOccCam.xz; float L = max(length(d), 1e-3), along = dot(p.xz - uOccCam.xz, d) / L;
-    float front = smoothstep(-1.0, 1.5, L - along);   // camera side of the player; beside / behind fades out
-    float m = smoothstep(${OCC_R0.toFixed(2)}, ${OCC_R1.toFixed(2)}, occR(p));
-    return uOccTgt.y + ${OCC_H.toFixed(2)} + ${OCC_RISE.toFixed(1)} * m * sqrt(m) + (1.0 - front) * 30.0 + (1.0 - uOccK) * 60.0; }
-  // signed height above the cut (> 0: removed). occIn: the insides (back faces) draw - always while the cut is on
+  float occHeightAt(vec3 P){
+    vec2 d = uOccTgt.xz - uOccCam.xz; float L = max(length(d), 1e-3); vec2 u = d / L, q = P.xz - uOccCam.xz;
+    float x = L - length(q);                        // metres nearer the camera than the player
+    float r = abs(q.x * u.y - q.y * u.x);           // metres off the camera -> player line (to the side)
+    // (user 16:58) only what obstructs: on the line the cut starts 0.6 m in front of the player, off to the side it
+    // starts further toward the camera (+0.6 m per metre aside: a pillar beside the player is never touched); full
+    // (flat ~1.6 m) 1.5 m later - a pillar on the line 2-3 m in front is cut away (it hid the player completely)
+    float x0 = 0.6 + 0.6 * r, k = smoothstep(x0, x0 + 1.5, x);
+    float n = (occN2(P.xz * 0.35 + vec2(uOccT * 0.05, -uOccT * 0.04)) - 0.5) * 0.7 + (occN2(P.xz * 1.1 + vec2(3.1, 1.7)) - 0.5) * 0.25;
+    return uOccTgt.y + ${OCC_H.toFixed(2)} + n + 28.0 * (1.0 - k) + (1.0 - uOccK) * 60.0; }
+  // signed height above the cut (> 0: removed). occIn: the insides (back faces) draw while the cut is on
   float occCut(vec3 P, out float occIn, float front){
     occIn = 0.0; if (uOccK < 0.001) return -1e3;
-    float s = P.y - occHeightAt(P);
     occIn = 1.0;
-    return s;
+    return P.y - occHeightAt(P);
   }`;
 
 // (15:24) the same isometric cut on a non-stone material (the arena's gold capitals): discard above the cut only - no

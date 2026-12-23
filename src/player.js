@@ -742,7 +742,12 @@ export class Player {
         const dp = p - a.travelP[i]; a.travelP[i] = p;
         if (dp !== 0) {
           let d = dist * (this.human && mv.humanTravel ? mv.humanTravel : 1);   // (01:01) human Readied Dash: half the distance
-          if (this.lock && dist > 2 && !mv.roll && !mv.backstep) { const td = Math.hypot(this.lock.pos.x - this.pos.x, this.lock.pos.z - this.pos.z) - 1.0; d = Math.min(d, Math.max(0.3, td)); }
+          // locked on: the dash ends in striking range of the target. (user 17:03) measured ONCE when the segment starts
+          // (re-measuring every frame from the shrinking gap made the dash crawl and stop short - the strike missed)
+          if (this.lock && dist > 2 && !mv.roll && !mv.backstep) {
+            const TD = a.travD || (a.travD = []);
+            if (TD[i] === undefined) { const td = Math.hypot(this.lock.pos.x - this.pos.x, this.lock.pos.z - this.pos.z) - 1.0 - (this.lock.radius || 0.5) * 0.4; TD[i] = Math.min(d, Math.max(0.3, td / Math.max(0.05, 1 - (p - dp)))); }
+            d = TD[i]; }
           this.moveBy(a.dir.x * d * dp, a.dir.z * d * dp);
           this.travelFrame.x += a.dir.x * d * dp; this.travelFrame.z += a.dir.z * d * dp;
         }
