@@ -245,50 +245,34 @@ const SPEC_AA = /* glsl */`
 // isometric camera (OCC.uOccK). The same height-field test runs in the depth / normal prepasses (character.js
 // cutoutVariant). Shadows are untouched (the moon still sees whole pillars). Pieces with no registered shape (arena
 // arches) show their back faces as a flat cut face instead.
-export const OCC_MAXS = 40;   // shapes judged to stand in front of the player this frame (occlusion.js picks them)
+// (user 16:32) ONE smooth, large, round mask around the player as the camera sees it - stretched downward on screen
+// (toward the camera, where the obstructions are), its edge wobbling gently with noise. Everything that stands on the
+// camera's side of the player inside it is cut low (~1.6 m over the player's ground); the cut rises smoothly toward the
+// mask's rim (no per-object decisions, so nothing pops or drops fast). Beside / behind the player fades out over a few
+// metres of depth. The insides of the cut stone are black and unlit; the stone darkens downward from the cut.
 export const OCC = { uOccCam: { value: new THREE.Vector3() }, uOccTgt: { value: new THREE.Vector3() }, uOccK: { value: 0 }, uOccT: { value: 0 },
-  uOS: { value: Array.from({ length: OCC_MAXS }, () => new THREE.Vector4()) }, uOR: { value: Array.from({ length: OCC_MAXS }, () => new THREE.Vector4()) },
-  uOE: { value: Array.from({ length: OCC_MAXS }, () => new THREE.Vector4()) }, uOccN: { value: 0 } };
-export const OCC_H = 2.0;   // (user 15:11: lower, closer to the ground)
-export const OCC_R0 = 16.0, OCC_R1 = 26.0;   // lateral reach (m): full until R0, gone by R1 - the whole view
+  uOccVP: { value: new THREE.Matrix4() }, uOccPS: { value: new THREE.Vector2() }, uOccAsp: { value: 1 } };
+export const OCC_H = 1.6;              // the cut over the player's ground at the mask's centre (m)
+export const OCC_R0 = 0.30, OCC_R1 = 0.95, OCC_DOWN = 0.55, OCC_RISE = 18.0;   // mask: full cut inside R0, rising to +18 m by R1 (screen half-heights); downward stretch
 export const OCC_GLSL = /* glsl */`
-  uniform vec3 uOccCam, uOccTgt; uniform float uOccK, uOccT;
-  uniform vec4 uOS[${OCC_MAXS}], uOR[${OCC_MAXS}], uOE[${OCC_MAXS}]; uniform int uOccN;
+  uniform vec3 uOccCam, uOccTgt; uniform float uOccK, uOccT, uOccAsp; uniform mat4 uOccVP; uniform vec2 uOccPS;
   float occH2(vec2 p){ p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
   float occN2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(occH2(i), occH2(i + vec2(1, 0)), f.x), mix(occH2(i + vec2(0, 1)), occH2(i + vec2(1, 1)), f.x), f.y); }
-  // the cut's base height at (x, z): one smooth field (two broad octaves, so the cap grid follows it exactly)
-  float occBase(vec2 xz){
-    vec2 d = uOccTgt.xz - uOccCam.xz; float L2 = max(dot(d, d), 1e-3);
-    float t = dot(xz - uOccCam.xz, d) / L2, r = length((xz - uOccCam.xz) - d * t);
-    float n = occN2(xz * 0.3 + vec2(uOccT * 0.06, -uOccT * 0.04)) * 0.65 + occN2(xz * 0.85 + vec2(7.1, uOccT * 0.05)) * 0.35;
-    return uOccTgt.y + ${OCC_H.toFixed(2)} + (n - 0.5) * 1.0 + smoothstep(${OCC_R0.toFixed(1)}, ${OCC_R1.toFixed(1)}, r) * 40.0 + (1.0 - uOccK) * 60.0;
-  }
-  // (user 15:58-16:15, from the camera's point of view) every pillar, wall and roof is a registered shape; occlusion.js
-  // eases each one's cut in (sinking from its top down over ~0.4 s) while it stands wholly between the camera and the
-  // player, and back out after. uOE.w: that shape's cut offset above the base height. Returns 1e4 when the point is in
-  // no listed shape (then: cut only once well in front of the player, 2-3 m nearer the camera).
-  float occOff(vec3 p, float pad, bool useY){
-    float o = 1e4;
-    for (int i = 0; i < ${OCC_MAXS}; i++) { if (i >= uOccN) break; vec4 a = uOS[i], b = uOR[i];
-      if (useY && (p.y < b.z - 0.1 || p.y > b.w + 0.1)) continue;
-      vec2 q = p.xz - a.xy; bool inside;
-      if (a.z < 0.0) { float r = max(-a.z, a.w) + pad; inside = dot(q, q) < r * r; }
-      else { vec2 l = vec2(q.x * b.x - q.y * b.y, q.x * b.y + q.y * b.x); inside = abs(l.x) <= a.z + pad && abs(l.y) <= a.w + pad; }
-      if (inside) o = min(o, uOE[i].w);
-    }
-    return o; }
+  // the point's distance from the player on screen: round (aspect-corrected), stretched downward, the rim wobbling
+  float occR(vec3 p){
+    vec4 c = uOccVP * vec4(p, 1.0); vec2 q = c.xy / max(c.w, 1e-3) - uOccPS; q.x *= uOccAsp; if (q.y < 0.0) q.y *= ${OCC_DOWN.toFixed(2)};
+    return length(q) + (occN2(p.xz * 0.45 + vec2(uOccT * 0.05, -uOccT * 0.04)) - 0.5) * 0.08 + (occN2(p.xz * 1.3 + vec2(3.1, uOccT * 0.03)) - 0.5) * 0.03; }
   float occHeightAt(vec3 p){
-    float h = occBase(p.xz), o = occOff(p, 0.08, true); if (o < 1e3) return h + o;
     vec2 d = uOccTgt.xz - uOccCam.xz; float L = max(length(d), 1e-3), along = dot(p.xz - uOccCam.xz, d) / L;
-    return h + smoothstep(L - 3.0, L - 2.0, along) * 40.0; }
-  // signed height above the cut (> 0: removed). occIn: within the cut's reach (back faces elsewhere stay culled)
+    float front = smoothstep(-1.0, 1.5, L - along);   // camera side of the player; beside / behind fades out
+    float m = smoothstep(${OCC_R0.toFixed(2)}, ${OCC_R1.toFixed(2)}, occR(p));
+    return uOccTgt.y + ${OCC_H.toFixed(2)} + ${OCC_RISE.toFixed(1)} * m * sqrt(m) + (1.0 - front) * 30.0 + (1.0 - uOccK) * 60.0; }
+  // signed height above the cut (> 0: removed). occIn: the insides (back faces) draw - always while the cut is on
   float occCut(vec3 P, out float occIn, float front){
     occIn = 0.0; if (uOccK < 0.001) return -1e3;
     float s = P.y - occHeightAt(P);
-    // (16:14) the insides (back faces) draw wherever the stone is below the cut - gated on the base height only, so a
-    // piece whose cut is raised (easing in, or not in front) never loses its inside and turns see-through
-    occIn = P.y > occBase(P.xz) - 4.0 ? 1.0 : 0.0;
+    occIn = 1.0;
     return s;
   }`;
 

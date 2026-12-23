@@ -55,7 +55,9 @@ export class CameraRig {
     return best;
   }
   toggleIsoZoom() { this.isoZoom = !this.isoZoom; this.isoDist = this.isoZoom ? 12.5 : 21; return this.isoZoom; }   // close / wide isometric framing (eased by the existing distance damping)
-  toggleMode() { this.mode = this.mode === 'third' ? 'iso' : 'third'; return this.mode; }
+  // (user 16:32) entering iso keeps the heading you were looking from (only the pitch / distance ease to iso), never
+  // swinging round to a stored angle
+  toggleMode() { this.mode = this.mode === 'third' ? 'iso' : 'third'; if (this.mode === 'iso') this.isoYaw = this.yaw; return this.mode; }
   update(dt, player, input, fx) {
     const look = input.look;
     if (input.lookIsRate) { this.yaw -= look.x * 3.2 * dt; this.pitch += look.y * 2.2 * dt; }
