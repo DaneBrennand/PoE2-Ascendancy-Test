@@ -50,7 +50,7 @@ const CAP_PARS = OCC_GLSL + /* glsl */`
     }
     return false; }`;
 function capMaterial(shapes) {
-  const m = new THREE.MeshStandardMaterial({ color: 0x3a3835, roughness: 0.95, metalness: 0 });
+  const m = new THREE.MeshStandardMaterial({ color: 0x0c0b0d, roughness: 1.0, metalness: 0 });
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, OCC, shapes);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + CAP_PARS)
@@ -60,21 +60,35 @@ function capMaterial(shapes) {
       .replace('#include <begin_vertex>', 'vec3 transformed = vec3(position.x, hC - 0.01 - modelMatrix[3].y, position.z); vCapW = vec3(occWp.x, hC, occWp.z);');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + CAP_PARS)
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n if (uOccK < 0.001 || !occInside(vCapW)) discard;')
-      .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= 0.7 + 0.6 * (occN2(vCapW.xz * 2.2) * 0.7 + occN2(vCapW.xz * 7.0) * 0.3);')
-      // the cut face: near-black stone with sparse spectral flowing ridges (after ViewFadeCapSpectral)
+      // (user 15:00, the Unreal look) the cut face is an abyssal void: near-black, barely lit, with only a faint, slow
+      // deep-violet movement in its depths (two drifting noise layers, never lines)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        diffuseColor.rgb *= 0.18 + 0.2 * occN2(vCapW.xz * 1.7 + 4.0);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        { vec2 q = vCapW.xz * 1.4; float drift = uOccT * 0.065;
-          float warp = sin(q.y * 0.61 - q.x * 0.37 + drift) * 1.8, phase = q.x * 0.8 + q.y * 0.65 + warp;
-          float folds = sin(phase * 3.1 + sin(q.y * 0.7 - drift * 0.6)), ridge = clamp(1.0 - abs(folds) * 3.5, 0.0, 1.0); ridge *= ridge;
-          float wash = 0.5 + 0.5 * sin(phase * 0.43 + q.y * 0.23 + drift * 0.3);
-          totalEmissiveRadiance += mix(vec3(0.48, 0.65, 0.85), vec3(0.74, 0.6, 0.83), wash) * (0.12 + 0.28 * wash + 0.9 * ridge * wash) * 0.022 * uOccK; }`);
+        { vec2 q = vCapW.xz; float d1 = occN2(q * 0.8 + vec2(uOccT * 0.07, -uOccT * 0.05)), d2 = occN2(q * 2.3 + vec2(-uOccT * 0.11, uOccT * 0.08) + 9.0);
+          totalEmissiveRadiance += vec3(0.16, 0.08, 0.34) * pow(d1 * d2, 2.0) * 0.05 * uOccK; }`);
   };
   m.customProgramCacheKey = () => 'occcap';
   return m;
 }
 
+
+// CPU twin of limestone.js occHeight (same hash / value noise / octaves), for placing the vapour on the cut
+const fr = (x) => x - Math.floor(x);
+function h2(x, y) { let px = fr(x * 0.1031), py = fr(y * 0.1030); const d = px * (py + 33.33) + py * (px + 33.33); px += d; py += d; return fr((px + py) * px); }
+function n2(x, y) { const ix = Math.floor(x), iy = Math.floor(y); let fx = x - ix, fy = y - iy; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+  const a = h2(ix, iy), b = h2(ix + 1, iy), c = h2(ix, iy + 1), d = h2(ix + 1, iy + 1); return (a + (b - a) * fx) + ((c + (d - c) * fx) - (a + (b - a) * fx)) * fy; }
+const sst = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+function occHeightJS(x, z, cam, tgt, k, T) {
+  const dx = tgt.x - cam.x, dz = tgt.z - cam.z, L2 = Math.max(dx * dx + dz * dz, 1e-3);
+  const t = ((x - cam.x) * dx + (z - cam.z) * dz) / L2, r = Math.hypot((x - cam.x) - dx * t, (z - cam.z) - dz * t);
+  const n = n2(x * 0.3 + T * 0.06, z * 0.3 - T * 0.04) * 0.55 + n2(x * 0.85 + 7.1, z * 0.85 + T * 0.05) * 0.3 + n2(x * 2.1 + 3.3, z * 2.1 + 1.7) * 0.15;
+  return tgt.y + OCC_H + (n - 0.5) * 1.0 + sst(10, 17, r) * 40 + sst(0.92, 1.1, t) * 40 + (1 - k) * 60;
+}
+
 export class OccLens {
-  constructor(world, camera, distortScene, distDepth, scene) {
+  constructor(world, camera, distortScene, distDepth, scene, gp) {
+    this.gp = gp; this._vp = new THREE.Vector3(); this._vv = new THREE.Vector3();
     this.world = world; this.camera = camera; this.k = 0; this.t = 0;
     this.U = { uK: { value: 0 }, uT: { value: 0 }, uOccCam: OCC.uOccCam, uOccTgt: OCC.uOccTgt, ...distDepth };
     const g = new THREE.PlaneGeometry(60, 60); g.rotateX(-Math.PI / 2);   // the clearance plane (follows the player)
@@ -126,6 +140,20 @@ export class OccLens {
         if (sh.cyl) { this.SU.uOS.value[k].set(sh.x, sh.z, -sh.r0, sh.r1); this.SU.uOR.value[k].set(1, 0, sh.y0, sh.y1); }
         else { this.SU.uOS.value[k].set(sh.x, sh.z, sh.hw, sh.hd); this.SU.uOR.value[k].set(sh.c, sh.s, sh.y0, sh.y1); } }
       this.SU.uOccN.value = n;
+      // (14:57 / 15:00, after the Unreal captures) dark vapour streaming up off the cut faces: near-black smoke with a cold violet
+      // undertone (gpuparticles kind 10.4), born at random points of the cut cross-sections in view
+      if (this.gp && n > 0 && isoK > 0.5) {
+        let budget = Math.floor(dt * 60 * isoK + Math.random());   // (user 15:03: performant, basic)
+        for (let tries = 0; budget > 0 && tries < 40; tries++) {
+          const sh = C[idx[Math.floor(Math.random() * n)] + 1]; let x, z;
+          if (sh.cyl) { const a = Math.random() * 6.2832, rr = Math.sqrt(Math.random()) * sh.r1 * 0.9; x = sh.x + Math.cos(a) * rr; z = sh.z + Math.sin(a) * rr; }
+          else { const lx = (Math.random() * 2 - 1) * sh.hw * 0.95, lz = (Math.random() * 2 - 1) * sh.hd * 0.95; x = sh.x + lx * sh.c + lz * sh.s; z = sh.z - lx * sh.s + lz * sh.c; }
+          const y = occHeightJS(x, z, cam, OCC.uOccTgt.value, isoK, this.t);
+          if (y < sh.y0 + 0.05 || y > sh.y1 - 0.02) continue;   // the cut does not cross this shape here
+          budget--;
+          this.gp.emit(this._vp.set(x, y + 0.04, z), this._vv.set((Math.random() - 0.5) * 0.2, 0.5 + Math.random() * 0.6, (Math.random() - 0.5) * 0.2), 1.4 + Math.random() * 1.0, 10.4, 0.03 + Math.random() * 0.03);
+        }
+      }
     }
     const U = this.U; this.mesh.visible = this.k > 0.01; U.uK.value = this.k; U.uT.value = this.t;
     if (!this.mesh.visible) return;

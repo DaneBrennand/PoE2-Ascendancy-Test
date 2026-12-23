@@ -286,6 +286,7 @@ export class GPUParticles {
             c *= 0.16; a = smoothstep(0.0, 0.06, age) * (1.0 - smoothstep(0.45, 1.0, age)); stretch = 0.03; size *= 0.7 + age * 2.6;
           } else if (kind > 9.5) { // abyssal shadow: near-black with a faint blood undertone; it darkens what's behind
             c = vec3(0.025, 0.0, 0.004); a = smoothstep(0.0, 0.2, age) * (1.0 - smoothstep(0.4, 1.0, age)) * 0.5; stretch = 0.02;
+            if (fract(kind) > 0.3) { c = vec3(0.003, 0.0025, 0.004); a *= 1.3; }   // 10.4: the isometric cut's smoke (occlusion.js): black, like the cut face
           } else if (kind > 8.5) { // drawn-in stream: dim far out, building to hot blood red as it converges on the blade
             c = mix(vec3(0.3, 0.0, 0.01), vec3(1.5, 0.03, 0.025), smoothstep(0.2, 1.0, age)) * 0.2;
             a = smoothstep(0.0, 0.25, age) * (1.0 - smoothstep(0.88, 1.0, age)); stretch = 0.03;

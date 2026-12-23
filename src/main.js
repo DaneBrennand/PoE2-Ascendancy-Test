@@ -519,7 +519,7 @@ const photo = new PhotoMode({ camera, dom: renderer.domElement, player, char, we
 film.attach(gradePass, photo.ui);   // film look + lens controls: the 'Look' panel in photo mode (Esc)
 const skirt = new Skirt(char, world);
 const rig = new CameraRig(camera, world); rig.rayOld = params.has('rayold');
-const occLens = new OccLens(world, camera, DISTORT_SCENE, DIST_DEPTH, scene);   // (14:41) the isometric camera's clearance cut + its shimmer
+const occLens = new OccLens(world, camera, DISTORT_SCENE, DIST_DEPTH, scene, fx.gp);   // (14:41) the isometric camera's clearance cut + its shimmer
 player.human = true; char.setHuman(true);   // the game starts in the human base form; the Ascendancy (transformation) reveals the BeastShell
 player.pos.copy(MAP.spawn); player.yaw = Math.PI;   // Temple Grounds spawn, facing the temple and its great staircase
 // hide alt helmet set (Berserk) for now
