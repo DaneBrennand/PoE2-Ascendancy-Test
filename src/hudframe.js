@@ -431,17 +431,17 @@ vec2 hash22(vec2 p){ vec3 a = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
 // (11:10) pool-style caustics: the light network of a moving cell pattern - bright where neighbouring cells meet, so it
 // forks into a web of fine branching filaments; warped so the strands curve, and two layers at different scales and
 // speeds laid together so the junctions flare and the web shimmers as they slide over each other
-float vlayer(vec2 p, float t){
+float vlayer(vec2 p, float t, float k){
   vec2 i = floor(p), f = p - i; float f1 = 8.0, f2 = 8.0;
   for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
     vec2 g = vec2(float(x), float(y)), o = hash22(i + g); o = 0.5 + 0.42 * sin(t * (0.6 + 0.5 * o) + 6.2832 * o);
     float d = length(g + o - f); if (d < f1) { f2 = f1; f1 = d; } else if (d < f2) f2 = d;
   }
-  return exp(-(f2 - f1) * 14.0);
+  return exp(-(f2 - f1) * k);
 }
-float vcaus(vec2 p, float t){
+float vcaus(vec2 p, float t, float k){
   p += 0.35 * vec2(snoise(p * 0.45 + vec2(t * 0.07, 0.0)), snoise(p * 0.45 + vec2(5.2, -t * 0.06)));
-  float a = vlayer(p, t), b = vlayer(mat2(0.8, -0.6, 0.6, 0.8) * p * 1.6 + 3.7, t * 1.3);
+  float a = vlayer(p, t, k), b = vlayer(mat2(0.8, -0.6, 0.6, 0.8) * p * 1.6 + 3.7, t * 1.3, k);
   return a * 0.75 + b * 0.45 + a * b * 1.6;
 }
 // particles suspended in the liquid: jittered 3D cells around a point of a turning sphere (S, unit), each cell maybe
@@ -521,15 +521,15 @@ void main(){
   // rides the turning sphere (two webs at different depths, the deeper one finer and dimmer)
   float wc = 0.0, wc2 = 0.0;
   {
-    wc = vcaus(So.xy * 4.2 + So.z * 0.9 + seed * 3.0, t * 0.5 + 23.0);
-    wc2 = vcaus(Si.xy * 6.5 - Si.z * 0.7 + seed * 7.0, t * 0.4 + 51.0);
+    wc = isHp > 0.5 ? vcaus(So.xy * 3.0 + So.z * 0.9 + seed * 3.0, t * 0.25 + 23.0, 4.0) : vcaus(So.xy * 4.2 + So.z * 0.9 + seed * 3.0, t * 0.5 + 23.0, 14.0);
+    wc2 = isHp > 0.5 ? 0.0 : vcaus(Si.xy * 6.5 - Si.z * 0.7 + seed * 7.0, t * 0.4 + 51.0, 14.0);
   }
   // fine motes riding the turning sphere, drifting up
   float mote = smoothstep(0.88, 0.98, snoise3(So * 11.0 + vec3(0.0, -t * 0.35, seed * 3.0))) * smoothstep(0.0, 0.25, depth) * z;
   vec3 col = base * body;
   {
     float lit = (0.35 + 0.65 * under) * (0.55 + 0.45 * smoothstep(-0.2, 0.7, -d.y + 0.3)) * smoothstep(0.0, 0.5, z);
-    col += mix(hiCol, isHp > 0.5 ? vec3(1.0, 0.78, 0.7) : vec3(0.75, 0.95, 1.0), 0.35) * (min(wc, 2.0) * 0.55 + min(wc2, 2.0) * 0.2) * lit;
+    col += mix(hiCol, isHp > 0.5 ? vec3(1.0, 0.78, 0.7) : vec3(0.75, 0.95, 1.0), 0.35) * (min(wc, 2.0) * (isHp > 0.5 ? 0.1 : 0.55) + min(wc2, 2.0) * 0.2) * lit;   // (11:18) health: only a faint, soft light through the plasma
   }
   if (isHp > 0.5) {
     // blood cells drifting in the plasma at three depths: deep-red discs with a lit rim and the pale dished centre of a
@@ -538,11 +538,11 @@ void main(){
       float rk = 1.0 - 0.17 * float(L); if (r >= rk) continue;
       vec3 PL = vec3(d.x, -d.y, sqrt(rk * rk - r * r)) / rk;
       mat3 ML = rotY(t * (0.09 - 0.05 * float(L)) + seed + float(L) * 1.7) * rotX(0.25 - 0.2 * float(L));
-      vec4 m = motes(ML * PL, 6.0 + 2.5 * float(L), t + float(L) * 9.0, 0.5, 0.3);
+      vec4 m = motes(ML * PL, 6.5 + 2.5 * float(L), t + float(L) * 9.0, 0.62, 0.32);
       float fade = (1.0 - 0.3 * float(L)) * smoothstep(0.0, 0.35, PL.z) * smoothstep(0.0, 0.03, depth);
       float dish = exp(-m.w * m.w * 9.0);
       vec3 cell = base * (1.05 + 0.3 * m.z) * (1.0 - 0.4 * dish) * (0.8 + 0.4 * under);
-      col = mix(col, cell, m.x * m.x * 0.75 * fade);
+      col = mix(col, cell, m.x * m.x * 0.85 * fade);
       col += mix(hiCol, vec3(1.0, 0.7, 0.62), 0.3) * m.y * (0.12 - 0.03 * float(L)) * fade * (0.6 + 0.4 * under);
     }
     // fine plasma specks catching the light
@@ -570,21 +570,21 @@ void main(){
   // the surface cross-section (10:07): just under the surface a thin oily film rides on the liquid - lighter, marbled
   // streaks drawn out along the surface with a faint thin-film sheen - parted from the body by a fine dark line
   float fd = depth - 0.004;
-  float fb = 0.075 + 0.01 * snoise(vec2(d.x * 3.0 + seed, t * 0.08));          // the film's lower edge, gently uneven
-  float film = smoothstep(0.0, 0.008, fd) * (1.0 - smoothstep(fb - 0.012, fb, fd)) * live;
-  float oil = fbm2(vec2(d.x * 4.0 + 0.8 * snoise(vec2(d.x * 1.2, t * 0.05 + seed)) - t * 0.025, fd * 22.0 + seed));
-  float oil2 = smoothstep(0.35, 0.75, fbm2(vec2(d.x * 9.0 - t * 0.04 + 3.0, fd * 45.0 - seed)));
+  float fb = 0.024 + 0.004 * snoise(vec2(d.x * 3.0 + seed, t * 0.08));   // (11:20) a thin film, not a foamy band          // the film's lower edge, gently uneven
+  float film = smoothstep(0.0, 0.003, fd) * (1.0 - smoothstep(fb - 0.005, fb, fd)) * live;
+  float oil = fbm2(vec2(d.x * 4.0 + 0.8 * snoise(vec2(d.x * 1.2, t * 0.05 + seed)) - t * 0.025, fd * 70.0 + seed));
+  float oil2 = smoothstep(0.35, 0.75, fbm2(vec2(d.x * 9.0 - t * 0.04 + 3.0, fd * 140.0 - seed)));
   vec3 sheen = 0.5 + 0.5 * cos(6.2832 * (oil * 1.4 + fd * 6.0 + vec3(0.0, 0.33, 0.67)));
-  vec3 filmC = mix(base * 1.55, hiCol, 0.42) * (0.7 + 0.6 * oil) + hiCol * oil2 * 0.25 + sheen * 0.09;
-  col = mix(col, filmC, film * 0.85);
+  vec3 filmC = mix(base * 1.3, hiCol, 0.16) * (0.85 + 0.3 * oil) + hiCol * oil2 * 0.1 + sheen * 0.05;
+  col = mix(col, filmC, film * 0.6);
   float sep = exp(-abs(fd - fb - 0.004) / (1.1 * px)) * live;               // the fine dark parting line under it
   col *= 1.0 - 0.5 * sep;
   col += hiCol * exp(-abs(fd - fb - 0.016) / (2.5 * px)) * live * 0.06;     // and a faint light seam just below
   // the meniscus line (brighter where a wave face tilts to the light), and the far side of the surface seen from just
   // above it (a lighter sheet)
-  float men = exp(-abs(depth) / (2.0 * px)) * live * (1.0 + 2.5 * clamp(-slope, 0.0, 0.6));
-  float sheet = smoothstep(0.0, 0.03, depth) * (1.0 - smoothstep(0.03, 0.1, depth)) * live * (0.6 + 0.4 * snoise(vec2(d.x * 5.0 - t * 0.8, seed)));
-  col += hiCol * (men * 1.3 + sheet * 0.3);
+  float men = exp(-abs(depth) / (1.1 * px)) * live * (1.0 + 2.5 * clamp(-slope, 0.0, 0.6));
+  float sheet = smoothstep(0.0, 0.01, depth) * (1.0 - smoothstep(0.01, 0.035, depth)) * live * 0.5 * (0.6 + 0.4 * snoise(vec2(d.x * 5.0 - t * 0.8, seed)));
+  col += hiCol * (men * 1.0 + sheet * 0.3);
   // recent loss: a translucent film still clinging to the glass, streaking down
   float yg = 1.0 - 2.0 * ghost;
   float inG = smoothstep(yg - px, yg + px, d.y) * (1.0 - inL) * step(fill + 0.002, ghost);
