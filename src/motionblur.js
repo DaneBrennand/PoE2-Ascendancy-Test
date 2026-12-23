@@ -181,49 +181,56 @@ export class MotionBlurPass extends Pass {
     if (this.first) this.prevVP.copy(this.curVP);
     this.scale = Math.min(3, (1 / 60) / Math.max(dt, 1e-4));   // shutter normalised to 60 fps (up to 180 fps displays)
   }
+  prevUniforms(R) {
+    const o = R.o, vm = R.vm, mat = R.mat;
+    const pm = this.prevModel.get(o) || o.matrixWorld;
+    // attached skinning: the previous bone matrices are already in world space, and bindMatrixInverse is the inverse
+    // of the CURRENT model matrix, so the current model matrix must undo it (the previous one counted the root's
+    // motion a second time)
+    vm.uniforms.uPrevModel.value.copy(o.isSkinnedMesh && o.bindMode === 'attached' ? o.matrixWorld : pm);
+    vm.uniforms.uPrevViewProj.value.copy(this.prevVP);
+    vm.uniforms.uCurViewProj.value.copy(this.curVP);
+    vm.uniforms.uDynamic.value = (o.isSkinnedMesh || !pm.equals(o.matrixWorld)) ? 1 : 0;
+    vm.uniforms.uAlphaMap.value = mat.map || null; vm.uniforms.uAlphaTest.value = mat.alphaTest && mat.map ? mat.alphaTest : 0;
+    if (o.isSkinnedMesh) {
+      let pb = this.prevBones.get(o.skeleton);
+      if (!pb) { const t = o.skeleton.boneTexture; pb = new THREE.DataTexture(new Float32Array(t.image.data), t.image.width, t.image.height, THREE.RGBAFormat, THREE.FloatType); pb.needsUpdate = true; this.prevBones.set(o.skeleton, pb); }
+      vm.uniforms.prevBoneTexture.value = pb;
+    }
+    vm.uniformsNeedUpdate = true;
+  }
   render(renderer, writeBuffer, readBuffer) {
     const scene = this.scene;
     // ---- 1. velocity + depth (opaque / alpha-tested meshes)
-    const swapped = [];
+    // (perf3) allocation-free: one pooled record + one bound callback per object, reused every frame (was ~10 MB/s of
+    // per-frame arrays and closures -> GC hitches)
+    const swapped = this._sw || (this._sw = []); swapped.length = 0;
+    const recs = this._recs || (this._recs = new WeakMap());
     const bg = scene.background, fog = scene.fog; scene.background = null; scene.fog = null;
-    scene.traverseVisible((o) => {
-      if (o.isPoints || o.isLine || o.isSprite) { swapped.push([o, null, true]); return; }
-      if (!o.isMesh) return;
-      const mat = o.material;
-      // masked surfaces (weapon dissolve / grip->tip materialise, the Ascension burn / reveal) would write their FULL
-      // silhouette here (the velocity material has no mask) and smear it into the frame: left out while a mask is active
-      const ud = mat && mat.userData, F = TR.uTrFront.value;
-      const masked = ud && ((ud.rev && (ud.rev.value < 50 || (ud.dissolve && ud.dissolve.value > 0.001))) || (ud.trLayer !== undefined && (F.x > -0.5 || F.y > -0.5 || F.z > -0.5 || F.w < 8.0 || TR.uTrRig.value > -0.5)));
-      if (!mat || Array.isArray(mat) || masked || (mat.transparent && !mat.alphaTest) || mat.isShaderMaterial || mat.blending === THREE.AdditiveBlending || o.userData.noVelocity) {
-        swapped.push([o, null, true]); return;
-      }
-      const vm = this.velMaterialFor(o);
-      swapped.push([o, mat, true, o.onBeforeRender]);
-      o.material = vm;
-      o.onBeforeRender = () => {
-        const pm = this.prevModel.get(o) || o.matrixWorld;
-        // attached skinning: the previous bone matrices are already in world space, and bindMatrixInverse is the inverse
-        // of the CURRENT model matrix, so the current model matrix must undo it (the previous one counted the root's
-        // motion a second time)
-        vm.uniforms.uPrevModel.value.copy(o.isSkinnedMesh && o.bindMode === 'attached' ? o.matrixWorld : pm);
-        vm.uniforms.uPrevViewProj.value.copy(this.prevVP);
-        vm.uniforms.uCurViewProj.value.copy(this.curVP);
-        vm.uniforms.uDynamic.value = (o.isSkinnedMesh || !pm.equals(o.matrixWorld)) ? 1 : 0;
-        vm.uniforms.uAlphaMap.value = mat.map || null; vm.uniforms.uAlphaTest.value = mat.alphaTest && mat.map ? mat.alphaTest : 0;
-        if (o.isSkinnedMesh) {
-          let pb = this.prevBones.get(o.skeleton);
-          if (!pb) { const t = o.skeleton.boneTexture; pb = new THREE.DataTexture(new Float32Array(t.image.data), t.image.width, t.image.height, THREE.RGBAFormat, THREE.FloatType); pb.needsUpdate = true; this.prevBones.set(o.skeleton, pb); }
-          vm.uniforms.prevBoneTexture.value = pb;
+    const visit = this._visit || (this._visit = (o) => {
+      if (!(o.isPoints || o.isLine || o.isSprite || o.isMesh)) return;
+      let R = recs.get(o); if (!R) { R = { o, mat: null, vm: null, obr: null, fn: null }; R.fn = () => this.prevUniforms(R); recs.set(o, R); }
+      R.mat = null;
+      if (o.isMesh) {
+        const mat = o.material;
+        // masked surfaces (weapon dissolve / grip->tip materialise, the Ascension burn / reveal) would write their FULL
+        // silhouette here (the velocity material has no mask) and smear it into the frame: left out while a mask is active
+        const ud = mat && mat.userData, F = TR.uTrFront.value;
+        const masked = ud && ((ud.rev && (ud.rev.value < 50 || (ud.dissolve && ud.dissolve.value > 0.001))) || (ud.trLayer !== undefined && (F.x > -0.5 || F.y > -0.5 || F.z > -0.5 || F.w < 8.0 || TR.uTrRig.value > -0.5)));
+        if (!(!mat || Array.isArray(mat) || masked || (mat.transparent && !mat.alphaTest) || mat.isShaderMaterial || mat.blending === THREE.AdditiveBlending || o.userData.noVelocity)) {
+          R.mat = mat; R.vm = this.velMaterialFor(o); R.obr = Object.prototype.hasOwnProperty.call(o, 'onBeforeRender') ? o.onBeforeRender : undefined;
+          o.material = R.vm; o.onBeforeRender = R.fn;
         }
-        vm.uniformsNeedUpdate = true;
-      };
+      }
+      swapped.push(R);
     });
-    for (const s of swapped) if (!s[1]) s[0].visible = false;
-    const oldClear = renderer.getClearColor(new THREE.Color()), oldAlpha = renderer.getClearAlpha();
+    scene.traverseVisible(visit);
+    for (const R of swapped) if (!R.mat) R.o.visible = false;
+    const oldClear = renderer.getClearColor(this._cc || (this._cc = new THREE.Color())), oldAlpha = renderer.getClearAlpha();
     renderer.setRenderTarget(this.velRT); renderer.setClearColor(0x000000, 0); renderer.clear();
     renderer.render(scene, this.camera);
     renderer.setClearColor(oldClear, oldAlpha);
-    for (const [o, mat, vis, obr] of swapped) { if (mat) { o.material = mat; o.onBeforeRender = obr || (() => {}); } else o.visible = vis; }
+    for (const R of swapped) { const o = R.o; if (R.mat) { o.material = R.mat; if (R.obr === undefined) delete o.onBeforeRender; else o.onBeforeRender = R.obr; } else o.visible = true; }
     scene.background = bg; scene.fog = fog;
     // ---- 2. combine with depth-weighted camera velocity
     const cu = this.combQuad.material.uniforms;
@@ -240,7 +247,7 @@ export class MotionBlurPass extends Pass {
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.blurQuad.render(renderer);
     // ---- remember this frame
     this.prevVP.copy(this.curVP); this.first = false;
-    scene.traverse((o) => { if (o.isMesh) { let m = this.prevModel.get(o); if (!m) { m = new THREE.Matrix4(); this.prevModel.set(o, m); } m.copy(o.matrixWorld); } });
+    scene.traverse(this._rem || (this._rem = (o) => { if (o.isMesh) { let m = this.prevModel.get(o); if (!m) { m = new THREE.Matrix4(); this.prevModel.set(o, m); } m.copy(o.matrixWorld); } }));
     for (const [sk, tex] of this.prevBones) { tex.image.data.set(sk.boneTexture.image.data); tex.needsUpdate = true; }
   }
   reset() { this.first = true; }   // camera cut / teleport: no blur this frame

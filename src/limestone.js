@@ -10,7 +10,8 @@
 import * as THREE from 'three';
 import { bitmapTexture } from './texload.js';
 
-const TILE_M = 2.6;   // metres per texture tile
+const TILE_M = 2.6;
+const LIME_LOOP = !(typeof location !== 'undefined' && /[?&]limeold/.test(location.search));   // (perf3) ?limeold: the three inlined face copies   // metres per texture tile
 let TEX = null;
 function textures() {
   if (TEX) return TEX;
@@ -126,7 +127,32 @@ const FRAG_EVAL = /* glsl */`
     dmgW = clamp(dmgW + (B3 - 0.4) * 0.6, 0.0, 1.0);
     float courseT = uLimeSeam.x > 0.0 ? fract((P.y - uLimeSeam.z) / uLimeSeam.x) : fract(P.y / 2.2);
     float rowK = uLimeSeam.x < 0.0 ? ceil((P.y - uLimeSeam.z) / -uLimeSeam.x - 0.03) : -1.0;   // step mode: course < 0 = riser height
-    if (bw.x > 0.01) {
+${LIME_LOOP ? `    // (perf3) the three projection faces as ONE rolled loop (was three inlined copies): the same math per face, a third
+    // of the code for the D3D shader compiler - this program was the long pole of the first launch (~16-20 s in FXC)
+    for (int f = 0; f < 3; f++) {
+      float bwf = f == 0 ? bw.x : (f == 1 ? bw.y : bw.z);
+      if (bwf > 0.01) {
+        vec2 pF = f == 0 ? pX : (f == 1 ? pY : pZ), gFx = f == 0 ? gXx : (f == 1 ? gYx : gZx), gFy = f == 0 ? gXy : (f == 1 ? gYy : gZy);
+        vec2 cell = vec2(0.0), tl = vec2(0.0); vec3 j = vec3(0.0);
+        bool ash = f == 1 ? (uLimeTop.x > 0.0 || uLimeTop.y > 0.0) : (uLimeSeam.x != 0.0 || uLimeSeam.y > 0.0);
+        if (ash) j = limeAshlar(f == 1 ? pY : vec2(pF.x, pF.y - uLimeSeam.z), f == 1 ? uLimeTop.xy : uLimeSeam.yx, jw, rowK, cell, tl);
+        vec2 o = f == 0 ? vec2(lh1(cell + 0.3), lh1(cell + 7.7)) * vec2(5.3, 3.1) : (f == 1 ? vec2(lh1(cell + 1.3), lh1(cell + 5.7)) * vec2(4.7, 6.1) : vec2(lh1(cell + 9.3), lh1(cell + 3.7)) * vec2(6.3, 2.9));
+        vec2 uv = pF * TI + o;
+        vec3 a = textureGrad(tLimeA, uv, gFx * TI, gFy * TI).rgb; vec3 r = textureGrad(tLimeR, uv, gFx * TI, gFy * TI).rgb;
+        vec3 tn = textureGrad(tLimeN, uv, gFx * TI, gFy * TI).xyz * 2.0 - 1.0; nVar += max(0.0, 0.985 - length(tn)) / max(length(tn), 0.2) * bwf; tn.xy *= uLimeTop.z;
+        tn.xy += tl * 0.9 * jfade;
+        { float hk = f == 0 ? 8.8 : (f == 1 ? 9.9 : 7.4);
+          float dm = clamp(dmgW + (lh1(cell + hk) - 0.5) * 0.55, 0.0, 1.0) * uLimeWea.x;
+          vec2 wo = f == 0 ? vec2(0.13, 0.41) : (f == 1 ? vec2(0.71, 0.29) : vec2(0.53, 0.87));
+          vec4 we = limeWeather(pF, gFx, gFy, wo + vec2(lh1(cell + hk + 0.5), lh1(cell + hk + 2.5)) * vec2(2.3, 3.7), wBlend, dm, f == 1 ? 0.0 : 1.0, courseT, tn.xy); wea += we * bwf; }
+        if (f == 0) { tn = vec3(tn.xy + nW.zy * vec2(sgn.x, 1.0), abs(tn.z) * nW.x); nS += vec3(tn.z, tn.y, tn.x * sgn.x) * bwf; }   // whiteout blend (sign-corrected)
+        else if (f == 1) { tn = vec3(tn.xy + nW.xz * vec2(sgn.y, 1.0), abs(tn.z) * nW.y); nS += vec3(tn.x * sgn.y, tn.z, tn.y) * bwf; }
+        else { tn = vec3(tn.xy + nW.xy * vec2(-sgn.z, 1.0), abs(tn.z) * nW.z); nS += vec3(-tn.x * sgn.z, tn.y, tn.z) * bwf; }
+        aS += a * bwf; rS += r * bwf; joint += j.x * bwf * jfade;
+        tone += (lh1(cell + (f == 0 ? 2.1 : (f == 1 ? 4.1 : 6.1))) - 0.5) * bwf * (f == 1 ? step(0.001, uLimeTop.x + uLimeTop.y) : step(0.001, abs(uLimeSeam.x) + uLimeSeam.y));
+      }
+    }
+` : `    if (bw.x > 0.01) {
       vec2 cell = vec2(0.0), tl = vec2(0.0); vec3 j = vec3(0.0);
       if (uLimeSeam.x != 0.0 || uLimeSeam.y > 0.0) j = limeAshlar(vec2(pX.x, pX.y - uLimeSeam.z), uLimeSeam.yx, jw, rowK, cell, tl);
       vec2 o = vec2(lh1(cell + 0.3), lh1(cell + 7.7)) * vec2(5.3, 3.1);
@@ -165,7 +191,7 @@ const FRAG_EVAL = /* glsl */`
       tn = vec3(tn.xy + nW.xy * vec2(-sgn.z, 1.0), abs(tn.z) * nW.z);
       aS += a * bw.z; rS += r * bw.z; nS += vec3(-tn.x * sgn.z, tn.y, tn.z) * bw.z; joint += j.x * bw.z * jfade; tone += (lh1(cell + 6.1) - 0.5) * bw.z * step(0.001, abs(uLimeSeam.x) + uLimeSeam.y);
     }
-    limeNW = normalize(nS);
+`}    limeNW = normalize(nS);
     float mw = uLimeTop.w;
     vec3 tint = uLimeTint * (1.0 + macro * 0.5 * mw + tone * 0.18) * mix(vec3(1.0), vec3(1.03, 1.0, 0.95), clamp(m2 - 0.35, 0.0, 1.0) * mw);   // warmer / cooler patches
     limeAlb = aS * tint * (1.0 - joint * 0.58);

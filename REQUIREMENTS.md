@@ -813,6 +813,82 @@ UI
 - 🟡 Build/SlayerAscendancyDemo (tools/dist/build_dist.py): "Play SLAYER.bat" + README.txt + game/ (index.html, game.js = src + the three.js modules used, esbuild-bundled + minified, test harness cut; assets = only the 270 files the game fetches, recorded across a full play-through on the PC + logo size variants + licence texts; models / animation data / code stored gzip, served Content-Encoding gzip). 275 files, 99.7 MB (dev: src 1.7 MB + vendor 3.5 MB + 305 assets 121 MB + tools / maya / tests). Launcher: game/launch.ps1 - a PowerShell TCP server (no Python, no admin, loopback only) + Chrome / Edge app window with its own profile in %LOCALAPPDATA%, server exits when the window closes. Also Build/SlayerAscendancyDemo.zip.
 - ✅ PC check: every asset served == source data (the dev copies carry a C2PA provenance chunk the build doesn't), index / game.js 200, 404 for missing, headless GPU Chrome loads the build to READY.
 
+## 23 Dec 02:30 (user, overnight) - Arbiter pass: effects, hitboxes, attacks, glitches; ground sigils (branch boss2)
+Observed first on the PC (frame-stepped captures of every attack, side + near views, hit geometry logged per frame:
+_tests/boss2_obs.js). Problems found -> fixes:
+- 🟡 Ground sigils (telegraphs) were crude: thick tally-mark "runes", hexagram lines running past their circle, flat glow.
+  New sigil (bossfx.js HolyGround type 1, in the floor shader): bold boundary = the exact damage edge, companion hairlines,
+  graduation ticks (turning), a band of real runic glyphs (futhark-like alphabet built from strokes, counter-turning), an
+  {8/3} star with jewelled nodes, a hexagram medallion, a crown of rays. Every line box-filtered by its pixel footprint
+  (no shimmer), engraving worn unevenly by noise, light pulses streaming round the rings. Timing reads: the rings snap in
+  at once, inner layers inscribe themselves with a hot pen-head, and a charge front sweeps from the centre to reach the
+  edge exactly at the strike, then a last blaze. The ring of thin light-shaft "sticks" round the edge is gone (fine motes
+  stream up off the edge and the charge front instead); the centre column of light at the strike is kept.
+- 🟡 Swooping Dash: the old sigil (1.6 m at your feet) matched neither of its hits; the dive hit only from 2.6 s (the first
+  third of the dive could pass through you harmlessly); the landing blew a 3.2 m crater that did no damage; the spear's
+  slash ribbon was drawn across the sky during the dive (a big hooked "contrail"). Now: a LANE sigil (new capsule sigil,
+  type 6: rune bands down both sides, chevrons, a charge front racing along in step with him) = exactly the strip his body
+  sweeps (half width 1.7 m, swept per frame, landing included); landing crater sized to the lane end; the slam that
+  follows gets its own sigil at the slam point (predicted from the clip, PC-measured: predicted vs real spear tip within
+  2 cm) and the slam's damage + crater land exactly on it; no slash ribbon during the dive; he stops turning when the dive
+  locks (2.3 s).
+- 🟡 Spear of Heaven: the sigil appeared only 0.47 s before impact. Now his sigil marks you ~0.9 s before the release,
+  follows where you are heading, locks at the release and the spear lands on it as its charge completes (same dodge
+  window after the lock as before). Blast radius = sigil radius = crater radius (the crater was 5 % bigger).
+  The hurled spear was a row of beads of light (one particle burst per frame): now a burning white-gold streak
+  (flame-shaded ribbon), lightning-wrapped, shedding a continuous stream of fine sparks along its whole path.
+- 🟡 Grand combo dive slam: no telegraph, damage 3.6 m but a 6.2 m crater flash. Now a sigil from take-off that follows the
+  landing spot (his drift and lunge included) - slam, crater and sigil all 4.5 m and centred on the same point.
+- 🟡 Storm Blink (phase 2): he struck behind you with no warning: a sigil now burns in behind you 0.45 s before he lands
+  on it (follows your back, kept inside the sanctum). Slash ribbon cleared on the teleport.
+- 🟡 Soul Release (phase change): the ascension blast (5 m) hit with no warning and a 6 m scar: sigil under him for the
+  whole wind-up, scar = blast radius.
+- 🟡 Divine Ire: the beam ran on 30 m under the floor - it hurt you several metres past where it visibly struck the
+  ground and its impact flare sat underground. Now it ends where it meets the floor (impact flare, sparks and the burning
+  furrow there), and its reach follows your distance at a limited rate (like its sweep) so the furrow burns toward you.
+- 🟡 Area hits use the player's body radius (0.3 m): you are hit when you overlap the drawn edge (detonations, slams, lane,
+  ascension). Melee spear hits were checked against the spear's swept segment per frame (thrust/sweep/aThrust/aSweep/
+  aCombo/grand): hit windows open within a frame of visible contact - left as they were.
+- 🟡 White blotches / confetti: the take-off and slam "dust" (kind-4 wisps, 3.5-8 cm) read as white smudges on the PC
+  captures. Now clusters of fine grains (4.03, like the World Splitter's stone dust) threaded into floor-hugging streams.
+- 🟡 Standing order 23:34 (no flame sprites on the floor): crater rim fires, the laps' rim flares and the Spear of Heaven
+  scar's flame sheet were separate flipbook flame clumps on the floor - now tongues of fine burning points (embers +
+  motes) the curl flow threads into ribbons. (If the old rim flames were liked, bossai.js fireTongue is the one switch.)
+- 🟡 Sanctum floor inlay: the rune band was noise blocks (read as a gold "ladder"): now engraved glyphs with lozenges
+  and border hairlines (same radii/layout).
+- 🟡 A charging telegraph can no longer be evicted from the 16 ground-mark slots by scars / slash marks.
+- 🟡 Interrupted attacks (knockdown / phase change / death) take their unfinished sigils with them (no sigil that fills
+  and then nothing happens).
+- 🟡 Crater rim fire (shader): thin bright burning filaments instead of soft orange smudges.
+- ✅ PC checks (boss2_obs / boss2_perf, RTX): shader programs 174 -> 174 through every attack (no compiles in the fight);
+  frame time through thrust/sweep/swoop/heaven/ire/grand: avg 8.3-8.8 ms vs 8.4-8.6 ms on the live build, p95 ~10 ms,
+  grand max 12-14 ms (one 47 ms frame seen once before the emitters stopped allocating; not seen again in 2 grand runs).
+  Before/after sheets: /tmp/out/boss2/cmp_swoop.png, cmp_heaven.png, cmp_grand.png, cmp_sigil_lab.png.
+
+
+## 23 Dec 02:27 (user, overnight) - performance: frame rate + load times, no quality loss (branch perf3; merged with boss2 in `overnight`)
+Measured on the PC (RTX 4070 Ti SUPER, D3D11, Chrome uncapped, muted). Cold = fresh browser profile (a first launch);
+warm launches were already ~4 s (the browser keeps the compiled shaders) and are unchanged.
+- ✅ Found the first-launch long pole: the environment stone shader (limestone + blood + scorch layers, 120-140 KB) takes
+  the D3D shader compiler 20-30 s, and the loader then sat on a fixed 20 s wait for it that achieved nothing (on D3D11
+  its compile completes at its first draw). Per-draw timing of the warm-up frames: _tests/loadperf.js with ?loadprof.
+- 🟡 prewarm.js: the program wait ends after 1 s without progress instead of a fixed 20 s timeout (the warm-up frames
+  still draw everything before the reveal, so nothing compiles during play: programs 173-174 before and after).
+- 🟡 limestone.js: the three triplanar faces are one rolled loop (same math; ?limeold for the old copy-pasted faces).
+  Same-camera captures of 9 environment views: identical apart from JPEG noise and flickering torches.
+- 🟡 main.js / blood.js: the sanctum stone shares the temple stone's program (its blood layer is present but gated off:
+  it never shows blood, as before) - one big compile fewer (?limevariants for the old separate program).
+- Result (cold, perf3 alone): ~54-57 s -> ~34-40 s to the reveal. With boss2 merged: ~48-52 s, because boss2's
+  holy-ground layer (new sigils / lane / inlay, in the sanctum floor shader) adds ~10-16 s of D3D compile on a first
+  launch (A/B: overnight minus boss2's arena.js 45-46 s, full overnight 52 s). Warm launches unaffected.
+- Tried, no measurable gain, reverted: scorch fracture loops bounded by uniforms; scorch slot loop split in two;
+  renderer.debug.checkShaderErrors off; Float32 vertex attributes. (Bisect: the scorch layer's slot loop is the bulk of
+  the stone shader's compile cost - stripping it gives a 19 s first launch - but no part of it dominates.)
+- 🟡 Frame time (no visual change): blood mirror skipped when no blood is inside the view (frustum test of the cells
+  blood was laid in; was rendered every frame once any blood existed, ~1-1.5 ms GPU + 1.5 ms CPU), skirt solver and
+  motion-blur velocity pass allocation-free, skin-layering uploads only the changed vertex span. Measured: frame times
+  within run-to-run noise (+-0.5 ms) of the live build, allocations ~5-15 % lower; motion blur stills identical.
+- Evaluation build: Build/SlayerAscendancyDemo_Overnight (its own browser profile: %LOCALAPPDATA%\SlayerAscendancyDemo_Overnight).
 - 🟡 (23 Dec 08:29) "the demo window starts full screen sized ... always start in a 2560x1400 window": the launchers (PLAY.bat, the distributable's launch.ps1, both Build folders and zips) open a 2560x1400 window centred on the screen (real pixels, display scaling accounted for; smaller only if the screen is). Cause: Chrome restores the last saved placement of the app window (maximised) over --window-size, and the distributable used --start-maximized - the saved placement is now forgotten at each launch (tools/resetwin.ps1, checked on the PC: 2560,1400 at 640,350, maximised state cleared).
 - 🟡 (23 Dec 08:41) "the enemy felled text is too large ... covers the boss death animation": ENEMY FELLED is half the size (max 52 px, was 104) on a slimmer band in the lower part of the screen (74 % down, above the player frame) - the death plays clear in the middle.
 - ✅ (08:41) "When the boss dies it leaves a light floating on the ground": two lights stayed on - his own glow (never faded, 2.5 for ever) and, if he died during Divine Ire, the beam with its impact light. His glow now fades out with the body (gone by ~4.5 s), and a cut-short Ire goes out at his death. PC check (_tests/fix_bossdeath.js, killed mid-Ire): before 2 lights at 2.5 / 6.0 to the end, after 0 from 6 s; captures fbd_old / fbd_new.

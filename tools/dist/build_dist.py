@@ -12,7 +12,7 @@ import os, sys, shutil, gzip, subprocess, re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DIST = os.path.join(ROOT, 'tools', 'dist')
-OUT = os.path.join(ROOT, 'Build', 'SlayerAscendancyDemo')
+OUT = os.path.join(ROOT, 'Build', os.environ.get('SLAYER_BUILD_NAME', 'SlayerAscendancyDemo'))
 GAME = os.path.join(OUT, 'game')
 GZIP_EXT = {'.bin', '.glb', '.json', '.js'}   # compressible formats (webp / ogg / flac / woff2 are already compressed)
 GZIP_MIN = 32 * 1024
