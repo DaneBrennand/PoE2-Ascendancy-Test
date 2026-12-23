@@ -37,7 +37,7 @@ export default async function (T) {
     const rel = P.pos.clone().sub(B.pos).setY(0); a = Math.atan2(rel.x, rel.z) + sp / r * dt;
     const want = new THREE.Vector3(Math.sin(a), 0, Math.cos(a)).multiplyScalar(r).add(B.pos);
     const dc = want.clone().sub(C).setY(0); if (dc.length() > 20) want.copy(C).add(dc.setLength(20));
-    L.place(want.x, want.z, Math.atan2(-rel.x, -rel.z));
+    const pv = want.clone().sub(P.pos).divideScalar(Math.max(dt, 1e-4)); L.place(want.x, want.z, Math.atan2(-rel.x, -rel.z)); P.vel.copy(pv).setY(0);
   };
   for (const key of keys) {
     for (const h of hist) h.length = 0;
@@ -52,7 +52,7 @@ export default async function (T) {
     prevYaw = B.yaw; prevPos.copy(B.pos);
     let n = 0, quiet = 0, busy = false;
     while (n < 60 * (live ? 30 : 15)) {
-      movePlayer(1 / 60, far ? 7 : 4, 2.2); await L.step(1); n++; step++; record(key);
+      movePlayer((G.fx.hitstop > 0 ? 0.05 : 1) * (G.fx.post.slow > 0 ? 0.3 : 1) / 60, far ? 7 : 4, 2.2); await L.step(1); n++; step++; record(key);
       if (live) continue;
       const idle = !B.act && !B.ireS && !B._blink && B.state === 'neutral'; quiet = idle ? quiet + 1 : 0; if (!idle) busy = true;
       if (busy && quiet > 30) break;

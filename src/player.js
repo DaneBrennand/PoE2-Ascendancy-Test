@@ -265,7 +265,9 @@ export class Player {
   }
   tryDodge(moveDir) {
     const d = this.inputDir(moveDir);
-    if (this.berserk) return this.tryBzDash(d);
+    // (00:23) bone form dodges like Berserk: the slashing dashes (forward / back / locked-on side dash), in its own
+    // ghostflame look (the afterimages stay Berserk's alone)
+    if (this.berserk || !this.human) return this.tryBzDash(d);
     // (22:51) locked on, stick sideways: a real side ROLL - the forward roll taken toward the side (the body turns into
     // it), the lock pulls the facing back onto the target as the roll comes up (the old strafe-jog dash read as a slide)
     if (d && this.lock) { const ang = this.sideAngle(d); if (Math.abs(ang) > 0.8 && Math.abs(ang) < 2.35) { const ok = this.startAction('dodge_f', { dir: d, faceDir: true, blendIn: 0.05 }); if (ok && this.action) this.action.sideRoll = true; return ok; } }

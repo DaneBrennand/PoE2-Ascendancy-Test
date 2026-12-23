@@ -220,9 +220,12 @@ export class AudioEngine {
     g.setValueAtTime(1 - amount, t + 0.02 + hold); g.linearRampToValueAtTime(1, t + 0.02 + hold + release);
     if (this.music && amount >= 0.4) this.music.duck(amount, hold, release);   // the boss music dips only under the biggest moments, and only a little
   }
-  setListener(cam) {
+  // (00:20) focus (the player's head) + maxD: a camera pulled far out (the isometric view, 12-34 m) hears from no further
+  // than maxD from the player along its own line of sight - the mix stays as loud as the third-person camera's
+  setListener(cam, focus = null, maxD = 6.5) {
     if (!this.ok) return; const L = this.ctx.listener, e = cam.matrixWorld.elements, t = this.ctx.currentTime;
     const p = [e[12], e[13], e[14]], f = [-e[8], -e[9], -e[10]], u = [e[4], e[5], e[6]];
+    if (focus) { const dx = p[0] - focus.x, dy = p[1] - focus.y, dz = p[2] - focus.z, d = Math.hypot(dx, dy, dz); if (d > maxD) { const k = maxD / d; p[0] = focus.x + dx * k; p[1] = focus.y + dy * k; p[2] = focus.z + dz * k; } }
     if (![...p, ...f, ...u].every(Number.isFinite)) return;
     if (L.positionX) { L.positionX.setValueAtTime(p[0], t); L.positionY.setValueAtTime(p[1], t); L.positionZ.setValueAtTime(p[2], t);
       L.forwardX.setValueAtTime(f[0], t); L.forwardY.setValueAtTime(f[1], t); L.forwardZ.setValueAtTime(f[2], t); L.upX.setValueAtTime(u[0], t); L.upY.setValueAtTime(u[1], t); L.upZ.setValueAtTime(u[2], t); }

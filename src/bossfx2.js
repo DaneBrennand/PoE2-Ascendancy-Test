@@ -104,7 +104,7 @@ export class HolyNovas {
       }
       if (player && s.dmg > 0 && !s.hit && fade > 0.12) {
         const P = player.pos, d = Math.hypot(P.x - s.c.x, P.z - s.c.z);
-        if (d < r + 0.35 && d > r - 1.6 && P.y < s.c.y + r * s.squash + 0.6) { s.hit = true; hitFn(s.dmg, s.c, s.big); }
+        if (d < r + 0.6 && d > r - 2.0 && P.y < s.c.y + r * s.squash + 0.9) { s.hit = true; hitFn(s.dmg, s.c, s.big); }
       }
       if (u >= 1) { s.live = false; s.m.visible = false; }
     }
@@ -181,7 +181,7 @@ export class HolyOrbs {
         const turn = Math.min(1, dt * (dist > 4 ? 3.2 : 1.2)); cur.lerp(want, turn).normalize(); o.v.copy(cur).multiplyScalar(sp);
         o.p.addScaledVector(o.v, dt); o.life += dt;
         const P = player ? player.pos : null;
-        const hitP = P && o.p.distanceTo(new THREE.Vector3(P.x, P.y + 0.9, P.z)) < 0.85;
+        const hitP = P && o.p.distanceTo(new THREE.Vector3(P.x, P.y + 0.9, P.z)) < 1.0;
         if (hitP || o.p.y < groundY + 0.15 || o.life > 3.5) {
           this.novas.spawn(o.p.clone().setY(Math.max(groundY, o.p.y - 0.4)), 2.4, 0.38, hitP ? 0 : o.dmg * 0.8, { squash: 0.8 });
           if (hitP) hitFn(o.dmg, o.p.clone());

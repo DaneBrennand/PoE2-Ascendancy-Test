@@ -63,7 +63,8 @@ export function installAudioHooks(audio, g) {
   wrap(fx, 'footstep', (r, pos) => { if (P.speed < 0.5 && pos && once('shuffle', 0.12)) A.play('foot_walk', { pos: pos.clone(), gain: 0.35 }); });   // standing re-plants
   const cx = fx.cx;
   // X skill (xskill.js): one compact burst per form at the cast; the human War Cry = the shout (voice bus, cuts any line) + a low force whump
-  wrap(fx.xskill, 'nova', (r, pl, red) => A.play(red ? 'x_nova_bz' : 'x_nova', { follow: ppos }));
+  // (00:24) the nova is roared out: bone form's heavy war-shout, Berserk's demon scream (the line it transforms with)
+  wrap(fx.xskill, 'nova', (r, pl, red) => { A.play(red ? 'x_nova_bz' : 'x_nova', { follow: ppos }); if (!human()) voice(P.berserk ? 'scream' : 'heavy', { cut: true, gain: P.berserk ? 0.9 : 1 }); });
   wrap(fx.xskill, 'warcry', () => { if (vox && !vox.ended) vox.stop(0.03); vox = A.play('x_warcry', { follow: ppos }); H.voxT = performance.now() / 1000; A.play('x_blast', { follow: ppos, delay: 0.03 }); });
   wrap(cx, 'wave', (w, pl, o = {}) => {
     if (o.quiet || !w || o.rend) return;   // the full-charge rend is part of the World Splitter impact (+ its own travelling loop)
@@ -430,7 +431,7 @@ export function installAudioHooks(audio, g) {
     update(dt, gdt, camera) {   // dt = real frame time, gdt = game time (0 while paused / photo mode)
       // each part on its own: an error in one must not silence the others
       const run = (tag, fn) => { try { fn(); } catch (e) { const k = tag + ': ' + (e && e.message); if (!H.errs.has(k)) { H.errs.add(k); console.warn('audio hooks', k, e); } } };
-      run('listener', () => { camera.updateMatrixWorld(); A.setListener(camera); });
+      run('listener', () => { camera.updateMatrixWorld(); A.setListener(camera, H.lf ? H.lf.set(P.pos.x, P.pos.y + 1.5, P.pos.z) : (H.lf = P.pos.clone()), 6.5); });
       run('volume', () => { const show = hud.showDebug || hud.showHelp; vol.style.display = show ? 'flex' : 'none'; if (show) volumeUI(); });
       run('player', () => updatePlayer(gdt));
       run('ambience', () => updateAmbience(dt));

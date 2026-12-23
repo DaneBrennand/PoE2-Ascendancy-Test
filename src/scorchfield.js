@@ -121,6 +121,12 @@ const GLSL = /* glsl */`
     c = mix(c, vec3(1.5, 0.04, 0.035), smoothstep(0.18, 0.42, T));
     c = mix(c, vec3(3.6, 0.2, 0.15), smoothstep(0.42, 0.75, T));
     return mix(c, vec3(5.0, 1.15, 0.95), smoothstep(0.85, 1.2, T)); }
+  // (00:15) holy (the Arbiter): dark -> deep amber -> gold -> white-gold
+  vec3 scHoly(float T){
+    vec3 c = mix(vec3(0.0), vec3(0.3, 0.1, 0.01), smoothstep(0.03, 0.2, T));
+    c = mix(c, vec3(1.6, 0.6, 0.08), smoothstep(0.18, 0.42, T));
+    c = mix(c, vec3(3.4, 1.8, 0.45), smoothstep(0.42, 0.75, T));
+    return mix(c, vec3(4.6, 3.6, 2.2), smoothstep(0.85, 1.2, T)); }
   vec3 scCold(float T){
     vec3 c = mix(vec3(0.0), ${gv(0.0, 0.1, 0.11)}, smoothstep(0.03, 0.2, T));
     c = mix(c, ${gv(0.12, 0.85, 0.9)}, smoothstep(0.18, 0.45, T));
@@ -205,8 +211,9 @@ const GLSL = /* glsl */`
       // been extended back toward the hilt as the blade sank in), so the pattern never shifts when the start moves
       float ap = rad ? along : along - O.w;
       float Ls = E.z, Wb = P.y, sd = E.w;
-      bool phys = P.w > 2.5;   // human (vanilla) form: plain physical damage - cracks, displaced slabs, dust; no glow
-      float bz = (P.w > 1.5 && !phys) ? 0.0 : 1.0;   // burn-only refinements (the bone-form marks are kept exactly as they are; physical marks share the burn's crack shapes)
+      // human (vanilla) form: plain physical damage - cracks, displaced slabs, dust; no glow. 4 = holy (the Arbiter): a burn in gold
+      bool phys = P.w > 2.5 && P.w < 3.5, holy = P.w > 3.5;
+      float bz = (P.w > 1.5 && P.w < 2.5) ? 0.0 : 1.0;   // burn-only refinements (the bone-form marks are kept exactly as they are; physical marks share the burn's crack shapes)
       // a handful of shared noises (few call sites: keeps the compiled shader small and the link fast)
       vec3 wr = SC_ROT * w;   // noise domain rotated off the world / floor-tile axes: value noise is grid-built, thresholded on-axis it reads as rows of rounded squares
       float n1 = scN3(wr * 1.4 + sd), n2 = scN3(SC_ROT * wr * 4.7), n3 = scN3(wr * 2.3 + 3.7), n4 = scN3(SC_ROT * wr * 9.0 + 1.3);
@@ -313,7 +320,7 @@ const GLSL = /* glsl */`
       float rev = mix(1.0, smoothstep(0.0, rad ? 0.12 : 0.02, ageW), rb);
       T *= rev * mix(1.0, 1.0 - smoothstep(0.75, 1.1, u), rb);
       float k = inA * keep * rev;
-      bool frost = P.w > 1.5 && !phys;
+      bool frost = P.w > 1.5 && P.w < 2.5;
       if (phys) fr.z = max(fr.z, ch * k); else if (frost) fr.x = max(fr.x, ch * k); else r.x = max(r.x, ch * k);
       r.y = max(r.y, (1.0 - smoothstep(0.0, 1.0, u)) * k * min(1.0, Wb * 1.5));
       if (!phys && T * inA > r.z) { r.z = T * inA; r.w = age; }
@@ -321,7 +328,7 @@ const GLSL = /* glsl */`
       if (rad) fr.y += frc.w * k * (1.0 - smoothstep(0.8, 1.2, fq));   // broken slabs: lifted / sunk along the fractures
       bx.y = max(bx.y, cracks * k);
       bx.z = max(bx.z, smoothstep(0.72, 1.0, u) * (1.0 - smoothstep(1.0, 1.4, u)) * k);
-      if (!phys) emberE += (frost ? scCold(T) : scHot(T)) * inA;
+      if (!phys) emberE += (frost ? scCold(T) : holy ? scHoly(T) : scHot(T)) * inA;
     }
     return r;
   }`;
@@ -398,14 +405,14 @@ export class ScorchField {
   // frost: bone form. heat: glow intensity. life: cooling / fading time scale (1 = the World Splitter's ~20 s / ~50 s)
   // speed: how fast the cut opens along its length from the origin (it never runs past the front).
   // lead: the cut is already this many seconds old when made (it shows on the very frame it is made, even in a hitstop)
-  addLine(origin, groundY, dir, { speed = 30, halfWidth = 0.5, height = 1.5, frost = false, heat = 1, life = 1, length = null, lead = 0, phys = false } = {}) {
+  addLine(origin, groundY, dir, { speed = 30, halfWidth = 0.5, height = 1.5, frost = false, heat = 1, life = 1, length = null, lead = 0, phys = false, holy = false } = {}) {
     const k = this._slot(); let dx = dir.x, dz = dir.z; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l; if (l < 1e-6) { dx = 0; dz = 1; }
     const sd = Math.random() * 50;
     SCORCH.uScO.value[k].set(origin.x, groundY, origin.z, 0);   // w: how far the start has been extended back (extendBack)
     SCORCH.uScD.value[k].set(dx, dz, length ?? 0, speed);
-    SCORCH.uScP.value[k].set(this.time - lead, halfWidth, height, phys ? 3 : frost ? 2 : 1);
+    SCORCH.uScP.value[k].set(this.time - lead, halfWidth, height, holy ? 4 : phys ? 3 : frost ? 2 : 1);
     SCORCH.uScE.value[k].set(0, heat, life, sd);
-    this.slots[k] = { id: ++this.gen, o: new THREE.Vector3(origin.x, groundY, origin.z), dx, dz, speed, hw: halfWidth, t0: this.time - lead, frost: frost && !phys, phys, heat, life, radial: false, acE: 0, acS: 0, K: 0, ph: sd * 2 };
+    this.slots[k] = { id: ++this.gen, o: new THREE.Vector3(origin.x, groundY, origin.z), dx, dz, speed, hw: halfWidth, t0: this.time - lead, frost: frost && !phys, phys, holy, heat, life, radial: false, acE: 0, acS: 0, K: 0, ph: sd * 2 };
     return { k, id: this.gen };
   }
   _live(h) { return h && this.slots[h.k] && this.slots[h.k].id === h.id ? this.slots[h.k] : null; }
@@ -426,13 +433,13 @@ export class ScorchField {
     return out.set(s.o.x + s.dx * a - s.dz * lat, s.o.y, s.o.z + s.dz * a + s.dx * lat);
   }
   // an impact: a cracked crater with spokes, expanding from the centre at `speed`
-  addBurst(center, { radius = 1, frost = false, heat = 1, life = 0.6, speed = 25, phys = false } = {}) {
+  addBurst(center, { radius = 1, frost = false, heat = 1, life = 0.6, speed = 25, phys = false, holy = false } = {}) {
     const k = this._slot();
     SCORCH.uScO.value[k].set(center.x, center.y, center.z, center.y);
     SCORCH.uScD.value[k].set(0, 0, radius * 2, speed);
-    SCORCH.uScP.value[k].set(this.time, radius, radius, phys ? 3 : frost ? 2 : 1);
+    SCORCH.uScP.value[k].set(this.time, radius, radius, holy ? 4 : phys ? 3 : frost ? 2 : 1);
     SCORCH.uScE.value[k].set(1, heat, life, Math.random() * 50);
-    this.slots[k] = { id: ++this.gen, o: center.clone(), dx: 0, dz: 0, speed, hw: radius, t0: this.time, frost: frost && !phys, phys, heat, life, radial: true, acE: 0, acS: 0 };
+    this.slots[k] = { id: ++this.gen, o: center.clone(), dx: 0, dz: 0, speed, hw: radius, t0: this.time, frost: frost && !phys, phys, holy, heat, life, radial: true, acE: 0, acS: 0 };
     return { k, id: this.gen };
   }
   // a blade's scuff on any surface: p = where the edge met it, n = the surface normal, dir = the blade's travel (projected
@@ -554,6 +561,7 @@ export class ScorchField {
           _p.set(x, y + 0.03, z);
           if (s.phys) gp.emit(_p, _v.set((Math.random() - 0.5) * 0.6, 0.15 + Math.random() * 0.35, (Math.random() - 0.5) * 0.6), 0.8 + Math.random() * 0.8, 4, 0.03 + Math.random() * 0.03);   // stone dust settling off the fresh cracks
           else if (s.frost) gp.emit(_p, _v.set((Math.random() - 0.5) * 0.3, 0.3 + Math.random() * 0.6, (Math.random() - 0.5) * 0.3), 1.0 + Math.random() * 1.4, 21, 0.003 + Math.random() * 0.003);
+          else if (s.holy && !smoke) gp.emit(_p, _v.set((Math.random() - 0.5) * 0.5, 0.5 + Math.random() * 1.3, (Math.random() - 0.5) * 0.5), 0.9 + Math.random() * 1.3, Math.random() < 0.6 ? 22 : 17, 0.003 + Math.random() * 0.003);
           else if (smoke) gp.emit(_p, _v.set((Math.random() - 0.5) * 0.25, 0.25 + Math.random() * 0.45, (Math.random() - 0.5) * 0.25), 2.4 + Math.random() * 1.8, 20.25, 0.022 + Math.random() * 0.026);
           else gp.emit(_p, _v.set((Math.random() - 0.5) * 0.5, 0.5 + Math.random() * 1.3, (Math.random() - 0.5) * 0.5), 0.9 + Math.random() * 1.3, 11.25, 0.0035 + Math.random() * 0.004);   // kind 11.25: the flame ember in the Berserk red (kind 0 is no longer emitted)
         }

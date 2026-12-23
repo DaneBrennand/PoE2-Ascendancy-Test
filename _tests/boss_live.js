@@ -25,7 +25,8 @@ export default async function (T) {
     B.pos.set(C.x, C.y, C.z - 4); B.yaw = 0; L.place(C.x, C.z + 4, Math.PI);
     const tr = []; let t = 0, a = 0, zig = 0;
     for (let n = 0; n < secs * 60; n++) {
-      const dt = 1 / 60; t += dt;
+      // (the scripted player lives in game time too: hit-stops and slow motion hold it like they hold him)
+      const dt = (G.fx.hitstop > 0 ? 0.05 : 1) * (G.fx.post.slow > 0 ? 0.3 : 1) / 60; t += 1 / 60;
       // scripted path around wherever he is
       const bp = B.pos, rel = P.pos.clone().sub(bp).setY(0); let r = rel.length(); a = Math.atan2(rel.x, rel.z);
       let want; const seg = Math.floor(t / 6) % 6;
@@ -36,9 +37,9 @@ export default async function (T) {
       else if (seg === 4) { a += 6 / Math.max(2.5, r) * dt; want = new THREE.Vector3(Math.sin(a), 0, Math.cos(a)).multiplyScalar(3.2).add(bp); }
       else { const back = new THREE.Vector3(-Math.sin(B.yaw), 0, -Math.cos(B.yaw)); want = bp.clone().addScaledVector(back, 3.5); }
       // move at most 6 m/s toward the path point, keep inside the arena
-      const mv = want.sub(P.pos).setY(0); const ml = mv.length(); if (ml > 6 * dt) mv.multiplyScalar(6 * dt / ml);
+      const mv = want.sub(P.pos).setY(0); const ml = mv.length(); if (ml > 5 * dt) mv.multiplyScalar(5 * dt / ml);
       const np = P.pos.clone().add(mv); const dc = np.clone().sub(C).setY(0); if (dc.length() > 21) np.copy(C).add(dc.setLength(21));
-      L.place(np.x, np.z, Math.atan2(-rel.x, -rel.z));
+      const pv = np.clone().sub(P.pos).divideScalar(Math.max(dt, 1e-4)); L.place(np.x, np.z, Math.atan2(-rel.x, -rel.z)); P.vel.copy(pv).setY(0);
       await L.step(1);
       const hip = B.model.B('hip_jntBnd'); hip.getWorldQuaternion(q); f.set(0, 0, 1).applyQuaternion(q);
       const toP = Math.atan2(P.pos.x - B.pos.x, P.pos.z - B.pos.z);

@@ -873,7 +873,7 @@ export class HolyWaves {
         for (const hy of [0.3, 0.95, 1.55]) {
           const L = this._v.set(player.pos.x, player.pos.y + hy, player.pos.z).sub(m.position).applyQuaternion(this._q);
           const r = Math.hypot(L.x, L.y), ang = Math.atan2(L.y, L.x);
-          if (Math.abs(L.z) < 0.55 && Math.abs(r - sc) < 0.4 + 0.25 * w.scale && Math.abs(ang) < 1.15) { w.hit = true; hitFn(w.dmg, m.position.clone(), w); break; }
+          if (Math.abs(L.z) < 0.75 && Math.abs(r - sc) < 0.55 + 0.3 * w.scale && Math.abs(ang) < 1.25) { w.hit = true; hitFn(w.dmg, m.position.clone(), w); break; }
         }
       }
       const dx = m.position.x - arenaC.x, dz = m.position.z - arenaC.z;

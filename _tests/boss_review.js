@@ -23,7 +23,7 @@ export default async function (T) {
     // fresh stage: boss 5 m in front of the player (swoop / heaven / blink / ire from range)
     const far = ['swoop', 'heaven', 'aHeaven', 'blink', 'ire', 'orbs'].includes(key);
     if (key === 'intro') { B.reset(); B.phase = 1; L.place(C.x, C.z + 20, Math.PI); await L.step(10); }
-    else { B.phase = ['aThrust', 'aSweep', 'aCombo', 'aHeaven', 'blink', 'aNova'].includes(key) ? 2 : 1; B.pos.set(C.x, C.y, C.z - (far ? 6 : 1.5)); B.yaw = 0; L.place(C.x, C.z + (far ? 6 : 1.8), Math.PI); }
+    else { B.phase = ['aThrust', 'aSweep', 'aCombo', 'aHeaven', 'blink', 'aNova'].includes(key) ? 2 : 1; B.pos.set(C.x, C.y, C.z - (far ? 6 : 1.5)); B.yaw = 0; L.place(C.x, C.z + (far ? 6 : +(new URLSearchParams(location.search).get('pd') || 3.3) - 1.5), Math.PI); }
     L.view = { eye: new THREE.Vector3(C.x + 9, C.y + 3.6, C.z + 1), at: new THREE.Vector3(C.x, C.y + 1.8, C.z), fov: 55 };
     S.begin(key, 90); let nsh = 0;
     L.hits.length = 0;
