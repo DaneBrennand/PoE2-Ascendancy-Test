@@ -519,7 +519,8 @@ const photo = new PhotoMode({ camera, dom: renderer.domElement, player, char, we
 film.attach(gradePass, photo.ui);   // film look + lens controls: the 'Look' panel in photo mode (Esc)
 const skirt = new Skirt(char, world);
 const rig = new CameraRig(camera, world); rig.rayOld = params.has('rayold');
-const occLens = new OccLens(world, camera, DISTORT_SCENE, DIST_DEPTH, scene, fx.gp);   // (14:41) the isometric camera's clearance cut + its shimmer
+let _focusK = null;   // (15:15) how far out along its path the key light is (1 = its usual spot), eased
+const occLens = new OccLens(world, camera, DISTORT_SCENE, DIST_DEPTH, scene, fx.gp);   // (14:41-15:12) the isometric camera's cut-away (occlusion.js)
 player.human = true; char.setHuman(true);   // the game starts in the human base form; the Ascendancy (transformation) reveals the BeastShell
 player.pos.copy(MAP.spawn); player.yaw = Math.PI;   // Temple Grounds spawn, facing the temple and its great staircase
 // hide alt helmet set (Berserk) for now
@@ -820,7 +821,14 @@ function frame(now) {
   // one key-light behaviour everywhere (the hub's, which reads right): a soft gaussian pool riding just above the
   // player, brightest at the centre; in the Sanctum its volumetric beam and dust hang in the same cone
   focus.angle = 0.72; focus.penumbra = 1.0; focus.distance = 18;
-  focus.position.set(p.x + 0.8, p.y + 7.5, p.z + 1.2); focus.target.position.set(p.x, p.y + 0.6, p.z);
+  // (user 15:15) the light floating above the player never sits inside stone: it travels from the player's head out to
+  // its usual spot and stops short of any wall, pillar or roof on the way (with a 30 cm margin), easing between
+  // positions (quick to duck under a roof, slower to rise back out)
+  { const hx = p.x, hy = p.y + 1.7, hz = p.z, ox = 0.8, oy = 7.5 - 1.7, oz = 1.2; let k = 1;
+    for (let i = 1; i <= 24; i++) { const t = i / 24; if (world.inStone(hx + ox * t, hy + oy * t, hz + oz * t, 0.3)) { k = (i - 1) / 24; break; } }
+    _focusK = _focusK === null ? k : _focusK + (k - _focusK) * Math.min(1, dt * (k < _focusK ? 14 : 4));
+    focus.position.set(hx + ox * _focusK, hy + oy * _focusK, hz + oz * _focusK); }
+  focus.target.position.set(p.x, p.y + 0.6, p.z);
   arena.setShaft(p.x + 0.4, p.z + 0.6, Math.tan(focus.angle) * 7.5 * 0.7, 1, 7.5);
 
   _sunV.copy(sun.position).sub(sun.target.position).normalize().transformDirection(camera.matrixWorldInverse); SSS.uSunDirView.value.copy(_sunV);

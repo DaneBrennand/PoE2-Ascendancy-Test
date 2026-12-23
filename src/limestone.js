@@ -246,7 +246,8 @@ const SPEC_AA = /* glsl */`
 // cutoutVariant). Shadows are untouched (the moon still sees whole pillars). Pieces with no registered shape (arena
 // arches) show their back faces as a flat cut face instead.
 export const OCC = { uOccCam: { value: new THREE.Vector3() }, uOccTgt: { value: new THREE.Vector3() }, uOccK: { value: 0 }, uOccT: { value: 0 } };
-export const OCC_H = 3.4;
+export const OCC_H = 2.0;   // (user 15:11: lower, closer to the ground)
+export const OCC_R0 = 16.0, OCC_R1 = 26.0;   // lateral reach (m): full until R0, gone by R1 - the whole view
 export const OCC_GLSL = /* glsl */`
   uniform vec3 uOccCam, uOccTgt; uniform float uOccK, uOccT;
   float occH2(vec2 p){ p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
@@ -257,7 +258,7 @@ export const OCC_GLSL = /* glsl */`
     vec2 d = uOccTgt.xz - uOccCam.xz; float L2 = max(dot(d, d), 1e-3);
     float t = dot(xz - uOccCam.xz, d) / L2, r = length((xz - uOccCam.xz) - d * t);
     float n = occN2(xz * 0.3 + vec2(uOccT * 0.06, -uOccT * 0.04)) * 0.55 + occN2(xz * 0.85 + vec2(7.1, uOccT * 0.05)) * 0.3 + occN2(xz * 2.1 + vec2(3.3, 1.7)) * 0.15;
-    return uOccTgt.y + ${OCC_H.toFixed(2)} + (n - 0.5) * 1.0 + smoothstep(10.0, 17.0, r) * 40.0 + smoothstep(0.92, 1.1, t) * 40.0 + (1.0 - uOccK) * 60.0;
+    return uOccTgt.y + ${OCC_H.toFixed(2)} + (n - 0.5) * 1.0 + smoothstep(${OCC_R0.toFixed(1)}, ${OCC_R1.toFixed(1)}, r) * 40.0 + smoothstep(0.95, 1.12, t) * 40.0 + (1.0 - uOccK) * 60.0;
   }
   // signed height above the cut (> 0: removed). occIn: within the cut's reach (back faces elsewhere stay culled)
   float occCut(vec3 P, out float occIn, float front){
@@ -305,10 +306,10 @@ export function limestone(mat, opts = {}) {
           float occIn; float occE = occCut(vLimeW, occIn, gl_FrontFacing ? 1.0 : 0.0);
           if (occE > 0.0 || (!gl_FrontFacing && occIn < 0.5)) discard;`)
         .replace('float limeMetal = metalness;', `float limeMetal = metalness;
-          if (!gl_FrontFacing) {   // no registered shape here: the inside reads as a flat cut face at the cut height
+          if (!gl_FrontFacing) {   // no registered shape here: the inside is the same abyssal void as the cap (never a lit interior)
             float occHh = vLimeW.y - occE; vec3 occD = vLimeW - uOccCam;
             vec3 occQ = uOccCam + occD * clamp((occHh - uOccCam.y) / min(occD.y, -1e-3), 0.0, 1.0);
-            limeNW = vec3(0.0, 1.0, 0.0); limeAlb = uLimeTint * vec3(0.2, 0.195, 0.19) * (0.7 + 0.6 * occN2(occQ.xz * 2.0)); limeAO = 0.5; limeR = 1.0; }
+            limeNW = vec3(0.0, 1.0, 0.0); limeAlb = vec3(0.012, 0.011, 0.014) * (0.6 + 0.8 * occN2(occQ.xz * 1.7)); limeAO = 0.2; limeR = 1.0; }
           // (user 15:00, the Unreal look) the stone darkens downward from the cut: near-black at the edge, back to its
           // own colour ~1.4 m below (an abyssal stain soaking down from the void)
           else if (occIn > 0.5) { float occNear = smoothstep(-1.4, 0.0, occE); occNear *= occNear; limeAlb *= 1.0 - 0.94 * occNear; limeAO *= 1.0 - 0.6 * occNear; limeR = mix(limeR, 1.0, occNear); }`)

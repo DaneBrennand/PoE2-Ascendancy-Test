@@ -18,6 +18,7 @@ export default async function (T) {
     i++;
   }
   { tp(G.MAP.X0 + 3, -12.5); await sleep(2.2); await cap('portico'); }
+  { tp(G.MAP.X0 + 9, -7.0); await sleep(2.2); await cap('stairs_top'); tp(G.MAP.X0 + 10, G.MAP.stair.zFoot - 6); await sleep(2.2); await cap('stairs_mid'); }
   // a wall: the temple facade from inside (doorway side), player 2.5 m in from the wall, away from the camera
   { const d = toCam(); tp(G.MAP.X0 + 14 - d.x * 1.5, G.MAP.doorZ - 3.0 - d.z * 1.5); await sleep(2.2); await cap('wall'); }
   await log('programs new', G.renderer.info.programs.length - progs0, 'total', G.renderer.info.programs.length, 'iso', rig.mode, rig.modeBlend.toFixed(2));

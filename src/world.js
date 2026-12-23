@@ -64,11 +64,27 @@ export class World {
     this.limeMats = [this.matFloor, this.matWall, this.matStep, this.matCol, this.matDark, this.matGround, this.matStep17];
     this.build();
   }
+  // (user 15:15) is a point inside any stone (colliders AND the mesh-only pieces: roofs, entablatures, capitals),
+  // within a margin m? Used to keep the floating key light out of walls, pillars and roofs.
+  inStone(x, y, z, m = 0.3) {
+    for (const s of this.solids) {
+      if (s.dummy || x < s.bounds[0] - m || x > s.bounds[1] + m || z < s.bounds[2] - m || z > s.bounds[3] + m || y < s.y - m || y > s.top + m) continue;
+      const [lx, lz] = s.local(x, z); if (s.inside2D(lx, lz, m) && y <= s.topAt(lz) + m) return true;
+    }
+    for (const o of this.occShapes) {
+      if (y < o.y0 - m || y > o.y1 + m) continue;
+      const dx = x - o.x, dz = z - o.z;
+      if (o.cyl) { const r = Math.max(o.r0, o.r1) + m; if (dx * dx + dz * dz < r * r) return true; continue; }
+      const lx = dx * o.c - dz * o.s, lz = dx * o.s + dz * o.c;
+      if (Math.abs(lx) <= o.hw + m && Math.abs(lz) <= o.hd + m && y <= o.y0 + o.h + o.rise * (lz / (2 * o.hd) + 0.5) + m) return true;
+    }
+    return false;
+  }
   // collision only (the visible geometry is built elsewhere, e.g. the arena)
   addCollider(o) { const s = new Solid(o); this.solids.push(s); return s; }
   addSolid(o, mat = this.matBlock, opts = {}) {
     const s = new Solid(o); if (!opts.meshOnly) this.solids.push(s);
-    if (mat && mat.userData && mat.userData.occ) this.occShapes.push({ x: s.x, z: s.z, hw: s.w / 2, hd: s.d / 2, c: s.c, s: s.s, y0: s.y, y1: s.top, r: 0 });   // (14:50) the clearance cut's cap: solid shapes (occlusion.js)
+    if (mat && mat.userData && mat.userData.occ) this.occShapes.push({ x: s.x, z: s.z, hw: s.w / 2, hd: s.d / 2, c: s.c, s: s.s, y0: s.y, y1: s.top, h: s.h, rise: s.rise || 0 });   // (14:50) the clearance cut's cap: solid shapes (occlusion.js)
     // mesh (batched per material, merged in flush())
     let geo;
     if (!s.rise) {

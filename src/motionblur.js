@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { TR } from './trmask.js';
+import { OCC, OCC_GLSL } from './limestone.js';
 
 const VEL_VS = /* glsl */`
   #include <common>
@@ -68,6 +69,10 @@ function makeVelMat(skinned) {
   return m;
 }
 
+// (user 15:12) a velocity material with patched source + extra uniforms: the isometric cut-away's stone (same cut as
+// the shaded pass, limestone.js OCC) and its cap (occlusion.js, displaced grid) - without them the cut-away stone was
+// still drawn here at full height and the camera blur smeared the frame with the motion of invisible pillars
+export function velVariant(vs, fs, uniforms) { const m = makeVelMat(false); m.vertexShader = vs(m.vertexShader); m.fragmentShader = fs(m.fragmentShader); Object.assign(m.uniforms, uniforms); return m; }
 const QUAD_VS = 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.0,1.0); }';
 
 export class MotionBlurPass extends Pass {
@@ -83,6 +88,10 @@ export class MotionBlurPass extends Pass {
     this.tileRT = new THREE.WebGLRenderTarget(4, 4, { ...opt, depthBuffer: false });
     this.nbRT = new THREE.WebGLRenderTarget(4, 4, { ...opt, depthBuffer: false });
     this.matStatic = makeVelMat(false); this.matSkinned = new Map();
+    this.matOcc = velVariant(
+      (v) => v.replace('varying vec4 vCur;', 'varying vec3 vOccW; varying vec4 vCur;').replace('    gl_Position = projectionMatrix * modelViewMatrix', '    vOccW = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;\n    gl_Position = projectionMatrix * modelViewMatrix'),
+      (f) => f.replace('varying vec4 vCur;', OCC_GLSL + '\n  varying vec3 vOccW; varying vec4 vCur;').replace('  void main(){', '  void main(){\n    { float occIn; float occE = occCut( vOccW, occIn, gl_FrontFacing ? 1.0 : 0.0 ); if ( occE > 0.0 || ( !gl_FrontFacing && occIn < 0.5 ) ) discard; }'),
+      OCC);
     this.prevVP = new THREE.Matrix4(); this.curVP = new THREE.Matrix4(); this.invCurVP = new THREE.Matrix4(); this.first = true;
     this.prevModel = new WeakMap(); this.prevBones = new Map();
     this.scale = 1;
@@ -169,6 +178,8 @@ export class MotionBlurPass extends Pass {
     this.combQuad.material.uniforms.uRes.value.set(w, h);
   }
   velMaterialFor(o) {
+    if (o.userData.velMat) return o.userData.velMat;   // (its own: the cut-away cap)
+    if (o.material && o.material.userData && o.material.userData.occ) return this.matOcc;
     if (!o.isSkinnedMesh) return this.matStatic;
     let m = this.matSkinned.get(o.skeleton);
     if (!m) { m = makeVelMat(true); this.matSkinned.set(o.skeleton, m); }
@@ -217,7 +228,7 @@ export class MotionBlurPass extends Pass {
         // silhouette here (the velocity material has no mask) and smear it into the frame: left out while a mask is active
         const ud = mat && mat.userData, F = TR.uTrFront.value;
         const masked = ud && ((ud.rev && (ud.rev.value < 50 || (ud.dissolve && ud.dissolve.value > 0.001))) || (ud.trLayer !== undefined && (F.x > -0.5 || F.y > -0.5 || F.z > -0.5 || F.w < 8.0 || TR.uTrRig.value > -0.5)));
-        if (!(!mat || Array.isArray(mat) || masked || (mat.transparent && !mat.alphaTest) || mat.isShaderMaterial || mat.blending === THREE.AdditiveBlending || o.userData.noVelocity)) {
+        if (o.userData.velMat || !(!mat || Array.isArray(mat) || masked || (mat.transparent && !mat.alphaTest) || mat.isShaderMaterial || mat.blending === THREE.AdditiveBlending || o.userData.noVelocity)) {
           R.mat = mat; R.vm = this.velMaterialFor(o); R.obr = Object.prototype.hasOwnProperty.call(o, 'onBeforeRender') ? o.onBeforeRender : undefined;
           o.material = R.vm; o.onBeforeRender = R.fn;
         }
