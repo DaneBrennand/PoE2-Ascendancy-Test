@@ -62,7 +62,20 @@
     background:linear-gradient(90deg,transparent,rgba(201,143,149,.55) 22%,#e0404c 50%,rgba(201,143,149,.55) 78%,transparent);
     box-shadow:0 0 14px 1px rgba(208,48,63,.55)}
   #loading .sub{font-family:var(--serif);font-weight:400;font-size:clamp(20px,2.3vw,34px);letter-spacing:.01em;color:#d9c3c6;text-shadow:0 0 10px rgba(0,0,0,.85),0 0 22px rgba(0,0,0,.55)}
-  #loading .game{font-family:var(--caps);font-weight:400;font-size:clamp(26px,3vw,46px);letter-spacing:.32em;margin:0 0 10px .32em;text-transform:uppercase;color:#e6d3d5;text-shadow:0 0 10px rgba(0,0,0,.85),0 0 22px rgba(0,0,0,.55)}
+  #loading .game{position:relative;font-family:var(--caps);font-weight:400;font-size:clamp(26px,3vw,46px);letter-spacing:.32em;margin:0 0 10px .32em;text-transform:uppercase;color:#cf3340;
+    text-shadow:0 0 7px rgba(255,70,80,.42),0 0 22px rgba(215,35,50,.3),0 0 3px rgba(0,0,0,.9),0 0 16px rgba(0,0,0,.92),0 0 38px rgba(0,0,0,.8),0 0 80px rgba(0,0,0,.6)}
+  /* (user 18:55) a subtle gleaming anamorphic streak through the middle of SLAYER + soft bloom: CSS only, the gleam
+     animates opacity/transform alone (compositor work, no repaint) */
+  #loading .game .flare{position:absolute;left:50%;top:52%;width:min(70vw,900px);height:0;pointer-events:none;transform:translateX(-50%);mix-blend-mode:screen}
+  #loading .game .flare::before,#loading .game .flare::after{content:'';position:absolute;left:0;right:0;top:0;transform-origin:50% 50%;animation:gleam 6.5s ease-in-out infinite}
+  #loading .game .flare::before{height:2px;margin-top:-1px;filter:blur(.6px);
+    background:linear-gradient(90deg,transparent 0%,rgba(150,20,30,.0) 8%,rgba(200,45,55,.35) 30%,rgba(255,150,140,.75) 47%,rgba(255,225,215,.95) 50%,rgba(255,150,140,.75) 53%,rgba(200,45,55,.35) 70%,rgba(150,20,30,0) 92%,transparent 100%)}
+  #loading .game .flare::after{height:22px;margin-top:-11px;filter:blur(6px);opacity:.5;
+    background:radial-gradient(50% 50% at 50% 50%,rgba(255,110,110,.5),rgba(200,30,45,.18) 45%,transparent 100%)}
+  @keyframes gleam{0%,100%{opacity:.45;transform:scaleX(.82)}45%{opacity:.85;transform:scaleX(1)}55%{opacity:1;transform:scaleX(1.04)}}
+  /* (user 18:55) the whole loading screen fades in from black once its images + fonts are ready */
+  #loading .blk{position:absolute;inset:0;z-index:5;background:#000;pointer-events:none;transition:opacity 1.6s ease}
+  #loading.ready .blk{opacity:0}
   #loading .sub i{font-style:italic;font-weight:400}
   #loading .sub em{font-style:normal;color:#d35a63;text-shadow:0 0 10px rgba(0,0,0,.85),0 0 18px rgba(200,40,55,.45)}
   #loading .status{margin-top:46px;font-family:var(--caps);font-size:14px;letter-spacing:.42em;color:#8d6a6e;text-transform:lowercase;text-shadow:0 0 8px rgba(0,0,0,.9)}
@@ -171,12 +184,13 @@
   <div class="smoke"></div><div class="smoke2"></div><div class="smoke3"></div><div class="dim"></div><div class="vig"></div><img class="knight l" src="assets/ui/load_skullknight.webp" alt=""><img class="knight r" src="assets/ui/load_demonknight.webp" alt=""><div class="grain" style="background:#888"></div>
   <div class="title">
     <img class="logo" src="assets/ui/poe2_logo2_1100.webp" alt="Path of Exile 2">
-    <div class="game">SLAYER</div>
+    <div class="game">SLAYER<span class="flare"></span></div>
     <div class="sub"><em>Secret</em> Duelist Ascendancy <span class="dash">-</span> <i>Concept Vertical Slice</i></div>
     <div class="status" id="load-status">Loading</div>
     <div class="bar"></div>
     <div class="detail" id="load-detail">starting renderer</div>
   </div>
+  <div class="blk"></div>
 </div>
 <script>
 // loading-screen images sit on whole device pixels (no subpixel resampling blur): the logo is sized to a whole number of
@@ -198,6 +212,16 @@
   }
   snap(); addEventListener('resize', snap); addEventListener('load', snap);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(snap);   // text reflow can shift the logo
+})();
+</script>
+<script>
+// (user 18:55) fade the loading screen in from black once its pictures are decoded and the fonts are in (5 s fallback)
+(function () {
+  const Ld = document.getElementById('loading'); if (!Ld) return; let done = false;
+  const go = () => { if (done) return; done = true; requestAnimationFrame(() => requestAnimationFrame(() => Ld.classList.add('ready'))); };
+  const imgs = [...Ld.querySelectorAll('img')].map((im) => (im.decode ? im.decode() : Promise.resolve()).catch(() => {}));
+  Promise.all([...imgs, document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()]).then(go);
+  setTimeout(go, 5000);
 })();
 </script>
 <div id="hud"></div>
