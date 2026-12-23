@@ -186,11 +186,18 @@ export class HolyOrbs {
           o.live = false; o.m.visible = false; continue;
         }
         // its trail: a stream of light and holy fire
-        for (let i = 0, n = Math.floor(dt * 260 + Math.random()); i < n; i++) gp.emit(o.p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.2, (Math.random() - 0.5) * 0.2, (Math.random() - 0.5) * 0.2)), o.v.clone().multiplyScalar(-0.15).add(new THREE.Vector3((Math.random() - 0.5), (Math.random() - 0.5), (Math.random() - 0.5))), 0.25 + Math.random() * 0.35, Math.random() < 0.4 ? 22 : 19, 0.003 + Math.random() * 0.003);
+        for (let i = 0, n = Math.floor(dt * 520 + Math.random()); i < n; i++) gp.emit(o.p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.2, (Math.random() - 0.5) * 0.2, (Math.random() - 0.5) * 0.2)), o.v.clone().multiplyScalar(-0.15).add(new THREE.Vector3((Math.random() - 0.5), (Math.random() - 0.5), (Math.random() - 0.5))), 0.25 + Math.random() * 0.35, Math.random() < 0.4 ? 22 : 19, 0.003 + Math.random() * 0.003);
       }
-      o.m.visible = true; o.m.position.copy(o.p); o.m.scale.setScalar(sz * (1 + 0.08 * Math.sin(this.t * 17 + o.slot)));
-      o.m.material.uniforms.uFade.value = 1; o.m.material.uniforms.uTime.value = this.t + o.slot;
-      if (Math.random() < dt * 40) gp.emit(o.p.clone(), new THREE.Vector3((Math.random() - 0.5) * 0.8, 0.4 + Math.random() * 0.8, (Math.random() - 0.5) * 0.8), 0.4 + Math.random() * 0.4, 17, 0.004);
+      // (23:23) not a solid ball: a tiny white-hot spark of a heart inside a crackling cloud of motes of light that
+      // swirl round it and stream off behind, little arcs of holy lightning snapping off it
+      o.m.visible = true; o.m.position.copy(o.p); o.m.scale.setScalar(sz * 0.28 * (1 + 0.25 * Math.sin(this.t * 31 + o.slot * 2.1)));
+      o.m.material.uniforms.uFade.value = 0.8; o.m.material.uniforms.uTime.value = this.t + o.slot;
+      for (let i = 0, n = Math.floor(dt * 320 + Math.random()); i < n; i++) {
+        const a = Math.random() * 6.283, b = (Math.random() - 0.5) * 3.1, r = 0.08 + Math.random() * 0.22, off = new THREE.Vector3(Math.cos(a) * Math.cos(b) * r, Math.sin(b) * r, Math.sin(a) * Math.cos(b) * r);
+        const sw = new THREE.Vector3(-off.z, 0, off.x).normalize().multiplyScalar(2.5 + Math.random() * 2);
+        gp.emit(o.p.clone().add(off), sw.addScaledVector(o.v, 0.3).add(new THREE.Vector3(0, 0.3, 0)), 0.15 + Math.random() * 0.25, Math.random() < 0.45 ? 18 : Math.random() < 0.6 ? 19 : 17, 0.0022 + Math.random() * 0.0025);
+      }
+      if (this.crackle && Math.random() < dt * (o.st === 'fly' ? 14 : 6)) this.crackle(o.p.clone(), o.p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.9, (Math.random() - 0.5) * 0.9, (Math.random() - 0.5) * 0.9)));
     }
   }
   clear() { for (const o of this.pool) { o.live = false; o.m.visible = false; } }

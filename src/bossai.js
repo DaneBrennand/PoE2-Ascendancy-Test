@@ -78,7 +78,7 @@ export class Arbiter {
     // (21:49) holy crescent waves off his cuts + a lance of light off his thrusts (built up front: no runtime compiles)
     this.waves = new HolyWaves(scene, fx.gp, fx); this.lance = new DivineBeam(scene, fx.gp); this.lanceS = null; this.strafe = null;
     // (22:48) the big powers: sphere shockwaves, fans of beams, golden orbs -> missiles, the blink's black hole
-    this.novas = new HolyNovas(scene, fx.gp, fx); this.fan = new BeamFan(scene, fx.gp, 12); this.orbs = new HolyOrbs(scene, fx.gp, fx, this.novas, 12); this.rift = new VoidRift(scene, fx.gp, fx);
+    this.novas = new HolyNovas(scene, fx.gp, fx); this.fan = new BeamFan(scene, fx.gp, 12); this.orbs = new HolyOrbs(scene, fx.gp, fx, this.novas, 12); this.orbs.crackle = (a, b) => this.bolts.strike(a, b, { life: 0.07, width: 0.012, forks: 1, restrikes: 0, jitter: 0.35, gold: 1, depth: 3 }); this.rift = new VoidRift(scene, fx.gp, fx);
     this.hitKinds = this.classifyHits(model.meta);
     // the lock-on / hit target the player's attacks look for
     const self = this;
@@ -91,7 +91,7 @@ export class Arbiter {
     this.hp = this.maxHp; this.hpChip = this.maxHp; this.stagger = 0; this.phase = P1; this.cd = {}; this.fireOn = false; this.fireT = 0; this.wrath = 0; this.gone = false;
     this.pos.copy(ARENA_C).add(new THREE.Vector3(0, 0, -7)); this.yaw = 0; this.hover = 0;
     this.state = 'dormant'; this.engaged = false; this.act = null; this.stateT = 0; this.storm = []; this.proj = []; this.ireS = null;
-    this.ground.clear(); if (this.debris) this.debris.clear(); if (this.waves) this.waves.clear(); if (this.novas) { this.novas.clear(); this.fan.clear(); this.orbs.clear(); this.rift.clear(); } this.tornado = null; this._hidden = false; this.lanceS = null; this.strafe = null; this._counter = false; this._spPrev = null; this.later = []; this.rims = []; this.arena.U.uCorrupt.value = 0; HOLY.uWrath.value = 0; HOLY.uBurn.value = 0; HOLY.uDissolve.value = 0;
+    this.ground.clear(); if (this.debris) this.debris.clear(); if (this.waves) this.waves.clear(); if (this.novas) { this.novas.clear(); this.fan.clear(); this.orbs.clear(); this.rift.clear(); } this.tornado = null; if (this.gp.vortex) this.gp.vortex.uVortex.value.w = 0; this._hidden = false; this.lanceS = null; this.strafe = null; this._counter = false; this._spPrev = null; this.later = []; this.rims = []; this.arena.U.uCorrupt.value = 0; HOLY.uWrath.value = 0; HOLY.uBurn.value = 0; HOLY.uDissolve.value = 0;
     this.model.root.visible = this.arena.active;
     if (this.arena.fog) this.arena.fog.drop();   // the fight resets: the fog wall is gone (it rises again with the next encounter)
     // dormant: standing at the end of the sanctum, barely breathing, waiting (the emergence cine lies on the floor
@@ -760,12 +760,13 @@ export class Arbiter {
     const T = this.tornado; if (!T) return;
     if (this.t > T.until || this.state === 'dead') T.want = 0;
     T.ramp = THREE.MathUtils.damp(T.ramp, T.want, T.want > T.ramp ? 3 : 2.2, dt);
-    if (T.ramp < 0.01 && T.want === 0) { this.tornado = null; return; }
+    if (T.ramp < 0.01 && T.want === 0) { this.tornado = null; if (this.gp.vortex) this.gp.vortex.uVortex.value.w = 0; return; }
+    if (this.gp.vortex) this.gp.vortex.uVortex.value.set(T.c.x, T.c.y, T.c.z, T.spin);
     const gy = T.c.y, gp = this.gp, sp = T.spin;
     // (23:04) golden WIND, not sparks: gusts of gold air (4.08, the curl flow threads them into coherent streams) with
     // bright filaments of light running inside them, whirling round the eye, climbing and flaring wider as they rise
     // laid along six spiral arms that turn with the wind, so the whole storm reads as one vortex
-    T.acc += dt * 220 * T.ramp; let n = Math.min(40, Math.floor(T.acc)); T.acc -= n; T.rot = (T.rot || 0) + dt * 0.9 * sp;
+    T.acc += dt * 380 * T.ramp; let n = Math.min(60, Math.floor(T.acc)); T.acc -= n; T.rot = (T.rot || 0) + dt * 0.9 * sp;
     for (; n > 0; n--) {
       const u = Math.random(), h = Math.pow(Math.random(), 1.2) * 11, r = T.r0 + (T.r1 - T.r0) * u + h * 0.3;
       const arm = Math.floor(Math.random() * 6), a = T.rot + arm * 1.047 + sp * u * 2.4 + h * 0.08 * sp + (Math.random() - 0.5) * 0.22;

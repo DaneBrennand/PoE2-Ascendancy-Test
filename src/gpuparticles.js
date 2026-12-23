@@ -59,6 +59,7 @@ const COMMON = /* glsl */`
   }
   // blade attractors (segments hilt->tip) for gather particles
   uniform vec3 uSegA[3]; uniform vec3 uSegB[3]; uniform int uSegN;
+  uniform vec4 uVortex;   // (23:04) the Arbiter's vortex: centre xz (+ floor y), w = spin (+1 / -1, 0 = none) - the golden wind (4.08) circles it
   vec3 nearestOnBlades(vec3 p){
     vec3 best = p; float bd = 1e9;
     for (int i = 0; i < uSegN; i++) { vec3 a = uSegA[i], b = uSegB[i]; vec3 ab = b - a;
@@ -93,6 +94,11 @@ const COMMON = /* glsl */`
       else { sc = 0.6; ts = 0.3; amp = 2.4 + age * 2.6; drag = 3.4; off = vec3(51.3); extra = vec3(0.0, 0.5 + age * 0.9, 0.0); } }   // 20.85 ghostflame stream: the broad nested flow (like the red streams) rolls the points into caustic sheets, rising slowly
     if (kind > 4.2 && kind < 4.3) { sc = 1.6; ts = 0.6; amp = 1.6 + age * 1.6; drag = 2.2; off = vec3(7.3); extra = vec3(0.0, 0.7, 0.0); }   // 4.25 ghostflame wisps off the coated blade (18:27: was cold vapour sinking like dust): rise like cold fire
     if (kind > 4.05 && kind < 4.1) { sc = 1.1; ts = 0.8; amp = 2.8 + age * 3.0; drag = 1.8; off = vec3(31.7); extra = vec3(0.0, 0.05, 0.0); }   // 4.07 wind: light, carried by a smooth curl flow into coherent swirling gusts
+    if (kind > 4.075 && kind < 4.1 && abs(uVortex.w) > 0.5) {   // 4.08 golden wind inside the vortex: held on its circle (steered toward the swirl's own tangential flow), a gentle curl on top
+      vec2 rel = P.xz - uVortex.xz; float r = length(rel);
+      if (r < 18.0 && r > 0.3) { vec2 tg = vec2(-rel.y, rel.x) / r * uVortex.w; float vt = 7.0 + max(0.0, P.y - uVortex.y) * 0.55;
+        vec2 want = tg * vt - rel / r * 0.5; v.xz = mix(v.xz, want, 1.0 - exp(-4.0 * dt)); amp = 1.1; drag = 0.4; }
+    }
     else if (kind > 2.5 && kind < 3.5) { v += vec3(0.0, -9.8, 0.0) * dt; v *= exp(-(fract(kind) > 0.1 ? 1.1 : 0.4) * dt); return v; }   // blood; 3.25 hot metal spark (ballistic, a little air drag)
     if (kind > 12.1 && kind < 12.5) { amp = 0.25; drag = 9.0; extra = vec3(0.0, 0.5, 0.0); }   // 12.25: a flame clinging to a burning surface (the Ascension's outfit): licks in place, never travels - only its embers drift
     if (kind > 8.5 && kind < 9.5) {   // liquid inflow: damped spring toward the nearest blade point, turbulence strongest far out
@@ -128,7 +134,8 @@ export class GPUParticles {
     this.count = 0;
     this.seg = { uSegA: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] }, uSegB: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] }, uSegN: { value: 0 } };
     this.grid = { tGrid: { value: null }, uGMin: { value: new THREE.Vector3() }, uGSize: { value: 14 } };
-    const uni = () => ({ ...this.grid, tPos: { value: null }, tVel: { value: null }, tAttr: { value: null }, tSpawn: { value: this.spawnTex }, uDt: { value: 0 }, uFloor: { value: 0 }, uTime: { value: 0 }, uStart: { value: 0 }, uCount: { value: 0 }, ...this.seg });
+    this.vortex = { uVortex: { value: new THREE.Vector4(0, 0, 0, 0) } };
+    const uni = () => ({ ...this.grid, ...this.vortex, tPos: { value: null }, tVel: { value: null }, tAttr: { value: null }, tSpawn: { value: this.spawnTex }, uDt: { value: 0 }, uFloor: { value: 0 }, uTime: { value: 0 }, uStart: { value: 0 }, uCount: { value: 0 }, ...this.seg });
     this.posQ = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: uni(), vertexShader: QUAD_VS, fragmentShader: COMMON + `
       void main(){ int k = spawnIndex(); ivec2 c = ivec2(gl_FragCoord.xy);
         if (k >= 0) { gl_FragColor = texelFetch(tSpawn, ivec2(k, 0), 0); return; }
@@ -236,7 +243,7 @@ export class GPUParticles {
               a = smoothstep(0.0, airS ? 0.15 : 0.06, age) * (1.0 - smoothstep(airS ? 0.3 : 0.35, 1.0, age)) * (airS ? 0.03 * shim : 0.12);
               stretch = 0.012; size *= airS ? 0.8 + age * 1.4 : 1.0 + age * 1.8;   // soft motes, never stretched into sticks
               // 4.08: golden holy wind (the Arbiter's vortex, 23:04) - the same soft gusting air, lit gold from within
-              if (fract(kind) > 0.075) { c = mix(vec3(2.0, 1.45, 0.62), vec3(1.25, 0.62, 0.16), smoothstep(0.0, 0.7, age)) * shim; a = smoothstep(0.0, 0.12, age) * (1.0 - smoothstep(0.35, 1.0, age)) * 0.22 * shim; stretch = 0.055; size *= 0.7; }
+              if (fract(kind) > 0.075) { c = mix(vec3(2.0, 1.45, 0.62), vec3(1.25, 0.62, 0.16), smoothstep(0.0, 0.7, age)) * shim; a = smoothstep(0.0, 0.12, age) * (1.0 - smoothstep(0.35, 1.0, age)) * 0.3 * shim; stretch = 0.06; size *= 0.7; }
             }
           } else if (kind < 5.5) { c = vec3(0.0); a = 0.0; stretch = 0.0;
           } else if (kind > 22.5) { // blood mist (the ascension's gore burst): a fine arterial-red spray that billows, darkens and sinks
@@ -327,6 +334,7 @@ export class GPUParticles {
           }
           vCol = kind > 20.8 && kind < 20.95 ? vec4(c * a, a * 0.08) : kind > 20.55 && kind < 20.95 ? vec4(c * a, a * 0.04) : kind > 23.35 && kind < 23.5 ? vec4(c * a, a * (fract(kind) > 0.43 ? 0.08 : mix(0.08, 0.5, max(formRed, smoothstep(0.06, 0.42, age))))) : kind > 22.5 ? vec4(c * a, a) : ((kind > 5.5 && kind < 9.5) || (kind > 16.5 && kind < 19.5) || (kind > 20.5 && kind < 21.5)) ? vec4(c * a, a * 0.06) : (kind > 15.5 && kind < 16.5) || kind > 19.5 ? vec4(c * a, a * mix(0.18, 0.8, smoothstep(0.45, 0.8, age))) : kind > 11.5 ? vec4(c * a, a * mix(0.22, 0.85, smoothstep(0.45, 0.8, age))) : kind > 10.5 ? vec4(c * a, a * 0.1) : vec4(c * a, a);   // filaments are (almost) purely additive
           if (kind > 3.1 && kind < 3.4) vCol.a *= 0.08;   // hot sparks add light (almost no occlusion)
+          if (kind > 4.075 && kind < 4.1) vCol.a *= 0.15;   // golden wind glows (adds light, hardly occludes)
           vKind = kind; vAgeK = age; vSeed = seed; vAge = age;
           if ((kind < 2.5 || kind > 4.5) && kind < 13.5) vCol.rgb = ghostify(vCol.rgb, 1.0 - formRed);   // (17:39: no longer leaves 30 % of the arc motes red when Berserk is ready - read as a pink streak on the bone slices)   // per-particle element (stamped at birth); kind 14/15 = always red   // bone form: ghostfire cyan (blood stays blood)
           float vl = length(V.xyz); vec3 vdir = vl > 0.05 ? V.xyz / vl : vec3(0.0, 1.0, 0.0);
