@@ -214,6 +214,7 @@ export class Ascension {
   start() {
     if (!this.canStart()) return false;
     if (!this.player.startAction(this.player.stance + '/ascend', { blendIn: 0.3 })) return false;
+    this.chainBz = false;
     this.active = true; this.t = 0; this.burst = false; this.done = false; this.boneStarted = false; this.lastF = { 0: -9, 1: -9, 2: -9 };
     this.input.rumble(0.25, 0.35, 300);
     this.sound();
@@ -262,6 +263,13 @@ export class Ascension {
     const a = P.action;
     if (!a || !/\/ascend$/.test(a.key)) { this.finish(); return; }   // (interrupted - e.g. death)
     this.t += dt; const t = this.t;   // real (game) time since the press: the effects keep their own pacing through the warp
+    // (user 11:42 / 11:46) human -> Berserk in one go (hold with Berserk ready): the ascension's fire turns to blood as it
+    // bursts (the ghostflame comes up red, building into the Berserk red), and the moment the bone body has torn free and
+    // the blades are forming, the settle is cut short and the Berserk eruption takes over (main.js chains the cast)
+    if (this.chainBz) {
+      if (this.bz) this.bz.chainRed = 0.35 * ss(TL.BURST - 1.0, TL.BURST + 0.6, t);
+      if (this.done && t >= TL.BURST + 0.7) { this.finish(); return; }
+    }
     // ---- fronts
     const pc = ss(TL.ignite[0], TL.ignite[1], t), ph = ss(TL.hair[0], TL.hair[1], t);
     const ps = t < TL.BURST ? 0 : Math.min(1, Math.pow((t - TL.BURST) / TL.tear, 0.7));

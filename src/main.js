@@ -741,12 +741,14 @@ function frame(now) {
     const held = !!input.state.berserk;
     // (user 11:42) human form with Berserk ready: tap = Ascend (on release), HOLD 0.5 s = straight on into Berserk
     // (the ascension plays, then the Berserk transformation chains on as soon as the bone form is up)
-    if (_bzChain > 0) { _bzChainT += dt; if (!player.human && bz.ready && canStart()) { _bzChain = 0; player.startAction(player.stance + '/berserk', { blendIn: 0.15 }); } else if (_bzChainT > 2.5 || (player.human && _bzChainT > 0.5)) _bzChain = 0; }
+    if (_bzChain > 0) { _bzChainT += dt; const asc = player.action && /\/ascend$/.test(player.action.key);
+      if (!player.human && bz.ready && (canStart() || asc)) { _bzChain = 0; if (asc) player.action = null; player.startAction(player.stance + '/berserk', { blendIn: 0.22 }); }   // straight out of the cut-short ascension
+      else if (_bzChainT > 2.5 || (player.human && _bzChainT > 0.5)) { _bzChain = 0; bz.chainRed = 0; } }
     const hReady = player.human && bz.ready && !bz.active;
     if (input.pressed('berserk')) { _duT = 0; _duFired = false;
       if (player.human && !hReady) { _duFired = true; if (canStart()) ascend.start(); }   // human form: Ascend (transform.js)
       else if (bz.active) { _duFired = true; if (canStart()) player.startAction(player.stance + '/calm', { blendIn: 0.15 }); } }
-    if (held && !_duFired && player.human) { _duT += dt; if (_duT >= 0.5) { _duFired = true; if (hReady && canStart() && ascend.start() !== false) { _bzChain = 1; _bzChainT = 0; } } }
+    if (held && !_duFired && player.human) { _duT += dt; if (_duT >= 0.5) { _duFired = true; if (hReady && canStart() && ascend.start() !== false) { _bzChain = 1; _bzChainT = 0; ascend.chainBz = true; } } }
     else if (!held && input.prev.berserk && !_duFired && player.human) { _duFired = true; if (canStart()) ascend.start(); }
     if (held && !_duFired && !player.human) { _duT += dt; if (_duT >= 0.5) { _duFired = true; ascend.revert(); } }
     else if (!held && input.prev.berserk && !_duFired && !player.human) { _duFired = true; if (bz.ready && canStart()) player.startAction(player.stance + '/berserk', { blendIn: 0.15 }); }
