@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 // uThemeRed: 0 = bone (ghost cyan), 1 = berserk (red). Snaps to red the instant the transformation fires, so the
 // transform burst itself is already red; eases back on exit. uReady: Berserk unlocked (bone form red accents).
-export const THEME = { uThemeRed: { value: 0 }, uReady: { value: 0 } };
+export const THEME = { uThemeRed: { value: 0 }, uReady: { value: 0 }, uIrisRed: { value: 0 } };
 // ---- THE bone-form ghostflame palette (18:25, measured from the user's PoE ghostflame references): every bone-form
 // ghostflame / frost / spirit colour comes from here. Body = spring-green aqua (r ~0.3, g 1, b ~0.8), white-hot = mint-white
 // (never blue-white), edges sink into deep emerald-teal and a near-black teal-green.

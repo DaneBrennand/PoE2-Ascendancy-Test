@@ -11,7 +11,8 @@ import { Ragdoll } from './ragdoll.js';
 
 const FREE = /\/(swap|calm|berserk|stance|hurt|hurt_big)$/;
 // resource tuning (user 23 Dec: health + mana regenerate "moderately fast")
-export const BZ_HUMAN = 1.3;   // Berserk build-up in human form vs bone form (user 23 Dec 10:28: makes the human form viable)
+export const BZ_HUMAN = 1.3;
+export const READY = { DMG: 1.2, LEECH: 0.15 };   // (user 11:31) Berserk ready: +20% damage (all forms); human form leeches 15% of damage dealt   // Berserk build-up in human form vs bone form (user 23 Dec 10:28: makes the human form viable)
 export const MANA = { WAVE: 6, NOVA: 22, SPLITTER: 10, SPLIT_TIER: 20, SPLIT_HIT: 12, SLASH: 1.5, SKILL_MIN: 10, DELAY: 0.6 };
 export const REGEN = { HP: 0.03, HP_DELAY: 2.5, MANA: 0.12, ES: 0.3, ES_DELAY: 2.0 };   // fractions of the max per second
 export const STUN = { PER_HP: 2.4, HEAVY: 1.5, EBB: 0.3, EBB_DELAY: 1.5, LOCK: 1.1 };   // a blow of 1/2.4 of your health fills it
@@ -54,6 +55,8 @@ export class Combat {
       if (bz.arenaRules && !d.isBoss) return;   // (user 10:41) in the Sanctum only blows on the boss build it
       bz.addHit(p * (player.human ? BZ_HUMAN : 1));   // (user 10:28) human form builds it a little faster
       // (user 23 Dec 10:25: no lifesteal in Berserk - the old landed-hit heal is gone)
+      // (user 11:31) human form with Berserk ready: lifesteal on every landed blow
+      if (player.human && bz.ready && !bz.active && dmg > 0) this.heal(dmg * READY.LEECH, true);
     });
   }
   heal(amt, quiet = false) { if (this.dead || amt <= 0) return; this.hp = Math.min(this.maxHp, this.hp + amt); if (this.hpChip < this.hp) this.hpChip = this.hp; if (!quiet) this.healGlow = Math.min(1, (this.healGlow || 0) + amt / 80); }

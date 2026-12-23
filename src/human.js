@@ -12,6 +12,7 @@
 //   char.humanBurnables () -> the scabbard meshes (for the Ascension burn; with char.humanWeapons = every rigid human mesh)
 //   char.humanK        1 = human, 0 = BeastShell (drives the skin subsurface profile in main.js; a transition may animate it)
 import * as THREE from 'three';
+import { THEME } from './theme.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { addSSS, loadTex, cutoutVariant, addDissolve } from './character.js';
 import { hairShade, hairTangents, HairSim } from './hair.js';
@@ -56,6 +57,10 @@ function humanMaterial(name, r) {
       // against the view direction in the surface's tangent frame (from derivatives), so it reads as depth behind
       // the wet clear-coat highlight instead of a painted sticker
       m.onBeforeCompile = (sh) => {
+        sh.uniforms.uIrisRed = THEME.uIrisRed;   // (user 11:31) Berserk ready in human form: a subtle red glow in the iris (no flare)
+        sh.fragmentShader = 'uniform float uIrisRed;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          { float ir = length(eUv - 0.5); float ring = (1.0 - smoothstep(0.12, 0.15, ir)) * smoothstep(0.035, 0.06, ir);
+            totalEmissiveRadiance += vec3(1.0, 0.04, 0.025) * uIrisRed * ring * (0.55 + 0.45 * sampledDiffuseColor.r) * 1.1; }`);
         sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `
           vec2 eUv = vMapUv;
           { vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition); vec2 s0 = dFdx(vMapUv), s1 = dFdy(vMapUv);

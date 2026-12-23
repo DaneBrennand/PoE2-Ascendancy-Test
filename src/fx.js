@@ -116,6 +116,9 @@ const TRAIL_FS = TRAIL_SHAPE + 'uniform float uThemeRed, uReady, uHuman;' + GHOS
       float aW = s.x * spanW * tear * smoothstep(0.0, 0.04, age) * (1.0 - smoothstep(0.08, 0.8, age)) * (0.35 + 0.65 * u) * 0.5 * I;
       vec3 cW = mix(vec3(0.2, 0.19, 0.17), vec3(0.66, 0.64, 0.6), smoothstep(0.3, 1.0, u)) * (0.75 + 0.45 * stri) * (0.85 + 0.3 * ws);
       aB = max(aB, aW * 0.85); cB = mix(cB, cW, aW / max(aB, 1e-3));
+      // (user 11:31) Berserk ready in human form: the steel slash runs blood red - a crimson wake and a red-hot edge
+      cB = mix(cB, vec3(0.26, 0.012, 0.016) * (0.8 + 0.4 * stri), uReady * 0.4);   // the wake only tinted (a full-red wake reads as a flat flag)
+      cE = mix(cE, vec3(0.95, 0.06, 0.04) * gc + vec3(0.45, 0.01, 0.02) * (g - gc), uReady * 0.75);
       gl_FragColor = vec4(cB * aB * (1.0 - aE) + cE * I, clamp(aB + aE * 0.7, 0.0, 0.85));            // premultiplied
       return;
     }
@@ -597,7 +600,7 @@ export class FX {
           for (let i = 0; i < Math.round(14 * fireK); i++) { const k = 0.3 + Math.random() * 0.7, j = Math.min(b.pts.length - 2, Math.floor(k * (b.pts.length - 1))); const p = b.pts[j].clone().lerp(b.pts[j + 1], Math.random());
             this.gp.emit(p, v.clone().multiplyScalar(0.05).add(new THREE.Vector3((Math.random() - 0.5) * 0.25, 0.1 + Math.random() * 0.3, (Math.random() - 0.5) * 0.25)), 0.6 + Math.random() * 0.6, 13, 0.0015 + Math.random() * 0.0015); }
         }
-        if (!player.human && sp > 4 && this.gp) {   // Berserk ready (bone, following the frost) / Berserk (18:12: the same streams at half density): deep-crimson blood STREAMS - very fine points (23.4, ~1-2 px) laid in a sheet
+        if ((!player.human || THEME.uReady.value > 0.01) && sp > 4 && this.gp) {   // (11:31) and the human form while Berserk is ready   // Berserk ready (bone, following the frost) / Berserk (18:12: the same streams at half density): deep-crimson blood STREAMS - very fine points (23.4, ~1-2 px) laid in a sheet
               // just behind the arc between last frame and this one; the nested curl flow then rolls the sheet into ribbons
             const R = player.berserk ? 0.5 : THEME.uReady.value, N1 = b.pts.length - 1, P0 = tr.lastPts, vd = this._vd || (this._vd = new THREE.Vector3()), a0 = this._a0 || (this._a0 = new THREE.Vector3()), a1 = this._a1 || (this._a1 = new THREE.Vector3());
             // random points anywhere in the band swept between last frame's blade and this one's (a thin volume): the smooth curl
@@ -615,7 +618,7 @@ export class FX {
               this.gp.emit(p, vd, 0.6 + Math.random() * 0.4, 23.4, 0.0011 + Math.random() * 0.0008);
             }
           }
-        if (sp > 5) { themeColor(0xff1a0a, this.tipLight.color); this.tipLight.position.copy(tip); this.tipLight.intensity = Math.max(this.tipLight.intensity, Math.min(5, (sp - 5) * 0.45)); }
+        if (sp > 5) { themeColor(0xff1a0a, this.tipLight.color); this.tipLight.position.copy(tip); this.tipLight.intensity = Math.max(this.tipLight.intensity, Math.min(5, (sp - 5) * 0.45) * (player.human ? THEME.uReady.value * 0.6 : 1)); }
         if (false) for (let i = 0; i < Math.min(4, sp * dt * 6); i++) {   // droplet sprites removed (read as confetti)
           const p = b.pts[3 + Math.floor(Math.random() * (b.pts.length - 3))];
           const vv = v.clone().multiplyScalar(0.35 + Math.random() * 0.3).add(new THREE.Vector3((Math.random() - 0.5) * 1.5, Math.random() * 1.2, (Math.random() - 0.5) * 1.5));

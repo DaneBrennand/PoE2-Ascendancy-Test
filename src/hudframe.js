@@ -521,8 +521,8 @@ void main(){
   // rides the turning sphere (two webs at different depths, the deeper one finer and dimmer)
   float wc = 0.0, wc2 = 0.0;
   {
-    wc = isHp > 0.5 ? vcaus(So.xy * 3.0 + So.z * 0.9 + seed * 3.0, t * 0.25 + 23.0, 4.0) : vcaus(So.xy * 4.2 + So.z * 0.9 + seed * 3.0, t * 0.5 + 23.0, 14.0);
-    wc2 = isHp > 0.5 ? 0.0 : vcaus(Si.xy * 6.5 - Si.z * 0.7 + seed * 7.0, t * 0.4 + 51.0, 14.0);
+    wc = isHp > 0.5 ? vcaus(So.xy * 3.0 + So.z * 0.9 + seed * 3.0, t * 0.25 + 23.0, 4.0) : vcaus(So.xy * 2.5 + So.z * 0.7 + seed * 3.0, t * 0.4 + 23.0, 11.0);   // (11:33) larger scale
+    wc2 = isHp > 0.5 ? 0.0 : vcaus(Si.xy * 3.6 - Si.z * 0.6 + seed * 7.0, t * 0.32 + 51.0, 12.0);
   }
   // fine motes riding the turning sphere, drifting up
   float mote = smoothstep(0.88, 0.98, snoise3(So * 11.0 + vec3(0.0, -t * 0.35, seed * 3.0))) * smoothstep(0.0, 0.25, depth) * z;
@@ -551,16 +551,23 @@ void main(){
   } else {
     // (11:00) mana: a magical glimmer - glitter suspended through the orb at three depths, each fleck its own shade
     // of the blue spectrum (ice cyan -> sapphire -> violet), twinkling as it turns past the light
-    for (int L = 0; L < 3; L++) {
-      float rk = 1.0 - 0.15 * float(L); if (r >= rk) continue;
+    // (11:33) depth: luminous arcane mist deep inside - soft veils of shifting cyan / violet light drifting on the inner
+    // sphere, so the glitter hangs in a glowing volume rather than on a flat field
+    { vec3 Sn = Si * 1.4 + vec3(0.0, t * 0.025, seed);
+      float n1 = snoise3(Sn) * 0.5 + 0.5, n2 = snoise3(Sn * 2.1 + vec3(t * 0.03, 3.0, 0.0)) * 0.5 + 0.5;
+      float neb = smoothstep(0.45, 0.95, n1 * 0.7 + n2 * 0.45) * inner * smoothstep(0.0, 0.05, depth);
+      vec3 nc = mix(vec3(0.25, 0.65, 1.0), vec3(0.55, 0.35, 1.0), smoothstep(0.3, 0.8, n2));
+      col += nc * neb * 0.22; col *= 1.0 - 0.18 * (1.0 - n1) * inner; }
+    for (int L = 0; L < 4; L++) {
+      float rk = 1.0 - 0.13 * float(L); if (r >= rk) continue;
       vec3 PL = vec3(d.x, -d.y, sqrt(rk * rk - r * r)) / rk;
       mat3 ML = rotY(t * (0.13 - 0.07 * float(L)) + seed + float(L) * 2.3) * rotX(-0.15 + 0.25 * float(L));
-      vec4 m = motes(ML * PL, 10.0 + 4.0 * float(L), t * 1.4 + float(L) * 5.0, 0.6, 0.16);
+      vec4 m = motes(ML * PL, 9.0 + 4.0 * float(L), t * 1.4 + float(L) * 5.0, 0.85, 0.16);
       float tw = pow(0.5 + 0.5 * sin(t * (1.6 + 2.6 * m.z) + m.z * 40.0), 5.0);
       vec3 hue = m.z < 0.4 ? mix(vec3(0.55, 0.95, 1.0), vec3(0.35, 0.6, 1.0), m.z / 0.4) : mix(vec3(0.35, 0.6, 1.0), vec3(0.68, 0.5, 1.0), (m.z - 0.4) / 0.6);
       float pt = exp(-m.w * m.w * 9.0), halo = exp(-m.w * m.w * 2.2) * 0.25;
-      float fade = (1.0 - 0.28 * float(L)) * smoothstep(0.0, 0.4, PL.z) * smoothstep(0.0, 0.03, depth);
-      col += hue * (pt * (0.4 + 2.4 * tw) + halo * tw * 1.5) * 0.8 * fade;
+      float fade = (1.0 - 0.2 * float(L)) * smoothstep(0.0, 0.4, PL.z) * smoothstep(0.0, 0.03, depth);
+      col += hue * (pt * (0.5 + 2.8 * tw) + halo * tw * 1.8) * 0.9 * fade;
     }
   }
   col += base * exp(-r * r * 2.6) * 0.45;                                  // light scattered out of the core

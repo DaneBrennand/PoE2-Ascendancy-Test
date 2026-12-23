@@ -404,7 +404,8 @@ export class Berserk {
     const eyeTo = this.active ? (this.k < 0.7 ? this.eyeLin : 0) : (this.ready ? 1 : 0);
     this.eyeLin = this.active && this.k >= 0.7 ? 0 : this.eyeLin + THREE.MathUtils.clamp(eyeTo - this.eyeLin, -dt / 0.4, dt / 0.4);
     this.eyeK = Math.max(THREE.MathUtils.smoothstep(this.eyeLin, 0, 1), Math.min(1, this.eyeFlash * 3));   // the flash snaps the eyes red under its cover
-    THEME.uReady.value = this.active ? 0 : this.eyeK * this.formK;   // red accents in the bone attacks: the same ease
+    THEME.uReady.value = this.active ? 0 : this.eyeK;   // red accents in the attacks (bone and, 11:31, human): the same ease
+    THEME.uIrisRed.value = this.active ? 0 : this.eyeK * (1 - this.formK);   // (11:31) human form: the irises glow red
     this.drops.update(dt, this.world, this.blood);   // always: falling drops finish even after Berserk ends
     for (const d of this.drips) {
       d.t -= dt;

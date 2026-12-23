@@ -325,7 +325,8 @@ export class World {
   // (the boss loses health / poise) and listeners hear it (Berserk is built by hits that land, not by swings)
   hitTarget(d, dmg, pos, kind = 'melee', src = null) {
     if (d.dead) return;
-    if (kind !== 'melee' && kind !== 'beam') dmg *= this.artsMul || 1;   // Berserk boosts its corruption arts (melee carries its own multiplier)
+    if (kind !== 'melee' && kind !== 'beam') dmg *= this.artsMul || 1;
+    dmg *= this.readyMul || 1;   // (user 11:31) Berserk ready: every form hits harder (main.js)   // Berserk boosts its corruption arts (melee carries its own multiplier)
     if (d.onHit) d.onHit(dmg, pos || d.pos, kind, src);
     if (d.training && kind !== 'melee' && kind !== 'burn' && this.dummyFx) this.dummyFx.hit(d, pos || d.pos, null, Math.min(2, 0.7 + dmg / 90));   // waves / slashes / blasts: the same straw burst (melee reports through fx.hitSpark with its swing)
     for (const f of this.hitListeners) f(d, dmg, pos || d.pos, kind, src);
