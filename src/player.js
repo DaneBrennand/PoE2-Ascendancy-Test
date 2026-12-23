@@ -656,6 +656,7 @@ export class Player {
     }
     const sprintingNow = !act && wantSprint;
     if (this.sprinting && !sprintingNow) this.lastSprintEnd = this.time;
+    if (sprintingNow && !this.sprinting) { this.sprintStartT = this.time; this.sprintFromAim = !!(this.aimOn || this.lock); }
     this.sprinting = sprintingNow;
     const targetVel = this.tmpv[2].set(0, 0, 0);
     if (mag > 0.05 && mobile) {
@@ -700,7 +701,14 @@ export class Player {
         const sp = Math.hypot(this.vel.x, this.vel.z);
         const turnRate = a2 ? 7 : sp < 0.5 ? 14 : sp < 2 ? 12 : sp < 4.8 ? 11 : 8;
         const headTo = sp > 1.2 && !a2 ? Math.atan2(this.vel.x, this.vel.z) : Math.atan2(targetVel.x, targetVel.z);   // face where you are actually travelling
-        this.yaw = dampAngle(this.yaw, headTo, turnRate, dt);
+        {
+          const y0 = this.yaw; let ny = dampAngle(this.yaw, headTo, turnRate, dt);
+          // (01:33) a sprint started while facing the cursor / target: the body swings round onto the run with angular
+          // momentum (the turn speed builds over ~0.3 s) instead of whipping 30 deg in its first frame
+          const st = this.time - (this.sprintStartT ?? -9);
+          if (this.sprinting && this.sprintFromAim && st < 0.6) { const m = Math.min(12, 2.5 + st * 32) * dt, d = angleDiff(y0, ny); if (Math.abs(d) > m) ny = y0 + Math.sign(d) * m; }
+          this.yaw = ny;
+        }
         const steer = a2 ? 0 : smooth(2.2, 5, sp);
         if (steer > 0) { const fv = this.facingVec(this.tmpv[3]).multiplyScalar(sp); this.vel.lerp(fv, steer * Math.min(1, dt * 10)); }
       }
@@ -1072,6 +1080,10 @@ export class Player {
     this.prevGaitSp = this.gaitSp;
     const S = this.stance; const sp = this.gaitSp;
     const strafe = ((this.lock || this.aimOn) && !this.sprinting && !this.aimCoast) || legsMove || !!this.locoYawOff;   // (cursor mode walks / strafes like lock-on)   // attacking / stance: legs step in any direction relative to the hips
+    // (01:33) switching between the strafe and the free gait sets (a sprint started - or ended - while facing the cursor
+    // or a lock-on target): the legs went from the side-step clips to the run in one frame. Crossfaded instead.
+    if (this._strafePrev !== undefined && strafe !== this._strafePrev && !this.action && sp > 0.3) this.snapshot(0.28);
+    this._strafePrev = strafe;
     const acc = this.acc; acc.begin();
     // local velocity direction (character space, or pelvis space in Ready Stance)
     const lv = this.tmpv[0].copy(legsMove ? this.locoVel : this.vel).setY(0).applyAxisAngle(UP, -this.yaw - (this.locoYawOff || 0));
