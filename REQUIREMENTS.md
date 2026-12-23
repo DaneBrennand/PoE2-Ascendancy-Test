@@ -959,3 +959,4 @@ warm launches were already ~4 s (the browser keeps the compiled shaders) and are
 - 🟡 (15:12) Motion blur smearing in isometric: the blur's own velocity/depth pass drew the cut stone at full height (invisible pillars' motion smeared over the frame). It now applies the same cut (motionblur.js matOcc) and draws the cap with its own lifted, masked velocity material.
 - 🟡 (15:15) The key light above the player stays out of stone: it travels from the player's head toward its usual spot and stops 30 cm short of any wall / pillar / roof (colliders + mesh-only pieces, world.inStone), eased.
 - 🟡 (15:17) The cut-away applies only to walls, roofs and pillars (limeMat kinds wall / column / dark) - never the stairs, floors or ground.
+- 🟡 (15:23) Cut only what stands well in front of the player: full from 3.5 m nearer the camera than the player, none within 1.5 m of the player's depth - pillars / walls level with or beside the player stay whole.
