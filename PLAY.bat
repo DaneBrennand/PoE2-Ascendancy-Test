@@ -22,6 +22,14 @@ set WS=2560,1400& set WP=0,0
 for /f "tokens=1,2" %%a in ('powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\resetwin.ps1" "%PROFILE%"') do (set WS=%%a& set WP=%%b)
 set FLAGS=--app=%URL% --user-data-dir="%PROFILE%" --window-size=%WS% --window-position=%WP% --ignore-gpu-blocklist --disable-features=Translate --no-first-run --no-default-browser-check --autoplay-policy=no-user-gesture-required --default-background-color=000000ff --force-dark-mode
 
+REM (user 14:26) a black cover where the window opens (tools\dist\cover.ps1) so the browser's grey empty window is never seen
+for /f "tokens=1,2 delims=," %%a in ("%WS%") do (set CW=%%a& set CH=%%b)
+for /f "tokens=1,2 delims=," %%a in ("%WP%") do (set CX=%%a& set CY=%%b)
+set "RDY=%TEMP%\slayer_cover_bat.ready"
+del "%RDY%" >nul 2>&1
+start "" /min powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0tools\dist\cover.ps1" -X %CX% -Y %CY% -W %CW% -H %CH% -Ready "%RDY%"
+powershell -NoProfile -Command "$t=[DateTime]::Now; while(-not (Test-Path $env:RDY) -and ([DateTime]::Now-$t).TotalSeconds -lt 3){Start-Sleep -Milliseconds 15}"
+del "%RDY%" >nul 2>&1
 set "CHROME=%ProgramFiles%\Google\Chrome\Application\chrome.exe"
 if not exist "%CHROME%" set "CHROME=%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"
 if not exist "%CHROME%" set "CHROME=%LocalAppData%\Google\Chrome\Application\chrome.exe"

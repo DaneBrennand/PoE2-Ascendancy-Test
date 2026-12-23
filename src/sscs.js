@@ -91,7 +91,7 @@ export class ContactShadowPass extends Pass {
   }
   setSize(w, h) { this.dRT.setSize(w, h); this.mRT.setSize(w, h); this.bRT.setSize(w, h); }
   depthFor(m) {
-    if (m.userData && (m.userData.trLayer !== undefined || m.userData.rev)) return cutoutFor(this.depthMat, m);   // ascension mask (trmask.js) / weapon dissolve + materialise mask
+    if (m.userData && (m.userData.trLayer !== undefined || m.userData.rev || m.userData.occ)) return cutoutFor(this.depthMat, m);   // ascension mask (trmask.js) / weapon dissolve + materialise mask
     if (!(m.alphaTest > 0 && m.map)) return this.depthMat;
     let d = this.cut.get(m); if (!d) { d = new THREE.MeshDepthMaterial({ map: m.map, alphaTest: m.alphaTest, side: m.side }); this.cut.set(m, d); }
     return d;

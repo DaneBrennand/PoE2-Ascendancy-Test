@@ -112,7 +112,7 @@ export class SSSPass extends Pass {
   setSize(w, h) { this.dRT.setSize(Math.max(4, w), Math.max(4, h)); for (const rt of [this.hRT, this.vRT]) rt.setSize(Math.max(4, w >> 1), Math.max(4, h >> 1)); }   // blur at half res (it is a wide blur anyway)
   // occluder material that still respects alpha cutouts (so the D-pass silhouette matches the main frame)
   black(m) {
-    if (m.userData && (m.userData.trLayer !== undefined || m.userData.rev)) return cutoutFor(this.blackMat, m);   // ascension mask (trmask.js) / weapon dissolve + materialise mask
+    if (m.userData && (m.userData.trLayer !== undefined || m.userData.rev || m.userData.occ)) return cutoutFor(this.blackMat, m);   // ascension mask (trmask.js) / weapon dissolve + materialise mask
     if (!(m.alphaTest > 0 && m.map)) return this.blackMat;
     let b = this.blackCut.get(m); if (!b) { b = this.zeroA(new THREE.MeshBasicMaterial({ color: 0x000000, map: m.map, alphaTest: m.alphaTest, side: m.side })); this.blackCut.set(m, b); }
     return b;

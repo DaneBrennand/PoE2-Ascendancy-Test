@@ -7,6 +7,7 @@ import { THEME, GHOST_GLSL, gv } from './theme.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { bitmapTexture } from './texload.js';
 import { trCutChunks } from './trmask.js';
+import { OCC, OCC_GLSL } from './limestone.js';
 
 const TEX = 'assets/tex/';
 const texCache = new Map();
@@ -202,14 +203,22 @@ export function cutoutVariant(base, src) {
         if (uRevY < 50.0 && uRevY - max(vObjPos.y, -1.5 * vObjPos.y) + (fbm3(vObjPos * vec3(16.0, 5.0, 16.0)) - 0.5) * 0.08 < 0.0) discard;`);
     }
     if (src.userData.trLayer !== undefined) trCutChunks(src.userData.trLayer, !!src.userData.trRigid, src.userData.trLen).inject(sh);   // ascension burn / reveal mask (trmask.js)
+    if (src.userData.occ) {   // (14:33) the isometric camera's crumble-out (limestone.js OCC): the prepasses see exactly the drawn stone
+      Object.assign(sh.uniforms, OCC);
+      sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying vec3 vOccW;\nvoid main() {')
+        .replace('#include <project_vertex>', 'vOccW = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#include <project_vertex>');
+      sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying vec3 vOccW;\n' + OCC_GLSL + '\nvoid main() {')
+        .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+          { float occIn; float occE = occCut(vOccW, occIn); if (occE > 0.0 || (!gl_FrontFacing && occIn < 0.5)) discard; }`);
+    }
   };
   const bk = baseOBC && base.customProgramCacheKey !== THREE.Material.prototype.customProgramCacheKey ? base.customProgramCacheKey() : '';
-  m.customProgramCacheKey = () => 'cut_' + bk + (rv ? 'rv' : '') + (src.userData.skirtDissolve ? 's' : '') + (src.userData.trLayer !== undefined ? (src.userData.trRigid ? 'trR' : 'tr') : '') + base.type;
+  m.customProgramCacheKey = () => 'cut_' + bk + (src.userData.occ ? 'occ' : '') + (rv ? 'rv' : '') + (src.userData.skirtDissolve ? 's' : '') + (src.userData.trLayer !== undefined ? (src.userData.trRigid ? 'trR' : 'tr') : '') + base.type;
   return m;
 }
 // per-source cached variant of a shared override material (e.g. GTAO's MeshNormalMaterial)
 // does this material need its own auxiliary-pass variant (alpha cutout or the ascension mask)?
-export const needsCut = (m) => (m.alphaTest > 0 && !!m.map) || (m.userData && (m.userData.trLayer !== undefined || !!m.userData.rev));
+export const needsCut = (m) => (m.alphaTest > 0 && !!m.map) || (m.userData && (m.userData.trLayer !== undefined || !!m.userData.rev || !!m.userData.occ));
 export function cutoutFor(overrideMat, src) {
   let byOv = _cutCache.get(src); if (!byOv) { byOv = new Map(); _cutCache.set(src, byOv); }
   let v = byOv.get(overrideMat);

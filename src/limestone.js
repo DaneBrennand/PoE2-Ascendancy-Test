@@ -235,6 +235,45 @@ const SPEC_AA = /* glsl */`
   { float a = limeR * limeR; limeR = sqrt(sqrt(clamp(a * a + min(2.0 * limeNVar, 0.18), 0.0, 1.0))); }`;
 
 
+// ---- (user 14:31-14:41) the isometric camera's clearance: world stone that stands up high between the camera and the
+// scene (roofs, wall tops, the upper drums of columns) crumbles away from the top down to a clearance line ~3.4 m above
+// the player's feet - never a transparency fade, never down to the ground, nothing beyond the player. The break is a
+// fractal of stone (chunks -> pieces -> grains -> dust); where stone has gone, the inside shows as a dark, solid cut face
+// (the back faces, shaded flat as a cap), so nothing reads hollow. Eases in / out with the isometric camera (OCC.uOccK).
+// Static world space: as the camera moves, pieces drop out / return one by one. The same test runs in the depth / normal
+// prepasses (character.js cutoutVariant), so AO, contact shadows, soft particles and the volumetrics see exactly what is
+// drawn. Shadows are untouched (the moon still sees whole pillars). The magical shimmer along the break: occlusion.js.
+export const OCC = { uOccCam: { value: new THREE.Vector3() }, uOccTgt: { value: new THREE.Vector3() }, uOccK: { value: 0 }, uOccT: { value: 0 } };
+export const OCC_GLSL = /* glsl */`
+  uniform vec3 uOccCam, uOccTgt; uniform float uOccK, uOccT;
+  float occHash(vec3 p){ p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3)); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+  float occHashI(vec3 p){ uvec3 v = uvec3(ivec3(p) + 65536); v = v * 1664525u + 1013904223u;   // integer hash: no patterns at fine cell counts
+    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> 16u; v.x += v.y * v.z; return float(v.x & 0xFFFFFFu) / 16777216.0; }
+  float occNoise(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(occHash(i), occHash(i + vec3(1,0,0)), f.x), mix(occHash(i + vec3(0,1,0)), occHash(i + vec3(1,1,0)), f.x), f.y),
+               mix(mix(occHash(i + vec3(0,0,1)), occHash(i + vec3(1,0,1)), f.x), mix(occHash(i + vec3(0,1,1)), occHash(i + vec3(1,1,1)), f.x), f.y), f.z); }
+  // > 0: removed. occIn: inside the cut's reach at all (back faces elsewhere are culled as usual)
+  float occCut(vec3 P, out float occIn){
+    occIn = 0.0; if (uOccK < 0.001) return -1e3;
+    // (user 14:41) not a hole down to the player: a clearance line OCC_H above the player's feet, on the camera's side of
+    // the player and across the view. Everything taller (roofs, wall tops, the upper drums of columns) crumbles away
+    // down to it; nothing below it is touched, and nothing beyond the player. The line rises off at the view's sides.
+    vec2 d = uOccTgt.xz - uOccCam.xz; float L2 = max(dot(d, d), 1e-3);
+    float t = dot(P.xz - uOccCam.xz, d) / L2;
+    if (t >= 1.1) return -1e3;
+    float r = length((P.xz - uOccCam.xz) - d * t);
+    if (r > 18.0) return -1e3;
+    float cutY = uOccTgt.y + 3.4 + smoothstep(10.0, 17.0, r) * 30.0 + smoothstep(0.92, 1.1, t) * 30.0 + (1.0 - uOccK) * 40.0;
+    float s = P.y - cutY;
+    if (s < -2.6) return s;   // well below the break (back faces stay culled here)
+    occIn = 1.0;
+    // (user 14:37 / 14:38) the break goes from big blocks to fine crumbs toward the edge: 60 cm chunks carry 18 cm
+    // pieces, 5 cm grains and 2 cm dust along their edges, over a soft layered noise front - textured, detailed stone
+    float n = occNoise(P * 0.9) * 0.5 + occNoise(P * 3.1 + 7.3) * 0.3;
+    return s + (n - 0.4) * 0.9 + (occHashI(floor(P * 1.6667)) - 0.5) * 1.0 + (occHashI(floor(P * 5.5) + 31.0) - 0.5) * 0.42
+             + (occHashI(floor(P * 20.0) + 57.0) - 0.5) * 0.18 + (occHashI(floor(P * 48.0) + 91.0) - 0.5) * 0.07;
+  }`;
+
 // opts: tint [r,g,b] (multiplies the pale limestone), seam {course, len, y0, jw}, top [lx, lz] (horizontal joints),
 // normal (strength), macro (breakup strength), rough (offset), extra: { header, pre (before map_fragment, may change
 // limeAlb / limeR / limeMetal), key } for materials that layer more on top (the sanctum floor's gold sigil)
@@ -251,9 +290,11 @@ export function limestone(mat, opts = {}) {
     uLimeWea: { value: new THREE.Vector4(...(opts.weather || [1, 1, 1, 1])) },
   };
   const ex = opts.extra || {};
+  const occ = !!opts.occ;
+  if (occ) { mat.side = THREE.DoubleSide; mat.shadowSide = THREE.BackSide; mat.userData.occ = true; }   // (back faces: the cut faces; shadows as before)
   mat.userData.lime = U;
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, U, ex.uniforms || {});
+    Object.assign(sh.uniforms, U, ex.uniforms || {}); if (occ) Object.assign(sh.uniforms, OCC);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLimeW; varying vec3 vLimeN;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvLimeW = (modelMatrix * vec4(transformed, 1.0)).xyz; vLimeN = normalize(mat3(modelMatrix) * objectNormal);');
     // everything is inserted BEFORE the standard chunks' include tokens, so the blood / scorch / holy-ground layers
@@ -265,8 +306,23 @@ export function limestone(mat, opts = {}) {
       .replace('#include <normal_fragment_begin>', '#undef metalness\n#include <normal_fragment_begin>')
       .replace('#include <normal_fragment_maps>', 'normal = normalize((viewMatrix * vec4(limeNW, 0.0)).xyz);\n#include <normal_fragment_maps>')
       .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= limeAO; reflectedLight.indirectSpecular *= mix(1.0, limeAO, 0.8);\n#include <aomap_fragment>');
+    if (occ) {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + OCC_GLSL)
+        .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+          float occIn; float occE = occCut(vLimeW, occIn);
+          if (occE > 0.0 || (!gl_FrontFacing && occIn < 0.5)) discard;`)
+        // a back face seen through the gap = the broken stone's inside: shaded as a flat, slightly darker cut face
+        .replace('float limeMetal = metalness;', `float limeMetal = metalness;
+          if (!gl_FrontFacing) { limeNW = vec3(0.0, 1.0, 0.0); limeAlb *= 0.12; limeAO *= 0.3; limeR = 1.0; }   // the broken inside: dark, matte
+          else if (occIn > 0.5) { float occNear = smoothstep(-0.3, 0.0, occE); limeAlb *= 1.0 - 0.45 * occNear; limeAO *= 1.0 - 0.3 * occNear; }   // crumbling edge: dusty, darker grains`)
+        // (14:38) the magical sight: fine pale-arcane motes glinting on and off among the crumbs right at the break,
+        // and the faintest sheen just before it (the lens shimmer over the opening is occlusion.js)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          if (occIn > 0.5) { float occSpk = step(0.975, occHashI(floor(vLimeW * 32.0) + floor(uOccT * 6.0) * 7.0)) * smoothstep(-0.1, 0.0, occE);
+            totalEmissiveRadiance += vec3(0.55, 0.75, 1.0) * (pow(smoothstep(-0.35, 0.0, occE), 3.0) * 0.02 + occSpk * 0.12) * uOccK; }`);
+    }
   };
-  const key = 'lime' + (ex.key || '');
+  const key = 'lime' + (occ ? 'occ' : '') + (ex.key || '');
   mat.customProgramCacheKey = () => key + '|' + mat.onBeforeCompile.toString().length + mat.onBeforeCompile.toString().slice(0, 200);
   return mat;
 }
@@ -288,5 +344,5 @@ export function limeMat(kind, extra = {}) {
     // weathered darker stone (trims, plinths, sanctum dark work)
     dark: { tint: [0.4, 0.385, 0.37], seam: { course: 0, len: 0, jw: 0.01 }, rough: 0.03 },
   }[kind];
-  return limestone(m, { ...P, ...extra });
+  return limestone(m, { occ: kind !== 'floor' && kind !== 'ground', ...P, ...extra });   // (14:33) every wall / arch / roof / stair / column crumbles out of the isometric camera's way; floors never do
 }

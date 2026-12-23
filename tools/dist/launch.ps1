@@ -88,6 +88,12 @@ try {
     if ($n -ne $j) { [IO.File]::WriteAllText($pref, $n, (New-Object Text.UTF8Encoding $false)) } }
 } catch { }
 $flags = @("--app=$url", "--user-data-dir=`"$BrowserProfile`"", "--window-size=$W,$H", "--window-position=$X,$Y", '--ignore-gpu-blocklist', '--disable-features=Translate', '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--default-background-color=000000ff', '--force-dark-mode')
+# (user 14:26) black cover first (cover.ps1), so the browser's grey empty window is never seen; then the browser
+if (-not $NoBrowser -and $exe) { try {
+  $rdy = Join-Path $env:TEMP ('slayer_cover_' + $PID + '.ready'); Remove-Item $rdy -ErrorAction SilentlyContinue
+  Start-Process powershell -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $PSScriptRoot 'cover.ps1')`"", '-X', $X, '-Y', $Y, '-W', $W, '-H', $H, '-Ready', "`"$rdy`"") | Out-Null
+  $tw = [DateTime]::Now; while (-not (Test-Path $rdy) -and ([DateTime]::Now - $tw).TotalSeconds -lt 3) { Start-Sleep -Milliseconds 15 }
+  Remove-Item $rdy -ErrorAction SilentlyContinue } catch { } }
 if ($NoBrowser) { $proc = $null; $exe = $null } elseif ($exe) { $proc = Start-Process -FilePath $exe -ArgumentList $flags -PassThru } else { Start-Process $url; $proc = $null }
 
 # ---- serve until the game window is gone (the profile's browser processes have all exited)
