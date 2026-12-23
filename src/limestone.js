@@ -253,7 +253,9 @@ export const OCC_GLSL = /* glsl */`
     return mix(mix(mix(occHash(i), occHash(i + vec3(1,0,0)), f.x), mix(occHash(i + vec3(0,1,0)), occHash(i + vec3(1,1,0)), f.x), f.y),
                mix(mix(occHash(i + vec3(0,0,1)), occHash(i + vec3(1,0,1)), f.x), mix(occHash(i + vec3(0,1,1)), occHash(i + vec3(1,1,1)), f.x), f.y), f.z); }
   // > 0: removed. occIn: inside the cut's reach at all (back faces elsewhere are culled as usual)
-  float occCut(vec3 P, out float occIn){
+  // front: 1 for front faces, 0 for back faces (the inside): the inside breaks along the coarse line only, 0.5 m above
+  // it, so it always fills in behind the front's jagged rim (no see-through gaps where front and back crumbled differently)
+  float occCut(vec3 P, out float occIn, float front){
     occIn = 0.0; if (uOccK < 0.001) return -1e3;
     // (user 14:41) not a hole down to the player: a clearance line OCC_H above the player's feet, on the camera's side of
     // the player and across the view. Everything taller (roofs, wall tops, the upper drums of columns) crumbles away
@@ -270,8 +272,9 @@ export const OCC_GLSL = /* glsl */`
     // (user 14:37 / 14:38) the break goes from big blocks to fine crumbs toward the edge: 60 cm chunks carry 18 cm
     // pieces, 5 cm grains and 2 cm dust along their edges, over a soft layered noise front - textured, detailed stone
     float n = occNoise(P * 0.9) * 0.5 + occNoise(P * 3.1 + 7.3) * 0.3;
-    return s + (n - 0.4) * 0.9 + (occHashI(floor(P * 1.6667)) - 0.5) * 1.0 + (occHashI(floor(P * 5.5) + 31.0) - 0.5) * 0.42
-             + (occHashI(floor(P * 20.0) + 57.0) - 0.5) * 0.18 + (occHashI(floor(P * 48.0) + 91.0) - 0.5) * 0.07;
+    float coarse = s + (n - 0.4) * 0.9 + (occHashI(floor(P * 1.6667)) - 0.5) * 1.0;
+    if (front < 0.5) return coarse - 0.5;
+    return coarse + (occHashI(floor(P * 5.5) + 31.0) - 0.5) * 0.42 + (occHashI(floor(P * 20.0) + 57.0) - 0.5) * 0.18 + (occHashI(floor(P * 48.0) + 91.0) - 0.5) * 0.07;
   }`;
 
 // opts: tint [r,g,b] (multiplies the pale limestone), seam {course, len, y0, jw}, top [lx, lz] (horizontal joints),
@@ -309,11 +312,16 @@ export function limestone(mat, opts = {}) {
     if (occ) {
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + OCC_GLSL)
         .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-          float occIn; float occE = occCut(vLimeW, occIn);
+          float occIn; float occE = occCut(vLimeW, occIn, gl_FrontFacing ? 1.0 : 0.0);
           if (occE > 0.0 || (!gl_FrontFacing && occIn < 0.5)) discard;`)
         // a back face seen through the gap = the broken stone's inside: shaded as a flat, slightly darker cut face
         .replace('float limeMetal = metalness;', `float limeMetal = metalness;
-          if (!gl_FrontFacing) { limeNW = vec3(0.0, 1.0, 0.0); limeAlb *= 0.12; limeAO *= 0.3; limeR = 1.0; }   // the broken inside: dark, matte
+          if (!gl_FrontFacing) {   // the broken inside: shaded as the SOLID top of the stump - a flat cut-stone face at the rim
+            // height, textured where the view ray crosses that plane (not up the inner wall), so it never reads as a hollow cup
+            float occH = vLimeW.y - occE - 0.5; vec3 occD = vLimeW - uOccCam;
+            vec3 occQ = uOccCam + occD * clamp((occH - uOccCam.y) / min(occD.y, -1e-3), 0.0, 1.0);
+            float occG = occNoise(occQ * 2.2) * 0.6 + occNoise(occQ * 7.0 + 3.1) * 0.3 + occHashI(floor(occQ * 30.0)) * 0.1;
+            limeNW = vec3(0.0, 1.0, 0.0); limeAlb = uLimeTint * vec3(0.34, 0.33, 0.315) * (0.6 + 0.6 * occG); limeAO = 0.6; limeR = 1.0; }
           else if (occIn > 0.5) { float occNear = smoothstep(-0.3, 0.0, occE); limeAlb *= 1.0 - 0.45 * occNear; limeAO *= 1.0 - 0.3 * occNear; }   // crumbling edge: dusty, darker grains`)
         // (14:38) the magical sight: fine pale-arcane motes glinting on and off among the crumbs right at the break,
         // and the faintest sheen just before it (the lens shimmer over the opening is occlusion.js)

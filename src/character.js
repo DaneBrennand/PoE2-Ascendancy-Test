@@ -209,7 +209,7 @@ export function cutoutVariant(base, src) {
         .replace('#include <project_vertex>', 'vOccW = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#include <project_vertex>');
       sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying vec3 vOccW;\n' + OCC_GLSL + '\nvoid main() {')
         .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-          { float occIn; float occE = occCut(vOccW, occIn); if (occE > 0.0 || (!gl_FrontFacing && occIn < 0.5)) discard; }`);
+          { float occIn; float occE = occCut(vOccW, occIn, gl_FrontFacing ? 1.0 : 0.0); if (occE > 0.0 || (!gl_FrontFacing && occIn < 0.5)) discard; }`);
     }
   };
   const bk = baseOBC && base.customProgramCacheKey !== THREE.Material.prototype.customProgramCacheKey ? base.customProgramCacheKey() : '';
