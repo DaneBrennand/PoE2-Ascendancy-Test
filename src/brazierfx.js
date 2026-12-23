@@ -3,9 +3,7 @@
 //    grimy gold - tarnish and soot gathering in broad patches, fine scratches and pitting, roughness that varies from
 //    polished rubs to dull grime, and a slight hammered / pitted normal. All procedural in world space (3D value noise:
 //    no UVs needed, no texture memory, no seams), so every piece shares one program.
-//  - coalBed(): the burning bed inside a brazier: a lumpy mound of coals (displaced hemisphere, Voronoi lumps) with
-//    glowing cracks between dark charred lumps, hot spots that breathe and flicker - not a flat disc. `hot` picks the
-//    fire's colour (torch: orange; the Sanctum's righteous fire: white-gold).
+//  - coalBed(): a pile of small jagged coals in the bottom of a brazier bowl (below).
 import * as THREE from 'three';
 
 export const FIRE_T = { value: 0 };   // advanced each frame (main.js)
@@ -48,41 +46,52 @@ export function goldMaterial() {
   _gold = m; return m;
 }
 
-// a burning coal bed filling a bowl of rim radius r (sits a few cm under the rim)
-export function coalBed(r, hot = 'orange') {
-  const g = new THREE.SphereGeometry(r, 48, 16, 0, Math.PI * 2, 0, Math.PI / 2); g.scale(1, 0.32, 1);
+// (user 15:35) a pile of small jagged coals lying in the bottom of a bowl: ~70 rough, faceted lumps (jittered
+// low-poly rocks, 3-8 cm) heaped in a shallow cone well below the rim, one merged mesh. Each lump has its own heat;
+// they are charred near-black with thin glowing cracks, the glow strongest low in the pile and in the crevices, and it
+// breathes. r: the bowl's radius at the pile's height; `hot` picks the fire's colour.
+function rnd(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+export function coalBed(r, hot = 'orange', seed = 1) {
+  const R = rnd(seed * 7919 + 13), parts = [];
+  const n = Math.round(70 * (r / 0.5) * (r / 0.5));
+  for (let i = 0; i < n; i++) {
+    const a = R() * Math.PI * 2, d = Math.sqrt(R()) * r * 0.92, size = 0.03 + R() * 0.05;
+    const g = new THREE.IcosahedronGeometry(size, 0); const p = g.attributes.position;
+    for (let k = 0; k < p.count; k++) { const f = 0.65 + R() * 0.6; p.setXYZ(k, p.getX(k) * f, p.getY(k) * f * (0.6 + R() * 0.3), p.getZ(k) * f); }   // jagged, flattish
+    g.rotateX(R() * 6.28); g.rotateY(R() * 6.28);
+    const h = (1 - d / r) * 0.07 + R() * 0.03;   // a low heap: highest in the middle
+    g.translate(Math.cos(a) * d, h, Math.sin(a) * d);
+    const heat = new Float32Array(p.count).fill(0.25 + R() * 0.75); g.setAttribute('aHeat', new THREE.BufferAttribute(heat, 1));
+    parts.push(g.index ? g.toNonIndexed() : g);
+  }
+  const geo = mergeAll(parts); geo.computeVertexNormals();
   const holy = hot === 'holy';
-  const m = new THREE.MeshStandardMaterial({ color: 0x141110, roughness: 0.95, metalness: 0 });
+  const m = new THREE.MeshStandardMaterial({ color: 0x0d0b0a, roughness: 0.92, metalness: 0, flatShading: true });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uFireT = FIRE_T;
-    const VOR = NOISE + /* glsl */`
-      // Voronoi on the mound: distance to the nearest lump centre and the edge distance (for the glowing cracks)
-      vec3 bfVor(vec3 p){ vec3 i = floor(p), f = fract(p); float d1 = 8.0, d2 = 8.0; float id = 0.0;
-        for (int z = -1; z <= 1; z++) for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec3 o = vec3(x, y, z);
-          vec3 c = o + vec3(bfH(i + o), bfH(i + o + 11.0), bfH(i + o + 23.0)) * 0.8; float d = length(c - f);
-          if (d < d1) { d2 = d1; d1 = d; id = bfH(i + o + 5.0); } else if (d < d2) d2 = d; }
-        return vec3(d1, d2 - d1, id); }`;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vCL;\n' + VOR)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        { vec3 v = bfVor(position * ${(6 / r).toFixed(2)}); transformed += normal * ((0.5 - v.x) * ${(0.05 * r / 0.5).toFixed(3)} + bfN(position * 20.0) * ${(0.015 * r / 0.5).toFixed(3)}); }
-        vCL = position;`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCL; uniform float uFireT;\n' + VOR)
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aHeat; varying float vHeat; varying vec3 vCL;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHeat = aHeat; vCL = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vHeat; varying vec3 vCL; uniform float uFireT;\n' + NOISE)
       .replace('#include <map_fragment>', `#include <map_fragment>
-        vec3 cv = bfVor(vCL * ${(6 / r).toFixed(2)});
-        float crack = (1.0 - smoothstep(0.0, 0.06, cv.y)) * smoothstep(0.25, 0.7, bfN(vCL * 22.0 + 4.0));   // glowing seams between lumps, broken and uneven
-        float ash = smoothstep(0.55, 0.9, bfN(vCL * 30.0));                    // grey ash dusting the tops
-        diffuseColor.rgb = mix(vec3(0.05, 0.04, 0.035), vec3(0.32, 0.3, 0.28), ash * (1.0 - crack)) * (0.7 + 0.6 * cv.z);`)
+        diffuseColor.rgb *= 0.55 + 0.9 * bfN(vCL * 60.0);   // charred, uneven`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        { float centre = 1.0 - smoothstep(0.0, ${(r * 0.95).toFixed(3)}, length(vCL.xz));
-          float breathe = 0.65 + 0.35 * bfN(vec3(vCL.xz * 9.0, uFireT * 1.7)) * (0.75 + 0.25 * sin(uFireT * 7.0 + cv.z * 20.0));
-          float spot = smoothstep(0.6, 0.95, bfN(vec3(vCL.xz * 14.0, uFireT * 0.9 + cv.z * 3.0))) * (1.0 - smoothstep(0.0, 0.25, cv.x));
-          float heat = (crack * 0.75 + spot * 0.6) * breathe * (0.3 + 0.7 * centre);
-          ${holy
-            ? 'vec3 hc = mix(vec3(1.6, 0.55, 0.12), vec3(3.2, 2.4, 1.2), smoothstep(0.4, 1.0, heat));'
-            : 'vec3 hc = mix(vec3(1.2, 0.18, 0.03), vec3(3.0, 1.1, 0.25), smoothstep(0.45, 1.0, heat));'}
-          totalEmissiveRadiance += hc * heat * 1.1; }`);
+        { float crack = smoothstep(0.62, 0.7, bfN(vCL * 45.0)) * (1.0 - smoothstep(0.7, 0.82, bfN(vCL * 45.0)));   // thin glowing seams
+          float under = 1.0 - smoothstep(-0.2, 0.6, normal.y * -1.0 + 0.2);   // faces turned away (crevices, undersides) glow more
+          float low = 1.0 - smoothstep(0.0, 0.1, vCL.y);
+          float breathe = 0.6 + 0.4 * bfN(vec3(vCL.xz * 8.0, uFireT * 1.6));
+          float heat = vHeat * breathe * (crack * 1.2 + low * 0.35 + (1.0 - under) * 0.1);
+          ${holy ? 'vec3 hc = mix(vec3(1.4, 0.5, 0.1), vec3(3.0, 2.2, 1.0), smoothstep(0.35, 0.9, heat));'
+                 : 'vec3 hc = mix(vec3(1.1, 0.16, 0.03), vec3(2.8, 0.95, 0.2), smoothstep(0.35, 0.9, heat));'}
+          totalEmissiveRadiance += hc * heat; }`);
   };
-  m.customProgramCacheKey = () => 'coalbed_' + hot + '_' + r.toFixed(3);
-  const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true;
+  m.customProgramCacheKey = () => 'coals_' + hot;
+  const mesh = new THREE.Mesh(geo, m); mesh.receiveShadow = true; mesh.castShadow = false;
   return mesh;
+}
+function mergeAll(list) {
+  let n = 0; for (const g of list) n += g.attributes.position.count;
+  const pos = new Float32Array(n * 3), heat = new Float32Array(n); let o = 0;
+  for (const g of list) { const p = g.attributes.position, h = g.attributes.aHeat; for (let i = 0; i < p.count; i++) { pos[(o + i) * 3] = p.getX(i); pos[(o + i) * 3 + 1] = p.getY(i); pos[(o + i) * 3 + 2] = p.getZ(i); heat[o + i] = h.getX(i); } o += p.count; g.dispose(); }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('aHeat', new THREE.BufferAttribute(heat, 1));
+  return geo;
 }

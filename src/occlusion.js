@@ -64,7 +64,7 @@ function occHeightJS(x, z, cam, tgt, k, T) {
   const dx = tgt.x - cam.x, dz = tgt.z - cam.z, L2 = Math.max(dx * dx + dz * dz, 1e-3);
   const t = ((x - cam.x) * dx + (z - cam.z) * dz) / L2, r = Math.hypot((x - cam.x) - dx * t, (z - cam.z) - dz * t);
   const n = n2(x * 0.3 + T * 0.06, z * 0.3 - T * 0.04) * 0.55 + n2(x * 0.85 + 7.1, z * 0.85 + T * 0.05) * 0.3 + n2(x * 2.1 + 3.3, z * 2.1 + 1.7) * 0.15;
-  return tgt.y + OCC_H + (n - 0.5) * 1.0 + sst(OCC_R0, OCC_R1, r) * 40 + sst(Math.sqrt(L2) - 3.5, Math.sqrt(L2) - 1.5, t * Math.sqrt(L2)) * 40 + (1 - k) * 60;
+  return tgt.y + OCC_H + (n - 0.5) * 1.0 + sst(OCC_R0, OCC_R1, r) * 40 + sst(Math.sqrt(L2) - 6.0, Math.sqrt(L2) - 3.0, t * Math.sqrt(L2)) * 40 + (1 - k) * 60;
 }
 
 export class OccLens {
@@ -102,7 +102,7 @@ export class OccLens {
     const cy = tgt.y + OCC_H, C = this._cand, D = this._dist; C.length = 0; D.length = 0;
     for (const sh of this.world.occShapes) {
       if (sh.y1 < cy - 0.7 || sh.y0 > cy + 0.7) continue;   // the cut (+-0.5 m undulation) never crosses it
-      const t = ((sh.x - cam.x) * dx + (sh.z - cam.z) * dz) / L2; if (t < -0.15 || (t * L) - (sh.cyl ? sh.r0 : Math.hypot(sh.hw, sh.hd)) > L - 1.5) continue;
+      const t = ((sh.x - cam.x) * dx + (sh.z - cam.z) * dz) / L2; if (t < -0.15 || (t * L) - (sh.cyl ? sh.r0 : Math.hypot(sh.hw, sh.hd)) > L - 3.0) continue;
       const rad = sh.cyl ? sh.r0 : Math.hypot(sh.hw, sh.hd);
       const r = Math.abs((sh.x - cam.x) * dz - (sh.z - cam.z) * dx) / L; if (r - rad > OCC_R1) continue;
       C.push(sh); D.push(Math.hypot(sh.x - P.x, sh.z - P.z));

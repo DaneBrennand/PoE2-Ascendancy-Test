@@ -254,14 +254,14 @@ export const OCC_GLSL = /* glsl */`
   float occN2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(occH2(i), occH2(i + vec2(1, 0)), f.x), mix(occH2(i + vec2(0, 1)), occH2(i + vec2(1, 1)), f.x), f.y); }
   // the cut's height at (x, z): one smooth field shared by the stone, its prepasses and the cap grid. (user 15:23) only
-  // what stands well in front of the player is cut: fully from 3.5 m nearer the camera than the player, nothing within
-  // 1.5 m of the player's depth (a pillar or wall level with / beside the player never obstructs the view)
+  // what stands well in front of the player is cut (15:36): fully from 6 m nearer the camera than the player, nothing within
+  // 3 m of the player's depth (a pillar or wall level with / beside the player never obstructs the view)
   float occHeight(vec2 xz){
     vec2 d = uOccTgt.xz - uOccCam.xz; float L2 = max(dot(d, d), 1e-3);
     float t = dot(xz - uOccCam.xz, d) / L2, r = length((xz - uOccCam.xz) - d * t);
     float L = sqrt(L2), along = t * L;   // horizontal distance from the camera toward the player
     float n = occN2(xz * 0.3 + vec2(uOccT * 0.06, -uOccT * 0.04)) * 0.55 + occN2(xz * 0.85 + vec2(7.1, uOccT * 0.05)) * 0.3 + occN2(xz * 2.1 + vec2(3.3, 1.7)) * 0.15;
-    return uOccTgt.y + ${OCC_H.toFixed(2)} + (n - 0.5) * 1.0 + smoothstep(${OCC_R0.toFixed(1)}, ${OCC_R1.toFixed(1)}, r) * 40.0 + smoothstep(L - 3.5, L - 1.5, along) * 40.0 + (1.0 - uOccK) * 60.0;
+    return uOccTgt.y + ${OCC_H.toFixed(2)} + (n - 0.5) * 1.0 + smoothstep(${OCC_R0.toFixed(1)}, ${OCC_R1.toFixed(1)}, r) * 40.0 + smoothstep(L - 6.0, L - 3.0, along) * 40.0 + (1.0 - uOccK) * 60.0;
   }
   // signed height above the cut (> 0: removed). occIn: within the cut's reach (back faces elsewhere stay culled)
   float occCut(vec3 P, out float occIn, float front){

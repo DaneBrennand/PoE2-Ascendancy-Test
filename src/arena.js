@@ -180,9 +180,9 @@ export class Arena {
       const a = i / 8 * Math.PI * 2 + 0.2, R = ARENA_R - 2.4; const x = C.x + Math.cos(a) * R, z = C.z + Math.sin(a) * R;
       const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.32, 1.5, 24), dark); stem.position.set(x, C.y + 0.75, z); stem.castShadow = true; G.add(stem);
       const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.3, 0.42, 32, 1, true), gold); bowl.position.set(x, C.y + 1.65, z); bowl.material.side = THREE.DoubleSide; bowl.castShadow = true; G.add(bowl);
-      { const bed = coalBed(0.55, 'holy'); bed.position.set(x, C.y + 1.79, z); G.add(bed); }   // (user 15:28) a burning coal bed, not an empty bowl
+      { const bed = coalBed(0.38, 'holy', i + 1); bed.position.set(x, C.y + 1.48, z); G.add(bed); }   // (user 15:28) a burning coal bed, not an empty bowl
       this.world.addCollider({ x, z, w: 1.2, d: 1.2, h: 1.9 });   // (the 1.24 m bowl: a 0.7 m box let the torso pass into it)
-      this.braziers.push(new THREE.Vector3(x, C.y + 1.9, z));   // (the flames sit on the coal bed)
+      this.braziers.push(new THREE.Vector3(x, C.y + 1.62, z));   // (the flames rise off the coals)
     }
     // brazier light (a few, flickering) - shadows off: the key light carries shadows
     this.lights = [];
