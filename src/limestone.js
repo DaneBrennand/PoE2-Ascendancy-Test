@@ -338,5 +338,5 @@ export function limeMat(kind, extra = {}) {
     // weathered darker stone (trims, plinths, sanctum dark work)
     dark: { tint: [0.4, 0.385, 0.37], seam: { course: 0, len: 0, jw: 0.01 }, rough: 0.03 },
   }[kind];
-  return limestone(m, { occ: kind !== 'floor' && kind !== 'ground', ...P, ...extra });   // (14:33) every wall / arch / roof / stair / column crumbles out of the isometric camera's way; floors never do
+  return limestone(m, { occ: kind === 'wall' || kind === 'column' || kind === 'dark', ...P, ...extra });   // (user 15:17) only walls, roofs and pillars are cut - never floors, ground or the stairs   
 }
