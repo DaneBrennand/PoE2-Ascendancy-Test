@@ -303,7 +303,17 @@ export class Player {
     // (01:03) clearly separated: in front of the eyes only the head turns (the chest takes a sliver so it isn't a neck-only
     // pivot), the chest only past the head's reach, the hips only past the chest's; each layer quick to follow
     T.head = damp(T.head, h * 0.96, 24, dt); T.spine = damp(T.spine, s1 + h * 0.04, 16, dt); T.hip = damp(T.hip, hp, 12, dt);
-    if (T.w < 1e-3) return;
+    // (01:50) sprinting in cursor mode: the legs run where you steer, but the body still follows the cursor in the same
+    // staggered way - the head furthest (~46 deg), the chest after it (~23), the hips only a touch (~8, the run's hip
+    // swing leans into it) - and the body leans into the side the cursor is on. Past ~105 deg (the cursor behind you)
+    // the look eases back to the front: a runner doesn't stare backwards.
+    const sT = this.aimOn && this.sprinting && !(a && !a.mv.upperOnly) ? 1 : 0;
+    T.sw = damp(T.sw || 0, sT, sT > (T.sw || 0) ? 5 : 8, dt);
+    const back = 1 - smooth(1.85, 2.5, Math.abs(r)), rs = r * back;
+    const sh = cl(rs, 0.8), ss = cl(rs - sh, 0.4), sp2 = cl(rs - sh - ss, 0.14);
+    T.sHead = damp(T.sHead || 0, sh, 14, dt); T.sSpine = damp(T.sSpine || 0, ss + sh * 0.15, 9, dt); T.sHip = damp(T.sHip || 0, sp2 + ss * 0.2, 6, dt);
+    this.aimLean = -0.13 * Math.max(-1, Math.min(1, (T.sSpine + T.sHead * 0.5) / 0.8)) * T.sw;   // (read by the lean in applyProcedural)
+    if (T.w < 1e-3 && T.sw < 1e-3) return;
     if (!this.aimChain) {
       const ch = []; for (let o = this.b.head; o && o !== this.b.hip; o = o.parent) ch.unshift(o);
       this.aimChain = [this.hipIdx, ...ch.map((o) => this.bones.indexOf(o)).filter((i) => i >= 0)];
@@ -311,8 +321,9 @@ export class Player {
       this.aimShare = nm.map((n) => (/spine_1/.test(n) ? 0.3 : /spine_2/.test(n) ? 0.33 : /chest/.test(n) ? 0.37 : 0));
       this.aimHead = nm.map((n) => (/neck/.test(n) ? 0.4 : /head/.test(n) ? 0.6 : 0));
     }
-    const w = T.w * T.w * (3 - 2 * T.w);
-    const ang = this.aimChain.map((_, i) => (i === 0 ? T.hip : 0) + T.spine * this.aimShare[i] + T.head * this.aimHead[i]).map((x) => x * w);
+    const w = T.w * T.w * (3 - 2 * T.w), sw = T.sw * T.sw * (3 - 2 * T.sw);
+    const ang = this.aimChain.map((_, i) => ((i === 0 ? T.hip : 0) + T.spine * this.aimShare[i] + T.head * this.aimHead[i]) * w
+      + ((i === 0 ? T.sHip : 0) + T.sSpine * this.aimShare[i] + T.sHead * this.aimHead[i]) * sw);
     this.yawChain(out, this.aimChain, ang);
   }
   // world-up turns down a parent -> child joint chain starting at the hips (each joint by its own angle; the children
@@ -1292,6 +1303,7 @@ export class Player {
       bankT = Math.max(-0.32, Math.min(0.32, -this.yawRate * this.speed * 0.038));
       pitchT = Math.max(-0.2, Math.min(0.16, fwdAcc * 0.022 + this.speed * 0.012));
     }
+    if (this.aimLean) bankT = Math.max(-0.36, Math.min(0.36, bankT + this.aimLean));   // (01:50) sprinting: lean toward the cursor's side
     if (a && (a.mv.stop)) pitchT = -0.14 * Math.max(0, 1 - a.t / 0.5);
     if (a && a.mv.pivot) { pitchT = -0.12; bankT = 0; }
     const bank = this.lean.bank.update(bankT, dt), pitch = this.lean.pitch.update(pitchT, dt);
