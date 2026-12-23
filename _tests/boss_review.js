@@ -27,7 +27,7 @@ export default async function (T) {
     L.view = { eye: new THREE.Vector3(C.x + 9, C.y + 3.6, C.z + 1), at: new THREE.Vector3(C.x, C.y + 1.8, C.z), fov: 55 };
     S.begin(key, 90); let nsh = 0;
     L.hits.length = 0;
-    if (key === 'intro') { L.place(C.x, C.z + 6, Math.PI); } else B.force(key);
+    if (key === 'intro') { L.place(C.x, C.z + 6, Math.PI); } else if (key === 'phase') { B.force('thrust'); B.act = null; B.state = 'neutral'; B.phase = 1; L.place(C.x, C.z + 5, Math.PI); B.startPhase(); } else B.force(key);
     const tr = []; let n = 0, quiet = 0, busy = false, firstAct = null; const hip = new THREE.Vector3(), tip0 = new THREE.Vector3(), tip1 = new THREE.Vector3();
     while (n < 60 * 16) {
       await L.step(1); n++;

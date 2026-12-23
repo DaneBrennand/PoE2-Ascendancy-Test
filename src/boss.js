@@ -115,6 +115,9 @@ function safeTangents(g) {
   T.needsUpdate = true;
 }
 
+// (23:36) authored pose CUTS (FK of every clip: 4+ body bones jump together in one frame, not just a translation) -
+// crossed in play, the pose is cross-faded through them instead of snapping
+const POSE_CUTS = {"arbiter_emerge_cine_01":[[7.467,7.5]],"arbiter_emerge_cine_02":[[8.567,8.6]],"ascended_blink_01":[[1.167,1.233]],"ascended_knockdown_bwd_01":[[0.033,0.033]],"ascended_spear_combo_01":[[5.8,5.867]],"ascended_spear_throw_01":[[1.233,1.267]],"extended_spear_combo_01":[[11.9,11.933]],"spear_throw_01":[[2.7,2.7],[4.7,4.733]],"storm_blink_start_01":[[2.4,2.467]],"swooping_dash_01":[[2.667,2.767],[3.967,4.0]],"triangulate_end_01":[[0.7,0.8]],"unleash_divine_start_01":[[1.7,1.733],[2.167,2.167]]};
 const _wl = new THREE.Vector3(), _wv = new THREE.Vector3(), _wq = new THREE.Quaternion(), _wq2 = new THREE.Quaternion();
 export class BossModel {
   static async load(renderer) {
@@ -259,7 +262,8 @@ export class BossModel {
     const still = this.cur && this.cur.clip._wingStill ? 1 : 0;
     this.wingW = THREE.MathUtils.damp(this.wingW, still, 5, dt);
     const hip = this.B('hip_jntBnd');
-    if (hip) { hip.getWorldPosition(_wl); if (this._hipPrev && dt > 0) this._hipV.lerp(_wv.copy(_wl).sub(this._hipPrev).divideScalar(dt), 1 - Math.exp(-8 * dt)); this._hipPrev = (this._hipPrev || new THREE.Vector3()).copy(_wl); }
+    // (a teleport / blink is not speed: a jump of more than a metre in one frame resets the reading)
+    if (hip) { hip.getWorldPosition(_wl); if (this._hipPrev && _wl.distanceTo(this._hipPrev) > 1.0) this._hipPrev = null; if (this._hipPrev && dt > 0) this._hipV.lerp(_wv.copy(_wl).sub(this._hipPrev).divideScalar(dt), 1 - Math.exp(-8 * dt)); this._hipPrev = (this._hipPrev || new THREE.Vector3()).copy(_wl); }
     const sp = this._hipV.length(), up = this._hipV.y;
     const drive = THREE.MathUtils.clamp(Math.max(sp / 7, (this.flyDrive || 0)), 0, 1);
     this.wingDrive = THREE.MathUtils.damp(this.wingDrive, drive, 3, dt);
@@ -354,6 +358,9 @@ export class BossModel {
     c.t += dt * c.rate;
     const dur = c.clip.dur;
     const tt = c.loop ? c.t % dur : Math.min(c.t, dur);
+    { const cl = POSE_CUTS[c.name], t0 = c.loop ? (c.t - dt * c.rate) % dur : Math.min(c.t - dt * c.rate, dur);
+      if (cl && this.cur.prevT !== undefined) for (const [a0, b] of cl) { const a = a0 - 0.034; if (t0 < a && tt >= a) { this.P.snap.copy(this.P.out); this.xf = 1; this.xfDur = Math.max(0.14, b - a + 0.1); break; } } }
+    c.prevT = tt;
     c.clip.sample(tt, this.P.a);
     const out = this.P.out; out.copy(this.P.a);
     // in place: the clip's root travel drives the boss instead

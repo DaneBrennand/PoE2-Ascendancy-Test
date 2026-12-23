@@ -31,7 +31,8 @@ const SHELL_FS = `uniform float uFade; uniform float uTime; uniform float uSeed;
     vec3 p = normalize(vP);
     vec3 gold = vec3(1.45, 0.86, 0.32), white = vec3(1.7, 1.5, 1.15);
     float a;
-    if (uMode < 0.5) {            // nova shell: a wall of holy fire tearing outward - flame-eroded (never a clean bubble),
+    // nova shell: a wall of holy fire tearing outward - flame-eroded (never a clean bubble),
+    if (uMode < 0.5) {
                                   // white-hot along its rim, gold through its body, burning out to amber tatters as it fades
       float n1 = n3(p * 3.2 + vec3(0.0, -uTime * 2.2, uSeed)), n2 = n3(p * 9.0 + vec3(uTime * 1.7, -uTime * 3.1, uSeed * 1.7));
       float n = n1 * 0.65 + n2 * 0.35;
@@ -42,12 +43,14 @@ const SHELL_FS = `uniform float uFade; uniform float uTime; uniform float uSeed;
       vec3 amber = vec3(1.3, 0.45, 0.08);
       vec3 col = mix(mix(amber, gold, smoothstep(0.0, 0.6, uFade)), white, rim * 0.8 + body * fr * 0.25);
       gl_FragColor = vec4(col * a, 1.0);
-    } else if (uMode < 1.5) {     // orb: a white-hot heart inside a gold corona that boils
+    // orb: a white-hot heart inside a gold corona that boils
+    } else if (uMode < 1.5) {
       float core = pow(1.0 - fr, 3.0);
       float boil = n3(p * 6.0 + vec3(uTime * 3.0, uSeed, -uTime * 2.0));
       a = (core * 0.9 + pow(fr, 1.2) * (0.35 + boil * 0.6)) * uFade;
       gl_FragColor = vec4(mix(gold * vec3(1.0, 0.85, 0.6), white, core * core) * a, 1.0);
-    } else {                      // the rift's swirl: gold light spiralling in round the black heart
+    // the rift's swirl: gold light spiralling in round the black heart
+    } else {
       float ang = atan(p.z, p.x), lat = p.y;
       float sw = sin(ang * 3.0 + lat * 6.0 - uTime * 9.0 + n3(p * 4.0 + uTime) * 3.0) * 0.5 + 0.5;
       float band = pow(sw, 3.0) * smoothstep(0.95, 0.2, abs(lat));

@@ -80,6 +80,7 @@ export class Arbiter {
     // (22:48) the big powers: sphere shockwaves, fans of beams, golden orbs -> missiles, the blink's black hole
     this.novas = new HolyNovas(scene, fx.gp, fx); this.fan = new BeamFan(scene, fx.gp, 12); this.orbs = new HolyOrbs(scene, fx.gp, fx, this.novas, 12); this.orbs.crackle = (a, b) => this.bolts.strike(a, b, { life: 0.07, width: 0.012, forks: 1, restrikes: 0, jitter: 0.35, gold: 1, depth: 3 }); this.rift = new VoidRift(scene, fx.gp, fx);
     this.hitKinds = this.classifyHits(model.meta);
+    this.wingFlameBones = model.meta.joints.filter((n) => n.startsWith('WNG_') && /tip|primary_feather|secondary_feather/.test(n));
     // the lock-on / hit target the player's attacks look for
     const self = this;
     this.target = { isBoss: true, pos: V(), radius: 0.85, extra: 0.45, extraH: 1.1, wobV: new THREE.Vector2(), corrupt: 0, hitCooldown: 0, group: model.root,
@@ -185,6 +186,11 @@ export class Arbiter {
       if (this._spPrev && _sj.distanceTo(this._spPrev) > Math.max(1.2, 40 * dt)) this.spearRecall(this._spPrev.clone().add(this.pos), _sj.clone().add(this.pos));
       (this._spPrev || (this._spPrev = new THREE.Vector3())).copy(_sj);
     } else this._spPrev = null;
+    { const v = dt > 0 && this._pp ? this.pos.clone().sub(this._pp).divideScalar(dt) : V(); (this._pp || (this._pp = V())).copy(this.pos);
+      const f = this.fwd(V()), side = v.x * f.z - v.z * f.x, fw = v.x * f.x + v.z * f.z, A = this.act;
+      const fly = this.hover > 0.05 && (!A || (A.def && (A.def.dodge || A.recovering))) && v.length() < 12;
+      this.bank = THREE.MathUtils.damp(this.bank || 0, fly ? THREE.MathUtils.clamp(-side * 0.06, -0.28, 0.28) : 0, 5, dt);
+      this.lean = THREE.MathUtils.damp(this.lean || 0, fly ? THREE.MathUtils.clamp(fw * 0.03, -0.1, 0.2) : 0, 4, dt); }
     this.updateProjectiles(dt); this.updateIre(dt);
     this.updateTrail(dt); this.ambient(dt);
   }
@@ -202,7 +208,9 @@ export class Arbiter {
     // keep inside the sanctum
     const dx = this.pos.x - ARENA_C.x, dz = this.pos.z - ARENA_C.z, r = Math.hypot(dx, dz), R = ARENA_R - 1.6;
     if (r > R) { this.pos.x = ARENA_C.x + dx / r * R; this.pos.z = ARENA_C.z + dz / r * R; }
-    this.model.root.position.set(this.pos.x, this.pos.y + this.hover, this.pos.z); this.model.root.rotation.y = this.yaw;
+    this.model.root.position.set(this.pos.x, this.pos.y + this.hover, this.pos.z);
+    // (23:36) in flight he banks into his sideways drift and leans into his glide (never on his feet, never mid-attack)
+    this.model.root.rotation.set(this.lean || 0, this.yaw, this.bank || 0, 'YXZ');
     this.model.physOn = this.model.root.visible; this.model.groundY = this.pos.y;   // always simulating while he is present (rotation-only + clamped: it cannot stretch)
     if (this.rig) this.rig.bigFoe = { active: this.engaged && !this.gone && this.arena.active, pos: this.pos };
     this.model.root.updateMatrixWorld(true);
@@ -304,13 +312,16 @@ export class Arbiter {
       if (u >= 1) { this.strafe = null; this.stateT = Math.max(this.stateT, minWait); }
       return;
     }
-    if (this.hover > 0.001 && this.state === 'neutral') this.hover = THREE.MathUtils.damp(this.hover, 0, 8, dt);
-    // otherwise advance: walk in at mid range, run when far
+    // otherwise advance. (23:36) walk_01 is a GLIDE (his feet never touch the floor in it) and run_01's planted feet
+    // travel 1.95 m/s - driven at 5.2 m/s they skated. So: he glides in on his wings at every range, lifting a little
+    // higher the faster he goes, and his speed eases up and down (no instant starts / stops)
     let speed = 0, clip = this.idleClip();
-    if (dist > 3.4) { speed = dist > 9 ? 5.2 : 2.1; clip = dist > 9 ? 'run_01' : 'walk_01'; }
-    else if (off > 0.5) { speed = 0.35; clip = 'walk_01'; }   // big turn in place: he steps around instead of spinning on planted feet
-    if (this.moveMode !== clip) { this.moveMode = clip; this.model.play(clip, { fade: 0.35 }); }
-    if (speed > 0) { this.fwd(_a); this.pos.addScaledVector(_a, speed * dt * (isP2 ? 1.15 : 1)); }
+    if (dist > 3.4) { speed = dist > 9 ? 5.4 : 2.2; clip = 'walk_01'; }
+    else if (off > 0.5) { speed = 0.35; clip = 'walk_01'; }
+    this._spd = THREE.MathUtils.damp(this._spd || 0, speed, speed > (this._spd || 0) ? 2.5 : 4, dt);
+    if (this.state === 'neutral') this.hover = THREE.MathUtils.damp(this.hover, clip === 'walk_01' ? 0.12 + this._spd * 0.06 : 0, 4, dt);
+    if (this.moveMode !== clip) { this.moveMode = clip; this.model.play(clip, { fade: 0.45 }); }
+    if (this._spd > 0.01) { this.fwd(_a); this.pos.addScaledVector(_a, this._spd * dt * (isP2 ? 1.15 : 1)); }
   }
   choose(dist) {
     const opts = [];
@@ -373,6 +384,12 @@ export class Arbiter {
     // strike windows
     const hits = d.hits ? d.hits : d.auto ? (d._hits || (d._hits = (this.model.meta.clips[d.clip].hits || []).filter((h) => h[2] > 18).map((h) => [h[0], h[1] + 0.03, d.dmg,
       Object.assign({ spd: h[2] }, d.slamAt !== undefined && Math.abs(h[0] - d.slamAt) < 0.06 ? { slam: GRAND_R, heavy: true, crater: GRAND_R } : {})]))) : [];
+    // the wind-up: light gathers on the spear's point in the last beat before each blow
+    if (!d.intro && !d.flinch && !d.down) for (const h of hits) if (t > h[0] - 0.32 && t < h[0] - 0.02) {
+      const p0 = V(), p1 = V(); this.spearSeg(p0, p1); const k = 1 - (h[0] - t) / 0.32;
+      for (let i = 0, n = Math.floor(dt * (60 + 220 * k) + Math.random()); i < n; i++) { const a = Math.random() * 6.283, b = (Math.random() - 0.5) * 3, r = 0.6 + Math.random() * 0.9, q = p1.clone().add(new THREE.Vector3(Math.cos(a) * Math.cos(b) * r, Math.sin(b) * r, Math.sin(a) * Math.cos(b) * r)); this.gp.emit(q, p1.clone().sub(q).multiplyScalar(5), 0.18, Math.random() < 0.6 ? 19 : 17, 0.003); }
+      break;
+    }
     if (d.grand) this.grandFx(t0, t, dt);
     // (22:48) every time the spear is driven into the floor - thrown down, planted, the dive - a huge golden blast
     { const c = this.model.cur, L = c && this.hitKinds[c.name];
@@ -466,6 +483,15 @@ export class Arbiter {
   strikeFx(o, d) {
     const p0 = V(), p1 = V(); this.spearSeg(p0, p1);
     this.castFromStrike(o, d);
+    // (23:36) every blow lands with weight: a punch of the camera, a burst of light off the point, fine light thrown off
+    // along the stroke
+    if (!(d && (d.intro || d.flinch || d.down))) {
+      const hv = o.heavy || (o.spd || 0) > 45, P2b = this.phase === P2;
+      this.fx.addShake((hv ? 0.2 : 0.11) * (P2b ? 1.25 : 1)); if (this.rig && this.rig.boom && hv) this.rig.boom(0.35, 2.5);
+      this.fx.flashLight(p1.clone(), 0xffe0a8, hv ? 16 : 9, 8, 0.16);
+      const vv = p1.clone().sub(this.trail.prevTip || p1).multiplyScalar(40); if (vv.length() > 22) vv.setLength(22);
+      for (let i = 0; i < (hv ? 90 : 45); i++) this.gp.emit(p0.clone().lerp(p1, 0.4 + Math.random() * 0.8), vv.clone().multiplyScalar(0.3 + Math.random() * 0.6).add(new THREE.Vector3((Math.random() - 0.5) * 2, (Math.random() - 0.5) * 1.5, (Math.random() - 0.5) * 2)), 0.2 + Math.random() * 0.3, Math.random() < 0.5 ? 19 : 18, 0.0025 + Math.random() * 0.002);
+    }
     // a flash of holy light rides the spear's edge as it strikes
     this.gp.flowBurst(p1, 260, 3.5, 0.45, { radius: 0.06, size: 0.0018, kind: 19, per: 16 });
     for (let i = 0; i < 8; i++) this.gp.emit(p1.clone(), new THREE.Vector3((Math.random() - 0.5) * 4, Math.random() * 2, (Math.random() - 0.5) * 4), 0.2 + Math.random() * 0.2, 18, 0.005);
@@ -638,7 +664,8 @@ export class Arbiter {
     const prev = this.trail.prevTip || p1; const v = p1.clone().sub(prev);
     const axis = p1.clone().sub(p0).normalize(); const f = this.faceTo(this.ppos), fwd = new THREE.Vector3(Math.sin(f), 0, Math.cos(f));
     if (kind === 'slam' || kind === 'plant') {
-      if (o.crater || o.slam) return;   // (those have their own blast at the telegraphed spot: strikeFx -> holyBlast)
+      // (those have their own blast at the telegraphed spot: strikeFx -> holyBlast)
+      if (o.crater || o.slam) return;
       this.holyBlast(p1.clone().setY(this.pos.y), isP2 ? 6.5 : 4.8, { beams: isP2 ? 8 : 5, dmg: isP2 ? 140 : 110 });
     } else if (kind === 'thrust') {
       const dir = new THREE.Vector3(axis.x, 0, axis.z); if (dir.lengthSq() < 0.2 || dir.clone().normalize().dot(fwd) < 0.5) dir.copy(fwd); dir.normalize();
@@ -825,6 +852,8 @@ export class Arbiter {
   wrathFx(dt) {
     if (this.phase !== P2 || !this.model.root.visible || this.state === 'dead') return;
     const W = this.wrath, gy = this.pos.y;
+    // ascended, the wings keep burning: gold flame at every feather tip
+    for (const n of (this.wingFlameBones || [])) { if (!/tip|primary/.test(n) || Math.random() > dt * 9 * W) continue; const q = this.model.bonePos(n, V()); this.fireTongue(q, 0.9 + Math.random() * 1.1, 0.28 + Math.random() * 0.25, 5, 0.08); }
     for (const b of ['WNG_L_wing_tip_1_jntBnd', 'WNG_R_wing_tip_1_jntBnd', 'R_shoulder_jntBnd', 'L_shoulder_jntBnd']) {
       if (Math.random() > dt * 26 * W) continue; const q = this.model.bonePos(b, V()); if (q.y < gy + 0.3) continue;
       this.fireTongue(q, 1.0 + Math.random() * 1.2, 0.35 + Math.random() * 0.3, 6, 0.15);
@@ -1012,16 +1041,41 @@ export class Arbiter {
   // ------------------------------------------------------------------ phase two
   startPhase() {
     this.state = 'phase'; this.stagger = 0; this.storm = []; this.ireS = null;
-    this.doAct({ clip: this.model.clips.soul_release_01 ? 'soul_release_01' : 'idle_01', recover: 0, phaseAct: true, ev: { 1.6: 'ascend' } }, 'phase');
-    this.ground.telegraph(this.pos.clone(), ASCEND_R, 1.6 / this.act.rate, 1.4);   // the ascension's blast (ascendFx), charging under him
+    this.doAct({ clip: this.model.clips.soul_release_01 ? 'soul_release_01' : 'idle_01', recover: 0, phaseAct: true, ev: { 2.15: 'ascend' } }, 'phase');
+    // the ascension's blast (ascendFx), charging under him
+    this.ground.telegraph(this.pos.clone(), ASCEND_R, 2.15 / this.act.rate, 1.4);
     this.act.def = Object.assign({}, this.act.def); this.phaseT = 0;
   }
   finishPhase() {
     this.phase = P2; this.state = 'neutral'; this.stateT = 0; this.staggerMax = 640;
     this.model.play(this.idleClip(), { fade: 0.4 });
   }
+  // (23:36) the ascension builds: light pours into him from the whole sanctum, his wings catch fire from the feather tips
+  // inward (gold flame crawling over them), the floor shakes harder and harder - then (ascendFx) it all breaks loose
+  ascendBuild(dt, t) {
+    const k = THREE.MathUtils.smoothstep(t, 0.2, 2.1), c = this.target.pos.clone();
+    HOLY.uBurn.value = t < 2.15 ? k * 1.4 : Math.max(0.35, HOLY.uBurn.value - dt * 0.5);
+    if (t < 2.15) {
+      for (let i = 0, n = Math.floor(dt * (200 + 900 * k) + Math.random()); i < n; i++) { const a = Math.random() * 6.283, r = 5 + Math.random() * 9, p = c.clone().add(new THREE.Vector3(Math.cos(a) * r, -1 + Math.random() * 6, Math.sin(a) * r)); this.gp.emit(p, c.clone().sub(p).multiplyScalar(1.4 + k), 0.6, Math.random() < 0.6 ? 19 : 17, 0.004 + Math.random() * 0.003); }
+      if (Math.random() < dt * (4 + 20 * k)) this.fx.addShake(0.04 + 0.08 * k);
+      this.light.intensity = Math.max(this.light.intensity, 6 + 30 * k);
+      if (Math.random() < dt * 10 * k) { const a = Math.random() * 6.28, r = 1 + Math.random() * 5, p = this.pos.clone().add(new THREE.Vector3(Math.cos(a) * r, 0.04, Math.sin(a) * r)); this.bolts.strike(p, p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2, 0, (Math.random() - 0.5) * 2)), { life: 0.15, width: 0.03, forks: 1, restrikes: 1, jitter: 0.3, gold: 1, depth: 4 }); }
+    }
+    // the wings burn: gold fire licking off the feathers, the tips first, crawling in toward the shoulders
+    const W = this.wingFlameBones || (this.wingFlameBones = this.model.meta.joints.filter((n) => n.startsWith('WNG_') && /tip|primary_feather|secondary_feather/.test(n)));
+    const reach = t < 2.15 ? k : 1;
+    for (const n of W) {
+      const tipness = /tip/.test(n) ? 1 : /primary/.test(n) ? 0.7 : 0.4; if (tipness < 1 - reach) continue;
+      if (Math.random() > dt * 30 * reach) continue;
+      const q = this.model.bonePos(n, V()); this.fireTongue(q, 1.2 + Math.random() * 1.4, 0.3 + Math.random() * 0.3, 7, 0.1);
+      if (Math.random() < 0.3) this.gp.emit(q, new THREE.Vector3((Math.random() - 0.5) * 1.5, 1 + Math.random() * 2, (Math.random() - 0.5) * 1.5), 0.5 + Math.random() * 0.5, 18, 0.003);
+    }
+  }
   ascendFx() {
-    this.fx.post.flash = 0.12; this.fx.addShake(0.6); this.fx.hitstop = Math.max(this.fx.hitstop, 0.12);
+    this.fx.post.flash = 0.12; this.fx.addShake(0.7); this.fx.hitstop = Math.max(this.fx.hitstop, 0.12); this.fx.post.slow = Math.max(this.fx.post.slow || 0, 0.55);
+    if (window.GAME && window.GAME.radialBurst) window.GAME.radialBurst(0.9, 0.7);
+    if (this.rig && this.rig.boom) this.rig.boom(1.6, 12);
+    if (this.ground.shafts) for (let i = 0; i < 3; i++) this.ground.shafts.add(this.pos.clone().setY(this.pos.y + 0.02), 18 + i * 6, 2.4 - i * 0.6, 1.0, 1.8);
     const c = this.target.pos.clone();
     this.gp.flowBurst(c, 2400, 9, 1.2, { ring: true, radius: 0.8, size: 0.0026, kind: 19, per: 50 });
     for (let i = 0; i < 16; i++) { const a = i / 16 * 6.28; this.bolts.strike(c.clone(), c.clone().add(new THREE.Vector3(Math.cos(a) * 9, -c.y + 0.1, Math.sin(a) * 9)), { life: 0.5, width: 0.1, forks: 3 }); }
@@ -1060,7 +1114,8 @@ export class Arbiter {
     // motes of light drift off his wings
     if (Math.random() < dt * 20) { const w = this.model.B(Math.random() < 0.5 ? 'WNG_L_wing_tip_1_jntBnd' : 'WNG_R_wing_tip_1_jntBnd'); if (w) { const p = w.getWorldPosition(V()); this.gp.emit(p, new THREE.Vector3((Math.random() - 0.5) * 0.4, 0.6, (Math.random() - 0.5) * 0.4), 2 + Math.random() * 2, this.wrath > 0.5 && Math.random() < 0.4 ? 20 : 17, 0.006); } }
     // phase-transition event handling (soul release)
-    if (this.act && this.act.def.phaseAct && this.act.t > 1.6 && !this.act.ascended) { this.act.ascended = true; this.ascendFx(); }
+    if (this.act && this.act.def.phaseAct) this.ascendBuild(dt, this.act.t);
+    if (this.act && this.act.def.phaseAct && this.act.t > 2.15 && !this.act.ascended) { this.act.ascended = true; this.ascendFx(); }
     // blink: ~0.45 s before he strikes down, his sigil burns in behind you (it follows your back, then he lands on it)
     // (22:48) the storm blink: he folds into a golden black hole - it swallows him, explodes and collapses, he is gone;
     // then he strikes down out of the heavens behind you in a pillar of holy light

@@ -371,7 +371,8 @@ export function installAudioHooks(audio, g) {
       const cur = B.model.cur, cyc = cur && LOCO_STEPS[cur.name];
       if (cyc) {
         const dur = cur.clip.dur, t1 = cur.t % dur, t0 = BS.locoT ?? t1; BS.locoT = t1;
-        for (const ts of cyc) if ((t0 < ts && t1 >= ts) || (t1 < t0 && (ts > t0 || ts <= t1))) A.play(cur.name === 'run_01' ? 'boss_step_run' : 'boss_step', { pos: B.pos.clone() });
+        // (23:36) walk_01 is a hovering glide: a wingbeat, not a footstep
+        for (const ts of cyc) if ((t0 < ts && t1 >= ts) || (t1 < t0 && (ts > t0 || ts <= t1))) A.play(cur.name === 'run_01' ? 'boss_step_run' : 'wing_flap', { pos: B.pos.clone(), gain: cur.name === 'run_01' ? 1 : 0.45 });
       } else BS.locoT = null;
       for (const s of ['L', 'R']) {
         const y = B.model.bonePos(s + '_ankle_jntBnd', V()).y - B.pos.y, F = BS.feet[s] || (BS.feet[s] = { min: y, on: true, t: 0 });
