@@ -39,6 +39,7 @@ const _hv0 = new THREE.Vector3(0, -0.085, 0), _fdA = new THREE.Vector3(), _fdB =
 // so the idle stance sits midway between the old human and bone looks (user 14:58)
 const IDLE_IN = 0.29;
 const _lftV = new THREE.Vector3();
+const _jhV = new THREE.Vector3();   // (scratch: hip height in the air)
 export class Player {
   constructor({ char, lib, world, input, fx, weapons, scene, hud }) {
     Object.assign(this, { char, lib, world, input, fx, weapons, scene, hud });
@@ -1289,6 +1290,17 @@ export class Player {
       if ((F.contact ?? 1) < 0.6) { const ga = this.world.groundAt(ank.x + this.vel.x * 0.14, ank.z + this.vel.z * 0.14, this.pos.y + 0.55); if (ga.y > gy) gy = ga.y; }
       if (F.gy === undefined || Math.abs(F.gy - gy) > 0.9 || this.jumpAir) F.gy = gy; else F.gy = damp(F.gy, gy, gy > F.gy ? 20 : 11, dt);
       const tgt = ank.clone(); tgt.y = Math.max(F.gy, g.y - 0.01) + Math.max(animH, 0.07);
+      // (user 16:08 / 17:27) IN THE AIR the feet follow the jump pose (the flip clip) only - no ground tracking: a ledge or
+      // gap passed over mid-flight never pulls a foot (it was yanked onto the higher block's top as it crossed the edge and
+      // the leg folded / snapped). The landing surface is fed in over the last ~0.2 s before touchdown, within the leg's
+      // reach (never above 35 cm under the hip).
+      if (this.jumpAir) {
+        const hipY = worldPos(b.hip, _jhV).y;
+        const gB = this.world.groundAt(this.pos.x, this.pos.z, this.pos.y + 0.3).y, tLand = this.vy < -0.1 ? (this.pos.y - gB) / -this.vy : 9;
+        const landK = 1 - smooth(0.08, 0.22, tLand);
+        const lift = Math.max(0, Math.min(g.y + 0.07, hipY - 0.35) - ank.y) * landK;
+        F.airLift = damp(F.airLift || 0, lift, 18, dt); tgt.y = ank.y + F.airLift;
+      } else F.airLift = 0;
       // jump crouch: a foot that was mid-swing at the press stays clear of the ground (never scuffs down for a frame or two
       // before the take-off) - it carries on in the air into the flight pose
       if (F.jSwing && a && a.mv.jump && !a.air) tgt.y = Math.max(tgt.y, Math.max(F.gy, g.y) + Math.max(0.13, Math.min(F.jH0 ?? 0.13, 0.18)));
