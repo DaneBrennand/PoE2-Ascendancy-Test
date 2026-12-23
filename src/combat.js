@@ -180,7 +180,7 @@ export class Combat {
       if (this.hurtT > REGEN.HP_DELAY && this.hp < this.maxHp && !this.bz.active) this.heal(this.maxHp * REGEN.HP * dt * (P.warcryT > 0 ? XS.WARCRY_REGEN : 1), true);
       if (this.manaDelay <= 0) this.mana = Math.min(this.maxMana, this.mana + this.maxMana * REGEN.MANA * dt);
       if (this.boneForm()) { if (this.esDelay <= 0) this.es = Math.min(this.maxEs, this.es + this.maxEs * REGEN.ES * dt); }
-      else this.es = Math.max(0, this.es - this.maxEs * 1.6 * dt);
+      else this.es = 0;   // (user 13:45) no shield outside the bone form - and nothing to watch drain at the start
       if (this.stunT > STUN.EBB_DELAY) this.stun = Math.max(0, this.stun - STUN.EBB * dt);
     }
     if (this.manaChip > this.mana) this.manaChip = Math.max(this.mana, this.manaChip - dt * this.maxMana * 0.5); else this.manaChip = this.mana;

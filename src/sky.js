@@ -23,7 +23,7 @@
 import * as THREE from 'three';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
-const SKY_DEFAULTS_C = 0.35;
+const SKY_DEFAULTS_C = 0.5;
 const VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const RG = 6360, RT = 6460, CAM_H = 0.25;   // km: ground, top of the atmosphere, the eye's altitude
 export const ATMO_GLSL = /* glsl */`
@@ -115,7 +115,7 @@ const SKYVIEW_FS = ATMO_GLSL + /* glsl */`
 // shared by the cloud march, the sky's cloud shadow and the contact-shadow pass (sscs.js): positions in km, y = altitude
 export const CLOUD_GLSL = /* glsl */`
   uniform highp sampler3D tCloudShape, tCloudDetail; uniform vec3 uCloudWind; uniform float uCloudCov, uCloudDens;
-  const float CB = 1.6, CT = 3.8;   // cloud layer: base / top altitude (km)
+  const float CB = 1.8, CT = 3.4;   // cloud layer: base / top altitude (km)
   float cRemap(float v, float a, float b, float c, float d){ return c + (v - a) / (b - a) * (d - c); }
   float cloudCoverage(vec2 xz){ vec2 q = xz + uCloudWind.xz;
     float c = texture(tCloudShape, vec3(q * 0.032, 0.37)).g * 0.6 + texture(tCloudShape, vec3(q * 0.09 + 0.3, 0.71)).b * 0.4;
@@ -123,17 +123,18 @@ export const CLOUD_GLSL = /* glsl */`
   float cloudDensity(vec3 p, bool detail){   // p: km, xz around the eye, y = altitude
     float hf = (p.y - CB) / (CT - CB); if (hf <= 0.0 || hf >= 1.0) return 0.0;
     float cov = cloudCoverage(p.xz); if (cov <= 0.001) return 0.0;
-    float prof = smoothstep(0.0, 0.07, hf) * smoothstep(1.0, 0.25 + 0.45 * (1.0 - cov), hf);   // flat bases, rounded tops
+    float prof = smoothstep(0.0, 0.18, hf) * smoothstep(1.0, 0.35, hf);   // (13:15) soft, thin, smeared layers
     vec3 q = p + uCloudWind + vec3(0.0, 0.0, hf * 0.6);   // tops sheared downwind
-    vec4 s = texture(tCloudShape, q * 0.26);
+    vec3 qs = vec3(q.x * 0.11 + q.z * 0.05, q.y * 0.3, q.z * 0.34 - q.x * 0.04);   // stretched along the wind: streaks, not heaps
+    vec4 s = texture(tCloudShape, qs);
     float fb = s.g * 0.625 + s.b * 0.25 + s.a * 0.125;
     float base = cRemap(s.r, fb - 1.0, 1.0, 0.0, 1.0);
     base = clamp(cRemap(base * prof, 1.0 - cov * 0.8, 1.0, 0.0, 1.0), 0.0, 1.0) * cov;
     if (detail && base > 0.0) {   // Worley erosion: wispy, torn bases (inverted) -> billowed cauliflower tops
-      vec3 d = texture(tCloudDetail, q * 3.2 + vec3(0.0, uCloudWind.y * 4.0, 0.0)).rgb;
+      vec3 d = texture(tCloudDetail, vec3(q.x * 1.6, q.y * 3.5, q.z * 4.2) + vec3(0.0, uCloudWind.y * 4.0, 0.0)).rgb;
       float df = d.r * 0.625 + d.g * 0.25 + d.b * 0.125; df = mix(1.0 - df, df, clamp(hf * 4.0, 0.0, 1.0));
-      base = clamp(cRemap(base, df * 0.55, 1.0, 0.0, 1.0), 0.0, 1.0); }
-    return base * uCloudDens; }
+      base = clamp(cRemap(base, df * 0.7, 1.0, 0.0, 1.0), 0.0, 1.0); }
+    return pow(base, 1.6) * uCloudDens; }
   // the cloud layer's shadow on the ground at world position w (metres), light direction L (toward the light)
   float cloudShadow(vec3 w, vec3 L){
     if (L.y < 0.02) return 1.0;
@@ -142,14 +143,20 @@ export const CLOUD_GLSL = /* glsl */`
     return exp(-od * (CT - CB) / 4.0 * 18.0 / max(L.y, 0.25)); }`;
 
 const CLOUD_FS = ATMO_GLSL + CLOUD_GLSL + /* glsl */`
-  uniform sampler2D tHist, tSkyView; uniform mat4 uInvPV, uPrevPV; uniform vec3 uLightDir, uLightE, uAmbTop, uAmbBot, uSunDir; uniform float uFrame, uHistOK, uScale;
+  uniform sampler2D tHist, tSkyView, tSceneDepth; uniform float uDepthOn; uniform mat4 uInvPV, uPrevPV; uniform vec3 uLightDir, uLightE, uAmbTop, uAmbBot, uSunDir; uniform float uFrame, uHistOK, uScale;
   varying vec2 vUv;
   float ign(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
   float hg(float c, float g){ float g2 = g * g; return (1.0 - g2) / (4.0 * PI * pow(max(1e-4, 1.0 + g2 - 2.0 * g * c), 1.5)); }
   void main(){
     vec4 c = uInvPV * vec4(vUv * 2.0 - 1.0, 1.0, 1.0); vec3 rd = normalize(c.xyz / c.w);
     vec4 cur = vec4(0.0, 0.0, 0.0, 1.0);
-    if (rd.y > -0.01) {
+    // (perf) where the world covers this whole cloud texel (all four corners of its footprint have geometry in this
+    // frame's depth prepass), there is no sky to see: skip the march
+    bool covered = false;
+    if (uDepthOn > 0.5) { vec2 px = 0.5 / vec2(textureSize(tHist, 0));
+      covered = texture2D(tSceneDepth, vUv + vec2(-px.x, -px.y)).r < 0.99999 && texture2D(tSceneDepth, vUv + vec2(px.x, -px.y)).r < 0.99999
+             && texture2D(tSceneDepth, vUv + vec2(-px.x, px.y)).r < 0.99999 && texture2D(tSceneDepth, vUv + vec2(px.x, px.y)).r < 0.99999; }
+    if (rd.y > -0.01 && !covered) {
       // flat-earth slab in km around the eye, with the earth's curvature folded into the altitude (rays toward the
       // horizon rise through the layer the way they do over a sphere)
       vec3 ro = vec3(0.0, ${CAM_H.toFixed(3)}, 0.0);
@@ -157,9 +164,9 @@ const CLOUD_FS = ATMO_GLSL + CLOUD_GLSL + /* glsl */`
       float t0 = sphereFar(E, rd, Rg + CB), t1 = sphereFar(E, rd, Rg + CT);
       float far = 90.0; t1 = min(t1, t0 + 22.0);
       if (t0 < far) {
-        const int N = 64; float dt = (t1 - t0) / float(N), j = ign(gl_FragCoord.xy + uFrame * 5.588);
+        const int N = 40; float dt = (t1 - t0) / float(N), j = ign(gl_FragCoord.xy + uFrame * 5.588);
         vec3 T = vec3(1.0); vec3 scat = vec3(0.0); float cosT = dot(rd, uLightDir);
-        float ph0 = mix(hg(cosT, 0.78), hg(cosT, -0.25), 0.25), ph1 = mix(hg(cosT, 0.45), hg(cosT, -0.15), 0.3), ph2 = 1.0 / (4.0 * PI);
+        float ph0 = mix(hg(cosT, 0.85), hg(cosT, -0.25), 0.2) + 0.6 * hg(cosT, 0.97), ph1 = mix(hg(cosT, 0.45), hg(cosT, -0.15), 0.3), ph2 = 1.0 / (4.0 * PI);
         float tt = t0 + dt * j;
         for (int i = 0; i < N; i++) {
           vec3 pe = E + rd * tt; float alt = length(pe) - Rg; vec3 p = vec3(pe.x, alt, pe.z);
@@ -167,10 +174,10 @@ const CLOUD_FS = ATMO_GLSL + CLOUD_GLSL + /* glsl */`
           if (d > 0.002) {
             // toward the light: 6 growing steps
             float od = 0.0, ls = 0.08; vec3 lp = p;
-            for (int k = 0; k < 6; k++) { lp += uLightDir * ls; od += cloudDensity(lp, false) * ls; ls *= 1.7; }
-            float sig = d * 55.0;   // extinction per km
+            for (int k = 0; k < 5; k++) { lp += uLightDir * ls; od += cloudDensity(lp, false) * ls; ls *= 1.9; }
+            float sig = d * 28.0;   // extinction per km
             float powder = 1.0 - exp(-d * 6.0);
-            vec3 Ld = uLightE * (exp(-od * 55.0) * ph0 + 0.45 * exp(-od * 55.0 * 0.35) * ph1 + 0.2 * exp(-od * 55.0 * 0.12) * ph2) * mix(1.0, powder * 2.0, 0.5);
+            vec3 Ld = uLightE * (exp(-od * 28.0) * ph0 + 0.45 * exp(-od * 28.0 * 0.35) * ph1 + 0.2 * exp(-od * 28.0 * 0.12) * ph2) * mix(1.0, powder * 2.0, 0.5);
             float hf = clamp((alt - CB) / (CT - CB), 0.0, 1.0);
             vec3 La = mix(uAmbBot, uAmbTop, hf * hf) * (0.35 + 0.65 * hf);   // darker bases
             vec3 S = (Ld + La) * sig;   // single albedo ~1
@@ -189,6 +196,7 @@ const CLOUD_FS = ATMO_GLSL + CLOUD_GLSL + /* glsl */`
       }
     }
     // temporal accumulation: clouds sit at infinity, so the history is found by direction alone
+    if (covered) { gl_FragColor = uHistOK > 0.5 ? texture2D(tHist, vUv) : cur; return; }   // keep the history under the world
     if (uHistOK > 0.5) {
       vec4 pc = uPrevPV * vec4(rd, 0.0); vec2 puv = pc.xy / pc.w * 0.5 + 0.5;
       if (pc.w > 0.0 && puv.x > 0.0 && puv.y > 0.0 && puv.x < 1.0 && puv.y < 1.0) { vec4 h = texture2D(tHist, puv); cur = mix(h, cur, 0.12); }
@@ -199,7 +207,7 @@ const CLOUD_FS = ATMO_GLSL + CLOUD_GLSL + /* glsl */`
 const DOME_VS = 'varying vec3 vP; void main(){ vP = (modelMatrix * vec4(position, 0.0)).xyz; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }';
 const DOME_FS = ATMO_GLSL + /* glsl */`
   uniform sampler2D tSkyView, tTrans, tClouds, tMoonA, tMoonN; uniform vec3 uSunDir, uMoonDir, uSunE, uMoonE, uMoonLit; uniform vec2 uRes;
-  uniform float uSkySat, uScale, uTime, uSidereal, uStars, uEnv, uMoonR, uSunR, uCloudOn; uniform mat3 uCelest;
+  uniform vec3 uTintH, uTintM, uTintZ, uTintV, uKeyDir, uKeyE; uniform vec2 uWind2; uniform float uCirrus; uniform float uStyle, uSkySat, uScale, uTime, uSidereal, uStars, uEnv, uMoonR, uSunR, uCloudOn; uniform mat3 uCelest;
   varying vec3 vP;
   float h31(vec3 p){ p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
   vec3 h33(vec3 p){ p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
@@ -223,6 +231,13 @@ const DOME_FS = ATMO_GLSL + /* glsl */`
     vec3 d = normalize(vP);
     vec3 col = texture2D(tSkyView, svUV(d)).rgb * uScale;
     { float l0 = dot(col, vec3(0.2126, 0.7152, 0.0722)); col = mix(vec3(l0), col, uSkySat); }   // (user 13:05) a desaturated, bleak sky
+    // (user 13:15) a FromSoftware-style fantasy sky: the physical brightness kept, re-coloured along a muted ramp -
+    // dusty amber / olive at the horizon, ashen teal-grey through the middle, slate violet overhead - with slow, broad
+    // shifts of tone drifting across the dome
+    vec3 ramp = mix(uTintH, uTintM, smoothstep(-0.02, 0.3, d.y)); ramp = mix(ramp, uTintZ, smoothstep(0.3, 0.95, d.y));
+    { float nv = vn(d * 1.7 + vec3(uTime * 0.0015, 0.0, -uTime * 0.001)) * 0.6 + vn(d * 4.1 + 7.0) * 0.4; ramp *= mix(vec3(1.0), uTintV, smoothstep(0.3, 0.75, nv)); }
+    ramp /= max(dot(ramp, vec3(0.2126, 0.7152, 0.0722)), 1e-3);
+    { float l1 = dot(col, vec3(0.2126, 0.7152, 0.0722)); col = mix(col, l1 * ramp, uStyle); }
     float view = d.y;
     vec3 Tv = texture2D(tTrans, transUV(Rg + ${CAM_H.toFixed(3)}, max(d.y, 0.0))).rgb;   // along the view to space
     float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
@@ -256,17 +271,34 @@ const DOME_FS = ATMO_GLSL + /* glsl */`
           float m0 = max(dot(N, Lm), 0.0), m1 = max(N.z, 0.05);
           float ls = m0 / (m0 + m1);                                      // Lommel-Seeliger
           float earth = 0.012 * smoothstep(0.2, -0.3, dot(Lm, vec3(0.0, 0.0, 1.0)));   // earthshine (strongest at a crescent)
-          vec3 alb = pow(A.rgb, vec3(2.2)); alb = mix(vec3(dot(alb, vec3(0.2126, 0.7152, 0.0722))), alb, 0.45);   // a cool, pale moon (the LROC colour reads yellow)
+          vec3 alb = pow(A.rgb, vec3(2.2)); alb = mix(vec3(dot(alb, vec3(0.2126, 0.7152, 0.0722))), alb, 0.15) * vec3(0.95, 0.98, 1.04);   // silver   // a cool, pale moon (the LROC colour reads yellow)
           vec3 mc = alb * (uMoonLit * ls * 2.0 + uMoonLit * earth) * Tv;
           float edge = smoothstep(1.0, 0.985, rr);
           col = mix(col, col * 0.15 + mc, edge * A.a * (uEnv > 0.5 ? 0.0 : 1.0));
         }
       }
+      // (13:15) the moon's ethereal glow: a tight white corona and a wide pale aureole (scattering in thin haze / ice)
+      { float a = acos(clamp(cm, -1.0, 1.0)); float lit = dot(uMoonLit, vec3(0.333));
+        col += vec3(0.82, 0.88, 1.0) * lit * (exp(-max(a - uMoonR, 0.0) / (uMoonR * 0.6)) * 0.7 + exp(-a / 0.1) * 0.09 + exp(-a / 0.4) * 0.02) * Tv * (1.0 - uEnv); }
     } else {
       col *= 1.0;   // below the horizon: the atmosphere over the ground (the map hides most of it)
     }
+    // (13:15) high, thin wisps (cirrus / altostratus veils) above the volumetric layer: a domain-warped streak field on
+    // a plane ~8 km up, smeared along the wind, lit by the moon / sun with a strong forward glow (their silver edges)
+    if (d.y > 0.0 && uEnv < 0.5 && uCirrus > 0.0) {
+      vec2 cp = d.xz / (d.y + 0.06) * 0.7 + uWind2;
+      vec2 wv = vec2(vn(vec3(cp * 0.45, 1.3)), vn(vec3(cp * 0.45 + 5.2, 2.7))) - 0.5;
+      vec2 q = cp + wv * 2.4;
+      vec2 r = vec2(q.x * 0.82 + q.y * 0.57, -q.x * 0.57 + q.y * 0.82);   // streak axis
+      float n = vn(vec3(r.x * 0.35, r.y * 2.6, 3.1)) * 0.55 + vn(vec3(r.x * 0.9, r.y * 6.5, 5.7)) * 0.3 + vn(vec3(r.x * 2.4, r.y * 15.0, 9.3)) * 0.15;
+      float a = smoothstep(0.62 - 0.2 * uCirrus, 0.92, n) * smoothstep(0.0, 0.18, d.y) * uCirrus;
+      float ck = max(dot(d, uKeyDir), 0.0);
+      vec3 lc = uKeyE * (0.03 + 0.3 * pow(ck, 6.0) + 1.2 * pow(ck, 60.0)) * Tv;
+      lc = mix(lc, dot(lc, vec3(0.2126, 0.7152, 0.0722)) * ramp, uStyle * 0.6);
+      col = mix(col, col * 0.55 + lc, a * 0.8);
+    }
     // clouds (screen-space, quarter-res march, sky.js CloudPass)
-    if (uCloudOn > 0.5 && uEnv < 0.5) { vec4 cl = texture2D(tClouds, gl_FragCoord.xy / uRes); col = col * cl.a + cl.rgb; }
+    if (uCloudOn > 0.5 && uEnv < 0.5) { vec4 cl = texture2D(tClouds, gl_FragCoord.xy / uRes); vec3 cr = mix(cl.rgb, dot(cl.rgb, vec3(0.2126, 0.7152, 0.0722)) * ramp, uStyle * 0.7); col = col * cl.a + cr; }
     gl_FragColor = vec4(col, 1.0); }`;
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -295,9 +327,8 @@ function bodyDir(dec, H) {
   const ce = Math.cos(el); return new THREE.Vector3(-Math.sin(az) * ce, Math.sin(el), -Math.cos(az) * ce);
 }
 
-export const SKY_DEFAULTS = { time: 0.5, phase: 130, clouds: SKY_DEFAULTS_C, wind: 1 };   // 00:30, waxing gibbous, half cover
+export const SKY_DEFAULTS = { time: 0.5, phase: 130, clouds: SKY_DEFAULTS_C, wind: 1, moonPhase: 168 };   // 00:30, waxing gibbous, half cover
 const SKY_CONTROLS = [
-  ['time', 'Time of day', 0, 24, 0.25, (v) => { const h = Math.floor(v) % 24, m = Math.round((v - Math.floor(v)) * 60); return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0'); }],
   ['phase', 'Moon phase', 20, 180, 5, (v) => (v < 70 ? 'Crescent' : v < 110 ? 'Quarter' : v < 170 ? 'Gibbous' : 'Full')],
   ['clouds', 'Cloud cover', 0, 1, 0.05, (v) => Math.round(v * 100) + '%'],
   ['wind', 'Wind', 0, 4, 0.1, (v) => v.toFixed(1) + 'x'],
@@ -306,9 +337,7 @@ const SKY_CONTROLS = [
 export class Sky {
   constructor(renderer, scene, camera, opts) {
     this.renderer = renderer; this.scene = scene; this.camera = camera; this.o = opts;   // opts: { sun, hemi, focus, rim, defaultMoonDir, fogBase }
-    this.s = { ...SKY_DEFAULTS };
-    try { const v = JSON.parse(localStorage.getItem('bs_sky') || 'null'); if (v) for (const k of Object.keys(SKY_DEFAULTS)) if (Number.isFinite(+v[k])) this.s[k] = +v[k]; } catch (e) { /* */ }
-    const P = new URLSearchParams(location.search); for (const k of Object.keys(SKY_DEFAULTS)) if (P.has('sky' + k)) this.s[k] = +P.get('sky' + k);
+    this.s = { ...SKY_DEFAULTS };   // (user 13:24) one authored night - no settings
     const HF = THREE.HalfFloatType;
     const rt = (w, h, o = {}) => new THREE.WebGLRenderTarget(w, h, { type: HF, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, ...o });
     this.transRT = rt(256, 64); this.msRT = rt(32, 32); this.svRT = rt(192, 108, { wrapS: THREE.RepeatWrapping });
@@ -317,7 +346,7 @@ export class Sky {
     this.qMS = new FullScreenQuad(new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: MS_FS, uniforms: { tTrans: { value: this.transRT.texture } } }));
     this.U = { tTrans: { value: this.transRT.texture }, tMS: { value: this.msRT.texture }, tSkyView: { value: this.svRT.texture },
       uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uMoonDir: { value: new THREE.Vector3(0, 1, 0) }, uSunE: { value: new THREE.Vector3() }, uMoonE: { value: new THREE.Vector3() },
-      uMoonLit: { value: new THREE.Vector3() }, uScale: { value: 1 }, uSkySat: { value: 0.45 }, uTime: { value: 0 }, uStars: { value: 1 }, uEnv: { value: 0 }, uMoonR: { value: 0.0135 }, uSunR: { value: 0.0047 },
+      uMoonLit: { value: new THREE.Vector3() }, uScale: { value: 1 }, uSkySat: { value: 0.45 }, uStyle: { value: 0.85 }, uTintH: { value: new THREE.Vector3() }, uTintM: { value: new THREE.Vector3() }, uTintZ: { value: new THREE.Vector3() }, uTintV: { value: new THREE.Vector3(1, 1, 1) }, uKeyDir: { value: new THREE.Vector3(0, 1, 0) }, uKeyE: { value: new THREE.Vector3() }, uWind2: { value: new THREE.Vector2() }, uCirrus: { value: 0.5 }, uTime: { value: 0 }, uStars: { value: 1 }, uEnv: { value: 0 }, uMoonR: { value: 0.0135 }, uSunR: { value: 0.0047 },
       uCelest: { value: new THREE.Matrix3() }, uRes: { value: new THREE.Vector2(1, 1) }, uCloudOn: { value: 1 }, uSidereal: { value: 0 },
       tClouds: { value: null }, tMoonA: { value: null }, tMoonN: { value: null } };
     this.qSV = new FullScreenQuad(new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: SKYVIEW_FS, uniforms: this.U }));
@@ -327,12 +356,12 @@ export class Sky {
     this.cA = rt(4, 4); this.cB = rt(4, 4); this.histOK = 0; this.frame = 0;
     this.cU = { ...this.CU, tHist: { value: null }, tSkyView: this.U.tSkyView, uInvPV: { value: new THREE.Matrix4() }, uPrevPV: { value: new THREE.Matrix4() },
       uLightDir: { value: new THREE.Vector3(0, 1, 0) }, uLightE: { value: new THREE.Vector3() }, uAmbTop: { value: new THREE.Vector3() }, uAmbBot: { value: new THREE.Vector3() },
-      uSunDir: this.U.uSunDir, uFrame: { value: 0 }, uHistOK: { value: 0 }, uScale: this.U.uScale };
+      uSunDir: this.U.uSunDir, tSceneDepth: { value: null }, uDepthOn: { value: 0 }, uFrame: { value: 0 }, uHistOK: { value: 0 }, uScale: this.U.uScale };
     this.qCloud = new FullScreenQuad(new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: CLOUD_FS, uniforms: this.cU }));
     // the dome
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(500, 48, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: true, fog: false,
       vertexShader: DOME_VS, fragmentShader: DOME_FS, uniforms: this.U }));
-    this.dome.frustumCulled = false; this.dome.renderOrder = -100;
+    this.dome.frustumCulled = false; this.dome.renderOrder = 1e6;   // (perf) after all opaque geometry: only uncovered pixels run the sky shader
     scene.add(this.dome);
     this.U.tClouds.value = this.cB.texture;
     // env map: the dome alone (no clouds / discs), re-rendered when the time changes
@@ -374,18 +403,26 @@ export class Sky {
     const moon = bodyDir(-5 * DEG, H - phase * DEG);   // the moon lags the sun by its elongation
     return { sun, moon };
   }
-  set(o) { Object.assign(this.s, o); try { localStorage.setItem('bs_sky', JSON.stringify(this.s)); } catch (e) { /* */ } this.dirty = true; if (this.el) this.syncUI(); }
+  set(o) { Object.assign(this.s, o); this.dirty = true; }   // (tests only)
   reset() { this.set({ ...SKY_DEFAULTS }); }
   // per frame: dirs, light rig, LUT, clouds. dt in real seconds (the sky moves even in photo mode)
   update(dt) {
     const S = this.s, U = this.U, o = this.o;
     this.t += dt; U.uTime.value = this.t;
-    const { sun, moon } = this.localDirs(S.time, S.phase);
+    // (perf) everything but the drifting wind is fixed: compute it once (and when a test changes a setting)
+    if (this._done && !this.dirty) { this.wind.x += dt * 0.006 * S.wind; this.wind.z += dt * 0.0035 * S.wind; this.wind.y += dt * 0.002 * S.wind;
+      this.CU.uCloudWind.value.copy(this.wind); U.uWind2.value.set(this.wind.x * 0.25, this.wind.z * 0.25); if (o.sun) { o.sun.color.copy(this._sunC); o.sun.intensity = this._sunI; } return; }
+    this._done = true;
+    // (user 13:22) a purpose-built MIDNIGHT sky: the hour is fixed (the moon stands where the old moonlight came from);
+    // the scene's own night lighting (main.js LIGHTING) is left exactly as it was - the sky only adds to it
+    // the moon holds its place (the light and shadows never move); the phase sets where the (hidden) sun lights it from
+    const { moon } = this.localDirs(SKY_DEFAULTS.time, SKY_DEFAULTS.phase);
     const rot = (v) => v.applyAxisAngle(new THREE.Vector3(0, 1, 0), this.yaw);
-    this.sunDir.copy(rot(sun)); this.moonDir.copy(rot(moon));
+    this.moonDir.copy(rot(moon));
+    { const ax = new THREE.Vector3().crossVectors(this.moonDir, new THREE.Vector3(0, 1, 0)).normalize(); this.sunDir.copy(this.moonDir).applyAxisAngle(ax, -S.moonPhase * DEG); }   // a near-full, silvery moon
     U.uSunDir.value.copy(this.sunDir); U.uMoonDir.value.copy(this.moonDir);
     // celestial frame: stars turn about the pole (north, elevated by the latitude) with the hour
-    { const ang = (S.time / 24) * 2 * Math.PI, pole = rot(new THREE.Vector3(0, Math.sin(LAT), Math.cos(LAT)));
+    { const ang = (SKY_DEFAULTS.time / 24) * 2 * Math.PI + this.t * 0.00002, pole = rot(new THREE.Vector3(0, Math.sin(LAT), Math.cos(LAT)));
       const q = new THREE.Quaternion().setFromAxisAngle(pole, -ang); U.uCelest.value.setFromMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(q)); }
     // light levels (scene units): the sun is ~6x the old moonlight; the moon follows its phase (illuminated fraction^1.5)
     const k = (1 - Math.cos(S.phase * DEG)) / 2, k0 = (1 - Math.cos(SKY_DEFAULTS.phase * DEG)) / 2;
@@ -401,46 +438,36 @@ export class Sky {
     const sunK = THREE.MathUtils.smoothstep(sunEl / DEG, -4, 3), moonK = THREE.MathUtils.smoothstep(moonEl / DEG, -2, 5);
     const sunL = SUN_I * sunK * (tS[0] * 0.21 + tS[1] * 0.72 + tS[2] * 0.07), moonL = moonI * moonK * tM[1] / this.tM0;
     // the key light: whichever body gives more light (the swap happens in deep twilight, when both are dim)
-    const useSun = sunL >= moonL;
+    const useSun = false;
     const L = useSun ? this.sunDir : this.moonDir, tt = useSun ? tS : tM;
-    this.keyDir.copy(L);
+    this.keyDir.copy(L); U.uKeyDir.value.copy(L);
     if (o.sun) {
       const mx = Math.max(tt[0], tt[1], tt[2], 1e-4);
       if (useSun) { o.sun.color.setRGB(tt[0] / mx, tt[1] / mx * 0.97, tt[2] / mx * 0.92); o.sun.intensity = sunL; }
-      else { o.sun.color.setRGB(0.66 * tt[0] / mx, 0.74 * tt[1] / mx, 0.86 * tt[2] / mx); o.sun.intensity = moonL; }   // the old 0xa8bcdc moonlight
+      else { o.sun.color.set(0xa8bcdc); o.sun.intensity = moonL; }   // the original moonlight (brighter / dimmer with the phase only)
     }
     // day factor: 0 night, 1 full day
-    const day = THREE.MathUtils.smoothstep(sunEl / DEG, -8, 12); this.day = day;
-    U.uScale.value = THREE.MathUtils.lerp(1.3, 6.0, day); U.uSkySat.value = THREE.MathUtils.lerp(0.35, 0.55, day);   // sky radiance vs. the lit ground (art-matched)
-    const expo = Math.exp(THREE.MathUtils.lerp(Math.log(1.0), Math.log(0.7), day));   // daylight: the sun-lit ground sits near mid grey
-    this.renderer.toneMappingExposure = expo;
-    if (o.focus) o.focus.intensity = (o.focusBase || 100) * (1 - 0.85 * day);
+    const day = 0; this.day = 0;
+    U.uScale.value = 0.5;   // (13:22) a dark sky
+    { const L3 = (a, b) => new THREE.Vector3(...a).lerp(new THREE.Vector3(...b), day);   // night -> day palettes
+      U.uTintH.value.copy(L3([0.5, 0.5, 0.48], [0.86, 0.8, 0.66])); U.uTintM.value.copy(L3([0.42, 0.45, 0.48], [0.66, 0.7, 0.7])); U.uTintZ.value.copy(L3([0.36, 0.37, 0.45], [0.55, 0.6, 0.68]));
+      U.uTintV.value.copy(L3([1.06, 0.98, 1.08], [1.06, 1.0, 0.9])); } U.uSkySat.value = THREE.MathUtils.lerp(0.35, 0.55, day);   // sky radiance vs. the lit ground (art-matched)
     U.uStars.value = 1 - day;
     // clouds: wind drift (km), coverage
     this.wind.x += dt * 0.006 * S.wind; this.wind.z += dt * 0.0035 * S.wind; this.wind.y += dt * 0.002 * S.wind;
     this.CU.uCloudWind.value.copy(this.wind); this.CU.uCloudCov.value = S.clouds;
+    U.uWind2.value.set(this.wind.x * 0.25, this.wind.z * 0.25); U.uCirrus.value = Math.min(1, 0.12 + 0.45 * S.clouds);
     const cl = this.cU; cl.uLightDir.value.copy(L);
     const Ecl = useSun ? SUN_I * sunK : moonI * moonK; const tc = transmittanceCPU(2.5, Math.max(L.y, -0.1));
     cl.uLightE.value.set(tc[0], tc[1], tc[2]).multiplyScalar(Ecl * (useSun ? 1 : 1)).multiply(useSun ? new THREE.Vector3(1, 1, 1) : new THREE.Vector3(0.82, 0.9, 1.08));
+    U.uKeyE.value.copy(cl.uLightE.value).multiplyScalar(0.9);
     // sky ambient on the clouds (zenith / horizon radiance estimates, art-matched to the LUT)
     const amb = useSun ? SUN_I * sunK : moonI * moonK;
     cl.uAmbTop.value.set(0.07, 0.085, 0.11).multiplyScalar(amb * 1.2 + 0.0004); cl.uAmbBot.value.set(0.05, 0.055, 0.06).multiplyScalar(amb * 0.5 + 0.0002);
-    // fog: the haze takes the sky's horizon colour (art-matched), denser at night (the old look), thinner by day
-    if (this.scene.fog) {
-      const fc = new THREE.Color(0.032, 0.038, 0.048).multiplyScalar(moonL * 0.28);
-      const fd = new THREE.Color(0.46, 0.5, 0.56).multiplyScalar(sunL * 0.18);
-      this.scene.fog.color.setRGB(Math.max(0.003, fc.r + fd.r), Math.max(0.004, fc.g + fd.g), Math.max(0.005, fc.b + fd.b));
-      this.scene.fog.density = THREE.MathUtils.lerp(o.fogBase || 0.013, 0.0035, day);
-    }
-    // (13:05) bounce light: the key light reflected off the ground (stone albedo ~0.2) lights everything from below -
-    // a one-term irradiance probe for the open map (the sky's own light comes from the environment map)
-    if (o.hemi && o.sun) { const kd = Math.max(0, this.keyDir.y), b = o.sun.intensity * kd * 0.2;
-      o.hemi.color.setRGB(0, 0, 0); o.hemi.groundColor.setRGB(o.sun.color.r * b * 0.95, o.sun.color.g * b * 0.9, o.sun.color.b * b * 0.85); o.hemi.intensity = 1; }
     this.renderer.getDrawingBufferSize(this._rs || (this._rs = new THREE.Vector2())); U.uRes.value.copy(this._rs);
+    if (o.sun) { this._sunC = o.sun.color.clone(); this._sunI = o.sun.intensity; }
     // env map: re-render the sky to the IBL when the light has changed (throttled)
-    const key = S.time.toFixed(2) + '_' + S.phase + '_' + S.clouds.toFixed(2);
-    this.envT -= dt;
-    if (key !== this.envKey && this.envT <= 0) { this.envKey = key; this.envT = 0.25; this.renderEnv(); }
+
   }
   renderEnv() {
     const r = this.renderer, prev = r.getRenderTarget();
@@ -454,13 +481,14 @@ export class Sky {
   // before the frame: the sky-view LUT and the clouds (their own targets; nothing drawn to the frame)
   renderPre(renderer) {
     const prev = renderer.getRenderTarget();
-    renderer.setRenderTarget(this.svRT); this.qSV.render(renderer);
+    if (this.dirty || !this._svDone) { renderer.setRenderTarget(this.svRT); this.qSV.render(renderer); this._svDone = true; this.dirty = false; }
     // clouds: quarter resolution, ping-pong history
-    const w = Math.max(16, Math.round(this.U.uRes.value.x / 3)), h = Math.max(16, Math.round(this.U.uRes.value.y / 3));
+    renderer.getDrawingBufferSize(this._rs || (this._rs = new THREE.Vector2())); this.U.uRes.value.copy(this._rs);
+    const w = Math.max(16, Math.round(this.U.uRes.value.x / 4)), h = Math.max(16, Math.round(this.U.uRes.value.y / 4));
     if (this.cA.width !== w || this.cA.height !== h) { this.cA.setSize(w, h); this.cB.setSize(w, h); this.histOK = 0; }
     const cam = this.camera, c = this.cU;
-    const rotOnly = new THREE.Matrix4().extractRotation(cam.matrixWorldInverse);   // directions only (clouds at infinity)
-    const pv = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, rotOnly);
+    const rotOnly = (this._ro || (this._ro = new THREE.Matrix4())).extractRotation(cam.matrixWorldInverse);   // directions only (clouds at infinity)
+    const pv = (this._pv || (this._pv = new THREE.Matrix4())).multiplyMatrices(cam.projectionMatrix, rotOnly);
     c.uInvPV.value.copy(pv).invert();
     c.uPrevPV.value.copy(this._prevPV || pv); this._prevPV = (this._prevPV || new THREE.Matrix4()).copy(pv);
     c.uFrame.value = (this.frame++) % 64; c.uHistOK.value = this.histOK && this.cloudsReady ? 1 : 0;
@@ -497,6 +525,6 @@ export class Sky {
 
 // a pass at the head of the composer: rebuilds the sky-view LUT and marches the clouds for this frame
 export class SkyPrePass extends Pass {
-  constructor(sky) { super(); this.sky = sky; this.needsSwap = false; this.clear = false; }
-  render(renderer) { if (this.enabled) this.sky.renderPre(renderer); }
+  constructor(sky, depthFn) { super(); this.sky = sky; this.depthFn = depthFn; this.needsSwap = false; this.clear = false; }
+  render(renderer) { if (!this.enabled) return; const d = this.depthFn ? this.depthFn() : null; this.sky.cU.tSceneDepth.value = d; this.sky.cU.uDepthOn.value = d ? 1 : 0; this.sky.renderPre(renderer); }
 }

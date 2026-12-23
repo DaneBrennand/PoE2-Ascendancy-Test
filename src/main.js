@@ -325,7 +325,7 @@ composer.insertPass(nanKillEarly, composer.passes.findIndex((q) => q instanceof 
 // repair on its fetch, so the separate full-res early pass (~0.35 ms at 1440p) is dropped. ?nanold: the separate pass.
 if (!params.has('nanold') && composer.passes.indexOf(sssPass) === composer.passes.indexOf(nanKillEarly) + 1) {
   nanKillEarly.enabled = false; sssPass.comp.material.defines = { NANFIX: '' }; sssPass.comp.material.needsUpdate = true; }
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.32, 0.7, 0.55); composer.addPass(bloom);   // (12:51) a softer, wider bloom; its threshold follows the exposure (sky.js time of day)
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.36, 0.62, 0.72); composer.addPass(bloom);   // (12:51) a little softer and wider than before (the moon, fires, effects)
 const outputPass = new OutputPass(); composer.addPass(outputPass);
 // (perf) the tone map + sRGB encode (OutputPass) is folded into the grade below (one full-res HalfFloat read + write less,
 // ~0.35 ms at 1440p): the grade tone-maps each of its three chromatic-aberration taps itself, exactly as OutputPass would
@@ -558,9 +558,8 @@ const LIGHTING = { sun: { color: 0xa8bcdc, intensity: 0.55, dir: new THREE.Vecto
   volLight.density = Lt.haze; volLight.terrain = { F: MAP.F, top: 0, x0: MAP.X0, hw: 42, z0: 8.5, z1: -8.2 };   // haze hugs the ground: terrace, staircase, temple level (fixed in space)
 }
 const sky = new Sky(renderer, scene, camera, { sun, hemi, focus, rim, focusBase: LIGHTING.focus.intensity, defaultMoonDir: LIGHTING.sun.dir, fogBase: LIGHTING.fog.density });
-composer.insertPass(new SkyPrePass(sky), 0);   // the sky-view LUT + the cloud march, ahead of everything that reads them
-sky.update(0); sky.renderEnv(); sky.renderPre(renderer);   // first light + environment map now (compiles its programs at load)
-sky.mountUI(photo.ui);   // the ATMOSPHERE panel in photo mode (time of day, moon phase, clouds, wind)
+composer.insertPass(new SkyPrePass(sky, () => (sscsPass.enabled ? sscsPass.trace.material.uniforms.tDepth.value : null)), composer.passes.indexOf(sscsPass) + 1);   // the sky-view LUT + the cloud march, after the depth prepass (skips covered texels), before the scene render
+sky.update(0); sky.renderPre(renderer);   // first light + environment map now (compiles its programs at load)
 const _sF = new THREE.Vector3(), _sR = new THREE.Vector3(), _sU = new THREE.Vector3(), _sP = new THREE.Vector3(), _sUp = new THREE.Vector3(0, 1, 0), _sX = new THREE.Vector3(1, 0, 0);
 const _fc = new THREE.Vector3(), _fcAt = new THREE.Vector3(); let _fcInit = false, _fcR = 6;
 let lunge = null, _lungeT = 0; let zone = 'hub'; let _ftAvg = 1 / 60, _drsT = 0, _drsUp = 0; const _lockW = new THREE.Vector3(); let _lockFor = null, _lockS = null; let _duT = 0, _duFired = true;   // D-up / V hold timer (Revert)
@@ -662,7 +661,7 @@ const debugView = new DebugViews(renderer, scene, camera);
 player.pos.set(0, 0, 0); teleport(HUB_SPAWN, Math.PI); updateZone(0, true);   // start in the temple (facing the great staircase): test rules, temple light
 const sfx = installAudioHooks(audio, { player, fx, combat, bz, world, hud, photo, arena, MAP, getLunge: () => lunge, getZone: () => zone, getBoss: () => boss });   // sound: observes the systems, no gameplay changes
 ascend.audio = audio; ascend.ownsAudio = true;   // the ascension plays its own sound beats on its own timeline (transform.js)
-window.GAME = { sky, radialPass, radialBurst: (strength, duration) => radialPass.burst(strength, duration), deathDrop, ascend, transform: ascend, contact, bladeFire, hud, spirit, MAP, updateZone, get zone() { return zone; }, debugView, sscsPass, SSCS, photo, combat, arena, applyZone, startWarp, sssPass, fire, blood, bz, mblur, player, skirt, world, weapons, fx, rig, lib, char, renderer, scene, camera, input, composer, gradePass, film, blast, audio, sfx, bladeBuff, xskill };
+window.GAME = { sky, volLight, radialPass, radialBurst: (strength, duration) => radialPass.burst(strength, duration), deathDrop, ascend, transform: ascend, contact, bladeFire, hud, spirit, MAP, updateZone, get zone() { return zone; }, debugView, sscsPass, SSCS, photo, combat, arena, applyZone, startWarp, sssPass, fire, blood, bz, mblur, player, skirt, world, weapons, fx, rig, lib, char, renderer, scene, camera, input, composer, gradePass, film, blast, audio, sfx, bladeBuff, xskill };
 window.GAME.setHumanFx = (v) => { player.human = !!v; };
 char.onHuman = (on) => window.GAME.setHumanFx(on);   // one switch: char.setHuman drives the meshes, weapons and the vanilla FX gate
 if (params.has('bone')) char.setHuman(false);   // dev hook: ?bone starts in the BeastShell (Ascendancy) form; the game starts human
@@ -783,7 +782,7 @@ function frame(now) {
   fx.gp.update(gdt, renderer.getPixelRatio(), innerHeight);
   rig.update(dt, player, input, fx);
   } else { input.mouseDX = input.mouseDY = 0; input.wheel = 0; photo.updateCamera(); }
-  updateWarp(dt); sky.update(dt); sky.dome.position.copy(camera.position); bloom.threshold = 0.55 / Math.max(0.2, renderer.toneMappingExposure); gradePass.uniforms.toneMappingExposure.value = renderer.toneMappingExposure;
+  updateWarp(dt); sky.update(dt); sky.dome.position.copy(camera.position); gradePass.uniforms.toneMappingExposure.value = renderer.toneMappingExposure;
   const gdtF = PH ? 0 : gdt;
   sfx.update(dt, gdtF, camera);   // before player.events are cleared below
   for (const ev of player.events) {
@@ -795,7 +794,8 @@ function frame(now) {
   {   // the moon's shadow covers the WHOLE map from a fixed placement (no window following the player, so no shadow
       // edge ever sweeps across the distance): the map's bounding box is fitted in light space (the moon
       // never moves, so this is constant); static geometry rasterises identically every frame while the light holds
-    _sF.copy(sky.keyDir).normalize().negate();   // (12:51) the key light is the sun by day, the moon by night (sky.js) _sR.crossVectors(_sF, Math.abs(_sF.y) > 0.99 ? _sX : _sUp).normalize(); _sU.crossVectors(_sR, _sF);
+    // (12:51) the key light's direction comes from the sky (sky.js: the moon)
+    _sF.copy(sky.keyDir).normalize().negate(); _sR.crossVectors(_sF, Math.abs(_sF.y) > 0.99 ? _sX : _sUp).normalize(); _sU.crossVectors(_sR, _sF);
     let r0 = 1e9, r1 = -1e9, u0 = 1e9, u1 = -1e9, f0 = 1e9, f1 = -1e9;
     for (let i = 0; i < 8; i++) { _sP.set(i & 1 ? MAP_BOX[3] : MAP_BOX[0], i & 2 ? MAP_BOX[4] : MAP_BOX[1], i & 4 ? MAP_BOX[5] : MAP_BOX[2]);
       const r = _sP.dot(_sR), u = _sP.dot(_sU), f = _sP.dot(_sF); r0 = Math.min(r0, r); r1 = Math.max(r1, r); u0 = Math.min(u0, u); u1 = Math.max(u1, u); f0 = Math.min(f0, f); f1 = Math.max(f1, f); }

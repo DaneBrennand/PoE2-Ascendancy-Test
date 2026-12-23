@@ -34,7 +34,8 @@ const MARCH = /* glsl */`
     vec4 wp = uInvPV * vec4(vUv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); wp /= wp.w;
     vec3 ro = uCam, rv = wp.xyz - ro; float tEnd = min(length(rv), uMaxD); vec3 rd = rv / max(length(rv), 1e-4);
     int N = uSteps; float dt = tEnd / float(N); float j = ign(gl_FragCoord.xy + fract(uTime * 7.0) * 61.0);
-    vec3 acc = vec3(0.0); float cvis = 1.0;
+    vec3 acc = vec3(0.0); float svis = 1.0;
+    float cvis = uSunOn > 0.5 ? cloudShadow(ro + rd * tEnd * 0.5, uSunL) : 1.0;   // (perf) the cloud layer's shadow once per ray (its pattern is kilometres wide)
     for (int i = 0; i < N; i++) {
       vec3 p = ro + rd * (float(i) + j) * dt;
       // the haze lies on the ground, which is fixed in space (terrace -> staircase -> temple level): never tied to
@@ -57,9 +58,10 @@ const MARCH = /* glsl */`
       // (user 13:05) god rays: the moon / sun through the shadow map (columns, walls, the temple) and through the
       // cloud layer's breaks (sky.js), forward-scattered (strongest looking toward the light)
       if (uSunOn > 0.5) {
-        vec4 sc = uSunMat * vec4(p, 1.0); sc.xyz /= sc.w; float vis = 1.0;
-        if (sc.x > 0.0 && sc.x < 1.0 && sc.y > 0.0 && sc.y < 1.0 && sc.z < 1.0) vis = step(sc.z - 0.0008, unpackRGBAToDepth(textureLod(tSunShadow, sc.xy, 0.0)));
-        if (vis > 0.0 && (i & 1) == 0) cvis = cloudShadow(p, uSunL);
+        if ((i & 1) == 0) {   // (perf) the 8192 shadow map is read every other step (the march is jittered + blurred)
+          vec4 sc = uSunMat * vec4(p, 1.0); sc.xyz /= sc.w; svis = 1.0;
+          if (sc.x > 0.0 && sc.x < 1.0 && sc.y > 0.0 && sc.y < 1.0 && sc.z < 1.0) svis = step(sc.z - 0.0008, unpackRGBAToDepth(textureLod(tSunShadow, sc.xy, 0.0))); }
+        float vis = svis;
         float ct = dot(rd, uSunL);
         L += uSunCol * vis * cvis * (mix(hg(ct, uShaftG), 0.0796, 0.35));
       }
@@ -98,7 +100,7 @@ export class VolumetricLightPass extends Pass {
       uPL: { value: Array.from({ length: 6 }, () => new THREE.Vector4()) }, uPLc: { value: Array.from({ length: 6 }, () => new THREE.Color()) }, uNPL: { value: 0 },
       uBeamA: { value: new THREE.Vector3() }, uBeamB: { value: new THREE.Vector3() }, uBeamC: { value: new THREE.Color() }, uBeamR: { value: 0 },
       ...CLOUD_U, tSunShadow: { value: null }, uSunMat: { value: new THREE.Matrix4() }, uSunL: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color() }, uSunOn: { value: 0 }, uShaftG: { value: 0.6 },
-      uDensity: { value: 0.03 }, uFloorY: { value: 0 }, uTerr: { value: new THREE.Vector4(0, 0, 0, 0) }, uTerrZ: { value: new THREE.Vector2(1, 0) }, uTime: { value: 0 }, uMaxD: { value: 60 }, uSteps: { value: 32 } };
+      uDensity: { value: 0.03 }, uFloorY: { value: 0 }, uTerr: { value: new THREE.Vector4(0, 0, 0, 0) }, uTerrZ: { value: new THREE.Vector2(1, 0) }, uTime: { value: 0 }, uMaxD: { value: 50 }, uSteps: { value: 28 } };
     this.march = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: this.U, vertexShader: VS, fragmentShader: MARCH }));
     this.blur = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: { tIn: { value: null }, tDepth: { value: depthTexture }, uDir: { value: new THREE.Vector2() }, uTexel: { value: new THREE.Vector2() }, uNear: { value: 0.1 }, uFar: { value: 600 } }, vertexShader: VS, fragmentShader: BLUR }));
     this.comp = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: { tDiffuse: { value: null }, tVol: { value: null }, uStrength: { value: 1 } }, vertexShader: VS, fragmentShader: COMP }));

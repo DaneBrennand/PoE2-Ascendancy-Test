@@ -17,11 +17,11 @@ export default async function (T) {
   look(new THREE.Vector3(S.moonDir.x, 0.25, S.moonDir.z).normalize()); await sleep(1.0); await cap('moon_wide');
   look(new THREE.Vector3(S.moonDir.x, 0.12, S.moonDir.z).normalize(), -0.9); await sleep(1.0); await cap('moon_ground');
   rig.update = up;
-  for (const [t, c] of [[3, 0.5], [6.2, 0.5], [9, 0.5], [13, 0.6], [18.6, 0.5], [21, 0.5], [0.5, 0.15], [0.5, 0.9]]) {
-    S.set({ time: t, clouds: c }); await sleep(1.6);
-    await log('time', t, 'clouds', c, 'expo', G.renderer.toneMappingExposure.toFixed(3), 'progs', progs(), 'ms', await ft(30));
-    await cap('t' + String(t).replace('.', '_') + '_c' + Math.round(c * 100));
-    if (t === 13 || t === 18.6) { look(new THREE.Vector3(Math.sin(P.yaw), 0.35, Math.cos(P.yaw)).normalize()); await sleep(0.8); await cap('t' + String(t).replace('.', '_') + '_sky'); rig.update = up; }
+  for (const [ph, c] of [[180, 0.35], [70, 0.35], [130, 0.0], [130, 0.7]]) {
+    S.set({ phase: ph, clouds: c }); await sleep(1.6);
+    await log('phase', ph, 'clouds', c, 'progs', progs(), 'ms', await ft(30));
+    await cap('p' + ph + '_c' + Math.round(c * 100));
+    look(new THREE.Vector3(S.moonDir.x, 0.3, S.moonDir.z).normalize()); await sleep(0.8); await cap('p' + ph + '_c' + Math.round(c * 100) + '_sky'); rig.update = up;
   }
   S.reset(); await sleep(1);
   await log('progs at end', progs(), 'start', p0);

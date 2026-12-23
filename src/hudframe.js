@@ -292,7 +292,7 @@ export class PlayerHUD {
     this.rim = F.quad(0, 0, F.W, F.H, F.mat(RIM_FRAG, { map: { value: glow }, uRim: { value: 0 }, uTime: { value: 0 } }));
     F.overlay(); F.warm();
     // state
-    this.t = 0; this.dev = null; this.stGhost = 1; this.stGhostT = 0; this.redK = 0; this.readyFlash = 0; this.wasReady = false;
+    this.t = 0; this.dev = null; this.stGhost = 0; this.stGhostT = 0;   // (user 13:45) the stun bar starts empty (it used to start full and drain) this.redK = 0; this.readyFlash = 0; this.wasReady = false;
     this.fontReady = false;
     (document.fonts ? document.fonts.load("700 40px 'Cormorant SC'") : Promise.resolve()).then(() => { this.fontReady = true; F.dirty = true; });
     for (const n of new Set([...Object.values(PAD_XB), 'shoulderleft', 'shoulderright', 'blank_round', 'blank_key', 'blank_trig_l', 'blank_trig_r'])) img('inputs/' + n + '.webp').addEventListener('load', () => { F.dirty = true; });
