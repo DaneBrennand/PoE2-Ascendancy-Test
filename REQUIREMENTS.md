@@ -843,3 +843,6 @@ UI
 - 🟡 (11:10) Both globes: the noise-ridge 'traced edge' lines and old noise caustics removed; replaced by pool-style caustics (moving cell-edge network, warped, two sliding layers -> forking filaments that shimmer), riding the turning sphere. Captures globe_look_5.
 - 🟡 (11:18) Health globe: no mana-style caustic network - only a faint soft light through the plasma; the blood cells carry it (a few more, a touch stronger). Mana keeps the sharp caustics.
 - 🟡 (11:20) Surface film (both): about a third as thick, much less bright, finer marbling, a crisp thin meniscus and parting line - a cross-section, not a foamy band. Captures globe_look_7.
+- 🟡 (11:31) ENEMY FELLED: flat colour (#d9b46a) with a plain dark shadow - no gradient / glow.
+- 🟡 (11:31) Berserk READY now applies in human form too: +20% damage (all forms, world.readyMul), red slash edge + tinted wake, the red blood streams off the blade, a faint red tip light; human-form lifesteal 15% of damage dealt (verified hum_ready_1: 100 -> 120 dmg, hp 500 -> 518). Eyes: a subtle red glow in the irises only (emissive on the eye material, no flare).
+- 🟡 (11:33) Mana globe: caustics ~1.7x larger scale; glitter denser, 4 depths, brighter twinkle; a soft cyan/violet arcane mist deep inside for depth. Captures globe_look_8.

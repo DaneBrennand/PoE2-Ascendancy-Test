@@ -16,7 +16,7 @@ import { loadHuman } from './human.js';
 import { setTextureUploader, texturesSettled } from './texload.js';
 import { discoverFrame, compileRecords, programsReady } from './prewarm.js';
 import { PhotoMode } from './photomode.js';
-import { Combat } from './combat.js';
+import { Combat, READY } from './combat.js';
 import { Arena, ARENA_C, ARENA_R } from './arena.js';
 import { BossModel } from './boss.js';
 import { Arbiter } from './bossai.js';
@@ -730,7 +730,7 @@ function frame(now) {
     }
   }
   _bzWas = bz.active;
-  bz.arenaRules = arena.active;   // hit-based Berserk only in the Sanctum; swing-based in the test area
+  bz.arenaRules = arena.active; world.readyMul = bz.ready && !bz.active ? READY.DMG : 1;   // hit-based Berserk only in the Sanctum; swing-based in the test area
   if (!PH && input.pressed('warp')) startWarp();
   // A: Jump · X: Blade Buff (player actions from the moves branch; inert until player.jump / player.buff exist)
   if (!PH && input.pressed('jump') && typeof player.jump === 'function') player.jump();
