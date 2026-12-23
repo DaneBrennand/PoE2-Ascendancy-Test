@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Clip, Pose, PoseAccum, blendPose, applyPose } from './anim.js';
+import { WING_MODES } from './wingmodes.js';
 import { addSSS, loadTex, cutoutVariant } from './character.js';
 
 const HOLY = { uTime: { value: 0 }, uWrath: { value: 0 }, uBurn: { value: 0 }, uDissolve: { value: 0 } };
@@ -114,6 +115,7 @@ function safeTangents(g) {
   T.needsUpdate = true;
 }
 
+const _wl = new THREE.Vector3(), _wv = new THREE.Vector3(), _wq = new THREE.Quaternion(), _wq2 = new THREE.Quaternion();
 export class BossModel {
   static async load(renderer) {
     const [gltf, meta, buf] = await Promise.all([
@@ -151,8 +153,119 @@ export class BossModel {
     this.xf = 0; this.xfDur = 0.2;
     this.iroot = meta.joints.indexOf('root_jntBnd'); this.iwng = meta.joints.indexOf('WNG_root_jntBnd'); this.iwpn = meta.joints.indexOf('WPN_root_jntBnd');
     this.rootDelta = new THREE.Vector2(); this.prevRoot = null;
+    // (21:55) authored vertical 'teleports' (spear_throw_01: 10 m up in 0.17 s, held, dropped in 0.16 s; the ascended
+    // combo's 11 m leap): the hips' height is eased across each jump (a launch over ~0.35 s, a dive over ~0.25 s), as a
+    // per-frame offset on the root (+ the wing root, + the spear while it is held - a planted spear stays where it is)
+    this.ihip = meta.joints.indexOf('hip_jntBnd');
+    for (const c of Object.values(this.clips)) c._vy = this.vertSmooth(c);
+    // (21:56) the planted spear 'slides': spear_throw_01 sticks it 4.9 m ahead, then slides it back 3.6 m under him while he
+    // leaps (and the ascended throw slides it 6 m) - the animator's stand-in for the root motion of the dive onto it.
+    // That slide becomes his travel (rootDelta, clip space): the boss moves, the spear stays where it landed in the world
+    for (const c of Object.values(this.clips)) c._slide = this.spearSlide(c);
+    this.prevSlide = null;
+    // (21:58) the wings: the source files only animate them in some clips (attacks, spellcast, the long combo, dodges,
+    // flinches, walk...). In every ascended clip, idle, run, death, the blinks and the triangulates the wing rig has no
+    // motion at all (PoE drives those bones with its bone-group physics in-engine). Those clips get a living wing layer
+    // (breathing at rest, real beats when he moves or flies), and the authored snaps (feathers flipping ~170 deg in one
+    // frame in spear_throw / swoop / knockdown / the long combo) are eased out.
+    this.wj = WING_MODES.joints.map((n) => meta.joints.indexOf(n));
+    for (const c of Object.values(this.clips)) { this.deflipWings(c); c._wingStill = !/death|cine/.test(c.name) && this.wingRange(c) < 0.05; }
+    this.wingW = 0; this.wingPh = 0; this.wingDrive = 0; this._hipPrev = null; this._hipV = new THREE.Vector3();
     this.springs = null;
     this.setupPhysics();
+  }
+  vertSmooth(c) {
+    const F = c.frames, nj = this.nj, ih = this.ihip, iw = this.iwpn; if (ih < 0 || F < 8) return null;
+    const Y = new Float32Array(F), WY = new Float32Array(F);
+    for (let f = 0; f < F; f++) { Y[f] = c.T[(f * nj + ih) * 3 + 1]; WY[f] = iw >= 0 ? c.T[(f * nj + iw) * 3 + 1] : 0; }
+    const out = Float32Array.from(Y), V = 12 / 30; let any = false;
+    for (let f = 0; f < F - 1;) {
+      if (Math.abs(Y[f + 1] - Y[f]) > V) {
+        let a = f, b = f + 1; while (b < F - 1 && Math.abs(Y[b + 1] - Y[b]) > V) b++;
+        // (a quick crouch / hop: authored, kept)
+        if (Math.abs(Y[b] - Y[a]) < 1.5) { f = b; continue; }
+        const up = Y[b] > Y[a], a0 = Math.max(0, a - (up ? 3 : 4)), b0 = Math.min(F - 1, b + (up ? 7 : 4));
+        for (let i = a0; i <= b0; i++) { const u = (i - a0) / Math.max(1, b0 - a0), w = up ? u * u * (3 - 2 * u) : u * u; out[i] = Y[a0] + (Y[b0] - Y[a0]) * w; }
+        any = true; f = b0;
+      } else f++;
+    }
+    if (!any) return null;
+    const dy = new Float32Array(F), held = new Uint8Array(F);
+    for (let f = 0; f < F; f++) { dy[f] = out[f] - Y[f]; held[f] = Math.abs(WY[f] - Y[f]) < 2.2 ? 1 : 0; }
+    return { dy, held };
+  }
+  spearSlide(c) {
+    // planted = the spear's rotation frozen and its height unchanged for 4+ frames, far from his hips; any xz change
+    // inside such a run is the slide. A step > 0.5 m in one frame is a blink (the ascended throw): flagged for its FX
+    const F = c.frames, nj = this.nj, T = c.T, Q = c.Q, iw = this.iwpn, ih = this.ihip; if (iw < 0 || ih < 0 || !/spear_throw/.test(c.name)) return null;
+    const at = (f, k) => T[(f * nj + iw) * 3 + k], qd = (f) => { const a = (f * nj + iw) * 4, b = ((f - 1) * nj + iw) * 4; return Math.abs(Q[a] * Q[b] + Q[a + 1] * Q[b + 1] + Q[a + 2] * Q[b + 2] + Q[a + 3] * Q[b + 3]) / Math.sqrt((Q[a] ** 2 + Q[a + 1] ** 2 + Q[a + 2] ** 2 + Q[a + 3] ** 2) * (Q[b] ** 2 + Q[b + 1] ** 2 + Q[b + 2] ** 2 + Q[b + 3] ** 2)); };
+    const still = new Uint8Array(F);
+    for (let f = 1; f < F; f++) still[f] = qd(f) > 0.99999 && Math.abs(at(f, 1) - at(f - 1, 1)) < 0.005 && Math.hypot(at(f - 1, 0) - T[((f - 1) * nj + ih) * 3], at(f - 1, 2) - T[((f - 1) * nj + ih) * 3 + 2]) > 1.0 ? 1 : 0;
+    const S = new Float32Array(F * 2), blink = []; let sx = 0, sz = 0, any = false;
+    for (let f = 1; f < F; f++) {
+      let run = 0; for (let g = f; g < F && still[g]; g++) run++; for (let g = f - 1; g > 0 && still[g]; g--) run++;
+      if (still[f] && run >= 4) {
+        const dx = at(f, 0) - at(f - 1, 0), dz = at(f, 2) - at(f - 1, 2), st = Math.hypot(dx, dz);
+        if (st > 1e-3) { sx -= dx; sz -= dz; any = true; if (st > 0.5) blink.push(f); }
+      }
+      S[f * 2] = sx; S[f * 2 + 1] = sz;
+    }
+    if (!any || Math.hypot(sx, sz) < 0.5) return null;
+    S.blink = blink; return S;
+  }
+  wingRange(c) {
+    const F = c.frames, nj = this.nj, Q = c.Q; let mx = 0;
+    for (const j of this.wj) { if (j < 0) continue; const b = j * 4;
+      for (let f = 1; f < F; f++) { const o = (f * nj) * 4 + b; const d = Math.abs(Q[o] * Q[b] + Q[o + 1] * Q[b + 1] + Q[o + 2] * Q[b + 2] + Q[o + 3] * Q[b + 3]); mx = Math.max(mx, 2 * Math.acos(Math.min(1, d))); } }
+    return mx;
+  }
+  deflipWings(c) {
+    const F = c.frames, nj = this.nj, Q = c.Q, T = c.T, lim = Math.cos(THREE.MathUtils.degToRad(45) / 2);
+    const qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), qo = new THREE.Quaternion();
+    for (const j of this.wj) {
+      if (j < 0) continue;
+      for (let f = 0; f < F - 1;) {
+        const o0 = (f * nj + j) * 4, o1 = ((f + 1) * nj + j) * 4;
+        const d = Math.abs(Q[o0] * Q[o1] + Q[o0 + 1] * Q[o1 + 1] + Q[o0 + 2] * Q[o1 + 2] + Q[o0 + 3] * Q[o1 + 3]);
+        if (d >= lim) { f++; continue; }
+        let b = f + 1;
+        while (b < F - 1) { const p0 = (b * nj + j) * 4, p1 = ((b + 1) * nj + j) * 4; if (Math.abs(Q[p0] * Q[p1] + Q[p0 + 1] * Q[p1 + 1] + Q[p0 + 2] * Q[p1 + 2] + Q[p0 + 3] * Q[p1 + 3]) >= lim) break; b++; }
+        const a0 = Math.max(0, f - 4), b0 = Math.min(F - 1, b + 4);
+        qa.fromArray(Q, (a0 * nj + j) * 4); qb.fromArray(Q, (b0 * nj + j) * 4);
+        const ta = [0, 1, 2].map((k) => T[(a0 * nj + j) * 3 + k]), tb = [0, 1, 2].map((k) => T[(b0 * nj + j) * 3 + k]);
+        for (let i = a0 + 1; i < b0; i++) {
+          const u = (i - a0) / (b0 - a0), w = u * u * (3 - 2 * u);
+          qo.slerpQuaternions(qa, qb, w).toArray(Q, (i * nj + j) * 4);
+          for (let k = 0; k < 3; k++) T[(i * nj + j) * 3 + k] = ta[k] + (tb[k] - ta[k]) * w;
+        }
+        f = b0;
+      }
+    }
+  }
+  // living wings over the clips whose wings are not animated: breathing at rest, beats that grow with his speed / flight
+  wingLayer(dt, out) {
+    const still = this.cur && this.cur.clip._wingStill ? 1 : 0;
+    this.wingW = THREE.MathUtils.damp(this.wingW, still, 5, dt);
+    const hip = this.B('hip_jntBnd');
+    if (hip) { hip.getWorldPosition(_wl); if (this._hipPrev && dt > 0) this._hipV.lerp(_wv.copy(_wl).sub(this._hipPrev).divideScalar(dt), 1 - Math.exp(-8 * dt)); this._hipPrev = (this._hipPrev || new THREE.Vector3()).copy(_wl); }
+    const sp = this._hipV.length(), up = this._hipV.y;
+    const drive = THREE.MathUtils.clamp(Math.max(sp / 7, (this.flyDrive || 0)), 0, 1);
+    this.wingDrive = THREE.MathUtils.damp(this.wingDrive, drive, 3, dt);
+    if (this.wingW < 0.002) return;
+    const D = this.wingDrive;
+    this.wingPh += dt * (0.42 + 0.9 * D) * Math.PI * 2;
+    // mode 0 (spread / fold) leads, the clavicles (mode 1) follow a quarter beat behind; a rising body opens them wide
+    const a0 = this.wingW * ((0.45 + 1.25 * D) * Math.sin(this.wingPh) + THREE.MathUtils.clamp(up * 0.08, -0.6, 0.9));
+    const a1 = this.wingW * (0.35 + 0.8 * D) * Math.sin(this.wingPh - 1.3);
+    const a2 = this.wingW * 0.3 * Math.sin(this.wingPh * 2.1 + 0.7);
+    const M = WING_MODES.modes, q = out.q;
+    for (let k = 0; k < this.wj.length; k++) {
+      const j = this.wj[k]; if (j < 0) continue;
+      const rx = M[0][k][0] * a0 + M[1][k][0] * a1 + M[2][k][0] * a2, ry = M[0][k][1] * a0 + M[1][k][1] * a1 + M[2][k][1] * a2, rz = M[0][k][2] * a0 + M[1][k][2] * a1 + M[2][k][2] * a2;
+      const ang = Math.hypot(rx, ry, rz); if (ang < 1e-5) continue;
+      _wq.setFromAxisAngle(_wl.set(rx / ang, ry / ang, rz / ang), ang);
+      _wq2.fromArray(q, j * 4).multiply(_wq).toArray(q, j * 4);
+    }
   }
   setupPhysics() {
     const J = this.meta.joints, B = (n) => this.B(n);
@@ -218,12 +331,23 @@ export class BossModel {
     const rx = out.t[this.iroot * 3], rz = out.t[this.iroot * 3 + 2];
     if (this.prevRoot && !(c.loop && c.t % dur < (c.t - dt * c.rate) % dur)) this.rootDelta.set(rx - this.prevRoot.x, rz - this.prevRoot.y); else this.rootDelta.set(0, 0);
     this.prevRoot = this.prevRoot || new THREE.Vector2(); this.prevRoot.set(rx, rz);
+    if (c.clip._slide) {
+      const S = c.clip._slide, F = c.clip.frames, ff = Math.min(F - 1, tt * 30), i0 = Math.floor(ff), i1 = Math.min(F - 1, i0 + 1), w = ff - i0;
+      // (a blink step is taken whole, not smeared across the frame pair)
+      const bl = S.blink.includes(i1), ww = bl ? (w > 0.5 ? 1 : 0) : w;
+      const sx = S[i0 * 2] * (1 - ww) + S[i1 * 2] * ww, sz = S[i0 * 2 + 1] * (1 - ww) + S[i1 * 2 + 1] * ww;
+      if (this.prevSlide && this.prevSlide.c === c) { const ddx = sx - this.prevSlide.x, ddz = sz - this.prevSlide.z; this.rootDelta.x += ddx; this.rootDelta.y += ddz; if (Math.hypot(ddx, ddz) > 0.5) { this.blinkStep = Math.hypot(ddx, ddz); this.resetPhysics(); } }
+      this.prevSlide = { c, x: sx, z: sz };
+    } else this.prevSlide = null;
     for (const i of [this.iroot, this.iwng, this.iwpn]) { if (i < 0) continue; out.t[i * 3] -= rx; out.t[i * 3 + 2] -= rz; }
+    if (c.clip._vy) { const S = c.clip._vy, F = c.clip.frames, ff = Math.min(F - 1, tt * 30), i0 = Math.floor(ff), i1 = Math.min(F - 1, i0 + 1), w = ff - i0, dy = S.dy[i0] * (1 - w) + S.dy[i1] * w;
+      out.t[this.iroot * 3 + 1] += dy; if (this.iwng >= 0) out.t[this.iwng * 3 + 1] += dy; if (this.iwpn >= 0 && S.held[w < 0.5 ? i0 : i1]) out.t[this.iwpn * 3 + 1] += dy; }
     if (this.xf > 0) {
       this.xf = Math.max(0, this.xf - dt / this.xfDur);
       const w = this.xf * this.xf * (3 - 2 * this.xf);
       blendPose(this.P.tmp, out, this.P.snap, w); out.copy(this.P.tmp);
     }
+    this.wingLayer(dt, out);
     applyPose(out, this.bones);
     this.model.updateMatrixWorld(true);
     this.updatePhysics(dt);

@@ -790,3 +790,99 @@ export class DivineBeam {
     }
   }
 }
+
+// ---------------------------------------------------------------- holy crescent waves (user 21:49)
+// The Arbiter's cuts throw travelling crescents of holy light, like the player's demon-form waves but white-gold: a
+// searing white leading edge over a flowing gold body that tears at its trailing edge, fine light and holy-fire points
+// streaming off it. Pooled meshes (no runtime compiles), pooled flash lights only (fx.flashLight), hit test against
+// the crescent's actual arc.
+const HW_VS = `uniform float uTime; varying vec2 vUv;
+  float hh(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
+  float nn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(hh(i),hh(i+vec2(1,0)),f.x),mix(hh(i+vec2(0,1)),hh(i+vec2(1,1)),f.x),f.y); }
+  void main(){ vUv = uv; vec3 p = position;
+    p.z += (nn(vec2(uv.x * 6.0, uTime * 5.0)) - 0.5) * 0.16 * (1.0 - uv.y * 0.5);
+    p.x -= nn(vec2(uv.x * 9.0 + 3.0, uTime * 7.0)) * 0.12 * (1.0 - uv.y);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }`;
+const HW_FS = `uniform float uFade, uTime, uSeed; varying vec2 vUv;
+  float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
+  float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
+  void main(){
+    float along = pow(max(sin(3.14159 * vUv.x), 0.0), 0.7);
+    float e = vUv.y;
+    float flow = n2(vec2(vUv.x * 14.0 - uTime * 9.0 + uSeed * 7.0, e * 5.0 + uTime * 3.0)) * 0.6 + n2(vec2(vUv.x * 33.0 + uTime * 6.0, e * 11.0 + uSeed)) * 0.4;
+    float body = smoothstep(0.0, 0.6, e) * (0.3 + flow * 0.9);
+    float edge = smoothstep(0.8, 1.0, e);
+    float tear = smoothstep(0.25, 0.55, flow + e * 0.5);
+    vec3 c = vec3(1.05, 0.62, 0.18) * body + vec3(2.1, 1.7, 1.1) * edge * (0.8 + flow * 0.6) + vec3(2.6, 2.4, 2.1) * pow(edge, 6.0);
+    float k = along * tear * uFade;
+    gl_FragColor = vec4(c * k, clamp((body * 0.7 + edge) * k, 0.0, 1.0) * 0.35);
+  }`;
+export class HolyWaves {
+  constructor(scene, gp, fx) {
+    this.gp = gp; this.fx = fx; this.list = []; this.t = 0;
+    const seg = 48, A = 1.2, pos = [], uv = [], idx = [];
+    for (let i = 0; i <= seg; i++) {
+      const u = i / seg, a = -A + 2 * A * u, th = Math.sin(Math.PI * u) * 0.55 + 0.04;
+      pos.push(Math.cos(a), Math.sin(a), 0, Math.cos(a) * (1 - th) - 0.12, Math.sin(a) * (1 - th), 0); uv.push(u, 1, u, 0);
+      if (i < seg) { const b = i * 2; idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+    const base = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+      uniforms: { uFade: { value: 0 }, uTime: { value: 0 }, uSeed: { value: 0 } }, vertexShader: HW_VS, fragmentShader: HW_FS });
+    this.pool = [];
+    for (let i = 0; i < 8; i++) {
+      const m = new THREE.Mesh(g, base.clone()); m.visible = false; m.frustumCulled = false; m.userData.noVelocity = true; m.renderOrder = 9; scene.add(m);
+      const glow = new THREE.Mesh(g, base.clone()); glow.scale.set(1.1, 1.22, 1); glow.position.x = -0.06; glow.material.uniforms.uSeed.value = 3.7; glow.userData.noVelocity = true; glow.frustumCulled = false; m.add(glow);
+      this.pool.push({ m, glow, live: false });
+    }
+    this._q = new THREE.Quaternion(); this._v = new THREE.Vector3(); this._w = new THREE.Vector3(); this._m4 = new THREE.Matrix4();
+  }
+  // origin: where it leaves the blade; fwd: travel (flattened); along: the blade's sweep direction (the crescent's span)
+  launch(origin, fwd, along, { scale = 1, speed = 15, range = 18, dmg = 80, life = null, groundY = 0 } = {}) {
+    const s = this.pool.find((x) => !x.live) || this.pool.reduce((a, b) => (a.w.t > b.w.t ? a : b)); if (!s) return null;
+    const f = fwd.clone().setY(0); if (f.lengthSq() < 1e-6) f.set(0, 0, 1); f.normalize();
+    const al = along.clone(); al.addScaledVector(f, -al.dot(f)); if (al.lengthSq() < 1e-4) al.set(0, 1, 0); al.normalize();
+    const z = new THREE.Vector3().crossVectors(f, al).normalize();
+    s.m.quaternion.setFromRotationMatrix(this._m4.makeBasis(f, al, z)); s.m.position.copy(origin); s.m.scale.setScalar(0.4 * scale);
+    s.m.visible = true; s.live = true;
+    s.w = { t: 0, life: life ?? range / speed, s: 1.4 * scale, vel: f.clone().multiplyScalar(speed), f, al, dmg, hit: false, gy: groundY, scale };
+    this.fx.flashLight(origin.clone(), 0xffe0a8, 9 * scale, 6 * scale, 0.2);
+    return s.w;
+  }
+  update(dt, player, hitFn, arenaC, arenaR) {
+    this.t += dt;
+    for (const s of this.pool) {
+      if (!s.live) continue; const w = s.w; w.t += dt; const m = s.m;
+      m.position.addScaledVector(w.vel, dt);
+      const k = w.t / w.life, grow = Math.min(1, w.t / 0.12);
+      const sc = w.s * (0.45 + 0.55 * grow) * (1 + 0.25 * k); m.scale.set(sc, sc, sc);
+      const fade = Math.min(1, w.t / 0.06) * (1 - THREE.MathUtils.smoothstep(k, 0.7, 1.0));
+      for (const mm of [m, s.glow]) { mm.material.uniforms.uFade.value = fade; mm.material.uniforms.uTime.value = this.t + mm.material.uniforms.uSeed.value; }
+      // light + holy fire streaming off the leading edge
+      const gp = this.gp, n = Math.floor(dt * 260 * w.scale + Math.random());
+      for (let i = 0; i < n; i++) {
+        const a = (Math.random() * 2 - 1) * 1.1; this._v.set(Math.cos(a), Math.sin(a), (Math.random() - 0.5) * 0.1).multiplyScalar(sc).applyQuaternion(m.quaternion).add(m.position);
+        if (this._v.y < w.gy + 0.02) continue;
+        gp.emit(this._v, this._w.copy(w.vel).multiplyScalar(0.25 + Math.random() * 0.3).add(new THREE.Vector3((Math.random() - 0.5) * 1.2, 0.4 + Math.random() * 1.2, (Math.random() - 0.5) * 1.2)), 0.25 + Math.random() * 0.4, Math.random() < 0.45 ? 22 : Math.random() < 0.6 ? 19 : 17, 0.0022 + Math.random() * 0.0025);
+      }
+      // hit: the player's capsule against the crescent's arc (local frame), once
+      if (!w.hit && player && fade > 0.3) {
+        this._q.copy(m.quaternion).invert();
+        for (const hy of [0.3, 0.95, 1.55]) {
+          const L = this._v.set(player.pos.x, player.pos.y + hy, player.pos.z).sub(m.position).applyQuaternion(this._q);
+          const r = Math.hypot(L.x, L.y), ang = Math.atan2(L.y, L.x);
+          if (Math.abs(L.z) < 0.55 && Math.abs(r - sc) < 0.4 + 0.25 * w.scale && Math.abs(ang) < 1.15) { w.hit = true; hitFn(w.dmg, m.position.clone(), w); break; }
+        }
+      }
+      const dx = m.position.x - arenaC.x, dz = m.position.z - arenaC.z;
+      if (w.t >= w.life || Math.hypot(dx, dz) > arenaR - 0.4) {
+        s.live = false; m.visible = false;
+        if (w.t < w.life * 0.98) {   // broke on the sanctum wall: a burst of light where it struck
+          for (let i = 0; i < 60 * w.scale; i++) this.gp.emit(m.position.clone().add(new THREE.Vector3((Math.random() - 0.5) * sc, (Math.random() - 0.5) * sc, (Math.random() - 0.5) * sc)), new THREE.Vector3((Math.random() - 0.5) * 5, Math.random() * 4, (Math.random() - 0.5) * 5), 0.3 + Math.random() * 0.4, Math.random() < 0.5 ? 18 : 22, 0.003);
+          this.fx.flashLight(m.position.clone(), 0xffd8a0, 8 * w.scale, 5, 0.18);
+        }
+      }
+    }
+  }
+  clear() { for (const s of this.pool) { s.live = false; s.m.visible = false; } }
+}

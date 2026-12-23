@@ -7,7 +7,7 @@
 // Poise: damage builds stagger; small flinches out of neutral, a full posture break knocks him down (bonus damage).
 import * as THREE from 'three';
 import { HOLY } from './boss.js';
-import { HolyGround, HolyLightning, SpearTrail, DivineBeam, LightShafts, BladeFire, Debris, applyHolyGround } from './bossfx.js';
+import { HolyGround, HolyLightning, SpearTrail, DivineBeam, LightShafts, BladeFire, Debris, applyHolyGround, HolyWaves } from './bossfx.js';
 import { ARENA_C, ARENA_R } from './arena.js';
 import { SwipeTrail } from './fx.js';
 
@@ -27,6 +27,7 @@ function segSeg(p0, p1, q0, q1) {
 }
 
 // attack table. hits: [t0, t1, dmg, opts]; moves: [t0, t1, metres toward the target]; track: windows where he turns to you
+const _sj = new THREE.Vector3();
 const P1 = 1, P2 = 2;
 const GRAND_R = 4.5, GRAND_SLAM = [-0.57, -0.8];   // the grand combo's dive slam: radius (= its sigil = its crater); the planted spear tip in his frame at 5.03 (right, forward; PC boss2_obs)
 const BLINK_R = 2.2;   // Storm Blink: the strike where he lands
@@ -40,7 +41,7 @@ const ATTACKS = {
               hits: [[0.34, 0.56, 170, { low: true }], [0.85, 1.0, 150]], recover: 0.85, sfx: 'spear' },
   swoop:    { clip: 'swooping_dash_01', ph: [P1, P2], range: [5.5, 40], cd: 10, w: 3, track: [[0, 2.3]], swoop: true,
               hits: [[2.45, 2.9, 260, { lane: 1.7, heavy: true }], [3.92, 4.06, 220, { slam: 3.0, heavy: true }]], recover: 1.1 },
-  heaven:   { clip: 'spear_throw_01', ph: [P1, P2], range: [6, 40], cd: 16, w: 2, track: [[0, 3.7]], ev: { 3.84: 'release' }, air: [1.1, 4.9], recover: 0.9 },
+  heaven:   { clip: 'spear_throw_01', ph: [P1, P2], range: [6, 40], cd: 16, w: 2, track: [[0, 1.25], [2.85, 3.7]], ev: { 3.84: 'release' }, air: [1.1, 4.9], recover: 0.9 },
   ire:      { ire: true, ph: [P1, P2], range: [4, 40], cd: 22, w: 1.6 },
   // ascended
   aThrust:  { clip: 'ascended_attack_01', ph: [P2], range: [0, 4.2], cd: 2.2, w: 3, track: [[0, 0.65]], moves: [[0.45, 0.78, 2.2], [1.45, 1.62, 1.0]], auto: true, dmg: 175, recover: 0.55, sfx: 'spear' },
@@ -67,6 +68,8 @@ export class Arbiter {
     this.ground = new HolyGround(); applyHolyGround(arena.floorMat);
     this.bolts = new HolyLightning(scene, camera); this.trail = new SpearTrail(scene); this.swipe = new SwipeTrail(scene, 7, 64, { holy: true }); this.swipe.life = 0.4; this.blade = new BladeFire(scene); this.spearFx = new BladeFire(scene); this.debris = new Debris(scene); this.later = []; this.beam = new DivineBeam(scene, fx.gp); this.ground.shafts = new LightShafts(scene); this.ground.gp = fx.gp; this.ground.groundY = ARENA_C.y;
     this.light = new THREE.PointLight(0xffd7a0, 0, 12, 2); scene.add(this.light);
+    // (21:49) holy crescent waves off his cuts + a lance of light off his thrusts (built up front: no runtime compiles)
+    this.waves = new HolyWaves(scene, fx.gp, fx); this.lance = new DivineBeam(scene, fx.gp); this.lanceS = null; this.strafe = null;
     // the lock-on / hit target the player's attacks look for
     const self = this;
     this.target = { isBoss: true, pos: V(), radius: 0.85, extra: 0.45, extraH: 1.1, wobV: new THREE.Vector2(), corrupt: 0, hitCooldown: 0, group: model.root,
@@ -78,7 +81,7 @@ export class Arbiter {
     this.hp = this.maxHp; this.hpChip = this.maxHp; this.stagger = 0; this.phase = P1; this.cd = {}; this.fireOn = false; this.fireT = 0; this.wrath = 0; this.gone = false;
     this.pos.copy(ARENA_C).add(new THREE.Vector3(0, 0, -7)); this.yaw = 0; this.hover = 0;
     this.state = 'dormant'; this.engaged = false; this.act = null; this.stateT = 0; this.storm = []; this.proj = []; this.ireS = null;
-    this.ground.clear(); if (this.debris) this.debris.clear(); this.later = []; this.rims = []; this.arena.U.uCorrupt.value = 0; HOLY.uWrath.value = 0; HOLY.uBurn.value = 0; HOLY.uDissolve.value = 0;
+    this.ground.clear(); if (this.debris) this.debris.clear(); if (this.waves) this.waves.clear(); this.lanceS = null; this.strafe = null; this._counter = false; this._spPrev = null; this.later = []; this.rims = []; this.arena.U.uCorrupt.value = 0; HOLY.uWrath.value = 0; HOLY.uBurn.value = 0; HOLY.uDissolve.value = 0;
     this.model.root.visible = this.arena.active;
     if (this.arena.fog) this.arena.fog.drop();   // the fight resets: the fog wall is gone (it rises again with the next encounter)
     // dormant: standing at the end of the sanctum, barely breathing, waiting (the emergence cine lies on the floor
@@ -95,6 +98,8 @@ export class Arbiter {
   // ------------------------------------------------------------------ damage taken
   onHit(dmg, p, kind) {
     if (!this.engaged || this.state === 'dead' || this.state === 'phase' || this.state === 'intro') return;
+    // (he floats out of the cut)
+    if (this.act && this.act.def.dodge && this.act.t < this.act.def.dodgeDur) return;
     const knocked = this.state === 'down';
     const d = dmg * (knocked ? 1.6 : 1) * (this.act && this.act.def.air && this.act.t > this.act.def.air[0] && this.act.t < this.act.def.air[1] ? 0.4 : 1);
     this.hp = Math.max(0, this.hp - d); this.recentHits += 1; this.lastHitT = this.t;
@@ -128,7 +133,9 @@ export class Arbiter {
   }
   update0(dt) {
     this.t += dt; HOLY.uTime.value = this.t; this.stateT += dt;
-    this.ground.update(dt); this.bolts.update(dt); this.debris.update(dt); this.updateRims(dt);
+    this.ground.update(dt); this.bolts.update(dt); this.debris.update(dt); this.updateRims(dt); this.updateCasts(dt);
+    // (21:58) hovering / channelling keeps the living wing layer beating even when he is not travelling
+    this.model.flyDrive = Math.min(1, this.hover * 1.6 + (this.ireS ? 0.7 : 0) + (this.phase === P2 ? 0.2 : 0));
     if (this.later.length) { const due = this.later.filter((e) => this.t >= e.at); if (due.length) { this.later = this.later.filter((e) => this.t < e.at); for (const e of due) e.fn(); } }
     if (!this.arena.active) { this.model.root.visible = false; return; }
     this.model.root.visible = !this.gone && !(this.state === 'dormant' || (this.state === 'intro' && this.introT < 1.2));
@@ -147,7 +154,24 @@ export class Arbiter {
     if (this.state === 'dead') { this.updateDeath(dt); this.place(); this.model.update(dt); this.place(); this.updateTrail(dt); return; }
     if (this.combat.dead) { if (this.state !== 'idleWin') { this.state = 'idleWin'; this.act = null; this.model.play(this.idleClip(), { fade: 0.4 }); } this.place(); this.model.update(dt); this.place(); this.ambient(dt); this.updateTrail(dt); return; }
     if (this.act) this.updateAct(dt); else this.think(dt);
-    this.place(); this.model.update(dt * (this.act && this.act.rate || 1)); this.place();
+    this.place(); this.model.update(dt * (this.act && this.act.rate || 1));
+    // (21:56) clip travel (the planted spear's slide, converted): he moves, the planted spear stays put in the world
+    const rd = this.model.rootDelta;
+    if (rd.x || rd.y) {
+      const c = Math.cos(this.yaw), s = Math.sin(this.yaw), from = this.model.blinkStep ? this.pos.clone() : null;
+      this.pos.x += rd.x * c + rd.y * s; this.pos.z += -rd.x * s + rd.y * c;
+      // the ascended throw's authored blink onto his planted spear: a fold of light where he was, a streak along the
+      // way, a burst where he lands
+      if (from) { this.model.blinkStep = 0; this.blinkFlash(from, this.pos); }
+    }
+    this.place();
+    // the spear snapping back to his hand (the authored recalls: the heaven grab, the long combo's catches) - measured
+    // relative to him, so his own blinks / teleports never count - is drawn as the spear flying home on a bolt of light
+    if (this.model.root.visible) {
+      const w = this.model.B('WPN_root_jntBnd'); w.getWorldPosition(_sj); _sj.sub(this.pos);
+      if (this._spPrev && _sj.distanceTo(this._spPrev) > Math.max(1.2, 40 * dt)) this.spearRecall(this._spPrev.clone().add(this.pos), _sj.clone().add(this.pos));
+      (this._spPrev || (this._spPrev = new THREE.Vector3())).copy(_sj);
+    } else this._spPrev = null;
     this.updateProjectiles(dt); this.updateIre(dt);
     this.updateTrail(dt); this.ambient(dt);
   }
@@ -208,25 +232,58 @@ export class Arbiter {
       this.fx.flashLight(c.clone().setY(c.y + 1.6), 0xfff0d0, 22, 18, 0.5);
       this.fx.addShake(0.42);
     }
+    // (21:49) the swings he lands with are not empty: each throws a crescent of holy light at you
+    if (t > 3.03 && once('w1')) this.castWave(1.25, 70);
+    if (t > 3.6 && once('w2')) this.castWave(1.4, 80);
     if (t > 2.45 && once('ring2')) { this.gp.flowBurst(c.clone().setY(c.y + 0.2), 900, 5, 0.7, { ring: true, radius: 0.4, size: 0.002, kind: 19, per: 30 }); }
   }
   // ------------------------------------------------------------------ decision making
   think(dt) {
-    const dist = this.dist(); const want = this.faceTo(this.ppos);
+    const dist = this.dist(); const want = this.faceTo(this.ppos), isP2 = this.phase === P2;
     if (this.state !== 'neutral') { this.state = 'neutral'; this.stateT = 0; this.model.play(this.idleClip(), { fade: 0.3 }); this.moveMode = 'idle'; }
-    const off = this.turn(want, this.phase === P2 ? 3.6 : 3.0, dt);
-    // pick an attack after a short beat (punish window after recovery) - only once he is actually facing you
-    const minWait = this.phase === P2 ? 0.25 : 0.55;
-    if (this.stateT > minWait && off < 0.45) {
-      const pick = this.choose(dist);
-      if (pick) { this.start(pick); return; }
+    const off = this.turn(want, isP2 ? 3.6 : 3.0, dt);
+    // (21:53) he reads you: a swing winding up at close range is floated out of (once per swing of yours), and
+    // answered straight after; a swing that has missed and is still recovering is punished at once
+    const pa = this.player.action;
+    if (pa && pa !== this._seenAct && dist < 3.8 && this.playerWindingUp() && (this.cd.dodge || 0) <= 0) {
+      this._seenAct = pa; if (Math.random() < (isP2 ? 0.6 : 0.4) && this.startDodge()) return;
     }
+    const punish = dist < 4.6 && this.playerRecovering();
+    // pick an attack after a short beat (punish window after recovery) - only once he is actually facing you
+    const minWait = punish || this._counter ? 0.05 : isP2 ? 0.25 : 0.55;
+    if (this.stateT > minWait && off < (punish || this._counter ? 0.8 : 0.45) && !this.strafe) {
+      const pick = this.choose(dist);
+      if (pick) { this._counter = false; this.start(pick); return; }
+    }
+    // spacing: at mid range he does not just walk in - he hovers off the floor and drifts from side to side, waiting
+    // for you to commit (and turns every approach of yours into a read)
+    if (!this.strafe && dist > 3.2 && dist < 9 && (this.strafeCd || 0) <= 0 && Math.random() < dt * (isP2 ? 0.9 : 0.55)) {
+      const to = this.ppos.clone().sub(this.pos).setY(0).normalize(); let sg = Math.random() < 0.5 ? 1 : -1;
+      const test = (g) => { const p = this.pos.clone().addScaledVector(new THREE.Vector3(to.z, 0, -to.x), g * 3); return Math.hypot(p.x - ARENA_C.x, p.z - ARENA_C.z) < ARENA_R - 2.5; };
+      if (!test(sg)) sg = -sg;
+      if (test(sg)) { this.strafe = { t: 0, dur: 0.9 + Math.random() * 0.9, sg, sp: isP2 ? 4.2 : 3.2 }; this.strafeCd = 2.2 + Math.random() * 2; }
+    }
+    this.strafeCd = (this.strafeCd || 0) - dt;
+    if (this.strafe) {
+      const S = this.strafe; S.t += dt; const u = S.t / S.dur, k = Math.sin(Math.PI * Math.min(1, u));
+      const to = this.ppos.clone().sub(this.pos).setY(0).normalize(), side = new THREE.Vector3(to.z, 0, -to.x);
+      this.pos.addScaledVector(side, S.sg * S.sp * k * dt);
+      // (keeps his distance while he reads you)
+      if (dist < 3.6) this.pos.addScaledVector(to, -1.5 * k * dt);
+      this.hover = THREE.MathUtils.damp(this.hover, 0.45 * k, 10, dt);
+      if (this.moveMode !== 'hover') { this.moveMode = 'hover'; this.model.play(this.idleClip(), { fade: 0.3 }); }
+      if (Math.random() < dt * 40) this.gp.emit(this.model.bonePos(Math.random() < 0.5 ? 'WNG_L_wing_tip_1_jntBnd' : 'WNG_R_wing_tip_1_jntBnd', V()), side.clone().multiplyScalar(-S.sg * 1.2).add(new THREE.Vector3(0, -0.3, 0)), 0.5 + Math.random() * 0.5, 17, 0.004);
+      if (Math.random() < dt * 25) this.gp.emit(this.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.8, 0.05, (Math.random() - 0.5) * 0.8)), new THREE.Vector3((Math.random() - 0.5) * 2, 0.3, (Math.random() - 0.5) * 2), 0.5, 19, 0.003);
+      if (u >= 1) { this.strafe = null; this.stateT = Math.max(this.stateT, minWait); }
+      return;
+    }
+    if (this.hover > 0.001 && this.state === 'neutral') this.hover = THREE.MathUtils.damp(this.hover, 0, 8, dt);
     // otherwise advance: walk in at mid range, run when far
     let speed = 0, clip = this.idleClip();
     if (dist > 3.4) { speed = dist > 9 ? 5.2 : 2.1; clip = dist > 9 ? 'run_01' : 'walk_01'; }
     else if (off > 0.5) { speed = 0.35; clip = 'walk_01'; }   // big turn in place: he steps around instead of spinning on planted feet
     if (this.moveMode !== clip) { this.moveMode = clip; this.model.play(clip, { fade: 0.35 }); }
-    if (speed > 0) { this.fwd(_a); this.pos.addScaledVector(_a, speed * dt * (this.phase === P2 ? 1.15 : 1)); }
+    if (speed > 0) { this.fwd(_a); this.pos.addScaledVector(_a, speed * dt * (isP2 ? 1.15 : 1)); }
   }
   choose(dist) {
     const opts = [];
@@ -254,7 +311,7 @@ export class Arbiter {
     this.doAct(a, key);
   }
   doAct(def, key) {
-    this.dropMarks();
+    this.dropMarks(); this.strafe = null;
     const clip = this.model.clips[def.clip];
     this.act = { def, key, t: def.t0 || 0, end: def.end || (clip ? clip.dur : 1), hit: new Set(), ev: new Set(), rate: def.rate || (this.phase === P2 && !def.intro && !def.down ? 1.12 : 1), recovering: false };
     if (key !== 'flinch' && key !== 'down' && key !== 'intro' && key !== 'phase' && key !== 'death') this.state = 'attack';
@@ -278,6 +335,8 @@ export class Arbiter {
     }
     // swooping dash: up on the wings, then a dive along a line through where you were
     if (d.swoop) this.swoopMove(t0, t, dt);
+    if (d.dodge) this.dodgeMove(t0, t, dt);
+    else if (!d.intro && this.hover > 0.001) this.hover = THREE.MathUtils.damp(this.hover, 0, 10, dt);
     // strike windows
     const hits = d.hits ? d.hits : d.auto ? (d._hits || (d._hits = (this.model.meta.clips[d.clip].hits || []).filter((h) => h[2] > 18).map((h) => [h[0], h[1] + 0.03, d.dmg,
       Object.assign({ spd: h[2] }, d.slamAt !== undefined && Math.abs(h[0] - d.slamAt) < 0.06 ? { slam: GRAND_R, heavy: true, crater: GRAND_R } : {})]))) : [];
@@ -300,12 +359,34 @@ export class Arbiter {
       if (t >= at && !A.ev.has(k)) { A.ev.add(k); this.event(ev); }
     }
     if (d.down && t > 0.6 && t < A.end - 0.8) this.downFx = true; else this.downFx = false;
+    if (d.dodge && t >= A.end) this.hover = 0;
     if (t >= A.end) {
       if (d.intro) { this.act = null; this.state = 'neutral'; this.stateT = -0.6; this.model.play(this.idleClip(), { fade: 0.4 }); return; }
       if (d.phaseAct) { this.act = null; this.finishPhase(); return; }
       if (!A.recovering) { A.recovering = true; A.recT = 0; this.model.play(this.idleClip(), { fade: 0.35 }); }
       A.recT += dt;
       if (A.recT >= (d.recover || 0.5) * (this.phase === P2 ? 0.7 : 1)) { this.act = null; this.state = 'neutral'; this.stateT = 0; if (d.down) this.stagger = 0; }
+    }
+  }
+  spearRecall(a, b) {
+    this.bolts.strike(a, b, { life: 0.16, width: 0.07, forks: 2, restrikes: 1, jitter: 0.12, gold: 1, depth: 5 });
+    this.fx.flashLight(b.clone(), 0xffe6b8, 9, 7, 0.2);
+    const d = b.clone().sub(a);
+    for (let i = 0; i < 140; i++) {
+      const u = Math.random(), p = a.clone().addScaledVector(d, u).add(new THREE.Vector3((Math.random() - 0.5) * 0.25, (Math.random() - 0.5) * 0.25, (Math.random() - 0.5) * 0.25));
+      this.gp.emit(p, d.clone().multiplyScalar(0.3 + Math.random() * 0.5).add(new THREE.Vector3((Math.random() - 0.5) * 0.8, Math.random() * 0.8, (Math.random() - 0.5) * 0.8)), 0.15 + Math.random() * 0.3, Math.random() < 0.6 ? 19 : 17, 0.002 + Math.random() * 0.003);
+    }
+  }
+  blinkFlash(a, b) {
+    const up = new THREE.Vector3(0, 1.2, 0), d = b.clone().sub(a), L = d.length();
+    this.fx.flashLight(a.clone().add(up), 0xffe2a8, 10, 9, 0.22); this.fx.flashLight(b.clone().add(up), 0xfff0cc, 14, 10, 0.3);
+    for (let i = 0; i < 260; i++) {
+      const u = Math.random(), p = a.clone().addScaledVector(d, u).add(new THREE.Vector3((Math.random() - 0.5) * 0.7, 0.2 + Math.random() * 2.2, (Math.random() - 0.5) * 0.7));
+      this.gp.emit(p, d.clone().multiplyScalar((0.4 + Math.random() * 0.6) / Math.max(1, L) * 3).add(new THREE.Vector3((Math.random() - 0.5) * 1.2, Math.random() * 1.2, (Math.random() - 0.5) * 1.2)), 0.25 + Math.random() * 0.45, Math.random() < 0.5 ? 17 : 19, 0.003 + Math.random() * 0.004);
+    }
+    for (let i = 0; i < 120; i++) {
+      const th = Math.random() * Math.PI * 2, r = Math.random() * 0.6;
+      this.gp.emit(b.clone().add(new THREE.Vector3(Math.cos(th) * r, 0.1 + Math.random() * 2, Math.sin(th) * r)), new THREE.Vector3(Math.cos(th) * (2 + Math.random() * 3), 1 + Math.random() * 2, Math.sin(th) * (2 + Math.random() * 3)), 0.3 + Math.random() * 0.4, Math.random() < 0.6 ? 18 : 22, 0.004);
     }
   }
   // ------------------------------------------------------------------ hitting the player
@@ -340,6 +421,7 @@ export class Arbiter {
   }
   strikeFx(o, d) {
     const p0 = V(), p1 = V(); this.spearSeg(p0, p1);
+    this.castFromStrike(o, d);
     // a flash of holy light rides the spear's edge as it strikes
     this.gp.flowBurst(p1, 260, 3.5, 0.45, { radius: 0.06, size: 0.0018, kind: 19, per: 16 });
     for (let i = 0; i < 8; i++) this.gp.emit(p1.clone(), new THREE.Vector3((Math.random() - 0.5) * 4, Math.random() * 2, (Math.random() - 0.5) * 4), 0.2 + Math.random() * 0.2, 18, 0.005);
@@ -439,6 +521,7 @@ export class Arbiter {
     }
     // airborne: drift toward the middle of the sanctum so the two low laps (radius ~8 m) stay inside its walls
     if (t > 4.25 && t < 5.0) { const dx = this.pos.x - ARENA_C.x, dz = this.pos.z - ARENA_C.z, r = Math.hypot(dx, dz), mx = ARENA_R - 10; if (r > mx) { const k = Math.min(r - mx, 9 * dt) / r; this.pos.x -= dx * k; this.pos.z -= dz * k; } }
+    if (t > 5.15 && t < 9.35) this.cycloneFx(t, dt);
     const planted = (t > 5.08 && t < 9.3) || (t > 11.97 && t < 12.72);
     if (planted) {
       const p0 = V(), p1 = V(); this.spearSeg(p0, p1);
@@ -475,6 +558,146 @@ export class Arbiter {
     this.gp.flowBurst(c.clone().setY(c.y + 0.2), 900, 7, 0.7, { ring: true, radius: 0.4, size: 0.0022, kind: 19, per: 30 });
     this.fx.flashLight(c.clone().setY(c.y + 1), 0xffe2b0, 14, 8, 0.3); this.fx.addShake(0.32);
   }
+  // ------------------------------------------------------------------ holy waves + lances (21:49)
+  // every heavy cut (and every cut once ascended) throws its power out: a sweep launches a travelling crescent of holy
+  // light along the swing, a thrust fires a lance of light along the spear. Phase two: huge cleaving versions.
+  castFromStrike(o, d) {
+    if (o.lane || o.slam || o.crater || (d && (d.intro || d.flinch || d.down))) return;
+    const isP2 = this.phase === P2, heavy = o.heavy || (o.spd || 0) > 45;
+    if (!isP2 && !heavy && !(d && d.castAll)) return;
+    const p0 = V(), p1 = V(); this.spearSeg(p0, p1);
+    const prev = this.trail.prevTip || p1; const v = p1.clone().sub(prev); const sp = v.length();
+    const axis = p1.clone().sub(p0).normalize(); const f = this.faceTo(this.ppos), fwd = new THREE.Vector3(Math.sin(f), 0, Math.cos(f));
+    const thrust = sp < 1e-4 || Math.abs(v.clone().normalize().dot(axis)) > 0.62;
+    if (thrust) {
+      const dir = new THREE.Vector3(axis.x, THREE.MathUtils.clamp(axis.y, -0.12, 0.04), axis.z); if (dir.setY(0).lengthSq() < 0.2 || dir.clone().normalize().dot(fwd) < 0.35) dir.copy(fwd); dir.normalize();
+      this.fireLance(p1.clone().setY(Math.max(p1.y, this.pos.y + 0.9)), dir, isP2 ? 24 : 11, isP2 ? 0.46 : 0.26, isP2 ? 125 : 90, isP2 ? 0.55 : 0.38);
+    } else {
+      const o0 = p0.clone().lerp(p1, 0.6); o0.y = Math.max(o0.y, this.pos.y + 0.75); o0.addScaledVector(fwd, 0.6);
+      this.waves.launch(o0, fwd, v.lengthSq() > 1e-8 ? v.normalize() : new THREE.Vector3(0, 1, 0), { scale: isP2 ? 1.95 : 1.15, speed: isP2 ? 19 : 15, range: isP2 ? 30 : 17, dmg: isP2 ? 115 : 80, groundY: this.pos.y });
+      if (isP2) this.fx.addShake(0.12);
+    }
+  }
+  castWave(scale = 1.2, dmg = 80) {
+    const p0 = V(), p1 = V(); this.spearSeg(p0, p1); const f = this.faceTo(this.ppos), fwd = new THREE.Vector3(Math.sin(f), 0, Math.cos(f));
+    const o0 = p0.clone().lerp(p1, 0.6); o0.y = Math.max(o0.y, this.pos.y + 0.8); o0.addScaledVector(fwd, 0.6);
+    const along = p1.clone().sub(this.trail.prevTip || p0); if (along.lengthSq() < 1e-6) along.set(1, 0.3, 0);
+    this.waves.launch(o0, fwd, along.normalize(), { scale, speed: 15, range: 18, dmg, groundY: this.pos.y });
+  }
+  fireLance(from, dir, L, w, dmg, dur) {
+    const gy = this.pos.y; let len = L;
+    // it ends on the sanctum wall
+    for (let k = 0; k < 40; k++) { const ex = from.x + dir.x * len - ARENA_C.x, ez = from.z + dir.z * len - ARENA_C.z; if (Math.hypot(ex, ez) < ARENA_R - 0.6 || len < 2) break; len -= 0.6; }
+    this.lanceS = { from, to: from.clone().addScaledVector(dir, len), dir, w, dmg, t: 0, dur, hit: false, big: L > 15, gy };
+    this.fx.flashLight(from.clone(), 0xfff0d0, L > 15 ? 18 : 11, 9, 0.22); this.fx.addShake(L > 15 ? 0.25 : 0.12);
+    if (L > 15) this.ground.slashMark(from.clone().lerp(this.lanceS.to, 0.5).setY(gy), len * 0.5, Math.atan2(dir.z, dir.x), 7, 1);
+  }
+  updateCasts(dt) {
+    const hitP = (dmg, from) => this.combat.playerHit(dmg * BOSS_DMG * (this.phase === P2 ? 1.12 : 1), from, { knock: 0.9 });
+    this.waves.update(dt, this.engaged && this.state !== 'dead' ? this.player : null, hitP, ARENA_C, ARENA_R);
+    const S = this.lanceS;
+    if (!S) { if (this.lance.mesh.visible) this.lance.set(this.pos, this.pos, 0.1, 0, this.t); return; }
+    S.t += dt; const k = S.t / S.dur;
+    const I = k < 0.12 ? k / 0.12 : Math.max(0, 1 - (k - 0.12) / 0.88) ** 1.5;
+    this.lance.hitK = 0.8; this.lance.set(S.from, S.to, S.w * (0.7 + 0.5 * Math.min(1, k * 4)), I * 1.4, this.t);
+    if (!S.hit && I > 0.5) {
+      const P = this.ppos; if (segSeg(S.from, S.to, new THREE.Vector3(P.x, P.y + 0.3, P.z), new THREE.Vector3(P.x, P.y + 1.6, P.z)) < S.w + 0.4) { S.hit = true; hitP(S.dmg, S.from); }
+    }
+    if (S.big && Math.random() < dt * 30) { const p = S.from.clone().lerp(S.to, Math.random()).setY(S.gy + 0.04); this.fireTongue(p, 1.2 + Math.random() * 1.6, 0.4 + Math.random() * 0.4, 7); }
+    if (k >= 1) { this.lanceS = null; this.lance.set(this.pos, this.pos, 0.1, 0, this.t); }
+  }
+  // the dive pelts the floor with holy fire: bolts of fire raining down along his path, each landing as he passes
+  peltLane(from, to, tNow, rate) {
+    const inv = (u) => { let a = 0, b = 1; for (let i = 0; i < 18; i++) { const m = (a + b) / 2; if (m * m * (3 - 2 * m) < u) a = m; else b = m; } return (a + b) / 2; };
+    const dir = to.clone().sub(from).setY(0); const L = dir.length(); dir.normalize(); const side = new THREE.Vector3(dir.z, 0, -dir.x);
+    const n = Math.max(6, Math.round(L / 1.3));
+    for (let i = 0; i <= n; i++) {
+      const u = i / n, tt = 2.4 + 0.46 * inv(u);
+      for (let j = 0; j < 2; j++) {
+        const p = from.clone().lerp(to, u).addScaledVector(side, (Math.random() - 0.5) * 3.4).addScaledVector(dir, (Math.random() - 0.5) * 0.8); p.y = this.pos.y;
+        const at = this.t + Math.max(0, (tt - tNow) / rate) + Math.random() * 0.12 + j * 0.09;
+        this.later.push({ at: at - 0.14, fn: () => this.peltFall(p) }); this.later.push({ at, fn: () => this.peltHit(p) });
+      }
+    }
+    // the rain keeps falling a moment behind him
+    for (let i = 0; i < 8; i++) { const u = Math.random(), p = from.clone().lerp(to, u).addScaledVector(side, (Math.random() - 0.5) * 4); p.y = this.pos.y; const at = this.t + (2.86 - tNow) / rate + 0.1 + Math.random() * 0.5; this.later.push({ at: at - 0.14, fn: () => this.peltFall(p) }); this.later.push({ at, fn: () => this.peltHit(p) }); }
+  }
+  peltFall(p) {   // a falling bolt of holy fire: a streak of burning points dropping onto the spot
+    const top = p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.5, 4.5 + Math.random() * 2, (Math.random() - 0.5) * 1.5)); const v = p.clone().sub(top).multiplyScalar(1 / 0.14);
+    for (let i = 0; i < 26; i++) { const q = top.clone().lerp(p, Math.random() * 0.25); this.gp.emit(q, v.clone().multiplyScalar(0.9 + Math.random() * 0.2).add(new THREE.Vector3((Math.random() - 0.5) * 0.6, 0, (Math.random() - 0.5) * 0.6)), 0.14 + Math.random() * 0.05, Math.random() < 0.5 ? 19 : 22, 0.003 + Math.random() * 0.003); }
+  }
+  peltHit(p) {
+    const gy = this.pos.y; p.y = gy;
+    this.ground.scar(p, 0.75 + Math.random() * 0.35, 7, 0.9);
+    for (let i = 0; i < 4; i++) { const a = Math.random() * 6.28, r = Math.random() * 0.45; this.fireTongue(new THREE.Vector3(p.x + Math.cos(a) * r, gy + 0.03, p.z + Math.sin(a) * r), 1.4 + Math.random() * 2.2, 0.45 + Math.random() * 0.45, 10, 0.1); }
+    this.gp.flowBurst(p.clone().setY(gy + 0.15), 220, 3.2, 0.4, { ring: true, radius: 0.15, size: 0.0019, kind: 19, per: 16 });
+    for (let i = 0; i < 14; i++) { const a = Math.random() * 6.28, v = 2 + Math.random() * 4; this.gp.emit(p.clone().setY(gy + 0.1), new THREE.Vector3(Math.cos(a) * v, 1.5 + Math.random() * 3, Math.sin(a) * v), 0.3 + Math.random() * 0.4, 18, 0.0025); }
+    if (Math.random() < 0.5) this.debris.burst(p.clone(), 4, { speed: 2.5, up: 3, size: 0.05, groundY: gy, heat: 0.9, life: 2.5 });
+    this.fx.flashLight(p.clone().setY(gy + 0.6), 0xffc070, 7, 4.5, 0.2);
+    const P = this.ppos; if ((this._peltT || 0) < this.t && Math.hypot(P.x - p.x, P.z - p.z) < 1.05 + PLAYER_R && P.y < gy + 1.6) { this._peltT = this.t + 0.45; this.combat.playerHit(55 * BOSS_DMG, p, { knock: 0.5 }); }
+  }
+  // the grand combo's laps (spear planted): his body trails holy fire and a cyclone of holy fire spins round the crater
+  cycloneFx(t, dt) {
+    const A = this.act, gy = this.pos.y, C = A.craterC || this.pos, R = A.craterR || GRAND_R;
+    const h = this.model.bonePos('hip_jntBnd', V());
+    const prev = A._cyH || h.clone(); const mv = h.clone().sub(prev); A._cyH = h.clone();
+    const spin = A._spin ?? (A._spin = 1); if (mv.lengthSq() > 1e-6) { const rx = prev.x - C.x, rz = prev.z - C.z; A._spin = Math.sign(rx * mv.z - rz * mv.x) || A._spin; }
+    const ramp = THREE.MathUtils.smoothstep(t, 5.15, 5.9) * (1 - THREE.MathUtils.smoothstep(t, 8.9, 9.35));
+    // the cyclone: burning points racing round the crater, rising as they go
+    for (let i = 0, n = Math.floor(dt * 1100 * ramp + Math.random()); i < n; i++) {
+      const a = Math.random() * 6.283, r = R * (0.55 + Math.random() * 1.15), y = gy + 0.05 + Math.pow(Math.random(), 1.6) * 5.5;
+      const tx = -Math.sin(a) * A._spin, tz = Math.cos(a) * A._spin, sp = 6 + Math.random() * 6;
+      this.gp.emit(_tq.set(C.x + Math.cos(a) * r, y, C.z + Math.sin(a) * r), _tv.set(tx * sp - Math.cos(a) * 0.8, 1.2 + Math.random() * 2.8, tz * sp - Math.sin(a) * 0.8), 0.45 + Math.random() * 0.6, Math.random() < 0.55 ? 22 : Math.random() < 0.6 ? 19 : 17, 0.0024 + Math.random() * 0.003);
+    }
+    if (ramp > 0.3 && Math.random() < dt * 22) { const a = Math.random() * 6.283, r = R * (0.7 + Math.random() * 0.7); this.fireTongue(new THREE.Vector3(C.x + Math.cos(a) * r, gy + 0.04, C.z + Math.sin(a) * r), 2.0 + Math.random() * 2.5, 0.5 + Math.random() * 0.5, 12, 0.12); }
+    // his trailing flames: off the body and wing tips, streaming back along his path
+    const back = mv.lengthSq() > 1e-8 ? mv.clone().normalize().multiplyScalar(-4) : new THREE.Vector3();
+    for (const b of ['hip_jntBnd', 'WNG_L_wing_tip_1_jntBnd', 'WNG_R_wing_tip_1_jntBnd', 'spine_2_jntBnd']) {
+      const q = this.model.bonePos(b, V()); for (let i = 0, n = Math.floor(dt * 160 * ramp + Math.random()); i < n; i++) this.gp.emit(q.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.4, (Math.random() - 0.5) * 0.4)), back.clone().multiplyScalar(0.5 + Math.random() * 0.6).add(new THREE.Vector3((Math.random() - 0.5), 1 + Math.random() * 1.5, (Math.random() - 0.5))), 0.3 + Math.random() * 0.4, Math.random() < 0.65 ? 22 : 19, 0.003 + Math.random() * 0.003);
+    }
+    if (ramp > 0.5 && Math.random() < dt * 5) this.fx.flashLight(h.clone(), 0xffc070, 10, 7, 0.3);
+    // engulfed: the burning body passing through you
+    const P = this.ppos; if (ramp > 0.3 && (this._cyT || 0) < this.t && Math.hypot(P.x - h.x, P.z - h.z) < 1.8 && h.y < gy + 3.4) { this._cyT = this.t + 0.7; this.combat.playerHit(70 * BOSS_DMG, h.clone(), { knock: 1.0, heavy: true }); }
+  }
+  // ------------------------------------------------------------------ reading the player (21:53)
+  playerWindingUp() { const a = this.player.action; return !!(a && a.mv && a.mv.hits && a.mv.hits.length && a.t < a.mv.hits[0][0] && a.t > 0.04); }
+  playerRecovering() { const a = this.player.action; if (!a || !a.mv || !a.mv.hits || !a.mv.hits.length) return false; const last = a.mv.hits[a.mv.hits.length - 1][1]; const c = (a.mv.cancel && (a.mv.cancel.attack ?? a.mv.cancel.dodge)) ?? last + 0.25; return a.t > last + 0.03 && a.t < c; }
+  // a floating side-step out of your swing: wings beat, he glides 3 m sideways (a holy afterimage of light left behind)
+  startDodge() {
+    const to = this.ppos.clone().sub(this.pos).setY(0).normalize(), side = new THREE.Vector3(to.z, 0, -to.x);
+    let sgn = Math.random() < 0.5 ? 1 : -1;
+    const ok = (sg) => { const p = this.pos.clone().addScaledVector(side, sg * 3.2); return Math.hypot(p.x - ARENA_C.x, p.z - ARENA_C.z) < ARENA_R - 2; };
+    if (!ok(sgn)) sgn = -sgn; if (!ok(sgn)) return false;
+    const P2c = this.phase === P2 && this.model.clips.ascended_blink_left_01;
+    const clip = P2c ? (sgn > 0 ? 'ascended_blink_left_01' : 'ascended_blink_right_01') : (sgn > 0 ? 'dodge_left_01' : 'dodge_right_01');
+    // (left/right: the clip's own side is +x of his frame = toward `side` when he faces you)
+    this.doAct({ clip, recover: 0.12, dodge: true, dodgeDir: side.clone().multiplyScalar(sgn), dodgeLen: this.phase === P2 ? 3.6 : 3.0, dodgeDur: P2c ? 0.3 : 0.5, rate: 1 }, 'dodge');
+    this.cd.dodge = this.phase === P2 ? 1.8 : 2.8; this._counter = true;
+    for (let i = 0; i < 60; i++) this.gp.emit(this.target.pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 1.2)), side.clone().multiplyScalar(-sgn * (1 + Math.random() * 2)).add(new THREE.Vector3(0, Math.random(), 0)), 0.4 + Math.random() * 0.5, Math.random() < 0.5 ? 17 : 19, 0.004);
+    this.fx.flashLight(this.target.pos.clone(), 0xffe0b0, 6, 5, 0.2);
+    return true;
+  }
+  dodgeMove(t0, t, dt) {
+    const A = this.act, d = A.def, D = d.dodgeDur, e = (x) => { const u = THREE.MathUtils.clamp(x / D, 0, 1); return u * u * (3 - 2 * u); };
+    const k = e(t) - e(t0); this.pos.addScaledVector(d.dodgeDir, d.dodgeLen * k);
+    this.hover = 0.3 * Math.sin(Math.PI * THREE.MathUtils.clamp(t / D, 0, 1));
+    if (t < D && Math.random() < dt * 90) this.gp.emit(this.model.bonePos(Math.random() < 0.5 ? 'WNG_L_wing_tip_1_jntBnd' : 'WNG_R_wing_tip_1_jntBnd', V()), d.dodgeDir.clone().multiplyScalar(-1.5).add(new THREE.Vector3(0, 0.5, 0)), 0.4 + Math.random() * 0.4, 17, 0.004);
+  }
+  // phase two: the sanctum burns with holy fire around him - flames off his shoulders and wings, embers rising off
+  // the floor, flares of holy fire breaking out across it
+  wrathFx(dt) {
+    if (this.phase !== P2 || !this.model.root.visible || this.state === 'dead') return;
+    const W = this.wrath, gy = this.pos.y;
+    for (const b of ['WNG_L_wing_tip_1_jntBnd', 'WNG_R_wing_tip_1_jntBnd', 'R_shoulder_jntBnd', 'L_shoulder_jntBnd']) {
+      if (Math.random() > dt * 26 * W) continue; const q = this.model.bonePos(b, V()); if (q.y < gy + 0.3) continue;
+      this.fireTongue(q, 1.0 + Math.random() * 1.2, 0.35 + Math.random() * 0.3, 6, 0.15);
+    }
+    for (let i = 0, n = Math.floor(dt * 70 * W + Math.random()); i < n; i++) { const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * (ARENA_R - 2); this.gp.emit(_tq.set(ARENA_C.x + Math.cos(a) * r, gy + 0.05 + Math.random() * 0.4, ARENA_C.z + Math.sin(a) * r), _tv.set((Math.random() - 0.5) * 0.4, 0.8 + Math.random() * 1.6, (Math.random() - 0.5) * 0.4), 1.2 + Math.random() * 1.6, Math.random() < 0.6 ? 22 : 17, 0.002 + Math.random() * 0.002); }
+    this._flareT = (this._flareT || 0) - dt;
+    if (this._flareT <= 0) { this._flareT = 0.25 + Math.random() * 0.45; const a = Math.random() * 6.283, r = 3 + Math.random() * (ARENA_R - 5), p = new THREE.Vector3(ARENA_C.x + Math.cos(a) * r, gy + 0.04, ARENA_C.z + Math.sin(a) * r);
+      for (let i = 0; i < 3; i++) this.fireTongue(p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.5, 0, (Math.random() - 0.5) * 0.5)), 1.6 + Math.random() * 2.2, 0.6 + Math.random() * 0.5, 10, 0.12);
+      this.fx.flashLight(p.clone().setY(gy + 0.7), 0xffb860, 5, 4, 0.35); }
+  }
   // ------------------------------------------------------------------ attacks with their own logic
   swoopMove(t0, t, dt) {
     const A = this.act;
@@ -487,7 +710,8 @@ export class Arbiter {
       A.swoopTo = this.pos.clone().addScaledVector(dir, reach); A.swoopFrom = this.pos.clone(); this.yaw = Math.atan2(dir.x, dir.z);
       // the lane sigil: exactly the strip his body sweeps (half width = the dive's damage radius), its charge front
       // racing along in step with him; it completes as he lands (2.86)
-      A.marks = [this.ground.lane(A.swoopFrom, A.swoopTo, 1.7, (2.86 - t) / A.rate, 1.2)];
+      // (user 21:49) no straight-line sigil: the floor along the dive is pelted with holy fire as he passes
+      A.marks = []; this.peltLane(A.swoopFrom, A.swoopTo, t, A.rate);
       // the slam that follows (3.92) lands about a fixed point of the clip: his spear tip, 0.91 m right / 2.64 m behind
       // his landing spot. Its sigil is laid as he rises from the landing
       const f = new THREE.Vector3(Math.sin(this.yaw), 0, Math.cos(this.yaw)), r = new THREE.Vector3(f.z, 0, -f.x);
@@ -565,7 +789,11 @@ export class Arbiter {
     if (S.stage === 0) {
       // gathering: light pours into him
       if (Math.random() < dt * 60) { const a = Math.random() * 6.28, r = 4 + Math.random() * 5; const p = this.target.pos.clone().add(new THREE.Vector3(Math.cos(a) * r, Math.random() * 3, Math.sin(a) * r)); this.gp.emit(p, this.target.pos.clone().sub(p).multiplyScalar(1.6), 0.6, 19, 0.006); }
-      if (S.t > 1.72) { S.stage = 1; S.t = 0; S.dir = this.yaw; this.model.play('unleash_divine_loop_01', { fade: 0.15, loop: true }); this.act.def = { track: [] }; this.fx.addShake(0.35); this.fx.post.flash = Math.max(this.fx.post.flash || 0, 0.05); }
+      // (21:55) the start clip throws him 10 m up in a quarter second and hard-cuts back down at 1.73 s: skip that
+      // stretch - from the gathering crouch he rises smoothly into the hover the beam is fired from
+      if (S.t > 1.15 && !S.lift) { S.lift = true; this.model.play('unleash_divine_start_01', { fade: 0.45, t: 1.76 });
+        this.gp.flowBurst(this.pos.clone().setY(this.pos.y + 0.2), 700, 5, 0.6, { ring: true, radius: 0.4, size: 0.002, kind: 19, per: 30 }); this.fx.flashLight(this.target.pos.clone(), 0xfff0d0, 10, 8, 0.4); }
+      if (S.t > 1.15 + (2.5 - 1.76)) { S.stage = 1; S.t = 0; S.dir = this.yaw; this.model.play('unleash_divine_loop_01', { fade: 0.15, loop: true }); this.act.def = { track: [] }; this.fx.addShake(0.35); this.fx.post.flash = Math.max(this.fx.post.flash || 0, 0.05); }
     } else if (S.stage === 1) {
       // channel: the beam sweeps toward you at a limited rate (you can outrun it by moving across, or roll through)
       const want = this.faceTo(this.ppos); S.dir += THREE.MathUtils.clamp(angDiff(S.dir, want), -(this.phase === P2 ? 0.75 : 0.55) * dt, (this.phase === P2 ? 0.75 : 0.55) * dt);
@@ -657,6 +885,7 @@ export class Arbiter {
     this.wrath += ((this.phase === P2 ? 1 : 0) - this.wrath) * Math.min(1, dt * 0.8); HOLY.uWrath.value = this.wrath;
     if (this.phase === P2) this.arena.U.uCorrupt.value = Math.min(1, this.arena.U.uCorrupt.value + dt * 0.12);
     if (!this.model.root.visible) return;
+    this.wrathFx(dt);
     // motes of light drift off his wings
     if (Math.random() < dt * 20) { const w = this.model.B(Math.random() < 0.5 ? 'WNG_L_wing_tip_1_jntBnd' : 'WNG_R_wing_tip_1_jntBnd'); if (w) { const p = w.getWorldPosition(V()); this.gp.emit(p, new THREE.Vector3((Math.random() - 0.5) * 0.4, 0.6, (Math.random() - 0.5) * 0.4), 2 + Math.random() * 2, this.wrath > 0.5 && Math.random() < 0.4 ? 20 : 17, 0.006); } }
     // phase-transition event handling (soul release)
