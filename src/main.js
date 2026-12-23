@@ -824,7 +824,7 @@ function frame(now) {
     player.aim = A.pd && now - (A.pt ?? -9) < 0.35 ? A.p.set(player.pos.x + A.pd.x * 4, player.pos.y, player.pos.z + A.pd.z * 4) : null;
   } else player.aim = null;
   if (padIsoNow) {
-    if (input.pressed('camPan')) { input.padPan = !input.padPan; hud.notice(input.padPan ? 'Camera: right stick moves the camera' : 'Camera: right stick aims'); }
+    if (input.pressed('camPan')) { input.padPan = !input.padPan; hud.notice(input.padPan ? 'Camera - Control' : 'Camera - Aiming'); }
     if (!input.padPan) { input.look.x = 0; input.look.y = 0; }   // aiming: the stick doesn't turn the camera
     if (player.lock) player.lock = null;   // no lock-on in the twin-stick isometric
   } else input.padPan = false;
