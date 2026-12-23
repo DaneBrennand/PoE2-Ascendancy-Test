@@ -1278,6 +1278,9 @@ export class Player {
       // foot looks a little ahead (where it will land) so it starts rising before it reaches a higher step instead of
       // clipping into it; then the height eases in (faster up than down). Planted feet are held by the planter anyway.
       let gy = g.y;
+      // (user 16:03) on the ground, a foot over a drop (a ledge edge, the gap it just jumped) never reaches down into it:
+      // it stays near the character's level instead of straightening the leg toward the floor far below
+      if (!this.jumpAir) gy = Math.max(gy, this.visualY - 0.45);
       if ((F.contact ?? 1) < 0.6) { const ga = this.world.groundAt(ank.x + this.vel.x * 0.14, ank.z + this.vel.z * 0.14, this.pos.y + 0.55); if (ga.y > gy) gy = ga.y; }
       if (F.gy === undefined || Math.abs(F.gy - gy) > 0.9 || this.jumpAir) F.gy = gy; else F.gy = damp(F.gy, gy, gy > F.gy ? 20 : 11, dt);
       const tgt = ank.clone(); tgt.y = Math.max(F.gy, g.y - 0.01) + Math.max(animH, 0.07);
@@ -1305,7 +1308,13 @@ export class Player {
         const T = _fdC.set(hipW.x + f.x * fw + lx * la, this.pos.y + 0.075 + hh, hipW.z + f.z * fw + lz * la);
         const pin = 1 - smooth(back ? 0.06 : 0, back ? 0.14 : 0.04, a.airT);   // the pushing foot stays on its spot until it leaves (the leg extends behind)
         if (pin > 0) { T.x += (st.x - T.x) * pin; T.z += (st.z - T.z) * pin; T.y += (st.y - T.y) * pin; }
-        const gyT = this.world.groundAt(T.x, T.z, T.y + 0.1).y; if (T.y < gyT + 0.07) T.y = gyT + 0.07;
+        // (user 16:08) no ground tracking in the air: the feet follow the flight pose only. The surface the body is about
+        // to land on is fed in over the last ~0.2 s before touchdown (falling), so the feet meet it smoothly; ledges and gaps
+        // passed over mid-flight never pull a foot. Within the leg's reach (never above ~35 cm under the hip).
+        const gB = this.world.groundAt(this.pos.x, this.pos.z, this.pos.y + 0.3).y, tLand = this.vy < -0.1 ? (this.pos.y - gB) / -this.vy : 9;
+        const landK = 1 - smooth(0.08, 0.22, tLand);
+        const gyT = this.world.groundAt(T.x, T.z, T.y + 0.1).y; const lift = landK * Math.max(0, Math.min(gyT + 0.07, hipW.y - 0.35) - T.y);
+        F.airLift = a.airT < 0.02 ? lift : damp(F.airLift || 0, lift, 18, dt); T.y += F.airLift;
         tgt.lerp(T, airW);
         F.flatK = 1 - 0.55 * tk;   // the boot levels out for the landing
       } else F.flatK = 0;   // eased, but never below the surface actually under the foot (and the ankle never lower than a flat foot's: no heel sunk into the floor, e.g. the sprint-stop skid)

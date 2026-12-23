@@ -245,28 +245,44 @@ const SPEC_AA = /* glsl */`
 // isometric camera (OCC.uOccK). The same height-field test runs in the depth / normal prepasses (character.js
 // cutoutVariant). Shadows are untouched (the moon still sees whole pillars). Pieces with no registered shape (arena
 // arches) show their back faces as a flat cut face instead.
-export const OCC = { uOccCam: { value: new THREE.Vector3() }, uOccTgt: { value: new THREE.Vector3() }, uOccK: { value: 0 }, uOccT: { value: 0 } };
+export const OCC_MAXS = 32;   // shapes judged to stand in front of the player this frame (occlusion.js picks them)
+export const OCC = { uOccCam: { value: new THREE.Vector3() }, uOccTgt: { value: new THREE.Vector3() }, uOccK: { value: 0 }, uOccT: { value: 0 },
+  uOS: { value: Array.from({ length: OCC_MAXS }, () => new THREE.Vector4()) }, uOR: { value: Array.from({ length: OCC_MAXS }, () => new THREE.Vector4()) },
+  uOE: { value: Array.from({ length: OCC_MAXS }, () => new THREE.Vector4()) }, uOccN: { value: 0 } };
 export const OCC_H = 2.0;   // (user 15:11: lower, closer to the ground)
 export const OCC_R0 = 16.0, OCC_R1 = 26.0;   // lateral reach (m): full until R0, gone by R1 - the whole view
 export const OCC_GLSL = /* glsl */`
   uniform vec3 uOccCam, uOccTgt; uniform float uOccK, uOccT;
+  uniform vec4 uOS[${OCC_MAXS}], uOR[${OCC_MAXS}], uOE[${OCC_MAXS}]; uniform int uOccN;
   float occH2(vec2 p){ p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
   float occN2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(occH2(i), occH2(i + vec2(1, 0)), f.x), mix(occH2(i + vec2(0, 1)), occH2(i + vec2(1, 1)), f.x), f.y); }
-  // the cut's height at (x, z): one smooth field shared by the stone, its prepasses and the cap grid. (user 15:23) only
-  // what stands well in front of the player is cut (15:36): fully from 6 m nearer the camera than the player, nothing within
-  // 3 m of the player's depth (a pillar or wall level with / beside the player never obstructs the view)
-  float occHeight(vec2 xz){
+  // the cut's base height at (x, z): one smooth field (two broad octaves, so the cap grid follows it exactly)
+  float occBase(vec2 xz){
     vec2 d = uOccTgt.xz - uOccCam.xz; float L2 = max(dot(d, d), 1e-3);
     float t = dot(xz - uOccCam.xz, d) / L2, r = length((xz - uOccCam.xz) - d * t);
-    float L = sqrt(L2), along = t * L;   // horizontal distance from the camera toward the player
-    float n = occN2(xz * 0.3 + vec2(uOccT * 0.06, -uOccT * 0.04)) * 0.55 + occN2(xz * 0.85 + vec2(7.1, uOccT * 0.05)) * 0.3 + occN2(xz * 2.1 + vec2(3.3, 1.7)) * 0.15;
-    return uOccTgt.y + ${OCC_H.toFixed(2)} + (n - 0.5) * 1.0 + smoothstep(${OCC_R0.toFixed(1)}, ${OCC_R1.toFixed(1)}, r) * 40.0 + smoothstep(L - 6.0, L - 3.0, along) * 40.0 + (1.0 - uOccK) * 60.0;
+    float n = occN2(xz * 0.3 + vec2(uOccT * 0.06, -uOccT * 0.04)) * 0.65 + occN2(xz * 0.85 + vec2(7.1, uOccT * 0.05)) * 0.35;
+    return uOccTgt.y + ${OCC_H.toFixed(2)} + (n - 0.5) * 1.0 + smoothstep(${OCC_R0.toFixed(1)}, ${OCC_R1.toFixed(1)}, r) * 40.0 + (1.0 - uOccK) * 60.0;
   }
+  // (user 15:58, from the camera's point of view) a pillar / wall is cut when the WHOLE of it stands between the camera
+  // and the player (occlusion.js picks those shapes: their far edge nearer the camera than the player). Anything level
+  // with or beside the player stays whole. Stone with no registered shape is cut once it is well in front (2-3 m).
+  bool occFront(vec3 p){
+    for (int i = 0; i < ${OCC_MAXS}; i++) { if (i >= uOccN) break; vec4 a = uOS[i], b = uOR[i];
+      if (p.y < b.z - 0.1 || p.y > b.w + 0.1) continue;
+      vec2 q = p.xz - a.xy;
+      if (a.z < 0.0) { float r = max(-a.z, a.w) + 0.08; if (dot(q, q) < r * r) return true; }
+      else { vec2 l = vec2(q.x * b.x - q.y * b.y, q.x * b.y + q.y * b.x); if (abs(l.x) <= a.z + 0.08 && abs(l.y) <= a.w + 0.08) return true; }
+    }
+    return false; }
+  float occHeightAt(vec3 p){
+    float h = occBase(p.xz); if (occFront(p)) return h;
+    vec2 d = uOccTgt.xz - uOccCam.xz; float L = max(length(d), 1e-3), along = dot(p.xz - uOccCam.xz, d) / L;
+    return h + smoothstep(L - 3.0, L - 2.0, along) * 40.0; }
   // signed height above the cut (> 0: removed). occIn: within the cut's reach (back faces elsewhere stay culled)
   float occCut(vec3 P, out float occIn, float front){
     occIn = 0.0; if (uOccK < 0.001) return -1e3;
-    float s = P.y - occHeight(P.xz);
+    float s = P.y - occHeightAt(P);
     occIn = s > -4.0 && s < 8.0 ? 1.0 : 0.0;
     return s;
   }`;
@@ -335,6 +351,8 @@ export function limestone(mat, opts = {}) {
           // (user 15:00, the Unreal look) the stone darkens downward from the cut: near-black at the edge, back to its
           // own colour ~1.4 m below (an abyssal stain soaking down from the void)
           else if (occIn > 0.5) { float occNear = smoothstep(-1.4, 0.0, occE); occNear *= occNear; limeAlb *= 1.0 - 0.94 * occNear; limeAO *= 1.0 - 0.6 * occNear; limeR = mix(limeR, 1.0, occNear); }`)
+        // (user 15:59) the inside of a cut is pure black and unlit (no lighting, no tint)
+        .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n if (!gl_FrontFacing) gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);')
 ;
     }
   };

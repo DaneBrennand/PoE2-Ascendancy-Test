@@ -541,7 +541,7 @@ const photo = new PhotoMode({ camera, dom: renderer.domElement, player, char, we
 film.attach(gradePass, photo.ui);   // film look + lens controls: the 'Look' panel in photo mode (Esc)
 const skirt = new Skirt(char, world);
 const rig = new CameraRig(camera, world); rig.rayOld = params.has('rayold');
-let _focusK = null;   // (15:15) how far out along its path the key light is (1 = its usual spot), eased
+let _focusT = 0, _focusP = null, _focusGoal = null, _focusOff = null;   // (15:15 / 16:01) the key light's search timer, eased position, found spot, its offset from the head
 const occLens = new OccLens(world, camera, DISTORT_SCENE, DIST_DEPTH, scene, fx.gp);   // (14:41-15:12) the isometric camera's cut-away (occlusion.js)
 player.human = true; char.setHuman(true);   // the game starts in the human base form; the Ascendancy (transformation) reveals the BeastShell
 player.pos.copy(MAP.spawn); player.yaw = Math.PI;   // Temple Grounds spawn, facing the temple and its great staircase
@@ -844,13 +844,30 @@ function frame(now) {
   // one key-light behaviour everywhere (the hub's, which reads right): a soft gaussian pool riding just above the
   // player, brightest at the centre; in the Sanctum its volumetric beam and dust hang in the same cone
   focus.angle = 0.72; focus.penumbra = 1.0; focus.distance = 18;
-  // (user 15:15) the light floating above the player never sits inside stone: it travels from the player's head out to
-  // its usual spot and stops short of any wall, pillar or roof on the way (with a 30 cm margin), easing between
-  // positions (quick to duck under a roof, slower to rise back out)
-  { const hx = p.x, hy = p.y + 1.7, hz = p.z, ox = 0.8, oy = 7.5 - 1.7, oz = 1.2; let k = 1;
-    for (let i = 1; i <= 24; i++) { const t = i / 24; if (world.inStone(hx + ox * t, hy + oy * t, hz + oz * t, 0.3)) { k = (i - 1) / 24; break; } }
-    _focusK = _focusK === null ? k : _focusK + (k - _focusK) * Math.min(1, dt * (k < _focusK ? 14 : 4));
-    focus.position.set(hx + ox * _focusK, hy + oy * _focusK, hz + oz * _focusK); }
+  // (user 15:15) the light floating above the player never sits inside stone. (user 16:01) it keeps its height and
+  // SLIDES AWAY from a pillar / wall (the nearest clear spot around its usual one, with a clear line down to the head)
+  // rather than dropping toward the player; only under a roof, where no spot at that height is clear, does it come down.
+  // Searched ~10 times a second, eased in between.
+  { const hx = p.x, hy = p.y + 1.7, hz = p.z, ox = 0.8, oy = 7.5 - 1.7, oz = 1.2;
+    const clear = (x, y, z) => { if (world.inStone(x, y, z, 0.6)) return false;
+      for (let i = 1; i < 10; i++) { const t = i / 10; if (world.inStone(hx + (x - hx) * t, hy + (y - hy) * t, hz + (z - hz) * t, 0.25)) return false; } return true; };
+    _focusT = (_focusT || 0) - dt;
+    if (_focusT <= 0 || !_focusP) {
+      _focusT = 0.1; const x0 = hx + ox, y0 = hy + oy, z0 = hz + oz; let best = null;
+      if (clear(x0, y0, z0)) best = [x0, y0, z0];
+      else for (let ri = 1; ri <= 10 && !best; ri++) { const rr = ri * 0.5;
+        for (let ai = 0; ai < 16; ai++) { const a = ai / 16 * Math.PI * 2, x = x0 + Math.cos(a) * rr, z = z0 + Math.sin(a) * rr;
+          if (clear(x, y0, z)) { best = [x, y0, z]; break; } } }
+      if (!best) {   // under a roof: come down along the usual path, stopping short of the stone
+        let k = 1; for (let i = 1; i <= 24; i++) { const t = i / 24; if (world.inStone(hx + ox * t, hy + oy * t, hz + oz * t, 0.3)) { k = (i - 1) / 24; break; } }
+        best = [hx + ox * k, hy + oy * k, hz + oz * k]; }
+      _focusGoal = best; }
+    // the goal follows the player between searches (its offset from the head is what was found)
+    if (!_focusOff || _focusT === 0.1) _focusOff = [_focusGoal[0] - hx, _focusGoal[1] - hy, _focusGoal[2] - hz];
+    const gx = hx + _focusOff[0], gy = hy + _focusOff[1], gz = hz + _focusOff[2];
+    if (!_focusP) _focusP = new THREE.Vector3(gx, gy, gz);
+    const e = Math.min(1, dt * 6); _focusP.x += (gx - _focusP.x) * e; _focusP.y += (gy - _focusP.y) * e; _focusP.z += (gz - _focusP.z) * e;
+    focus.position.copy(_focusP); }
   focus.target.position.set(p.x, p.y + 0.6, p.z);
   arena.setShaft(p.x + 0.4, p.z + 0.6, Math.tan(focus.angle) * 7.5 * 0.7, 1, 7.5);
 

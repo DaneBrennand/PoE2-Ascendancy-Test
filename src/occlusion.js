@@ -8,12 +8,11 @@
 // draws into the motion-blur velocity pass with its own material (motionblur.js velVariant), so the camera blur sees
 // exactly what is on screen.
 import * as THREE from 'three';
-import { OCC, OCC_H, OCC_R0, OCC_R1, OCC_GLSL } from './limestone.js';
+import { OCC, OCC_H, OCC_R0, OCC_R1, OCC_GLSL, OCC_MAXS } from './limestone.js';
 import { velVariant } from './motionblur.js';
 
-const MAXS = 64;
+const MAXS = OCC_MAXS;
 const CAP_PARS = OCC_GLSL + /* glsl */`
-  uniform vec4 uOS[${MAXS}], uOR[${MAXS}], uOE[${MAXS}]; uniform int uOccN;
   varying vec3 vCapW;
   // inside any registered solid? boxes (yaw-rotated, with a sloped top for ramps) and fluted, tapering shafts
   bool occInside(vec3 p){
@@ -35,20 +34,16 @@ const CAP_PARS = OCC_GLSL + /* glsl */`
 function capMaterial(shapes) {
   const m = new THREE.MeshStandardMaterial({ color: 0x0c0b0d, roughness: 1.0, metalness: 0 });
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, OCC, shapes);
+    Object.assign(sh.uniforms, OCC);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + CAP_PARS)
       .replace('#include <beginnormal_vertex>', `vec3 occWp = (modelMatrix * vec4(position, 1.0)).xyz;
-        float hC = occHeight(occWp.xz), hX = occHeight(occWp.xz + vec2(0.3, 0.0)), hZ = occHeight(occWp.xz + vec2(0.0, 0.3));
+        float hC = occBase(occWp.xz), hX = occBase(occWp.xz + vec2(0.3, 0.0)), hZ = occBase(occWp.xz + vec2(0.0, 0.3));
         vec3 objectNormal = normalize(vec3(-(hX - hC) / 0.3, 1.0, -(hZ - hC) / 0.3));`)
       .replace('#include <begin_vertex>', 'vec3 transformed = vec3(position.x, hC - 0.01 - modelMatrix[3].y, position.z); vCapW = vec3(occWp.x, hC, occWp.z);');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + CAP_PARS)
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n if (uOccK < 0.001 || !occInside(vCapW)) discard;')
-      // the cut face: an abyssal void - near-black, barely lit, a faint slow deep-violet movement in its depths
-      .replace('#include <map_fragment>', `#include <map_fragment>
-        diffuseColor.rgb *= 0.18 + 0.2 * occN2(vCapW.xz * 1.7 + 4.0);`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        { vec2 q = vCapW.xz; float d1 = occN2(q * 0.8 + vec2(uOccT * 0.07, -uOccT * 0.05)), d2 = occN2(q * 2.3 + vec2(-uOccT * 0.11, uOccT * 0.08) + 9.0);
-          totalEmissiveRadiance += vec3(0.16, 0.08, 0.34) * pow(d1 * d2, 2.0) * 0.05 * uOccK; }`);
+      // (user 15:59) the cut face is pure black and unlit, the same as the insides it covers
+      .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);')
   };
   m.customProgramCacheKey = () => 'occcap';
   return m;
@@ -63,26 +58,25 @@ const sst = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
 function occHeightJS(x, z, cam, tgt, k, T) {
   const dx = tgt.x - cam.x, dz = tgt.z - cam.z, L2 = Math.max(dx * dx + dz * dz, 1e-3);
   const t = ((x - cam.x) * dx + (z - cam.z) * dz) / L2, r = Math.hypot((x - cam.x) - dx * t, (z - cam.z) - dz * t);
-  const n = n2(x * 0.3 + T * 0.06, z * 0.3 - T * 0.04) * 0.55 + n2(x * 0.85 + 7.1, z * 0.85 + T * 0.05) * 0.3 + n2(x * 2.1 + 3.3, z * 2.1 + 1.7) * 0.15;
-  return tgt.y + OCC_H + (n - 0.5) * 1.0 + sst(OCC_R0, OCC_R1, r) * 40 + sst(Math.sqrt(L2) - 6.0, Math.sqrt(L2) - 3.0, t * Math.sqrt(L2)) * 40 + (1 - k) * 60;
+  const n = n2(x * 0.3 + T * 0.06, z * 0.3 - T * 0.04) * 0.65 + n2(x * 0.85 + 7.1, z * 0.85 + T * 0.05) * 0.35;
+  return tgt.y + OCC_H + (n - 0.5) * 1.0 + sst(OCC_R0, OCC_R1, r) * 40 + (1 - k) * 60;   // occBase (the picked shapes are cut at it)
 }
 
 export class OccLens {
   constructor(world, camera, distortScene, distDepth, scene, gp) {
     this.world = world; this.camera = camera; this.gp = gp; this.t = 0; this.groundY = null;
-    this.SU = { uOS: { value: Array.from({ length: MAXS }, () => new THREE.Vector4()) }, uOR: { value: Array.from({ length: MAXS }, () => new THREE.Vector4()) },
-      uOE: { value: Array.from({ length: MAXS }, () => new THREE.Vector4()) }, uOccN: { value: 0 } };
+    this.SU = OCC;   // the picked shapes live in the shared cut uniforms (the stone's front test and the cap both read them)
     const cg = new THREE.PlaneGeometry(72, 72, 240, 240); cg.rotateX(-Math.PI / 2);   // 30 cm cells over the whole view
     this.cap = new THREE.Mesh(cg, capMaterial(this.SU)); this.cap.frustumCulled = false; this.cap.castShadow = false; this.cap.receiveShadow = true;
     this.cap.userData.noPrepass = true; this.cap.visible = false;
     // its own velocity material: the same lifted, masked grid (static in the world: no object motion of its own)
     this.cap.userData.velMat = velVariant(
       (v) => v.replace('#include <common>', '#include <common>\n' + CAP_PARS)
-        .replace('vec3 transformed = vec3( position );', 'vec3 occWp = ( modelMatrix * vec4( position, 1.0 ) ).xyz; float hC = occHeight( occWp.xz );\n    vec3 transformed = vec3( position.x, hC - 0.01 - modelMatrix[3].y, position.z ); vCapW = vec3( occWp.x, hC, occWp.z );')
+        .replace('vec3 transformed = vec3( position );', 'vec3 occWp = ( modelMatrix * vec4( position, 1.0 ) ).xyz; float hC = occBase( occWp.xz );\n    vec3 transformed = vec3( position.x, hC - 0.01 - modelMatrix[3].y, position.z ); vCapW = vec3( occWp.x, hC, occWp.z );')
         .replace('vec3 prevT = vec3( position );', 'vec3 prevT = transformed;')
         .replace('vPrev = uPrevViewProj * uPrevModel * vec4( prevT, 1.0 );', 'vPrev = uPrevViewProj * modelMatrix * vec4( prevT, 1.0 );'),
       (f) => f.replace('varying vec4 vCur;', CAP_PARS + '\n  varying vec4 vCur;').replace('  void main(){', '  void main(){\n    if ( uOccK < 0.001 || !occInside( vCapW ) ) discard;'),
-      { ...OCC, ...this.SU });
+      { ...OCC });
     if (scene) scene.add(this.cap);
     this._cand = []; this._dist = []; this._vp = new THREE.Vector3(); this._vv = new THREE.Vector3(); this._g = { y: 0, nx: 0, ny: 1, nz: 0, solid: null };
   }
@@ -102,12 +96,16 @@ export class OccLens {
     const cy = tgt.y + OCC_H, C = this._cand, D = this._dist; C.length = 0; D.length = 0;
     for (const sh of this.world.occShapes) {
       if (sh.y1 < cy - 0.7 || sh.y0 > cy + 0.7) continue;   // the cut (+-0.5 m undulation) never crosses it
-      const t = ((sh.x - cam.x) * dx + (sh.z - cam.z) * dz) / L2; if (t < -0.15 || (t * L) - (sh.cyl ? sh.r0 : Math.hypot(sh.hw, sh.hd)) > L - 3.0) continue;
+      // (user 15:58) from the camera: only a shape standing wholly between the camera and the player - its FAR edge
+      // (along the camera -> player line) at least 0.3 m nearer the camera than the player. Level with / beside: never.
+      const ax = dx / L, az = dz / L;
+      const ext = sh.cyl ? Math.max(sh.r0, sh.r1) : sh.hw * Math.abs(ax * sh.c - az * sh.s) + sh.hd * Math.abs(ax * sh.s + az * sh.c);
+      const t = ((sh.x - cam.x) * dx + (sh.z - cam.z) * dz) / L2; if (t < -0.15 || t * L + ext > L - 0.3) continue;
       const rad = sh.cyl ? sh.r0 : Math.hypot(sh.hw, sh.hd);
       const r = Math.abs((sh.x - cam.x) * dz - (sh.z - cam.z) * dx) / L; if (r - rad > OCC_R1) continue;
-      C.push(sh); D.push(Math.hypot(sh.x - P.x, sh.z - P.z));
+      C.push(sh); D.push(t);
     }
-    const order = C.map((_, i) => i).sort((a, b) => D[a] - D[b]), n = Math.min(MAXS, order.length);
+    const order = C.map((_, i) => i).sort((a, b) => D[b] - D[a]), n = Math.min(MAXS, order.length);
     for (let k = 0; k < n; k++) { const sh = C[order[k]];
       if (sh.cyl) { this.SU.uOS.value[k].set(sh.x, sh.z, -sh.r0, sh.r1); this.SU.uOR.value[k].set(1, 0, sh.y0, sh.y1); this.SU.uOE.value[k].set(sh.fl || 10, sh.fa ?? 0.045, sh.fp || 0.7, 0); }
       else { this.SU.uOS.value[k].set(sh.x, sh.z, sh.hw, sh.hd); this.SU.uOR.value[k].set(sh.c, sh.s, sh.y0, sh.y1); this.SU.uOE.value[k].set(sh.h, sh.rise, 0, 0); } }
