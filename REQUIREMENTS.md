@@ -858,3 +858,4 @@ UI
 - ✅ (12:23) Launch window - real fix: the launchers read the display scale (GetDpiForSystem) and the work area in real pixels straight from Windows and give Chrome its flags in scaled units, so it OPENS at 2560x1400 real pixels centred - no move / resize afterwards (centerwin.ps1 removed). Verified wintest_1: flags 2048,1120 @ 512,280 -> window at 640,350, 2560x1400 on the 3840x2100 (125 %) screen.
 - 🟡 (12:23) HUD bars / arcs start at their real values (stun, energy shield and the bars no longer drain down from full at load).
 - 🟡 (12:23) The Berserk meter starts empty (and resets to empty on respawn).
+- ✅ (12:28) Human Montante back scabbard + stowed sword floated ~6 cm off the back (backOut 0.25 from 01:11): now 0.20 -> scabbard 1-2 cm off the outfit along its length, sword seated in it. Verified gs_scab3_2 (gaps 0.011-0.028 m); the back socket is rigid to the chest in gs moves (gs_scab2_1).
