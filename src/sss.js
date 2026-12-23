@@ -123,7 +123,7 @@ export class SSSPass extends Pass {
     const S = this._swap; S.length = 0;
     this.scene.traverseVisible((o) => {
       const m = o.material; if (!m || Array.isArray(m)) return;
-      if (o.isPoints || o.isLine || o.isSprite || m.transparent || m.colorWrite === false || m.depthWrite === false) { S.push(o, m, 1); o.visible = false; return; }
+      if (o.isPoints || o.userData.noPrepass || o.isLine || o.isSprite || m.transparent || m.colorWrite === false || m.depthWrite === false) { S.push(o, m, 1); o.visible = false; return; }
       if (!o.isMesh) return;
       S.push(o, m, 0);
       o.material = SSS_DIFFUSE.get(m) || this.black(m);

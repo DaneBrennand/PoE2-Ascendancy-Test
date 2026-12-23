@@ -235,46 +235,36 @@ const SPEC_AA = /* glsl */`
   { float a = limeR * limeR; limeR = sqrt(sqrt(clamp(a * a + min(2.0 * limeNVar, 0.18), 0.0, 1.0))); }`;
 
 
-// ---- (user 14:31-14:41) the isometric camera's clearance: world stone that stands up high between the camera and the
-// scene (roofs, wall tops, the upper drums of columns) crumbles away from the top down to a clearance line ~3.4 m above
-// the player's feet - never a transparency fade, never down to the ground, nothing beyond the player. The break is a
-// fractal of stone (chunks -> pieces -> grains -> dust); where stone has gone, the inside shows as a dark, solid cut face
-// (the back faces, shaded flat as a cap), so nothing reads hollow. Eases in / out with the isometric camera (OCC.uOccK).
-// Static world space: as the camera moves, pieces drop out / return one by one. The same test runs in the depth / normal
-// prepasses (character.js cutoutVariant), so AO, contact shadows, soft particles and the volumetrics see exactly what is
-// drawn. Shadows are untouched (the moon still sees whole pillars). The magical shimmer along the break: occlusion.js.
+// ---- (user 14:31-14:50) the isometric camera's clearance - a boolean cut-away (after the user's Unreal ViewFade):
+// stone standing up high between the camera and the scene (roofs, wall tops, the upper drums of columns) is cut off
+// above one smooth, slowly undulating height field (~3.4 m above the player's feet, on the camera's side of the view),
+// and the cut is CAPPED with real geometry: a fine grid deformed to the same height field, kept only inside the solid
+// shapes the world is built from (occlusion.js - exact boxes and fluted shafts, no bake). So a cut column is a solid
+// stump with a real cross-section face, never thin walls or a hollow. The stone keeps its look below the cut with a
+// thin violet rim at the edge; the cap is dark stone with faint spectral flowing ridges. Eases in / out with the
+// isometric camera (OCC.uOccK). The same height-field test runs in the depth / normal prepasses (character.js
+// cutoutVariant). Shadows are untouched (the moon still sees whole pillars). Pieces with no registered shape (arena
+// arches) show their back faces as a flat cut face instead.
 export const OCC = { uOccCam: { value: new THREE.Vector3() }, uOccTgt: { value: new THREE.Vector3() }, uOccK: { value: 0 }, uOccT: { value: 0 } };
+export const OCC_H = 3.4;
 export const OCC_GLSL = /* glsl */`
   uniform vec3 uOccCam, uOccTgt; uniform float uOccK, uOccT;
-  float occHash(vec3 p){ p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3)); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-  float occHashI(vec3 p){ uvec3 v = uvec3(ivec3(p) + 65536); v = v * 1664525u + 1013904223u;   // integer hash: no patterns at fine cell counts
-    v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> 16u; v.x += v.y * v.z; return float(v.x & 0xFFFFFFu) / 16777216.0; }
-  float occNoise(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(mix(occHash(i), occHash(i + vec3(1,0,0)), f.x), mix(occHash(i + vec3(0,1,0)), occHash(i + vec3(1,1,0)), f.x), f.y),
-               mix(mix(occHash(i + vec3(0,0,1)), occHash(i + vec3(1,0,1)), f.x), mix(occHash(i + vec3(0,1,1)), occHash(i + vec3(1,1,1)), f.x), f.y), f.z); }
-  // > 0: removed. occIn: inside the cut's reach at all (back faces elsewhere are culled as usual)
-  // front: 1 for front faces, 0 for back faces (the inside): the inside breaks along the coarse line only, 0.5 m above
-  // it, so it always fills in behind the front's jagged rim (no see-through gaps where front and back crumbled differently)
+  float occH2(vec2 p){ p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+  float occN2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(occH2(i), occH2(i + vec2(1, 0)), f.x), mix(occH2(i + vec2(0, 1)), occH2(i + vec2(1, 1)), f.x), f.y); }
+  // the cut's height at (x, z): one smooth field shared by the stone, its prepasses and the cap grid
+  float occHeight(vec2 xz){
+    vec2 d = uOccTgt.xz - uOccCam.xz; float L2 = max(dot(d, d), 1e-3);
+    float t = dot(xz - uOccCam.xz, d) / L2, r = length((xz - uOccCam.xz) - d * t);
+    float n = occN2(xz * 0.3 + vec2(uOccT * 0.06, -uOccT * 0.04)) * 0.65 + occN2(xz * 0.85 + vec2(7.1, uOccT * 0.05)) * 0.35;
+    return uOccTgt.y + ${OCC_H.toFixed(2)} + (n - 0.5) * 0.9 + smoothstep(10.0, 17.0, r) * 40.0 + smoothstep(0.92, 1.1, t) * 40.0 + (1.0 - uOccK) * 60.0;
+  }
+  // signed height above the cut (> 0: removed). occIn: within the cut's reach (back faces elsewhere stay culled)
   float occCut(vec3 P, out float occIn, float front){
     occIn = 0.0; if (uOccK < 0.001) return -1e3;
-    // (user 14:41) not a hole down to the player: a clearance line OCC_H above the player's feet, on the camera's side of
-    // the player and across the view. Everything taller (roofs, wall tops, the upper drums of columns) crumbles away
-    // down to it; nothing below it is touched, and nothing beyond the player. The line rises off at the view's sides.
-    vec2 d = uOccTgt.xz - uOccCam.xz; float L2 = max(dot(d, d), 1e-3);
-    float t = dot(P.xz - uOccCam.xz, d) / L2;
-    if (t >= 1.1) return -1e3;
-    float r = length((P.xz - uOccCam.xz) - d * t);
-    if (r > 18.0) return -1e3;
-    float cutY = uOccTgt.y + 3.4 + smoothstep(10.0, 17.0, r) * 30.0 + smoothstep(0.92, 1.1, t) * 30.0 + (1.0 - uOccK) * 40.0;
-    float s = P.y - cutY;
-    if (s < -2.6) return s;   // well below the break (back faces stay culled here)
-    occIn = 1.0;
-    // (user 14:37 / 14:38) the break goes from big blocks to fine crumbs toward the edge: 60 cm chunks carry 18 cm
-    // pieces, 5 cm grains and 2 cm dust along their edges, over a soft layered noise front - textured, detailed stone
-    float n = occNoise(P * 0.9) * 0.5 + occNoise(P * 3.1 + 7.3) * 0.3;
-    float coarse = s + (n - 0.4) * 0.9 + (occHashI(floor(P * 1.6667)) - 0.5) * 1.0;
-    if (front < 0.5) return coarse - 0.5;
-    return coarse + (occHashI(floor(P * 5.5) + 31.0) - 0.5) * 0.42 + (occHashI(floor(P * 20.0) + 57.0) - 0.5) * 0.18 + (occHashI(floor(P * 48.0) + 91.0) - 0.5) * 0.07;
+    float s = P.y - occHeight(P.xz);
+    occIn = s > -4.0 && s < 8.0 ? 1.0 : 0.0;
+    return s;
   }`;
 
 // opts: tint [r,g,b] (multiplies the pale limestone), seam {course, len, y0, jw}, top [lx, lz] (horizontal joints),
@@ -314,20 +304,15 @@ export function limestone(mat, opts = {}) {
         .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
           float occIn; float occE = occCut(vLimeW, occIn, gl_FrontFacing ? 1.0 : 0.0);
           if (occE > 0.0 || (!gl_FrontFacing && occIn < 0.5)) discard;`)
-        // a back face seen through the gap = the broken stone's inside: shaded as a flat, slightly darker cut face
         .replace('float limeMetal = metalness;', `float limeMetal = metalness;
-          if (!gl_FrontFacing) {   // the broken inside: shaded as the SOLID top of the stump - a flat cut-stone face at the rim
-            // height, textured where the view ray crosses that plane (not up the inner wall), so it never reads as a hollow cup
-            float occH = vLimeW.y - occE - 0.5; vec3 occD = vLimeW - uOccCam;
-            vec3 occQ = uOccCam + occD * clamp((occH - uOccCam.y) / min(occD.y, -1e-3), 0.0, 1.0);
-            float occG = occNoise(occQ * 2.2) * 0.6 + occNoise(occQ * 7.0 + 3.1) * 0.3 + occHashI(floor(occQ * 30.0)) * 0.1;
-            limeNW = vec3(0.0, 1.0, 0.0); limeAlb = uLimeTint * vec3(0.34, 0.33, 0.315) * (0.6 + 0.6 * occG); limeAO = 0.6; limeR = 1.0; }
-          else if (occIn > 0.5) { float occNear = smoothstep(-0.3, 0.0, occE); limeAlb *= 1.0 - 0.45 * occNear; limeAO *= 1.0 - 0.3 * occNear; }   // crumbling edge: dusty, darker grains`)
-        // (14:38) the magical sight: fine pale-arcane motes glinting on and off among the crumbs right at the break,
-        // and the faintest sheen just before it (the lens shimmer over the opening is occlusion.js)
+          if (!gl_FrontFacing) {   // no registered shape here: the inside reads as a flat cut face at the cut height
+            float occHh = vLimeW.y - occE; vec3 occD = vLimeW - uOccCam;
+            vec3 occQ = uOccCam + occD * clamp((occHh - uOccCam.y) / min(occD.y, -1e-3), 0.0, 1.0);
+            limeNW = vec3(0.0, 1.0, 0.0); limeAlb = uLimeTint * vec3(0.2, 0.195, 0.19) * (0.7 + 0.6 * occN2(occQ.xz * 2.0)); limeAO = 0.5; limeR = 1.0; }
+          else if (occIn > 0.5) { float occNear = smoothstep(-0.25, 0.0, occE); limeAlb *= 1.0 - 0.35 * occNear; }   // the stone darkens toward the cut`)
+        // a thin violet rim on the stone right at the cut (the cap's spectral ridges: occlusion.js)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-          if (occIn > 0.5) { float occSpk = step(0.975, occHashI(floor(vLimeW * 32.0) + floor(uOccT * 6.0) * 7.0)) * smoothstep(-0.1, 0.0, occE);
-            totalEmissiveRadiance += vec3(0.55, 0.75, 1.0) * (pow(smoothstep(-0.35, 0.0, occE), 3.0) * 0.02 + occSpk * 0.12) * uOccK; }`);
+          if (occIn > 0.5 && gl_FrontFacing) totalEmissiveRadiance += vec3(0.42, 0.3, 0.75) * pow(smoothstep(-0.12, 0.0, occE), 2.0) * 0.06 * uOccK;`);
     }
   };
   const key = 'lime' + (occ ? 'occ' : '') + (ex.key || '');

@@ -54,7 +54,7 @@ class Solid {
 
 export class World {
   constructor(scene) {
-    this.scene = scene; this.floorY = MAP.F; this._batch = new Map(); this.solids = []; this.meshes = []; this.dummies = []; this.hitListeners = [];
+    this.scene = scene; this.floorY = MAP.F; this._batch = new Map(); this.solids = []; this.occShapes = []; this.meshes = []; this.dummies = []; this.hitListeners = [];
     this.group = new THREE.Group(); scene.add(this.group);
     // natural limestone everywhere (src/limestone.js): one shared program, variants are uniforms
     this.matFloor = limeMat('floor'); this.matWall = limeMat('wall'); this.matStep = limeMat('step'); this.matCol = limeMat('column');
@@ -68,6 +68,7 @@ export class World {
   addCollider(o) { const s = new Solid(o); this.solids.push(s); return s; }
   addSolid(o, mat = this.matBlock, opts = {}) {
     const s = new Solid(o); if (!opts.meshOnly) this.solids.push(s);
+    if (mat && mat.userData && mat.userData.occ) this.occShapes.push({ x: s.x, z: s.z, hw: s.w / 2, hd: s.d / 2, c: s.c, s: s.s, y0: s.y, y1: s.top, r: 0 });   // (14:50) the clearance cut's cap: solid shapes (occlusion.js)
     // mesh (batched per material, merged in flush())
     let geo;
     if (!s.rise) {
@@ -224,6 +225,7 @@ export class World {
       this.addMesh(shaft, CO, new THREE.Vector3(x, 0.45 + (CH - 0.45) / 2, colZ), 0, new THREE.Vector3(1, CH - 0.45, 1));
       box(x - 1.25, x + 1.25, colZ - 1.25, colZ + 1.25, CH, CH + 0.6, DK, false);
       this.addCollider({ x, z: colZ, y: 0, w: 2.4, d: 2.4, h: CH + 0.6 }).cyl = { y0: 0.45, y1: CH, r: 0.92 };   // (blade contact: the shaft is round)
+      this.occShapes.push({ x, z: colZ, cyl: true, r0: 0.95, r1: 0.85, y0: 0.45, y1: CH });   // (the clearance cut's cap: the tapering shaft)
     }
     const eT = CH + 0.6, eB = eT + 1.6;
     box(X0 - S.hw - 0.4, X0 + S.hw + 0.4, I.z1 + T - 0.4, S.z1 - 1.4, eT, eB, W, false);            // entablature + porch roof (0.4 m into the wall)
@@ -252,6 +254,7 @@ export class World {
       this.addMesh(avShaft, CO, new THREE.Vector3(x, F + 0.5 + H / 2, z), 0, new THREE.Vector3(1, H, 1));
       box(x - 1.1, x + 1.1, z - 1.1, z + 1.1, F + 0.5 + H, F + 1.1 + H, DK, false);
       this.addCollider({ x, z, y: F, w: 2.1, d: 2.1, h: 1.1 + H }).cyl = { y0: F + 0.5, y1: F + 0.5 + H, r: 0.78 };
+      this.occShapes.push({ x, z, cyl: true, r0: 0.8, r1: 0.72, y0: F + 0.5, y1: F + 0.5 + H });
     };
     // the terrace colonnade: tall columns standing 2.4 m in front of the walls (west, south, east), ~8.3 m bays
     {

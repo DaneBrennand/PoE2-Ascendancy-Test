@@ -112,7 +112,7 @@ export class ContactShadowPass extends Pass {
     const dTex = shared || this.dRT.depthTexture; this.trace.material.uniforms.tDepth.value = dTex; this.blur.material.uniforms.tDepth.value = dTex;
     if (!shared) this.scene.traverseVisible((o) => {
       const m = o.material; if (!m || Array.isArray(m)) return;
-      if (o.isPoints || o.isLine || o.isSprite || m.transparent || m.depthWrite === false || m.colorWrite === false || m.blending === THREE.AdditiveBlending) { S.push(o, m, 1); o.visible = false; return; }
+      if (o.isPoints || o.userData.noPrepass || o.isLine || o.isSprite || m.transparent || m.depthWrite === false || m.colorWrite === false || m.blending === THREE.AdditiveBlending) { S.push(o, m, 1); o.visible = false; return; }
       if (!o.isMesh) return; S.push(o, m, 0); o.material = this.depthFor(m);
     });
     if (!shared) { const bg = this.scene.background; this.scene.background = null;
