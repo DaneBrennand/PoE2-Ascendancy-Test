@@ -922,3 +922,5 @@ warm launches were already ~4 s (the browser keeps the compiled shaders) and are
 - 🟡 (11:31) ENEMY FELLED: flat colour (#d9b46a) with a plain dark shadow - no gradient / glow.
 - 🟡 (11:31) Berserk READY now applies in human form too: +20% damage (all forms, world.readyMul), red slash edge + tinted wake, the red blood streams off the blade, a faint red tip light; human-form lifesteal 15% of damage dealt (verified hum_ready_1: 100 -> 120 dmg, hp 500 -> 518). Eyes: a subtle red glow in the irises only (emissive on the eye material, no flare).
 - 🟡 (11:33) Mana globe: caustics ~1.7x larger scale; glitter denser, 4 depths, brighter twinkle; a soft cyan/violet arcane mist deep inside for depth. Captures globe_look_8.
+- 🟡 (11:41) Health globe: spherical depth - limb darkening toward the glass, a glowing core lifted toward the upper-left light, slow dark depths on the inner sphere, a soft lit rim. Captures globe_look_9.
+- ✅ (11:42) Human form with Berserk ready: HOLD D-up / V 0.5 s = Ascend and chain straight on into Berserk (the hold ring fills on the HUD); tap = plain Ascend on release. Without ready: Ascend on press as before. Verified hold_bz_1.
