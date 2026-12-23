@@ -30,6 +30,7 @@ export class Input {
     // (00:37) cursor mode (keyboard + mouse in the isometric camera, PoE2's WASD): no pointer lock, the game's own arrow
     // cursor, the character faces where it points. cx / cy: the cursor in client px (main.js turns it into a ground point)
     this.cursorMode = false; this.cx = innerWidth / 2; this.cy = innerHeight / 2; this.cursorSeen = false; this.dragDX = 0; this.dragDY = 0;
+    this.padIso = false; this.padPan = false; this.rs = { x: 0, y: 0 };
     this.makeCursor(dom);
     addEventListener('keydown', (e) => {
       if (e.repeat) return; this.keys.add(e.code); this.latch.add(e.code); this.device = 'kbm';
@@ -124,7 +125,7 @@ export class Input {
       if (any && this.device !== 'pad') { this.device = 'pad'; this.detectPad(gp); }
       padActive = this.device === 'pad';
       if (padActive) {
-        s.light = bt(5); s.heavy = bt(7); s.dodge = bt(1); s.swap = bt(3); s.lock = bt(11); s.skill = bt(6);
+        s.light = bt(5); s.heavy = bt(7); s.dodge = bt(1); s.swap = bt(3); s.lock = bt(11) && !this.padIso; s.camPan = bt(11) && !!this.padIso; s.skill = bt(6);   // (01:58) isometric on the pad: R3 = camera control toggle, no lock-on
         s.s1 = bt(0); s.s2 = bt(2); s.s3 = bt(1); s.s4 = bt(3); s.guard = bt(4);
         // utility row (each has a HUD slot): D↑ Berserk · D→ debug panel · D↓ camera switch · D← warp (test area ⇄ Sanctum)
         s.help = bt(9); s.slow = bt(8); s.debug = bt(15); s.camMode = bt(13); s.warp = bt(14); s.berserk = bt(12);
@@ -156,6 +157,7 @@ export class Input {
     const nc = this.device === 'pad'; if (nc !== this._nocur) { this._nocur = nc; document.documentElement.classList.toggle('nocur', nc); }
     this.move.x = mx; this.move.y = my; this.move.mag = Math.min(1, Math.hypot(mx, my));
     this.look.x = lx; this.look.y = ly; this.lookIsRate = padActive;
+    this.rs.x = padActive ? lx : 0; this.rs.y = padActive ? ly : 0;   // (the raw right stick: the isometric twin-stick aim, main.js)
     this.state = s;
     for (const key of Object.keys(s)) {
       if (s[key]) { this.held[key] = (this.held[key] || 0) + dt; } else { this.held[key] = 0; }

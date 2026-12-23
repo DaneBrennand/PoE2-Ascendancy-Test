@@ -803,13 +803,31 @@ function frame(now) {
   // (00:37) cursor mode: keyboard + mouse in the isometric camera plays like PoE2's WASD - a free arrow cursor, the
   // character always faces the point on the ground under it (player.aim) and WASD walks / strafes relative to it
   input.setCursorMode(rig.mode === 'iso' && input.device === 'kbm' && !PH);
+  const padIsoNow = rig.mode === 'iso' && input.device === 'pad' && !PH; input.padIso = padIsoNow;
   if (input.cursorMode && player.lock) player.lock = null;   // (01:07) no target lock in cursor mode
   if (input.cursorMode && input.cursorSeen && !combat.dead) {
     const r = renderer.domElement.getBoundingClientRect(), A = _aim || (_aim = { ray: new THREE.Raycaster(), v: new THREE.Vector2(), p: new THREE.Vector3() });
     A.v.set(((input.cx - r.left) / r.width) * 2 - 1, -((input.cy - r.top) / r.height) * 2 + 1); A.ray.setFromCamera(A.v, camera);
     const o = A.ray.ray.origin, d = A.ray.ray.direction, gy = player.pos.y, t = d.y < -1e-3 ? (gy - o.y) / d.y : -1;
     player.aim = t > 0 ? A.p.set(o.x + d.x * t, gy, o.z + d.z * t) : null;
+  } else if (padIsoNow && !input.padPan && !combat.dead) {
+    // (01:58) the pad in the isometric camera plays twin-stick: the right stick is the cursor direction (camera-relative,
+    // like the left stick's movement) - the character faces / strafes / attacks along it; let go and the aim holds a
+    // moment, then the character faces its travel again. R3 toggles the right stick over to moving the camera.
+    const A = _aim || (_aim = { ray: new THREE.Raycaster(), v: new THREE.Vector2(), p: new THREE.Vector3() });
+    const rx = input.rs.x, ry = input.rs.y, m = Math.hypot(rx, ry), now = performance.now() / 1000;
+    if (m > 0.3) {
+      const f = A.f || (A.f = new THREE.Vector3()); camera.getWorldDirection(f); f.y = 0; f.normalize();
+      const dx = -f.z * rx + f.x * -ry, dz = f.x * rx + f.z * -ry, l = Math.hypot(dx, dz) || 1;   // right = (-f.z, f.x)
+      (A.pd || (A.pd = new THREE.Vector3())).set(dx / l, 0, dz / l); A.pt = now;
+    }
+    player.aim = A.pd && now - (A.pt ?? -9) < 0.35 ? A.p.set(player.pos.x + A.pd.x * 4, player.pos.y, player.pos.z + A.pd.z * 4) : null;
   } else player.aim = null;
+  if (padIsoNow) {
+    if (input.pressed('camPan')) { input.padPan = !input.padPan; hud.notice(input.padPan ? 'Camera: right stick moves the camera' : 'Camera: right stick aims'); }
+    if (!input.padPan) { input.look.x = 0; input.look.y = 0; }   // aiming: the stick doesn't turn the camera
+    if (player.lock) player.lock = null;   // no lock-on in the twin-stick isometric
+  } else input.padPan = false;
   if (!PH && input.pressed('mblur')) { mblur.enabled = !mblur.enabled; hud.toast(mblur.enabled ? 'Motion blur on' : 'Motion blur off'); }
   if (!PH && input.pressed('slow')) { slow = slow === 1 ? 0.25 : 1; hud.toast(slow < 1 ? 'Slow motion' : 'Normal speed'); }
   const canStart = () => !player.action || (player.action.mv.cancel && player.action.t >= (player.action.mv.cancel.attack ?? 9));

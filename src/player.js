@@ -697,7 +697,16 @@ export class Player {
       const dHead = angleDiff(h0, h1);
       if (curSpeed > 0.6 && tSp > 0.6 && Math.abs(dHead) < 2.3 && (!a2 || a2.mv.legs || a2.mv.turn)) {
         const maxTurn = (this.sprinting ? 6.5 : curSpeed > 3 ? 9 : 12) * dt;
-        const nh = h0 + Math.max(-maxTurn, Math.min(maxTurn, dHead));
+        let nh = h0 + Math.max(-maxTurn, Math.min(maxTurn, dHead));
+        // (01:54) keyboard sprint: a new WASD direction is a 45 / 90 deg step in the wanted heading - instead of snapping
+        // round at the full rate, the course bends over to it with angular momentum (turn speed builds and eases off
+        // again on arrival: a smooth arc, the body banking into it through the lean)
+        if (this.sprinting && inp.device !== 'pad') {
+          const want = Math.sign(dHead) * Math.min(3.6, Math.abs(dHead) * 8 + 0.5), acc = 20 * dt;   // (45 deg in ~0.4 s, 90 in ~0.6)
+          this.sprintTurnW = (this.sprintTurnW || 0) + Math.max(-acc, Math.min(acc, want - (this.sprintTurnW || 0)));
+          let st = this.sprintTurnW * dt; if (Math.abs(st) > Math.abs(dHead)) { st = dHead; this.sprintTurnW = 0; }
+          nh = h0 + st;
+        } else this.sprintTurnW = 0;
         const ns = curSpeed + Math.max(-accel * dt, Math.min(accel * dt, tSp - curSpeed));
         this.vel.x = Math.sin(nh) * ns; this.vel.z = Math.cos(nh) * ns;
       } else {
@@ -720,7 +729,7 @@ export class Player {
           if (this.sprinting && this.sprintFromAim && st < 0.6) { const m = Math.min(12, 2.5 + st * 32) * dt, d = angleDiff(y0, ny); if (Math.abs(d) > m) ny = y0 + Math.sign(d) * m; }
           this.yaw = ny;
         }
-        const steer = a2 ? 0 : smooth(2.2, 5, sp);
+        const steer = a2 || (this.sprinting && inp.device !== 'pad') ? 0 : smooth(2.2, 5, sp);   // (01:54: the keyboard sprint's arc is already smoothed - pulling the travel back onto the lagging facing slowed the end of every course change to a crawl)
         if (steer > 0) { const fv = this.facingVec(this.tmpv[3]).multiplyScalar(sp); this.vel.lerp(fv, steer * Math.min(1, dt * 10)); }
       }
       this.yawRate = damp(this.yawRate, angleDiff(prevYaw, this.yaw) / Math.max(dt, 1e-4), 12, dt);
