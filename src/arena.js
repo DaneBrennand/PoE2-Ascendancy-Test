@@ -221,6 +221,8 @@ export class Arena {
     for (const m of G.children) {
       if (!m.isMesh || m === floor || m === this.shaft || ![stone, stone2, dark, gold].includes(m.material)) continue;
       m.updateMatrix(); const g = m.geometry.clone().applyMatrix4(m.matrix);
+      // (user 16:15) every arena stone piece (arches, piers, steps of the dais...) is a cut-away shape too
+      if (m.material.userData && m.material.userData.occ) { g.computeBoundingBox(); const bb = g.boundingBox.clone(); bb.min.add(G.position); bb.max.add(G.position); this.world.registerAuto(bb); }
       (byMat.get(m.material) || byMat.set(m.material, []).get(m.material)).push(g); drop.push(m);
     }
     for (const m of drop) G.remove(m);

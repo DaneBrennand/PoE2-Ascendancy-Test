@@ -120,9 +120,26 @@ export class World {
     }
   }
   // static meshes are batched per material and merged into one draw call each (flush() at the end of build)
+  // (user 16:15) a stone piece with no exact shape gets its bounding box as a cut-away shape (decision only: no cap - its
+  // black insides close the cut). Huge pieces (the podium) are left to the per-pixel rule. finalizeOcc() drops boxes
+  // that an exact shape (column shaft, solid block) already covers.
+  registerAuto(bb) {
+    const w = bb.max.x - bb.min.x, d = bb.max.z - bb.min.z;
+    if (w > 14 || d > 14 || bb.max.y - bb.min.y < 0.05) return;
+    this.occShapes.push({ x: (bb.min.x + bb.max.x) / 2, z: (bb.min.z + bb.max.z) / 2, hw: w / 2, hd: d / 2, c: 1, s: 0, y0: bb.min.y, y1: bb.max.y, h: bb.max.y - bb.min.y, rise: 0, noCap: true });
+  }
+  finalizeOcc() {
+    const exact = this.occShapes.filter((o) => !o.noCap);
+    const inExact = (x, y, z) => exact.some((o) => { if (y < o.y0 - 0.05 || y > o.y1 + 0.05) return false; const dx = x - o.x, dz = z - o.z;
+      if (o.cyl) return dx * dx + dz * dz <= Math.max(o.r0, o.r1) ** 2 + 0.01; const lx = dx * o.c - dz * o.s, lz = dx * o.s + dz * o.c; return Math.abs(lx) <= o.hw + 0.05 && Math.abs(lz) <= o.hd + 0.05; });
+    this.occShapes = this.occShapes.filter((o) => !o.noCap || !inExact(o.x, (o.y0 + o.y1) / 2, o.z));
+    return this.occShapes.length;
+  }
   addMesh(geo, mat, pos, yaw = 0, scale = null) {
     const m = new THREE.Matrix4().compose(pos, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), scale || new THREE.Vector3(1, 1, 1));
     let g = geo.clone(); g.applyMatrix4(m); if (g.index) { const n = g.toNonIndexed(); g.dispose(); g = n; }   // (extruded pieces are non-indexed)
+    // (user 16:15) every piece of cut-away stone (pillar, wall, roof, lintel, tympanum, drum...) is a registered shape
+    if (mat && mat.userData && mat.userData.occ) { g.computeBoundingBox(); this.registerAuto(g.boundingBox); }
     for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
     (this._batch.get(mat) || this._batch.set(mat, []).get(mat)).push(g);
   }
@@ -285,6 +302,8 @@ export class World {
       box(x - 1.05, x + 1.05, z - 1.05, z + 1.05, F, F + 0.5, DK, false);
       this.addMesh(avShaft, CO, new THREE.Vector3(x, F + 0.5 + H / 2, z), 0, new THREE.Vector3(1, H, 1));
       this.addCollider({ x, z, y: F, w: 2.1, d: 2.1, h: 0.5 + H }).cyl = { y0: F + 0.5, y1: F + 0.5 + H, r: 0.78 };
+      // (user 16:14) the broken stumps are cut-away shapes too (they had none: no cap, see-through)
+      this.occShapes.push({ x, z, cyl: true, r0: 0.8, r1: 0.72, y0: F + 0.5, y1: F + 0.5 + H });
       // the fallen drums: lying on the paving (their curved sides touch it only along a line)
       for (let k = 0; k < 2; k++) {
         const a = 0.6 + k * 1.9 + sx, len = 1.45, dx = x + sx * (2.6 + k * 1.6), dz = z + (k ? 1.8 : -1.4);

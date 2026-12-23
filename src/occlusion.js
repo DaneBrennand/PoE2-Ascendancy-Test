@@ -25,7 +25,7 @@ const CAP_PARS = OCC_GLSL + /* glsl */`
         if (dot(q, q) < r * r) return true;
       } else {
         vec2 l = vec2(q.x * b.x - q.y * b.y, q.x * b.y + q.y * b.x);
-        if (abs(l.x) <= a.z && abs(l.y) <= a.w) { vec4 e = uOE[i];   // e.x = h, e.y = rise (a ramp's top climbs along local +z)
+        if (abs(l.x) <= a.z && abs(l.y) <= a.w) { vec4 e = uOE[i]; if (e.z > 0.5) continue;   // e.x = h, e.y = rise (a ramp's top climbs along local +z); e.z: bounding box only (no cap)
           if (p.y <= b.z + e.x + e.y * (l.y / (2.0 * a.w) + 0.5)) return true; }
       }
     }
@@ -37,7 +37,7 @@ function capMaterial(shapes) {
     Object.assign(sh.uniforms, OCC);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + CAP_PARS)
       .replace('#include <beginnormal_vertex>', `vec3 occWp = (modelMatrix * vec4(position, 1.0)).xyz;
-        float hC = occBase(occWp.xz), hX = occBase(occWp.xz + vec2(0.3, 0.0)), hZ = occBase(occWp.xz + vec2(0.0, 0.3));
+        float cO = occOff(occWp, 0.45, false); cO = cO < 1e3 ? cO : 0.0; float hC = occBase(occWp.xz) + cO, hX = occBase(occWp.xz + vec2(0.3, 0.0)) + cO, hZ = occBase(occWp.xz + vec2(0.0, 0.3)) + cO;
         vec3 objectNormal = normalize(vec3(-(hX - hC) / 0.3, 1.0, -(hZ - hC) / 0.3));`)
       .replace('#include <begin_vertex>', 'vec3 transformed = vec3(position.x, hC - 0.01 - modelMatrix[3].y, position.z); vCapW = vec3(occWp.x, hC, occWp.z);');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + CAP_PARS)
@@ -72,7 +72,7 @@ export class OccLens {
     // its own velocity material: the same lifted, masked grid (static in the world: no object motion of its own)
     this.cap.userData.velMat = velVariant(
       (v) => v.replace('#include <common>', '#include <common>\n' + CAP_PARS)
-        .replace('vec3 transformed = vec3( position );', 'vec3 occWp = ( modelMatrix * vec4( position, 1.0 ) ).xyz; float hC = occBase( occWp.xz );\n    vec3 transformed = vec3( position.x, hC - 0.01 - modelMatrix[3].y, position.z ); vCapW = vec3( occWp.x, hC, occWp.z );')
+        .replace('vec3 transformed = vec3( position );', 'vec3 occWp = ( modelMatrix * vec4( position, 1.0 ) ).xyz; float cO = occOff( occWp, 0.45, false ); float hC = occBase( occWp.xz ) + ( cO < 1e3 ? cO : 0.0 );\n    vec3 transformed = vec3( position.x, hC - 0.01 - modelMatrix[3].y, position.z ); vCapW = vec3( occWp.x, hC, occWp.z );')
         .replace('vec3 prevT = vec3( position );', 'vec3 prevT = transformed;')
         .replace('vPrev = uPrevViewProj * uPrevModel * vec4( prevT, 1.0 );', 'vPrev = uPrevViewProj * modelMatrix * vec4( prevT, 1.0 );'),
       (f) => f.replace('varying vec4 vCur;', CAP_PARS + '\n  varying vec4 vCur;').replace('  void main(){', '  void main(){\n    if ( uOccK < 0.001 || !occInside( vCapW ) ) discard;'),
@@ -90,34 +90,37 @@ export class OccLens {
     this.cap.visible = isoK > 0.001;
     if (!this.cap.visible) return;
     this.cap.position.set(Math.round(P.x / 0.3) * 0.3, 0, Math.round(P.z / 0.3) * 0.3);   // snapped to its cells: the grid never swims
-    // the shapes the cut crosses, in view on the camera's side, nearest first (filtered by the view, not just by
-    // distance: the stair blocks used to crowd the columns out)
+    // (user 15:58-16:15) per shape, from the camera: a shape standing wholly between the camera and the player (its FAR
+    // edge along the camera -> player line at least 0.3 m nearer the camera than the player) eases its cut in, sinking from
+    // its top down over ~0.4 s; anything level with / beside / behind the player eases back out. Never a one-frame pop.
     const tgt = OCC.uOccTgt.value, dx = tgt.x - cam.x, dz = tgt.z - cam.z, L2 = Math.max(dx * dx + dz * dz, 1e-3), L = Math.sqrt(L2);
-    const cy = tgt.y + OCC_H, C = this._cand, D = this._dist; C.length = 0; D.length = 0;
+    const cy = tgt.y + OCC_H, C = this._cand, D = this._dist; C.length = 0; D.length = 0; const ax = dx / L, az = dz / L;
+    const rate = dt / 0.4;
     for (const sh of this.world.occShapes) {
-      if (sh.y1 < cy - 0.7 || sh.y0 > cy + 0.7) continue;   // the cut (+-0.5 m undulation) never crosses it
-      // (user 15:58) from the camera: only a shape standing wholly between the camera and the player - its FAR edge
-      // (along the camera -> player line) at least 0.3 m nearer the camera than the player. Level with / beside: never.
-      const ax = dx / L, az = dz / L;
-      const ext = sh.cyl ? Math.max(sh.r0, sh.r1) : sh.hw * Math.abs(ax * sh.c - az * sh.s) + sh.hd * Math.abs(ax * sh.s + az * sh.c);
-      const t = ((sh.x - cam.x) * dx + (sh.z - cam.z) * dz) / L2; if (t < -0.15 || t * L + ext > L - 0.3) continue;
-      const rad = sh.cyl ? sh.r0 : Math.hypot(sh.hw, sh.hd);
-      const r = Math.abs((sh.x - cam.x) * dz - (sh.z - cam.z) * dx) / L; if (r - rad > OCC_R1) continue;
-      C.push(sh); D.push(t);
+      let front = false;
+      if (sh.y1 > cy - 0.7 && sh.y0 < cy + 1.5) {
+        const ext = sh.cyl ? Math.max(sh.r0, sh.r1) : sh.hw * Math.abs(ax * sh.c - az * sh.s) + sh.hd * Math.abs(ax * sh.s + az * sh.c);
+        const t = ((sh.x - cam.x) * dx + (sh.z - cam.z) * dz) / L2, rad = sh.cyl ? sh.r0 : Math.hypot(sh.hw, sh.hd);
+        const r = Math.abs((sh.x - cam.x) * dz - (sh.z - cam.z) * dx) / L;
+        front = t > -0.15 && t * L + ext < L - 0.3 && r - rad < OCC_R1;
+      }
+      sh.k = Math.min(1, Math.max(0, (sh.k || 0) + (front ? rate : -rate)));
+      if (sh.k > 0.001) { C.push(sh); D.push(sh.k); }
     }
     const order = C.map((_, i) => i).sort((a, b) => D[b] - D[a]), n = Math.min(MAXS, order.length);
     for (let k = 0; k < n; k++) { const sh = C[order[k]];
-      if (sh.cyl) { this.SU.uOS.value[k].set(sh.x, sh.z, -sh.r0, sh.r1); this.SU.uOR.value[k].set(1, 0, sh.y0, sh.y1); this.SU.uOE.value[k].set(sh.fl || 10, sh.fa ?? 0.045, sh.fp || 0.7, 0); }
-      else { this.SU.uOS.value[k].set(sh.x, sh.z, sh.hw, sh.hd); this.SU.uOR.value[k].set(sh.c, sh.s, sh.y0, sh.y1); this.SU.uOE.value[k].set(sh.h, sh.rise, 0, 0); } }
+      const sk = sh.k * sh.k * (3 - 2 * sh.k), off = (1 - sk) * Math.max(0, sh.y1 - cy + 1.5);   // the cut sinks from the shape's top down to the base height
+      if (sh.cyl) { this.SU.uOS.value[k].set(sh.x, sh.z, -sh.r0, sh.r1); this.SU.uOR.value[k].set(1, 0, sh.y0, sh.y1); this.SU.uOE.value[k].set(sh.fl || 10, sh.fa ?? 0.045, sh.fp || 0.7, off); }
+      else { this.SU.uOS.value[k].set(sh.x, sh.z, sh.hw, sh.hd); this.SU.uOR.value[k].set(sh.c, sh.s, sh.y0, sh.y1); this.SU.uOE.value[k].set(sh.h, sh.rise, sh.noCap ? 1 : 0, off); } }
     this.SU.uOccN.value = n;
     // (user 15:00 / 15:03) basic black smoke streaming up off the cut faces (gpuparticles kind 10.4)
     if (this.gp && n > 0 && isoK > 0.5) {
       let budget = Math.floor(dt * 60 * isoK + Math.random());
       for (let tries = 0; budget > 0 && tries < 40; tries++) {
-        const sh = C[order[Math.floor(Math.random() * n)]]; let x, z, lz = 0;
+        const sh = C[order[Math.floor(Math.random() * n)]]; if (sh.k < 0.6 || sh.noCap) continue; let x, z, lz = 0;
         if (sh.cyl) { const a = Math.random() * 6.2832, rr = Math.sqrt(Math.random()) * sh.r1 * 0.9; x = sh.x + Math.cos(a) * rr; z = sh.z + Math.sin(a) * rr; }
         else { const lx = (Math.random() * 2 - 1) * sh.hw * 0.95; lz = (Math.random() * 2 - 1) * sh.hd * 0.95; x = sh.x + lx * sh.c + lz * sh.s; z = sh.z - lx * sh.s + lz * sh.c; }
-        const y = occHeightJS(x, z, cam, tgt, isoK, this.t);
+        const y = occHeightJS(x, z, cam, tgt, isoK, this.t) + (1 - sh.k * sh.k * (3 - 2 * sh.k)) * Math.max(0, sh.y1 - cy + 1.5);
         if (y < sh.y0 + 0.05 || y > sh.y1 - 0.02) continue;
         if (!sh.cyl && sh.rise && y > sh.y0 + sh.h + sh.rise * (lz / (2 * sh.hd) + 0.5)) continue;   // above a ramp's slope
         budget--;
