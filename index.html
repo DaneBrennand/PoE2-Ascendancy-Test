@@ -23,7 +23,12 @@
 
   /* ------------------------------------------------------------------ loading: dark, smoky blood red */
   #loading{position:fixed;inset:0;z-index:50;overflow:hidden;background:#0b0405;display:flex;flex-direction:column;align-items:center;justify-content:center;transition:opacity 1.2s ease}
-  #loading.done{opacity:0;pointer-events:none}
+  /* (user 20:44 / 20:46) one overlapping, staggered hand-off to the game: the art + text fade out fastest, the red
+     backdrop sinks to black a little behind them, and the black is already fading to the game before the art has fully
+     gone - no artwork cross-fading over the scene, and no dead hold on black */
+  #loading.done{opacity:0;pointer-events:none;transition:opacity .8s ease-in-out .42s}
+  #loading.done .title,#loading.done .knight{opacity:0;transition:opacity .5s ease-out}
+  #loading.done .blk,#loading.ready.done .blk{opacity:1;transition:opacity .72s ease-out}
   #loading .smoke{position:absolute;inset:-10%;background:
       radial-gradient(60% 45% at 22% 30%,rgba(120,24,34,.55),transparent 70%),
       radial-gradient(55% 50% at 80% 62%,rgba(96,18,40,.55),transparent 70%),

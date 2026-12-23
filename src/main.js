@@ -614,6 +614,63 @@ function markSpotCasters() {
 }
 // where the player stands decides the zone: inside the temple enclosure, past the door threshold (hysteresis +-0.3 m)
 const DOOR_Z = MAP.doorZ;
+// (perf) the moon's 8192 shadow map sits at a fixed placement over the whole map, so the static world rasterises into
+// it identically every frame: only the texels under something that moved (characters, weapons, debris - where they
+// are now and where they were last frame) are cleared and redrawn, scissored. Everything that renders into the map is
+// still drawn, so the redrawn texels are exactly what a full render gives; the rest already holds it. A full render
+// whenever the light's placement changes. ?shadowfull: the whole map every frame (A/B).
+// (held back until the interleaved A/B confirms it on a quiet machine: ?shadowrect turns it on)
+const _sdFull = params.has('shadowfull') || !params.has('shadowrect');
+const _sd = window.__sunShadow = { recs: new Map(), seen: 0, mat: new THREE.Matrix4(), ok: false, v: new THREE.Vector3(), sk: new Map(), r: [0, 0, 0, 0] };
+function _sdRect(o, out) {   // the object's footprint in shadow-map uv (x0, y0, x1, y1), from a world bounding sphere
+  const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); let cx, cy, cz, r;
+  if (o.isSkinnedMesh && o.skeleton) {   // posed: the bones' bounds, padded by the mesh's own size
+    let b = _sd.sk.get(o.skeleton);
+    if (!b || b.f !== _sd.seen) { if (!b) _sd.sk.set(o.skeleton, b = { f: 0, x0: 0, y0: 0, z0: 0, x1: 0, y1: 0, z1: 0 }); b.f = _sd.seen; b.x0 = b.y0 = b.z0 = 1e9; b.x1 = b.y1 = b.z1 = -1e9;
+      for (const bn of o.skeleton.bones) { const e = bn.matrixWorld.elements; b.x0 = Math.min(b.x0, e[12]); b.x1 = Math.max(b.x1, e[12]); b.y0 = Math.min(b.y0, e[13]); b.y1 = Math.max(b.y1, e[13]); b.z0 = Math.min(b.z0, e[14]); b.z1 = Math.max(b.z1, e[14]); } }
+    cx = (b.x0 + b.x1) / 2; cy = (b.y0 + b.y1) / 2; cz = (b.z0 + b.z1) / 2; r = Math.hypot(b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0) / 2 + 2 * g.boundingSphere.radius + 0.5;
+  } else {
+    if (o.isInstancedMesh) { if (!o.boundingSphere || o._sdV !== o.instanceMatrix.version) { o.computeBoundingSphere(); o._sdV = o.instanceMatrix.version; } }
+    const bs = o.isInstancedMesh ? o.boundingSphere : g.boundingSphere, e = o.matrixWorld.elements;
+    _sd.v.copy(bs.center).applyMatrix4(o.matrixWorld); cx = _sd.v.x; cy = _sd.v.y; cz = _sd.v.z;
+    r = bs.radius * Math.max(Math.hypot(e[0], e[1], e[2]), Math.hypot(e[4], e[5], e[6]), Math.hypot(e[8], e[9], e[10])) + 0.05;
+  }
+  const m = sun.shadow.matrix.elements, u = m[0] * cx + m[4] * cy + m[8] * cz + m[12], v = m[1] * cx + m[5] * cy + m[9] * cz + m[13];
+  const ru = r * Math.hypot(m[0], m[4], m[8]), rv = r * Math.hypot(m[1], m[5], m[9]);
+  out[0] = u - ru; out[1] = v - rv; out[2] = u + ru; out[3] = v + rv; return out;
+}
+function sunShadowDirty() {
+  const S = sun.shadow, map = S.map;
+  S.autoUpdate = true; if (!map) return; map.scissorTest = false;
+  if (_sdFull || _sd.forceFull || !renderer.shadowMap.needsUpdate) return;
+  S.updateMatrices(sun);
+  const full = !_sd.ok || !_sd.mat.equals(S.matrix); _sd.mat.copy(S.matrix); _sd.seen++;
+  const R = _sd.r; R[0] = R[1] = 1e9; R[2] = R[3] = -1e9; let dirty = false;
+  const add = (q) => { if (q[0] < R[0]) R[0] = q[0]; if (q[1] < R[1]) R[1] = q[1]; if (q[2] > R[2]) R[2] = q[2]; if (q[3] > R[3]) R[3] = q[3]; dirty = true; };
+  const L = S.camera.layers, f = _sd.seen;
+  const visit = (o) => {
+    if (!o.visible || !o.layers.test(L)) { if (o.visible) for (const c of o.children) visit(c); return; }
+    if ((o.isMesh || o.isLine || o.isPoints) && o.castShadow) {
+      let rec = _sd.recs.get(o); const fresh = !rec;
+      if (fresh) _sd.recs.set(o, rec = { m: new Float64Array(16), r: [0, 0, 0, 0], mv: -1, gv: -1, f: 0 });
+      const mat = Array.isArray(o.material) ? null : o.material, pos = o.geometry.attributes.position;
+      const always = o.isSkinnedMesh || !!o.customDepthMaterial || !!o.morphTargetInfluences || o.isInstancedMesh;
+      const e = o.matrixWorld.elements; let moved = fresh || rec.f !== f - 1 || always || (mat ? mat.version : 0) !== rec.mv || (pos ? pos.version : 0) !== rec.gv;
+      if (!moved) for (let i = 0; i < 16; i++) if (e[i] !== rec.m[i]) { moved = true; break; }
+      if (moved) { if (!fresh && rec.f === f - 1) add(rec.r); rec.m.set(e); rec.mv = mat ? mat.version : 0; rec.gv = pos ? pos.version : 0; add(_sdRect(o, rec.r)); }
+      rec.f = f;
+    }
+    for (const c of o.children) visit(c);
+  };
+  visit(scene);
+  // something drawn last frame and not now (hidden / removed): its old footprint
+  for (const [o, rec] of _sd.recs) if (rec.f !== f) { if (rec.f === f - 1) add(rec.r); if (f - rec.f > 2) _sd.recs.delete(o); }
+  _sd.area = 1; if (full) { _sd.ok = true; return; }
+  if (!dirty) { S.autoUpdate = false; S.needsUpdate = false; _sd.area = 0; return; }
+  const W = map.width, H = map.height, x0 = Math.max(0, Math.floor(R[0] * W) - 2), y0 = Math.max(0, Math.floor(R[1] * H) - 2), x1 = Math.min(W, Math.ceil(R[2] * W) + 2), y1 = Math.min(H, Math.ceil(R[3] * H) + 2);
+  if (x1 <= x0 || y1 <= y0) { S.autoUpdate = false; S.needsUpdate = false; return; }
+  map.scissor.set(x0, y0, x1 - x0, y1 - y0); map.scissorTest = true; _sd.area = (x1 - x0) * (y1 - y0) / (W * H);
+}
 function updateZone(dt, snap = false) {
   const p = player.pos;
   const inside = zone === 'arena' ? MAP.inTemple(p, 0.3) : MAP.inTemple(p, -0.3);
@@ -722,7 +779,7 @@ const lockScreen = new THREE.Vector3();
 // (bone texture) in EACH of them, though nothing moves between the passes. During composer.render the scene's world
 // matrices are updated once up front and each skeleton once (the first pass that draws it). Identical output.
 // ?mwold: the per-render updates.
-const _mwOnce = !params.has('mwold'); const _hidOld = params.has('hidold'); let _skelLock = 0, _skelFrame = 0;
+const _mwOnce = !params.has('mwold'); const _hidOld = params.has('hidold'); const _nanOld = params.has('nanold'); let _skelLock = 0, _skelFrame = 0;
 { const su = THREE.Skeleton.prototype.update;
   THREE.Skeleton.prototype.update = function () { if (_skelLock) { if (this._lk === _skelLock) return; this._lk = _skelLock; } return su.call(this); }; }
 function frame(now) {
@@ -953,12 +1010,15 @@ function frame(now) {
   // (perf2) the blood mirror renders inside the once-per-frame matrix/skinning lock below (it used to run before it: one
   // whole-scene world-matrix walk + every skeleton's bone texture upload extra per frame). ?reflold: before the lock.
   const reflIn = _mwOnce && !params.has('reflold') && !debugView.active; if (!reflIn) blood.renderReflection([fx.gp.points]);
+  // (perf) the late NaN-kill's repair is folded into the motion-blur output: the pass runs only while motion blur is off
+  nanKill.enabled = !mblur.enabled || _nanOld;
   if (debugView.active) debugView.render();
   else if (_mwOnce) {   // (perf) see _skelLock: world matrices + skinning matrices once for all the composer's scene renders
     // (perf) a hidden top-level group that opts in (the afterimage pool; the boss while the Sanctum is inactive: ~600
     // objects) draws nothing and nothing reads it, so its world matrices are not walked every frame; it is brought up to date the frame it is shown again
     if (!_hidOld) for (const c of scene.children) if (!c._mwHid && (c.userData.mwSkip || c.userData.mwSkipIf)) { c._mwHid = true; const f = c.updateMatrixWorld; c.updateMatrixWorld = function (force) { if (this.visible || (this.userData.mwSkipIf && !this.userData.mwSkipIf())) f.call(this, force); }; }
     scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate = false; _skelLock = ++_skelFrame;
+    sunShadowDirty();
     try { if (reflIn) blood.renderReflection([fx.gp.points]); composer.render(); } finally { scene.matrixWorldAutoUpdate = true; _skelLock = 0; }
   } else composer.render();
   if (window.__afterRender) window.__afterRender();   // autotest frame capture (inert otherwise)   // F4: material-ID / mesh-ID / normals / lighting / wireframe
@@ -1044,6 +1104,7 @@ requestAnimationFrame(frame);
   while (performance.now() - t0 < 2500 && !(frame.count >= 8 && frame.raw < 0.034)) await new Promise((r) => requestAnimationFrame(r)); }
 audio.music.prefetch();   // the boss music streams in the background now (never part of the load)
 mark('done'); console.log('load timings', JSON.stringify(window.__loadT)); loading.classList.add('done');
-setTimeout(() => loading.remove(), 1200);
+// (the staggered fade: art out in 0.5 s, backdrop to black in 0.72 s, black to the game from 0.42 s to 1.22 s)
+setTimeout(() => loading.remove(), 1500);
 
 

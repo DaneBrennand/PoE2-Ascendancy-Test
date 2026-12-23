@@ -148,11 +148,17 @@ export class MotionBlurPass extends Pass {
         float cone(float d, float l){ return clamp(1.0 - d / l, 0.0, 1.0); }
         float cyl(float d, float l){ return 1.0 - smoothstep(0.95 * l, 1.05 * l, d); }
         float softZ(float za, float zb){ return clamp(1.0 - (za - zb) / max(0.15, 0.03 * zb), 0.0, 1.0); }   // 1 when a is in front of / level with b
+        // (perf) the output repair the separate NaN-kill pass after this one did (it is skipped while motion blur runs):
+        // negatives to 0, an overflowing highlight kept bright but finite. (A NaN never gets here: c0 is repaired below.)
+        vec4 fin(vec4 c){ bool nn = any(bvec4(c.r != c.r, c.g != c.g, c.b != c.b, c.a != c.a));
+          if (!nn && !any(greaterThan(abs(c.rgb), vec3(6e4)))) return max(c, vec4(0.0));
+          return nn ? vec4(0.0, 0.0, 0.0, 1.0) : vec4(clamp(c.rgb, vec3(0.0), vec3(3e4)), 1.0); }
         void main(){
           vec4 c0 = texture2D(tColor, vUv);
-          if (any(isnan(c0)) || any(isinf(c0))) c0 = vec4(0.0, 0.0, 0.0, 1.0);   // never let a NaN reach bloom
+          // never let a NaN reach bloom
+          if (any(isnan(c0)) || any(isinf(c0))) c0 = vec4(0.0, 0.0, 0.0, 1.0);
           vec2 vn = texture2D(tNb, vUv).xy;
-          if (length(vn) < 0.75) { gl_FragColor = c0; return; }
+          if (length(vn) < 0.75) { gl_FragColor = fin(c0); return; }
           vec3 cX = texture2D(tVel, vUv).xyz; float zX = cX.z; float lX = max(length(cX.xy), 0.5);
           float j = ign(gl_FragCoord.xy) - 0.5;
           float n = clamp(ceil(length(vn) * 0.45), 10.0, float(uSamples));   // taps follow the blur length
@@ -170,7 +176,7 @@ export class MotionBlurPass extends Pass {
             acc += textureLod(tColor, uv, 0.0) * w; wsum += w;
           }
           vec4 o = acc / wsum; if (any(isnan(o))) o = c0;
-          gl_FragColor = o;
+          gl_FragColor = fin(o);
         }` }));
   }
   setSize(w, h) {
