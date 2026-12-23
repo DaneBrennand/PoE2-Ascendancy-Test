@@ -545,6 +545,16 @@ void main(){
       col = mix(col, cell, m.x * m.x * 0.85 * fade);
       col += mix(hiCol, vec3(1.0, 0.7, 0.62), 0.3) * m.y * (0.12 - 0.03 * float(L)) * fade * (0.6 + 0.4 * under);
     }
+    // (11:41) spherical depth: the ball of blood darkens toward its curved edge, glows from a core lifted toward the
+    // light (upper left), with slow darker depths turning on the inner sphere and a soft lit rim just inside the glass
+    { float lim = pow(z, 0.55);
+      vec2 lc = d - vec2(-0.22, -0.28);
+      float core = exp(-dot(lc, lc) * 2.4);
+      vec3 Sn = Si * 1.3 + vec3(0.0, t * 0.02, seed);
+      float dk = smoothstep(0.35, 0.85, snoise3(Sn) * 0.5 + 0.5);
+      col *= mix(0.5, 1.0, lim) * (1.0 - 0.28 * dk * inner);
+      col += base * core * 0.38 * smoothstep(0.0, 0.05, depth);
+      col += mix(base, hiCol, 0.5) * pow(1.0 - z, 4.0) * 0.35 * smoothstep(-0.2, 0.6, -d.x - d.y * 0.6 + 0.2); }
     // fine plasma specks catching the light
     vec4 sp = motes(So, 18.0, t * 1.3, 0.35, 0.12);
     col += vec3(1.0, 0.72, 0.62) * (1.0 - smoothstep(0.0, 1.0, sp.w)) * 0.6 * smoothstep(0.0, 0.03, depth) * z;
