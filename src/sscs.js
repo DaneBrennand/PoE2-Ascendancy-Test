@@ -11,12 +11,15 @@
 import * as THREE from 'three';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { cutoutFor } from './character.js';
+import { CLOUD_GLSL, CLOUD_U } from './sky.js';
 
 export const SSCS = { tSSCS: { value: null }, uSSCSInv: { value: new THREE.Vector2(1, 1) }, uSSCSOn: { value: 1 } };
 
 const QUAD_VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const TRACE_FS = /* glsl */`
   #include <packing>
+  ${CLOUD_GLSL}
+  uniform mat4 uViewInv; uniform vec3 uSunW; uniform float uCloudShadow;
   uniform sampler2D tDepth; uniform mat4 uProj, uProjInv; uniform vec3 uSunV, uSpotV; uniform float uNear, uFar, uLen, uSpotOn, uLift, uBias, uNdl; uniform int uSteps; uniform vec2 uRes; uniform float uFrame;
   varying vec2 vUv;
   vec3 viewPos(vec2 uv){ float d = textureLod(tDepth, uv, 0.0).r; vec4 c = vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); vec4 v = uProjInv * c; return v.xyz / v.w; }
@@ -58,6 +61,8 @@ const TRACE_FS = /* glsl */`
     float slope = 0.6 * (min(abs(Px.z), abs(Px2.z)) + min(abs(Py.z), abs(Py2.z)));
     float len = uLen * clamp(-P.z * 0.08, 0.6, 2.0);                   // a little longer far away (pixels shrink)
     float sun = 1.0 - march(P, Nv, normalize(uSunV), len, j, slope);
+    // (12:51) the cloud layer's shadow (sky.js): where the moon / sun ray from this point meets the clouds
+    if (uCloudShadow > 0.0 && d < 1.0) sun *= mix(1.0, cloudShadow((uViewInv * vec4(P, 1.0)).xyz, uSunW), uCloudShadow);
     float spot = uSpotOn > 0.5 ? 1.0 - march(P, Nv, normalize(uSpotV - P), len, j, slope) : 1.0;
     gl_FragColor = vec4(clamp(sun, 0.0, 1.0), clamp(spot, 0.0, 1.0), 1.0, 1.0);
   }`;
@@ -78,6 +83,7 @@ export class ContactShadowPass extends Pass {
     this.depthMat = new THREE.MeshDepthMaterial(); this.cut = new Map();
     const U = { tDepth: { value: this.dRT.depthTexture }, uProj: { value: new THREE.Matrix4() }, uProjInv: { value: new THREE.Matrix4() }, uSunV: { value: new THREE.Vector3() }, uSpotV: { value: new THREE.Vector3() },
       uNear: { value: 0.05 }, uFar: { value: 600 }, uLen: { value: 0.22 }, uSpotOn: { value: 1 }, uLift: { value: 0.0 }, uBias: { value: 0.002 }, uNdl: { value: 0.0 }, uSteps: { value: 20 }, uRes: { value: new THREE.Vector2() }, uFrame: { value: 0 } };
+    Object.assign(U, CLOUD_U, { uViewInv: { value: new THREE.Matrix4() }, uSunW: { value: new THREE.Vector3(0, 1, 0) } });   // cloud shadows (sky.js)
     this.trace = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: U, vertexShader: QUAD_VS, fragmentShader: TRACE_FS }));
     this.blur = new FullScreenQuad(new THREE.ShaderMaterial({ uniforms: { tIn: { value: null }, tDepth: { value: this.dRT.depthTexture }, uDir: { value: new THREE.Vector2() }, uRes: { value: new THREE.Vector2() }, uNear: { value: 0.05 }, uFar: { value: 600 } }, vertexShader: QUAD_VS, fragmentShader: BLUR_FS }));
     this._swap = []; this.frame = 0;
@@ -120,6 +126,7 @@ export class ContactShadowPass extends Pass {
     U.uRes.value.set(this.mRT.width, this.mRT.height); U.uFrame.value = (this.frame++) % 64;
     const sd = new THREE.Vector3().subVectors(this.sun.position, this.sun.target.position).normalize().transformDirection(cam.matrixWorldInverse);
     U.uSunV.value.copy(sd);
+    U.uViewInv.value.copy(cam.matrixWorld); U.uSunW.value.subVectors(this.sun.position, this.sun.target.position).normalize();
     U.uSpotV.value.copy(this.spot.position).applyMatrix4(cam.matrixWorldInverse); U.uSpotOn.value = this.spot.intensity > 0.01 ? 1 : 0;
     renderer.setRenderTarget(this.bRT); this.trace.render(renderer);
     // 3. depth-aware blur (H then V)

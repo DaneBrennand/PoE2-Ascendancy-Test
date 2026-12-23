@@ -276,3 +276,8 @@ assets/ui/hud/globe_hp_front.webp
 assets/ui/hud/globe_mp_back.webp
 assets/ui/hud/globe_mp_bars.webp
 assets/ui/hud/globe_mp_front.webp
+assets/sky/cloud_shape.bin
+assets/sky/cloud_detail.bin
+assets/sky/moon_albedo.webp
+assets/sky/moon_normal.webp
+assets/sky/CREDITS.md
