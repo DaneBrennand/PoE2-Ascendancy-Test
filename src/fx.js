@@ -116,9 +116,18 @@ const TRAIL_FS = TRAIL_SHAPE + 'uniform float uThemeRed, uReady, uHuman;' + GHOS
       float aW = s.x * spanW * tear * smoothstep(0.0, 0.04, age) * (1.0 - smoothstep(0.08, 0.8, age)) * (0.35 + 0.65 * u) * 0.5 * I;
       vec3 cW = mix(vec3(0.2, 0.19, 0.17), vec3(0.66, 0.64, 0.6), smoothstep(0.3, 1.0, u)) * (0.75 + 0.45 * stri) * (0.85 + 0.3 * ws);
       aB = max(aB, aW * 0.85); cB = mix(cB, cW, aW / max(aB, 1e-3));
-      // (user 11:31) Berserk ready in human form: the steel slash runs blood red - a crimson wake and a red-hot edge
-      cB = mix(cB, vec3(0.26, 0.012, 0.016) * (0.8 + 0.4 * stri), uReady * 0.4);   // the wake only tinted (a full-red wake reads as a flat flag)
-      cE = mix(cE, vec3(0.95, 0.06, 0.04) * gc + vec3(0.45, 0.01, 0.02) * (g - gc), uReady * 0.75);
+      // (user 17:12) Berserk ready in human form: empowered VAMPIRIC slashes - the clean white physical slice stays, with
+      // a thin blood-red rim under it; behind it a black, dark smear torn into streaks, shot through with blood-red slashes
+      if (uReady > 0.01) {
+        float span = smoothstep(0.08, 0.5, u + (ws2 - 0.5) * 0.3) * (1.0 - smoothstep(0.98, 1.1, u));
+        float aD = s.x * span * smoothstep(0.15 + age * 0.5, 0.45 + age * 0.4, ws * 0.6 + ws2 * 0.55) * smoothstep(0.0, 0.03, age)
+                 * (1.0 - smoothstep(0.1, 0.85, age)) * 1.1 * I * uReady;
+        float bl = smoothstep(0.55, 0.8, stri * 0.55 + st2 * 0.5) * smoothstep(0.35, 0.9, u) * (1.0 - smoothstep(0.05, 0.7, age));
+        vec3 cD = mix(vec3(0.006, 0.003, 0.004), vec3(0.36, 0.006, 0.012) * (0.8 + 0.5 * stri), bl);
+        aB *= 1.0 - 0.85 * uReady;   // the pale steel smear steps back: the dark wake carries the slash
+        cB = mix(cB, cD, clamp(aD / max(aB + aD, 1e-3), 0.0, 1.0)); aB = max(aB, aD);
+        cE += vec3(0.55, 0.004, 0.012) * (g - gc) * 0.7 * uReady;
+      }
       gl_FragColor = vec4(cB * aB * (1.0 - aE) + cE * I, clamp(aB + aE * 0.7, 0.0, 0.85));            // premultiplied
       return;
     }
@@ -615,7 +624,8 @@ export class FX {
               const p = a0.clone().lerp(a1, Math.random()).addScaledVector(v, -dt * u * Math.random() * 0.8);   // anywhere on the swept band, just behind the blade
               p.x += (Math.random() - 0.5) * 0.025; p.y += (Math.random() - 0.5) * 0.025; p.z += (Math.random() - 0.5) * 0.025;   // a thin volume, not a plane
               vd.copy(v).multiplyScalar(0.04); vd.x += (Math.random() - 0.5) * 0.04; vd.y += (Math.random() - 0.5) * 0.04; vd.z += (Math.random() - 0.5) * 0.04;   // coherent: the flow, not jitter, shapes it
-              this.gp.emit(p, vd, 0.6 + Math.random() * 0.4, 23.4, 0.0011 + Math.random() * 0.0008);
+              // (user 17:12) human form has no ghostflame: its blood streams are born red (stamped red-element)
+              { const fr = this.gp.forceRed; if (player.human) this.gp.forceRed = true; this.gp.emit(p, vd, 0.6 + Math.random() * 0.4, 23.4, 0.0011 + Math.random() * 0.0008); this.gp.forceRed = fr; }
             }
           }
         if (sp > 5) { themeColor(0xff1a0a, this.tipLight.color); this.tipLight.position.copy(tip); this.tipLight.intensity = Math.max(this.tipLight.intensity, Math.min(5, (sp - 5) * 0.45) * (player.human ? THEME.uReady.value * 0.6 : 1)); }

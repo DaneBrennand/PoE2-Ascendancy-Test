@@ -982,3 +982,5 @@ warm launches were already ~4 s (the browser keeps the compiled shaders) and are
 - 🟡 (17:02) The beam (lance) pierces: runs on to the wall and strikes every foe along it once per cast.
 - 🟡 (17:03) Ready Stance -> R1 dash locked on: travel measured once at the dash start (was re-measured every frame - it crawled and stopped short, the strike missed); ends ~1 m from the target in range.
 - 🟡 (17:08) Berserk: screen shake at 75 %.
+- 🟡 (17:12) Human form, Berserk ready: empowered VAMPIRIC slashes - the white physical slice with a thin blood-red rim, a black dark wake torn into streaks and shot through with blood-red slashes (the pale steel smear steps back), plus the fine red blood streams (born red in human form, no ghostflame). Verified hum_vamp_2.
+- ✅ (17:02) Beam pierce verified (beam_pierce_2: both dummies in line struck). (17:03) locked stance dash verified (dash_lock_1: bone 3-9 m all hit, ends 1.15 m; human 3-5 m hit, beyond its half-length dash out of reach).

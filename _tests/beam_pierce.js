@@ -9,7 +9,7 @@ export default async function (T) {
   let best = null;   // the closest pair of training dummies
   for (let i = 0; i < ds.length; i++) for (let j = i + 1; j < ds.length; j++) { const dd = ds[i].pos.distanceTo(ds[j].pos); if (dd > 1.5 && (!best || dd < best.dd)) best = { a: ds[i], b: ds[j], dd }; }
   if (!best) { await log('no dummy pair', ds.length); return; }
-  const dir = best.b.pos.clone().sub(best.a.pos).setY(0).normalize(), st = best.a.pos.clone().addScaledVector(dir, -4);
+  const dir = best.b.pos.clone().sub(best.a.pos).setY(0).normalize(), st = best.a.pos.clone().addScaledVector(dir, -8);
   const y = W.groundAt(st.x, st.z, st.y + 2).y, p = new THREE.Vector3(st.x, y, st.z), dp = p.clone().sub(P.pos);
   rig.pivot.add(dp); rig.anchor.add(dp); P.pos.copy(p); P.visualY = y; P.vel.set(0, 0, 0); P.action = null; P.group.position.copy(p); G.skirt.inited = false;
   P.yaw = Math.atan2(dir.x, dir.z); rig.yaw = P.yaw + Math.PI; rig.pitch = 0.2; await sleep(0.8);
@@ -17,5 +17,5 @@ export default async function (T) {
   P.startAction('dual/leap'); let shot = false;
   for (let i = 0; i < 300; i++) { await frame(); if (!shot && window.GAME.lunge && window.GAME.lunge.I > 0.8) { shot = true; await cap('beam'); } }
   await sleep(1.0);
-  await log('pair dist', best.dd.toFixed(2), 'hits A', hits.get(best.a) || 0, 'hits B', hits.get(best.b) || 0, 'all', [...hits.values()].join(','));
+  await log('player end', P.pos.distanceTo(best.a.pos).toFixed(2), 'pair dist', best.dd.toFixed(2), 'hits A', hits.get(best.a) || 0, 'hits B', hits.get(best.b) || 0, 'all', [...hits.values()].join(','));
 }
