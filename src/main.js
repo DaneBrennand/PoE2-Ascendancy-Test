@@ -23,6 +23,8 @@ import { Arbiter } from './bossai.js';
 import { THEME, GHOST_GLSL, gv } from './theme.js';
 import { Spirit } from './spirit.js';
 import { SSSPass } from './sss.js';
+import { MOBILE } from './platform.js';
+import { TouchControls } from './touch.js';
 import { ContactShadowPass, applyContactShadows, SSCS } from './sscs.js';
 import { GPUParticles } from './gpuparticles.js';
 import { Berserk } from './berserk.js';
@@ -79,6 +81,10 @@ THREE.ShaderChunk.opaque_fragment = THREE.ShaderChunk.opaque_fragment.replace(
   'outgoingLight = min( max( outgoingLight, vec3( 0.0 ) ), vec3( 30000.0 ) ); gl_FragColor = vec4( outgoingLight, diffuseColor.a );');
 
 const params = new URLSearchParams(location.search);
+// (24 Dec 13:03) the phone profile (platform.js): no GTAO, volumetric light, motion blur or contact shadows, a 2048
+// shadow map, no MSAA, CSS-pixel resolution with dynamic scaling aimed at 30 fps, touch controls (touch.js)
+if (MOBILE) for (const [k, v] of [['noao', ''], ['novol', ''], ['nomb', ''], ['nosscs', ''], ['drs', '']]) if (!params.has(k)) params.set(k, v);
+if (MOBILE && !params.has('shadowres')) params.set('shadowres', '2048');
 const loading = document.getElementById('loading');
 window.__loadT = {}; const __t0 = performance.now();
 // what the load is doing now, shown under the loading bar (each mark = a stage finished -> name the next one)
@@ -100,7 +106,7 @@ const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'h
 const PIX_BUDGET = 3.7e6; let renderScale = 1;
 // native resolution: one rendered pixel per screen pixel (4K renders 4K). ?lowres = 1 css px; ?drs = dynamic resolution
 // (off by default - it upscaled and blurred the image); ?pr=<x> forces a pixel ratio for tests
-function targetPR() { if (params.has('pr')) return +params.get('pr'); const base = params.has('lowres') ? 1 : devicePixelRatio; return Math.max(0.4, base * renderScale); }
+function targetPR() { if (params.has('pr')) return +params.get('pr'); const base = params.has('lowres') || MOBILE ? 1 : devicePixelRatio; return Math.max(0.4, base * renderScale); }
 renderer.setPixelRatio(targetPR());
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.AgXToneMapping; renderer.toneMappingExposure = 1.0;
@@ -136,7 +142,7 @@ focus.castShadow = true; focus.shadow.mapSize.set(1024, 1024); focus.shadow.bias
 scene.add(focus, focus.target);
 
 const _pr = renderer.getPixelRatio();
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth * _pr, innerHeight * _pr, { type: THREE.HalfFloatType, samples: 4 }));   // MSAA scene buffer (alpha-to-coverage on cutouts)
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth * _pr, innerHeight * _pr, { type: THREE.HalfFloatType, samples: MOBILE ? 0 : 4 }));   // MSAA scene buffer (alpha-to-coverage on cutouts)
 const sscsPass = new ContactShadowPass(scene, camera, { sun, spot: focus }); sscsPass.enabled = !params.has('nosscs'); SSCS.uSSCSOn.value = sscsPass.enabled ? 1 : 0;
 sscsPass.setSize(innerWidth * _pr, innerHeight * _pr); composer.addPass(sscsPass);   // screen-space contact shadows (feeds the material lighting)
 composer.addPass(new RenderPass(scene, camera));
@@ -529,6 +535,7 @@ const world = new World(scene);
 const blood = new BloodField(renderer, scene, camera); blood.setSize(innerWidth * renderer.getPixelRatio(), innerHeight * renderer.getPixelRatio()); blood.reflEveryFrame = !params.has('refl2');   // mirror every frame (every-other-frame measured ~0.4 ms in Berserk, within noise, and would halve the reflection rate at 60 Hz); dev A/B: ?refl2
 for (const m of world.limeMats) applyBloodToMaterial(m);
 const input = new Input(renderer.domElement);
+const touch = MOBILE ? new TouchControls(input) : null;   // (phone build: a virtual pad + drag-to-look)
 const fx = new FX(scene, camera);
 fx.gp = new GPUParticles(renderer, scene); scene.remove(fx.gp.points); fxScene.add(fx.gp.points, fx.gp.flames); fx.fieldScene = fxScene;
 if (world.dummyFx) world.dummyFx.fx = fx;   // training-dummy chaff dust (GPU dust field)
@@ -790,12 +797,14 @@ function frame(now) {
   { // dynamic resolution: watch the smoothed frame time; step the render scale down when frames run long, back up with headroom
     _ftAvg = _ftAvg * 0.95 + Math.min(0.1, Math.max(0, rawFt)) * 0.05; _drsT += Math.max(0, rawFt);
     if (_drsT > 2.0 && params.has('drs') && !document.getElementById('loading')) {
-      let ns = renderScale; if (_ftAvg > 0.0205 && renderScale > 0.6) ns = renderScale - 0.1; else if (_ftAvg < 0.0175 && renderScale < 1) { _drsUp += _drsT; if (_drsUp > 6) { ns = renderScale + 0.1; _drsUp = 0; } } else _drsUp = 0;
+      const [hi, lo, mn] = MOBILE ? [0.036, 0.027, 0.5] : [0.0205, 0.0175, 0.6];   // (phone: aims at 30 fps, down to half resolution)
+      let ns = renderScale; if (_ftAvg > hi && renderScale > mn) ns = renderScale - 0.1; else if (_ftAvg < lo && renderScale < 1) { _drsUp += _drsT; if (_drsUp > 6) { ns = renderScale + 0.1; _drsUp = 0; } } else _drsUp = 0;
       _drsT = 0; if (Math.abs(ns - renderScale) > 0.01) { renderScale = Math.round(ns * 10) / 10; dispatchEvent(new Event('resize')); }
     }
   }
   let dt = window.__fixedDt ?? Math.max(0, Math.min(0.05, (now - last) / 1000)); last = now;   // __fixedDt: dev hook (frame-exact captures)   // (the first rAF timestamp can predate the startup clock: never a negative step) fps = fps * 0.95 + (1 / Math.max(dt, 1e-4)) * 0.05;
   input.update(dt);
+  if (touch) { touch.apply(input); touch.show(!photo.on); }
   const PH = photo.on; let gdt = 0;   // photo mode: the whole game is frozen, only the free camera moves
   // camera button: TAP switches third-person / isometric; HOLD (0.35 s) in isometric toggles the close zoom (keyboard and pad; R3 stays lock-on)
   if (!PH && input.holdTime('camMode') > 0.35 && !rig._camHoldUsed) { rig._camHoldUsed = true; if (rig.mode === 'iso') { rig.toggleIsoZoom(); hud.toast(rig.isoZoom ? 'Camera: close' : 'Camera: wide'); } }

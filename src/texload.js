@@ -7,6 +7,7 @@
 //   bitmapTexture(url, { flipY, premultiply, srgb })  -> THREE.Texture (image arrives later, like TextureLoader.load)
 //   texturesSettled()                                 -> resolves once every requested texture is decoded (or failed)
 //   setTextureUploader(renderer)                      -> decoded textures are uploaded right away from then on
+import { MOBILE } from './platform.js';
 import * as THREE from 'three';
 const pending = new Set(); let uploader = null; const ready = [];
 export function setTextureUploader(r) { uploader = r; for (const t of ready.splice(0)) r.initTexture(t); }
@@ -17,7 +18,9 @@ export function bitmapTexture(url, o = {}) {
   t.flipY = false;   // (orientation is baked into the bitmap; UNPACK_FLIP_Y does not apply to ImageBitmaps)
   const opt = { premultiplyAlpha: o.premultiply ? 'premultiply' : 'none', colorSpaceConversion: o.srgb ? 'default' : 'none' };
   if (o.flipY) opt.imageOrientation = 'flipY';
-  const p = fetch(url).then((r) => { if (!r.ok) throw new Error(url + ' ' + r.status); return r.blob(); }).then((b) => createImageBitmap(b, opt)).then((bmp) => {
+  const p = fetch(url).then((r) => { if (!r.ok) throw new Error(url + ' ' + r.status); return r.blob(); }).then((b) => createImageBitmap(b, opt))
+    // (phone build) textures over 1024 px are halved on decode: a quarter of the memory and bandwidth on a phone GPU
+    .then((bmp) => (MOBILE && Math.max(bmp.width, bmp.height) > 1024 && !o.full ? createImageBitmap(bmp, { resizeWidth: bmp.width >> 1, resizeHeight: bmp.height >> 1, resizeQuality: 'high', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }).then((h) => { bmp.close(); return h; }) : bmp)).then((bmp) => {
     t.image = bmp; t.needsUpdate = true;
     if (uploader) uploader.initTexture(t); else ready.push(t);
   }).catch((e) => console.warn('texture failed', url, e)).finally(() => pending.delete(p));
